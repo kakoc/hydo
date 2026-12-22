@@ -167,6 +167,11 @@ pub struct VmOpts {
     /// Milestone 515, tentative number); false: off between them, as every recorded value was
     /// taken
     pub guest_debug: bool,
+    /// Milestone 517 (tentative number): the loop search ([`crate::loops`], "One run finds every
+    /// loop"): a SPIN at a loop of user code does not end the run; the loop clock counts at the
+    /// loop from there on, and the run goes on to the next. Off: a SPIN at a loop ends the run,
+    /// as in Milestone 514.
+    pub loop_search: bool,
 }
 
 /// The largest seeded amount of a clock read with `guest.clock_jitter`, in ns (Milestone 454).
@@ -298,13 +303,20 @@ pub struct Vmm {
     /// the loop clock ([`VmOpts::loops`]): its count is 0 at every exit, so it is in no
     /// snapshot and no fingerprint
     pub lc: Option<crate::loops::LoopClock>,
-    /// the loop that a SPIN found ([`STOP_SPIN_LOOP`])
-    pub loop_found: Option<u64>,
+    /// the loops that this run found, in the order found: the loop search's
+    /// ([`VmOpts::loop_search`]) and the one a SPIN ended the run at ([`STOP_SPIN_LOOP`])
+    pub loops_found: Vec<u64>,
     /// [`VmOpts::loop_hook`], and the addresses of `loop=` in the debug registers now
     lc_hook: Option<u64>,
     lc_active: Vec<u64>,
     /// [`VmOpts::guest_debug`]: every vCPU of every fresh VM keeps KVM's guest debugging on
     guest_debug: bool,
+    /// [`VmOpts::loop_search`]; the conversation's own `loop=` (the start schedule's), which a
+    /// new run from a snapshot goes back to; and whether the search made the system-call clock
+    /// (without its events) for the loop clock's choice
+    loop_search: bool,
+    lc_start: Vec<u64>,
+    sc_by_search: bool,
 }
 
 /// What a kick means with the branch tick on ([`Vmm::bt_kick`]).
@@ -536,10 +548,13 @@ impl Vmm {
                 .map(|(k, s)| crate::syscalls::SysClock::new(k, s)),
             lc: (!o.loops.is_empty())
                 .then(|| crate::loops::LoopClock::new(&o.loops, o.loop_clock.0, o.loop_clock.1)),
-            loop_found: None,
-            lc_hook: o.loop_hook.filter(|_| !o.loops.is_empty()),
+            loops_found: Vec::new(),
+            lc_hook: o.loop_hook,
             lc_active: Vec::new(),
             guest_debug: o.guest_debug,
+            loop_search: o.loop_search,
+            lc_start: o.loops.clone(),
+            sc_by_search: false,
         };
         let mut cmdline = cmdline(&o.cmdline, vm.vio.ndev());
         if ncpu > 1 {
@@ -1493,7 +1508,20 @@ impl Vmm {
                     // Milestone 514 (tentative number): a loop of user code gets its address, so
                     // that the host can run the schedule again with the loop clock there
                     if let Some(at) = self.loop_find() {
-                        self.loop_found = Some(at);
+                        // Milestone 517 (tentative number): the loop search goes on with the
+                        // loop clock at the loop, to find the next one in this same run
+                        if self.loop_add(at) {
+                            let ex = self.m.exits;
+                            self.say(&format!(
+                                "hydo-kvm: SPIN: the thread loops in user code at {at:#x} without a system call (exit {ex}); \
+                                 the loop search counts there from now on and goes on to the next loop (this run is invalid; \
+                                 the host runs the schedule again with every loop it finds in loop=)"
+                            ));
+                            continue;
+                        }
+                        if !self.loops_found.contains(&at) {
+                            self.loops_found.push(at);
+                        }
                         self.say(&format!(
                             "hydo-kvm: SPIN: the thread loops in user code at {at:#x} without a system call; \
                              the host can run the schedule again with loop={at:x}, which lets the guest's clock move there"
@@ -2196,6 +2224,79 @@ impl Vmm {
         at
     }
 
+    /// Milestone 517 (tentative number): the loop search's step at a loop `at` that a SPIN found
+    /// ([`VmOpts::loop_search`]). The loop clock gets the address and counts there from this
+    /// point on; the SPIN's timer starts again, and the run goes on. False: no search (off, the
+    /// debug registers are the contracts' or the branch tick's), or the address is in the loop
+    /// clock already or there is no room: the SPIN ends the run.
+    fn loop_add(&mut self, at: u64) -> bool {
+        if !self.loop_search || self.ct.is_some() || self.bt.is_some() || self.rw.on {
+            return false;
+        }
+        match self.lc.as_mut() {
+            Some(lc) => {
+                if !lc.add(at) {
+                    return false;
+                }
+            }
+            None => {
+                let (k, st) = (crate::syscalls::DEFAULT_K, crate::syscalls::DEFAULT_STEPS);
+                self.lc = Some(crate::loops::LoopClock::new(&[at], k, st));
+            }
+        }
+        if self.sc.is_none() {
+            // the choice at every system call, as when loop= was there from the start
+            self.sc = Some(crate::syscalls::SysClock::new(u64::MAX, 1));
+            self.sc_by_search = true;
+        }
+        self.loops_found.push(at);
+        self.lc_choose();
+        let b = self.clock_bps();
+        self.cpu_mut().set_contract_bps(&b);
+        let on = self.cpu().contract_bps_in();
+        self.new_stretch();
+        if let Some(lc) = self.lc.as_mut() {
+            lc.armed = on;
+        }
+        true
+    }
+
+    /// The loop search off (the debug registers are the contracts' or the branch tick's).
+    pub fn no_loop_search(&mut self) {
+        self.loop_search = false;
+    }
+
+    /// Whether the loop search is on ([`VmOpts::loop_search`]).
+    pub fn loop_search_on(&self) -> bool {
+        self.loop_search
+    }
+
+    /// Milestone 517 (tentative number): a new run from a snapshot (a worker's run from S1, a
+    /// RESUME) counts at the conversation's own `loop=` only. The addresses that the loop search
+    /// added in an earlier run of the conversation go out, and so do the breakpoints of the
+    /// clocks it made.
+    pub fn loop_restart(&mut self) {
+        let start = self.lc_start.clone();
+        let added = self.lc.as_ref().is_some_and(|l| l.at.len() != start.len());
+        self.loops_found.clear();
+        if !added && !self.sc_by_search {
+            return;
+        }
+        if start.is_empty() {
+            self.lc = None;
+        } else if let Some(lc) = self.lc.as_mut() {
+            *lc = crate::loops::LoopClock::new(&start, lc.k, lc.steps);
+        }
+        if std::mem::take(&mut self.sc_by_search) {
+            self.sc = None;
+        }
+        self.lc_active.clear();
+        let b = self.clock_bps();
+        for i in 0..self.cpus.len() {
+            self.cpus[i].set_contract_bps(&b);
+        }
+    }
+
     /// The breakpoints of the system-call clock and the loop clock ([`crate::loops`]): the
     /// kernel's system-call entry, once known, and the addresses of `loop=`.
     pub(crate) fn clock_bps(&self) -> Vec<u64> {
@@ -2230,8 +2331,10 @@ impl Vmm {
             .at
             .iter()
             .copied()
-            // without page tables (CR3 0: the scripted vCPU) every address counts
-            .filter(|&a| cr3 == 0 || translate(ram, cr3, a).is_some())
+            // without page tables (CR3 0: the scripted vCPU) every address counts; else only
+            // code that user mode may run (Milestone 517, tentative number: another process's
+            // loop may be at an address that this one maps as data)
+            .filter(|&a| cr3 == 0 || user_code(ram, cr3, a))
             .take(crate::loops::ACTIVE)
             .collect();
         self.lc_active = want;
@@ -3799,6 +3902,33 @@ pub fn translate(ram: &[u8], cr3: u64, va: u64) -> Option<u64> {
         table = e & ADDR;
     }
     off(table | (va & 0xfff))
+}
+
+/// Milestone 517 (tentative number): whether the 4-level page tables at `cr3` map `va` as code
+/// that user mode may run: present, user, and not no-execute at every level.
+pub fn user_code(ram: &[u8], cr3: u64, va: u64) -> bool {
+    const ADDR: u64 = 0x000f_ffff_ffff_f000;
+    const NX: u64 = 1 << 63;
+    let len = ram.len() as u64;
+    let rd = |pa: u64| -> Option<u64> {
+        let o = crate::layout::ram_offset(len, pa, 8)?;
+        ram.get(o..o + 8)
+            .map(|b| u64::from_le_bytes(b.try_into().unwrap()))
+    };
+    let mut table = cr3 & ADDR;
+    for (level, shift) in [(4u32, 39u32), (3, 30), (2, 21), (1, 12)] {
+        let Some(e) = rd(table + ((va >> shift) & 0x1ff) * 8) else {
+            return false;
+        };
+        if e & 1 == 0 || e & 4 == 0 || e & NX != 0 {
+            return false;
+        }
+        if (level == 3 || level == 2) && e & 0x80 != 0 {
+            return true;
+        }
+        table = e & ADDR;
+    }
+    true
 }
 
 impl Drop for Vmm {

@@ -636,18 +636,27 @@ gave one value.
 
 **Loops in user code without system calls (M514, tentative number).** A thread that spins in user
 code while it waits for another thread of the same vCPU makes neither an exit nor a system call,
-so no timer tick comes. The schedule's host token `loop=<hex>[,<hex>...]` names up to 16
+so no timer tick comes. The schedule's host token `loop=<hex>[,<hex>...]` names up to 32
 addresses of such loops. From the start of the conversation the KVM and Mac engines count the
 arrivals there with hardware breakpoints. Each arrival whose count reaches 64 in a stretch
-without an exit moves the clock by 8 steps. At most two addresses are in at a time; on KVM they
-are those that the running process maps. An engine that ends a run as a SPIN in user code names
-the loop, and the host runs the schedule again with the address added to `loop=`. That is the
-default for images of the fingerprint epoch 10 (`EpochDefaults::loop_clock`), and
-`HYDO_LOOP_CLOCK=1` turns it on for older images. Pulsar's boot on KVM passes after eight such
-runs, one per Java virtual machine. The example `rocketchat` gives its recorded findings. The
-generic example `ledger-loop` gave one value per schedule in 1,000 KVM runs on AMD and Intel
-hosts and 60 Mac runs. hvx refuses `loop=`, because its clock counts the guest's branches. The
-section "The loop clock" of `docs/design/exit-free-loops.md` has the design.
+without an exit moves the clock by 8 steps. At most two addresses are in at a time: those that
+the running process maps as code. Both engines choose them at the context switch (M517). An
+engine that ends a run as a SPIN in user code names the loop, and the host runs the schedule
+again with the address added to `loop=`. That is the default for images of the fingerprint
+epoch 10 (`EpochDefaults::loop_clock`), and `HYDO_LOOP_CLOCK=1` turns it on for older images.
+hvx refuses `loop=`, because its clock counts the guest's branches. The section "The loop clock"
+of `docs/design/exit-free-loops.md` has the design.
+
+**One run finds every loop (M517, tentative number).** With the loop clock on, a SPIN at a loop
+does not end the run: the engine counts at the loop from there on and goes on to the next. The
+run is invalid, its verdict names every loop, and the host runs the schedule again once with all
+of them. A worker's run that spins after S1 runs again from a fresh boot with `loop=`, as `hydo
+run` does. The guest kernels of the epoch
+10 boot with `norandmaps` (`EpochDefaults::norandmaps`). With it, Pulsar's boot on KVM needs one
+search run and the run again. With the epoch 9's layout it needs five runs, not nine. The Mac's
+`ledger-loop` now spins at three loops in three processes per request: one search run names all three, and 32 runs with them in `loop=`
+gave one value per schedule. The example `rocketchat` gives its recorded finding
+(`ea3ea1b0681552d1`).
 
 **The guest's debug registers on KVM (M515, tentative number).** A kick at the guest's first `MOV`
 to a debug register can come while KVM has given the guest the hardware's debug registers. A

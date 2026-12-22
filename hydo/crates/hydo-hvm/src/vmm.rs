@@ -220,6 +220,13 @@ pub struct VmOpts {
     /// recorded value was taken
     pub loops: Vec<u64>,
     pub loop_clock: (u64, u64),
+    /// Milestone 517 (tentative number): the loop search ([`crate::loops`]): a SPIN at a loop of
+    /// user code does not end the run; the loop clock counts at the loop from there on, and the
+    /// run goes on to the next
+    pub loop_search: bool,
+    /// Milestone 517 (tentative number): the guest kernel's `__switch_to` and `cpu_switch_to`
+    /// (its `System.map`), for the loop clock's choice at the context switch
+    pub loop_switch: Option<(u64, u64)>,
 }
 
 /// One VM held by this process (Hypervisor.framework allows one VM per process).
@@ -281,8 +288,20 @@ pub struct Vmm {
     /// The loop clock ([`VmOpts::loops`]): its count is 0 at every exit, so it is in no snapshot
     /// and no fingerprint
     pub lc: Option<crate::loops::LoopClock>,
-    /// the loop that a SPIN found ([`STOP_SPIN_LOOP`])
-    pub loop_found: Option<u64>,
+    /// the loops that this run found, in the order found: the loop search's
+    /// ([`VmOpts::loop_search`]) and the one a SPIN ended the run at ([`STOP_SPIN_LOOP`])
+    pub loops_found: Vec<u64>,
+    /// [`VmOpts::loop_search`], and the conversation's own `loop=` (the start schedule's), which
+    /// a new run from a snapshot goes back to
+    pub(crate) loop_search: bool,
+    pub(crate) lc_start: Vec<u64>,
+    /// [`VmOpts::loop_switch`] (None: none, or no call found)
+    pub(crate) lc_switch: Option<(u64, u64)>,
+    /// the loop clock's settings (arrivals and steps per event), for a clock the search makes
+    pub(crate) lc_kst: (u64, u64),
+    /// whether the loop search made the system-call clock (without its events) for the loop
+    /// clock's choice at the kernel's vector
+    pub(crate) sc_by_search: bool,
 }
 
 /// The guest RAM view the devices use.
@@ -385,7 +404,12 @@ impl Vmm {
                 .map(|(k, st)| crate::syscalls::SysClock::new(k, st)),
             lc: (!o.loops.is_empty())
                 .then(|| crate::loops::LoopClock::new(&o.loops, o.loop_clock.0, o.loop_clock.1)),
-            loop_found: None,
+            loops_found: Vec::new(),
+            loop_search: o.loop_search,
+            lc_start: o.loops.clone(),
+            lc_switch: o.loop_switch,
+            lc_kst: o.loop_clock,
+            sc_by_search: false,
         };
         if VM_HELD.swap(true, Ordering::SeqCst) {
             fatal(
@@ -1387,6 +1411,13 @@ impl Vmm {
         self.bw.summary(phase, self.vtime_ns())
     }
 
+    /// Milestone 517 (tentative number): the SPIN's timer starts again where the loop search
+    /// added a loop: the stretch counts from here, as after an exit.
+    pub(crate) fn spin_restart(&mut self) {
+        self.watch.set_backoff(1.0);
+        self.stretch_t0 = std::time::Instant::now();
+    }
+
     /// A new exit-free stretch starts: at a real exit, or where a proven loop was resolved.
     fn new_stretch(&mut self) {
         if let Some(sc) = self.sc.as_mut() {
@@ -1529,6 +1560,12 @@ impl Vmm {
                 }
                 if ec == 0x30 && self.lc.as_ref().is_some_and(|l| l.armed) {
                     let pc = self.rd(HV_REG_PC);
+                    // Milestone 517 (tentative number): the context switch's call
+                    if self.lc_hook_stop(pc) {
+                        self.v().run();
+                        e = self.v().exit();
+                        continue;
+                    }
                     match self.lc_stop(pc) {
                         Some(false) => {
                             self.v().run();
@@ -1627,7 +1664,20 @@ impl Vmm {
                 // Milestone 514 (tentative number): a loop of user code gets its address, so that
                 // the host can run the schedule again with the loop clock there
                 if let Some(at) = self.loop_find() {
-                    self.loop_found = Some(at);
+                    // Milestone 517 (tentative number): the loop search goes on with the loop
+                    // clock at the loop, to find the next one in this same run
+                    if self.loop_add(at) {
+                        self.say(&format!(
+                            "hvm: SPIN: the thread loops in user code at 0x{at:x} without a system call (exit {}); \
+                             the loop search counts there from now on and goes on to the next loop (this run is invalid; \
+                             the host runs the schedule again with every loop it finds in loop=)",
+                            self.m.exits
+                        ));
+                        continue;
+                    }
+                    if !self.loops_found.contains(&at) {
+                        self.loops_found.push(at);
+                    }
                     self.say(&format!(
                         "hvm: SPIN: the thread loops in user code at 0x{at:x} without a system call; \
                          the host can run the schedule again with loop={at:x}, which lets the guest's clock move there"

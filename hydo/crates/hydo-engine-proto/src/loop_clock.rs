@@ -43,9 +43,15 @@ pub struct LoopClock {
 }
 
 impl LoopClock {
+    /// The clock at `at`, in the order of their addresses (Milestone 517, tentative number): the
+    /// order in `loop=` changes nothing, so the addresses that one run found are one set.
     pub fn new(at: &[u64], k: u64, steps: u64) -> LoopClock {
+        let mut at: Vec<u64> = at.to_vec();
+        at.sort_unstable();
+        at.dedup();
+        at.truncate(MAX);
         LoopClock {
-            at: at.iter().take(MAX).copied().collect(),
+            at,
             k: k.max(1),
             steps: steps.max(1),
             n: 0,
@@ -59,6 +65,18 @@ impl LoopClock {
     /// Whether `pc` is one of the addresses.
     pub fn has(&self, pc: u64) -> bool {
         self.at.contains(&pc)
+    }
+
+    /// Milestone 517 (tentative number): the loop search adds the address of a loop it found
+    /// in the middle of a run ([`search`]). False: the address is there already, or there is no
+    /// room.
+    pub fn add(&mut self, pc: u64) -> bool {
+        if self.has(pc) || self.at.len() >= MAX {
+            return false;
+        }
+        let i = self.at.partition_point(|&a| a < pc);
+        self.at.insert(i, pc);
+        true
     }
 
     /// A stop at a breakpoint: whether this arrival is the clock event. The caller resumes the
@@ -78,6 +96,42 @@ impl LoopClock {
     pub fn reset(&mut self) {
         self.n = 0;
     }
+}
+
+/// Milestone 517 (tentative number): whether the engine searches for every loop in one run.
+/// On, a run that would end as a SPIN at a loop of user code goes on: the engine adds the loop's
+/// address to its loop clock ([`LoopClock::add`]), which counts there from that point on, and
+/// the next SPIN names the next loop. The run is invalid, and its verdict names every address
+/// it found ([`crate::spin_loops_words`]), so the host runs the schedule again once with all of
+/// them in `loop=`. `env` is `HYDO_LOOP_CLOCK` (`0` off, another value on), else the image's
+/// epoch decides (`epoch`: `hydo_image::EpochDefaults::loop_clock`), as the host decides
+/// whether it runs a SPIN at a loop again.
+pub fn search(env: Option<&str>, epoch: bool) -> bool {
+    match env.map(str::trim) {
+        Some("") | None => epoch,
+        Some(v) => v != "0",
+    }
+}
+
+/// Milestone 517 (tentative number): the verdict of a run in which the loop search found the
+/// loops `found` (in the order found): `ERROR <phase>: ` and their words
+/// ([`crate::spin_loops_words`]), whatever the run's own verdict was, because the loop clock
+/// counted at them only from a point that the host's timing chose. The phase is the verdict's
+/// own when it is an `ERROR`, else `phase`. No loop found: the verdict as it is.
+pub fn found_verdict(verdict: String, phase: &str, found: &[u64]) -> String {
+    if found.is_empty() {
+        return verdict;
+    }
+    let own = verdict
+        .strip_prefix("ERROR ")
+        .and_then(|r| r.split_once(':'))
+        .map(|(p, _)| p)
+        .filter(|p| !p.is_empty() && !p.contains(' '));
+    format!(
+        "ERROR {}: {}",
+        own.unwrap_or(phase),
+        crate::spin_loops_words(found)
+    )
 }
 
 /// Whether `pc` is an address of user code: the lower half of the address space on x86-64 and
@@ -161,6 +215,47 @@ pub fn switch_in_map(map: &str) -> Option<u64> {
     })
 }
 
+/// Milestone 517 (tentative number): the arm64 kernel's context switch for the Mac engine's
+/// choice: the addresses of `__switch_to` and `cpu_switch_to` in the `System.map` beside the
+/// kernel, or None. `__switch_to` calls `cpu_switch_to` after `switch_mm`, so at that call the
+/// incoming process's page tables are in `TTBR0_EL1` ([`switch_call`] finds the call).
+pub fn switch_call_symbols(kernel: &std::path::Path) -> Option<(u64, u64)> {
+    let mut p = kernel.as_os_str().to_owned();
+    p.push(".System.map");
+    let map = std::fs::read_to_string(std::path::PathBuf::from(p)).ok()?;
+    switch_call_in_map(&map)
+}
+
+/// [`switch_call_symbols`] of a `System.map`'s text.
+pub fn switch_call_in_map(map: &str) -> Option<(u64, u64)> {
+    let find = |name: &str| {
+        map.lines().find_map(|l| {
+            let mut w = l.split_whitespace();
+            let (a, t, n) = (w.next()?, w.next()?, w.next()?);
+            (n == name && (t == "T" || t == "t"))
+                .then(|| u64::from_str_radix(a, 16).ok())
+                .flatten()
+        })
+    };
+    Some((find("__switch_to")?, find("cpu_switch_to")?))
+}
+
+/// The first `B` or `BL` to `target` in the arm64 instructions `insns` that start at `base`:
+/// its address, and whether it links (`BL`). The engine puts a breakpoint there and does the
+/// branch itself, so no step is needed.
+pub fn switch_call(insns: &[u32], base: u64, target: u64) -> Option<(u64, bool)> {
+    insns.iter().enumerate().find_map(|(i, &w)| {
+        let at = base + 4 * i as u64;
+        let link = match w & 0xfc00_0000 {
+            0x9400_0000 => true,
+            0x1400_0000 => false,
+            _ => return None,
+        };
+        let imm = ((w & 0x03ff_ffff) << 6) as i32 >> 6;
+        (at.wrapping_add((imm as i64 * 4) as u64) == target).then_some((at, link))
+    })
+}
+
 /// Single steps of a search for a loop's address at most ([`canonical`]).
 pub const FIND_STEPS: usize = 200_000;
 
@@ -208,6 +303,68 @@ mod tests {
         let m = "ffffffff81000000 T _stext\nffffffff81023450 T __switch_to_asm\nffffffff8102a7b0 T __switch_to\n";
         assert_eq!(switch_in_map(m), Some(0xffff_ffff_8102_a7b0));
         assert_eq!(switch_in_map("ffffffff81000000 T _stext\n"), None);
+    }
+
+    #[test]
+    fn the_addresses_are_a_set() {
+        let mut l = LoopClock::new(&[0x30, 0x10, 0x20, 0x10], 64, 8);
+        assert_eq!(l.at, vec![0x10, 0x20, 0x30]);
+        assert!(l.add(0x18));
+        assert!(!l.add(0x20), "there already");
+        assert_eq!(l.at, vec![0x10, 0x18, 0x20, 0x30]);
+        let mut full = LoopClock::new(&(1..=MAX as u64).collect::<Vec<_>>(), 64, 8);
+        assert!(!full.add(0x1000), "no room");
+        assert!(search(Some("1"), false) && !search(Some("0"), true));
+        assert!(search(None, true) && !search(Some(""), false));
+    }
+
+    #[test]
+    fn a_run_that_found_loops_is_invalid() {
+        let ok = "HYDO-ORACLE: OK invariants=2 held".to_string();
+        assert_eq!(found_verdict(ok.clone(), "workload", &[]), ok);
+        assert_eq!(
+            found_verdict(ok, "workload", &[0x4010b8, 0x5000]),
+            "ERROR workload: SPIN (guest loops without exits; run invalid; loops at 0x4010b8 0x5000, which loop= resolves)"
+        );
+        assert_eq!(
+            found_verdict(
+                format!("ERROR check: {}", crate::SPIN_WORDS),
+                "workload",
+                &[0x4010b8]
+            ),
+            format!("ERROR check: {}", crate::spin_loop_words(0x4010b8))
+        );
+        assert!(found_verdict("TIMEOUT recovery".into(), "boot", &[1]).starts_with("ERROR boot: "));
+    }
+
+    #[test]
+    fn the_arm64_context_switch_call() {
+        let m = "ffffffc080014610 T cpu_switch_to\nffffffc080407f9c T __switch_to\n";
+        assert_eq!(
+            switch_call_in_map(m),
+            Some((0xffff_ffc0_8040_7f9c, 0xffff_ffc0_8001_4610))
+        );
+        assert_eq!(switch_call_in_map("ffffffc080407f9c T __switch_to\n"), None);
+        // stp x29, x30, [sp, #-16]!; mov x29, sp; bl <target>; b <target>
+        let base = 0x1000u64;
+        let bl = |at: u64, to: u64| {
+            0x9400_0000 | (((to.wrapping_sub(at) as i64 / 4) as u32) & 0x03ff_ffff)
+        };
+        let b = |at: u64, to: u64| {
+            0x1400_0000 | (((to.wrapping_sub(at) as i64 / 4) as u32) & 0x03ff_ffff)
+        };
+        let code = [
+            0xa9bf_7bfd,
+            0x9100_03fd,
+            bl(0x1008, 0x800),
+            b(0x100c, 0x800),
+        ];
+        assert_eq!(switch_call(&code, base, 0x800), Some((0x1008, true)));
+        assert_eq!(
+            switch_call(&code[3..], 0x100c, 0x800),
+            Some((0x100c, false))
+        );
+        assert_eq!(switch_call(&code, base, 0x900), None);
     }
 
     #[test]

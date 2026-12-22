@@ -861,12 +861,56 @@ pub fn spin_loop_words(at: u64) -> String {
     format!("{SPIN_LOOP_WORDS}{at:#x}, which loop= resolves)")
 }
 
-/// The loop's address in a verdict with [`SPIN_LOOP_WORDS`], or None.
+/// The loop's address in a verdict with [`SPIN_LOOP_WORDS`] or [`SPIN_LOOPS_WORDS`] (the first),
+/// or None.
 pub fn spin_loop_at(verdict: &str) -> Option<u64> {
-    let i = verdict.find(SPIN_LOOP_WORDS)? + SPIN_LOOP_WORDS.len();
-    let rest = verdict[i..].strip_prefix("0x")?;
-    let n = rest.bytes().take_while(|b| b.is_ascii_hexdigit()).count();
-    u64::from_str_radix(&rest[..n], 16).ok().filter(|&a| a != 0)
+    spin_loops_at(verdict).first().copied()
+}
+
+/// Milestone 517 (tentative number): the start of the words of a verdict of a run in which the
+/// engine found several loops of user code ([`spin_loops_words`]). The engine named each where a
+/// SPIN came, let the loop clock count there from that point on, and went on to find the next.
+/// Such a run is invalid: the host runs the schedule again with every address in `loop=`.
+pub const SPIN_LOOPS_WORDS: &str = "SPIN (guest loops without exits; run invalid; loops at ";
+
+/// The words of a SPIN at the loops at `at`: [`spin_loop_words`] for one address, else
+/// [`SPIN_LOOPS_WORDS`] with the addresses in their order.
+pub fn spin_loops_words(at: &[u64]) -> String {
+    match at {
+        [] => SPIN_WORDS.to_string(),
+        [a] => spin_loop_words(*a),
+        _ => {
+            let l: Vec<String> = at.iter().map(|a| format!("{a:#x}")).collect();
+            format!("{SPIN_LOOPS_WORDS}{}, which loop= resolves)", l.join(" "))
+        }
+    }
+}
+
+/// The loops' addresses in a verdict with [`SPIN_LOOP_WORDS`] or [`SPIN_LOOPS_WORDS`], in their
+/// order (empty: none).
+pub fn spin_loops_at(verdict: &str) -> Vec<u64> {
+    let i = match (
+        verdict.find(SPIN_LOOP_WORDS),
+        verdict.find(SPIN_LOOPS_WORDS),
+    ) {
+        (Some(i), _) => i + SPIN_LOOP_WORDS.len(),
+        (None, Some(i)) => i + SPIN_LOOPS_WORDS.len(),
+        (None, None) => return Vec::new(),
+    };
+    let mut out = Vec::new();
+    for w in verdict[i..].split(' ') {
+        let Some(h) = w.trim_end_matches(',').strip_prefix("0x") else {
+            break;
+        };
+        match u64::from_str_radix(h, 16) {
+            Ok(a) if a != 0 => out.push(a),
+            _ => break,
+        }
+        if w.ends_with(',') {
+            break;
+        }
+    }
+    out
 }
 
 /// `<word> <rest>` with exactly one space between (the engines print single spaces).
@@ -1047,6 +1091,30 @@ mod tests {
             spin_loop_at(&format!("ERROR boot: {SPIN_COUNTER_WORDS}")),
             None
         );
+        assert_eq!(spin_loops_at(&v), vec![0x7fe7_90ba_b39c]);
+    }
+
+    /// Milestone 517 (tentative number): a run that found several loops names them all; one
+    /// loop's words stay those of Milestone 514.
+    #[test]
+    fn a_run_with_several_loops_names_them_all() {
+        let v = format!(
+            "ERROR workload: {}",
+            spin_loops_words(&[0x4010b8, 0x7f00_0000_05aa, 0x5649_ce3f_fb5c])
+        );
+        assert_eq!(
+            v,
+            "ERROR workload: SPIN (guest loops without exits; run invalid; loops at 0x4010b8 0x7f00000005aa 0x5649ce3ffb5c, which loop= resolves)"
+        );
+        assert!(v.contains(&SPIN_WORDS[..SPIN_WORDS.len() - 1]));
+        assert_eq!(
+            spin_loops_at(&v),
+            vec![0x4010b8, 0x7f00_0000_05aa, 0x5649_ce3f_fb5c]
+        );
+        assert_eq!(spin_loop_at(&v), Some(0x4010b8));
+        assert_eq!(spin_loops_words(&[0x10]), spin_loop_words(0x10));
+        assert_eq!(spin_loops_words(&[]), SPIN_WORDS);
+        assert!(spin_loops_at(&format!("ERROR boot: {SPIN_WORDS}")).is_empty());
     }
 
     /// Milestone 420: a harness error that the host's lack of memory caused is the host's

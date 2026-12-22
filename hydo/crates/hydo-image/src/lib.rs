@@ -418,6 +418,13 @@ pub struct EpochDefaults {
     /// 8.0 and later, which places its memory at addresses up to 2^47, aborted it at its start
     /// with `MmapAligned() failed`. x86_64 guests have always had 47 bits for a program.
     pub arm64_va48: bool,
+    /// The guest kernel boots with `norandmaps` on the Mac and KVM engines (Milestone 517,
+    /// tentative number): a process's memory layout no longer follows the kernel's random
+    /// numbers, which the timing of a run changes. So a loop of user code has the same address in
+    /// a run with the loop clock's search and in the run again, and the eight Java virtual
+    /// machines of Pulsar's boot spin at the same two addresses instead of eight. Every run's
+    /// values move: from epoch 10.
+    pub norandmaps: bool,
 }
 
 /// The guest's host name, which the guest kernel of `arch` gives itself (`uname -n`): `hvm` on
@@ -503,6 +510,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         loop_clock: epoch >= 10,
         kvm_guest_debug: epoch >= 10,
         arm64_va48: arch == "arm64" && epoch >= 10,
+        norandmaps: epoch >= 10,
     }
 }
 
@@ -1095,6 +1103,8 @@ mod tests {
             assert!(!defaults(e, "arm64").loop_clock, "epoch {e}");
             // Milestone 515 (tentative number): KVM's guest debugging on between breakpoints
             assert!(!defaults(e, "x86_64").kvm_guest_debug, "epoch {e}");
+            // Milestone 517 (tentative number): and the guest kernels' fixed layout
+            assert!(!defaults(e, "x86_64").norandmaps, "epoch {e}");
         }
         // Milestone 512 (tentative number): Docker's sysctls and the variable HOSTNAME wait for
         // the epoch 10
@@ -1117,6 +1127,7 @@ mod tests {
                 oci_hostname_env: true,
                 loop_clock: true,
                 kvm_guest_debug: true,
+                norandmaps: true,
                 ..defaults(9, "x86_64")
             }
         );
@@ -1132,6 +1143,7 @@ mod tests {
                 loop_clock: true,
                 kvm_guest_debug: true,
                 arm64_va48: true,
+                norandmaps: true,
                 ..defaults(9, "arm64")
             }
         );

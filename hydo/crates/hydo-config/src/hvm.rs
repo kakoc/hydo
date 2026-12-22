@@ -78,6 +78,9 @@ pub struct Options {
     /// `k:steps` or a number, any other value on with the default; None (unset): the image's
     /// epoch decides.
     pub syscall_clock: Option<String>,
+    /// `HYDO_LOOP_CLOCK`: the loop clock's search (Milestone 517, tentative number): `0` off,
+    /// another value on; None (unset): the image's epoch decides.
+    pub loop_clock: Option<String>,
     /// `HVM_SPIN_OBSERVE`: `0` turns the spin observer off.
     pub spin_observe: Option<String>,
     /// `HVM_SPIN_REWIND`: `1` always the rewind mode, `0` never, `auto` (unset) on a SPIN.
@@ -169,6 +172,7 @@ impl Options {
             spin_ms: t(HVM_SPIN_MS),
             crawl_secs: t(HVM_CRAWL_SECS),
             syscall_clock: t(HVM_SYSCALL_CLOCK),
+            loop_clock: t(HYDO_LOOP_CLOCK).filter(|v| !v.is_empty()),
             spin_observe: t(HVM_SPIN_OBSERVE),
             spin_rewind: t(HVM_SPIN_REWIND),
             splog: t(HVM_SPLOG),

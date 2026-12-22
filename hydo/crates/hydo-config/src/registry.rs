@@ -501,6 +501,9 @@ variables! {
     /// guest's debug registers never share the hardware with the engine's breakpoints. `0`: off,
     /// as before; any other value: on. Unset: the image's fingerprint epoch decides (on from 10).
     HYDO_KVM_GUEST_DEBUG: Kvm, Developer, "flag: `0` off, any other value on", "the image's epoch: on from 10", "hydo-kvm";
+    /// Words appended to the guest kernel's command line of the KVM engine (Milestone 517,
+    /// tentative number), for experiments such as `norandmaps`. Every fingerprint moves with it.
+    HYDO_KVM_CMDLINE_EXTRA: Kvm, Developer, "text", "none", "hydo-kvm";
     /// Set and not `0` (Milestone 457, tentative number): the KVM engine's fingerprints are
     /// portable, the same on AMD and on Intel hosts (docs/design/kvm-engine.md, "Fingerprints
     /// across CPU vendors"); `0`: the host's form. Unset, the image's fingerprint epoch decides:
@@ -519,8 +522,10 @@ variables! {
     /// `1`: when the Mac or the KVM engine ends a run as a SPIN at a loop of user code and names
     /// its address, the host runs the schedule again with the address in `loop=` (Milestone 514,
     /// tentative number); `0`: it does not. Unset: on for an image of fingerprint epoch 10 or
-    /// later.
-    HYDO_LOOP_CLOCK: Control, User, "flag: `0` off, `1` on", "the image's epoch", "hydo-control";
+    /// later. The engines read it too (Milestone 517, tentative number): on, a SPIN at a loop
+    /// does not end the run; the engine lets the loop clock count there and goes on to find the
+    /// next loop, so one run names every loop.
+    HYDO_LOOP_CLOCK: Control, User, "flag: `0` off, `1` on", "the image's epoch", "hydo-control, hydo-kvm, hydo-hvm";
     /// Not `0`: the host controller reads the guest's work counters (`/proc`: disk, network,
     /// CPU, memory per process) after each conversation's verdict and reports them as
     /// `HYDO-COST` lines; `full`: also at the workload's start and end and in a recovery boot

@@ -2214,3 +2214,8 @@ build machine, before 2026-10-13.
   guide TOPIC <heading words>` print one section of a long topic. Failed setup and provisioning
   commands are quoted from their own output, and the memory note counts a root in pages. Partly
   done: the disk stopped 6 apps and left 16 unrun (open item 300).
+- Milestone 517 (tentative number): one run finds every loop of user code. The engine counts at
+  each loop from its SPIN on and goes on to the next, and the host runs the schedule again once
+  with all of them. The Mac chooses among more than two addresses at the context switch.
+  Workers whose runs spin after S1 run them again from a fresh boot. From the
+  epoch 10 the guest kernels boot with `norandmaps`, and Pulsar's boot on KVM needs two runs.
