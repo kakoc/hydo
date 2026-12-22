@@ -105,6 +105,9 @@ pub struct Host {
     pub contracts: Option<std::sync::Arc<hydo_contracts::plan::Plan>>,
     /// How many workers boot at once ([`BootGate`], Milestone 335).
     pub boots: BootGate,
+    /// Which workers past the first ones start, from the memory those use ([`MemGate`],
+    /// Milestone 500, tentative number).
+    pub mem: MemGate,
 }
 
 /// At most `n` workers of a pool boot at once (`BootGate::default()`: any number). A Mac engine
@@ -143,6 +146,123 @@ impl BootGate {
         cv.notify_one();
         r
     }
+}
+
+/// The memory a pool leaves free when it starts more workers, in MiB.
+pub const MEM_RESERVE_MIB: u64 = 1024;
+
+/// Milestone 500 (tentative number): the workers of a pool past the first `safe` ones start only
+/// when the memory that the first ones use leaves room for them.
+///
+/// The first `safe` workers fit the engine's estimate of a worker's memory, which must hold for
+/// any guest. A guest seldom touches all of its RAM: on GitHub's KVM runners a worker of the
+/// voting app (2,048 MiB of guest RAM) used about 1,850 MiB, and a worker of a 16-service system
+/// (5,888 MiB) about 2,900 MiB. So once each of the first workers has ended its first run (or
+/// failed to start), the gate measures what they use: the drop of the machine's available memory
+/// since the pool was sized, over the workers that started. The others then start as far as the
+/// available memory keeps twice that for each of them, and [`MEM_RESERVE_MIB`] more: room for the
+/// workers' growth (shrink snapshots, the guests' page caches). The rest never start. A worker's
+/// runs give the same results whichever worker runs them, so this changes no result.
+#[derive(Clone, Default)]
+pub struct MemGate {
+    g: Option<Arc<(Mutex<MemState>, Condvar)>>,
+}
+
+struct MemState {
+    safe: usize,
+    avail0: u64,
+    /// The machine's available memory now, in MiB ([`hydo_engine::available_mib`]).
+    avail: fn() -> Option<u64>,
+    /// The first workers that ended their first run or failed to start.
+    reported: usize,
+    /// How many workers past the first may start, once decided.
+    extra: Option<usize>,
+}
+
+impl MemGate {
+    /// A gate for a pool whose first `safe` workers start at once, sized when the machine had
+    /// `avail0` MiB available.
+    pub fn new(safe: usize, avail0: u64) -> MemGate {
+        MemGate::reading(safe, avail0, hydo_engine::available_mib)
+    }
+
+    /// [`MemGate::new`] with another reader of the available memory (the tests).
+    fn reading(safe: usize, avail0: u64, avail: fn() -> Option<u64>) -> MemGate {
+        MemGate {
+            g: Some(Arc::new((
+                Mutex::new(MemState {
+                    safe: safe.max(1),
+                    avail0,
+                    avail,
+                    reported: 0,
+                    extra: None,
+                }),
+                Condvar::new(),
+            ))),
+        }
+    }
+
+    /// Whether worker `i` starts: at once for the first workers and without a gate; else after
+    /// the decision, or false once `closed()` says that no run waits any more.
+    fn admit(&self, i: usize, closed: impl Fn() -> bool) -> bool {
+        let Some(g) = &self.g else { return true };
+        let (m, cv) = &**g;
+        let mut st = m.lock().unwrap_or_else(|e| e.into_inner());
+        if i < st.safe {
+            return true;
+        }
+        loop {
+            if let Some(k) = st.extra {
+                return i - st.safe < k;
+            }
+            if st.reported >= st.safe {
+                let now = (st.avail)().unwrap_or(0);
+                let (k, per) = extras_that_fit(st.avail0, now, st.safe, usize::MAX);
+                st.extra = Some(k);
+                eprintln!(
+                    "pool: the first {} worker{} use about {per} MiB of this machine's memory each, \
+                     and {now} MiB are available: {k} more may start",
+                    st.safe,
+                    if st.safe == 1 { "" } else { "s" },
+                );
+                cv.notify_all();
+                continue;
+            }
+            if closed() {
+                return false;
+            }
+            st = cv
+                .wait_timeout(st, Duration::from_secs(1))
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
+        }
+    }
+
+    /// One of the first workers ended its first run or failed to start.
+    fn report(&self) {
+        if let Some(g) = &self.g {
+            let (m, cv) = &**g;
+            m.lock().unwrap_or_else(|e| e.into_inner()).reported += 1;
+            cv.notify_all();
+        }
+    }
+
+    /// The workers that may start: the first ones and the decided others; None before the
+    /// decision or without a gate.
+    pub fn allowed(&self) -> Option<usize> {
+        let g = self.g.as_ref()?;
+        let st = g.0.lock().unwrap_or_else(|e| e.into_inner());
+        st.extra.map(|k| st.safe + k)
+    }
+}
+
+/// How many more workers fit after `measured` workers took the machine's available memory from
+/// `avail0` to `now` MiB, at most `most`, and what one of them uses (at least 256 MiB): each
+/// more needs twice that, and [`MEM_RESERVE_MIB`] stays free.
+pub fn extras_that_fit(avail0: u64, now: u64, measured: usize, most: usize) -> (usize, u64) {
+    let per = (avail0.saturating_sub(now) / measured.max(1) as u64).max(256);
+    let k = now.saturating_sub(MEM_RESERVE_MIB) / (2 * per);
+    ((k as usize).min(most), per)
 }
 
 /// One worker's time (Milestone 336, the statistics of `stats.json`): measured by its thread on
@@ -547,8 +667,12 @@ impl Pool {
         None
     }
 
+    /// The pool's workers: all of its threads, or those its [`MemGate`] let start once it decided.
     pub fn workers(&self) -> usize {
-        self.threads.len()
+        self.host
+            .mem
+            .allowed()
+            .map_or(self.threads.len(), |a| a.min(self.threads.len()))
     }
 
     fn push(&self, job: Job, prio: Prio) {
@@ -986,6 +1110,17 @@ fn worker_main(
             *x = tm.clone();
         }
     };
+    // Milestone 500 (tentative number): a worker past the first ones starts when the memory of
+    // the first ones leaves room for it
+    if !h
+        .mem
+        .admit(i, || q.0.lock().map(|g| g.closed).unwrap_or(true))
+    {
+        done(&mut tm);
+        give_up(&q, &reps, &h.outdir);
+        return;
+    }
+    let mut first_done = false;
     let t = Instant::now();
     let mut w = start(i, engine.as_ref(), &spec, &h);
     tm.starting_s += t.elapsed().as_secs_f64();
@@ -993,6 +1128,7 @@ fn worker_main(
         boot.lock().expect("lock")[i] = Some(x.boot_secs());
     }
     if w.is_none() {
+        h.mem.report();
         done(&mut tm);
         give_up(&q, &reps, &h.outdir);
         return;
@@ -1194,6 +1330,10 @@ fn worker_main(
             .jobs
             .insert(job.tag.clone(), job_s);
         deliver(&reps, &h.outdir, job, res);
+        if !first_done {
+            first_done = true;
+            h.mem.report();
+        }
         if w.is_none() {
             done(&mut tm);
             give_up(&q, &reps, &h.outdir);
@@ -1247,6 +1387,64 @@ fn deliver(reps: &Mutex<Repeats>, outdir: &Path, job: Job, res: Res) {
     let _ = job.reply.send((job.tag, job.text, res));
     for (tx, d) in more {
         let _ = tx.send(d);
+    }
+}
+
+#[cfg(test)]
+mod mem_gate_tests {
+    use super::{extras_that_fit, MemGate};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    /// Milestone 500 (tentative number): the measures of the KVM runners.
+    #[test]
+    fn the_extras_keep_twice_what_a_worker_used() {
+        // one worker of the 16-service system took about 2,000 MiB of 15,472
+        assert_eq!(extras_that_fit(15472, 13472, 1, 3), (3, 2000));
+        assert_eq!(extras_that_fit(15472, 13472, 1, 2), (2, 2000));
+        // three voting workers took 3,900 MiB of 15,242: one more of at most one
+        assert_eq!(extras_that_fit(15242, 11342, 3, 1), (1, 1300));
+        // a worker that used little counts 256 MiB
+        assert_eq!(extras_that_fit(8000, 7990, 1, 9), (9, 256));
+        // no room: none, also when the memory grew or is unknown (0)
+        assert_eq!(extras_that_fit(6000, 1500, 1, 3).0, 0);
+        assert_eq!(extras_that_fit(6000, 0, 1, 3).0, 0);
+        assert_eq!(extras_that_fit(4000, 5000, 1, 3), (3, 256));
+    }
+
+    #[test]
+    fn the_first_workers_start_at_once_and_the_others_after_their_reports() {
+        assert!(MemGate::default().admit(7, || false), "no gate");
+        assert_eq!(MemGate::default().allowed(), None);
+        // two workers took 6,000 MiB of 10,000: no third fits beside them
+        let g = MemGate::reading(2, 10000, || Some(4000));
+        assert!(g.admit(0, || false));
+        assert!(g.admit(1, || false));
+        let late = {
+            let g = g.clone();
+            std::thread::spawn(move || g.admit(2, || false))
+        };
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert!(!late.is_finished(), "the third waits for the reports");
+        g.report();
+        g.report();
+        assert!(!late.join().unwrap());
+        assert_eq!(g.allowed(), Some(2));
+        // a pool whose queue closed before the reports: the waiting worker does not start
+        let g = MemGate::reading(1, 10000, || Some(9000));
+        let closed = Arc::new(AtomicBool::new(false));
+        let late = {
+            let (g, c) = (g.clone(), closed.clone());
+            std::thread::spawn(move || g.admit(1, move || c.load(Ordering::SeqCst)))
+        };
+        closed.store(true, Ordering::SeqCst);
+        assert!(!late.join().unwrap());
+        assert_eq!(g.allowed(), None);
+        // one worker took 1,000 MiB of 10,000: 3 more fit, the fifth worker does not start
+        g.report();
+        assert!(g.admit(3, || false));
+        assert!(!g.admit(4, || false));
+        assert_eq!(g.allowed(), Some(4));
     }
 }
 

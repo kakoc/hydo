@@ -432,12 +432,15 @@ impl ControlledEngine for Kvm {
         ControlledRun::start(self.command(spec, &argv), stderr_log)
     }
 
-    /// A worker keeps guest RAM, its disk and S0 and S1 of both in memory.
-    fn max_workers(&self, spec: &BootSpec) -> usize {
-        let disk = std::fs::metadata(&spec.image)
-            .map(|m| m.len() >> 20)
-            .unwrap_or(0);
-        crate::machine_workers((spec.ram_mib as u64 + disk) * 3 + 256)
+    /// What a worker holds (Milestone 500, tentative number): the guest RAM that S0 and S1 hold
+    /// (each a RAM base of the pages that are not zero) and the pages its runs write, twice the
+    /// guest RAM and 256 MiB at most in practice. The disk image is a read-only mapping of the
+    /// file, whose pages are the page cache that every worker shares and the kernel can drop;
+    /// only the blocks a run writes are the worker's own. Before, the estimate counted the disk
+    /// three times beside three times the RAM, and a runner of 16 GB took 1 worker for a guest of
+    /// 2,048 MiB on a 2.7 GB image, which used about 1,850 MiB.
+    fn worker_memory(&self, spec: &BootSpec) -> crate::WorkerMemory {
+        crate::WorkerMemory::copies(spec.ram_mib as u64)
     }
 }
 

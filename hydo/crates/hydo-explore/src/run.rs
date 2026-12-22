@@ -1300,7 +1300,7 @@ fn make_pool(cx: &Cx) -> Pool {
             Err(e) => die(&format!("hydo: {e}")),
         }
     };
-    let (n, spec, boots) = size_pool(cx, engine.as_ref(), spec);
+    let (n, spec, boots, mem) = size_pool(cx, engine.as_ref(), spec);
     let host = Host {
         outdir: cx.out.clone(),
         onboard: cx.env.root.join("hydo").join("onboard"),
@@ -1312,6 +1312,7 @@ fn make_pool(cx: &Cx) -> Pool {
             None => None,
         },
         boots: crate::pool::BootGate::new(boots),
+        mem,
     };
     let (cache_image, cache_engine) = if cx.env.config.pool.cache.is_some() {
         cache_identity(cx)
@@ -1626,8 +1627,13 @@ fn program_ids(engine: Option<&Path>) -> String {
 /// The pool size and the snapshot store (docs/PERF-RUN-COST.md section 7): a worker holds its VM
 /// (guest RAM plus the image copied into kernel memory) and, in memory, S0 and S1 (twice RAM and
 /// the data partition, here estimated by the image size).
-/// The third value is how many workers may boot at once (0: any number; Milestone 335).
-fn size_pool(cx: &Cx, engine: &dyn Engine, mut spec: BootSpec) -> (usize, BootSpec, usize) {
+/// The third value is how many workers may boot at once (0: any number; Milestone 335), the
+/// fourth which of them start from the memory the first ones use ([`pool::MemGate`]).
+fn size_pool(
+    cx: &Cx,
+    engine: &dyn Engine,
+    mut spec: BootSpec,
+) -> (usize, BootSpec, usize, pool::MemGate) {
     let img_mib = std::fs::metadata(&spec.image)
         .map(|m| m.len() >> 20)
         .unwrap_or(0);
@@ -1642,11 +1648,24 @@ fn size_pool(cx: &Cx, engine: &dyn Engine, mut spec: BootSpec) -> (usize, BootSp
         None if hvx => hydo_engine::machine_workers(per_mem).min(free),
         None => engine.max_workers(&spec).min(free),
     };
+    // Milestone 500 (tentative number): on KVM the workers past the engine's estimate start when
+    // the memory the first ones use leaves room for them, up to the free hardware threads
+    let scripted = cx.env.config.pool.scripted_engine.is_some();
+    let (mem, gated) = match avail {
+        Some(av)
+            if cx.a.workers.is_none()
+                && !scripted
+                && engine.kind() == hydo_engine::EngineKind::Kvm
+                && free > n =>
+        {
+            (pool::MemGate::new(n, av), free)
+        }
+        _ => (pool::MemGate::default(), n),
+    };
     let fits = avail.is_some_and(|m| m >= n as u64 * per_mem);
     let memory = hvx && fits;
     // M179: a guest may have 8 GiB; say it before the workers fail to make their VMs. The
     // scripted engine of the tests makes no VM, so a busy CI machine does not stop its runs.
-    let scripted = cx.env.config.pool.scripted_engine.is_some();
     if let (false, Err(e)) = (scripted, hydo_engine::guest_fits(ram)) {
         match &cx.env.memory_hint {
             Some(h) => die(&format!("explore: {e}. {h}")),
@@ -1706,12 +1725,20 @@ fn size_pool(cx: &Cx, engine: &dyn Engine, mut spec: BootSpec) -> (usize, BootSp
         spec.snapshots = SnapshotStore::Memory;
     }
     eprintln!(
-        "pool: {n} worker{}{}, snapshots {}{}",
+        "pool: {n} worker{}{}{}, snapshots {}{}",
         if n == 1 { "" } else { "s" },
         if cx.a.workers.is_some() {
             ""
         } else {
             " (sized from this machine)"
+        },
+        if gated > n {
+            format!(
+                ", up to {} more when the memory of the first allows",
+                gated - n
+            )
+        } else {
+            String::new()
         },
         if memory { "in memory" } else { "in files" },
         if boots > 0 && boots < n {
@@ -1720,7 +1747,7 @@ fn size_pool(cx: &Cx, engine: &dyn Engine, mut spec: BootSpec) -> (usize, BootSp
             String::new()
         }
     );
-    (n.max(1), spec, boots)
+    (gated.max(1), spec, boots, mem)
 }
 
 /// The size of a hydo image's data partition (the second MBR entry; hydo-build puts the root at
