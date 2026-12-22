@@ -215,6 +215,11 @@ pub struct VmOpts {
     /// calls of a stretch without an exit that make one clock event, and the steps it moves the
     /// clock by; None: off, as every recorded value was taken
     pub syscall_clock: Option<(u64, u64)>,
+    /// The loop clock ([`crate::loops`], Milestone 514, tentative number): the addresses of the
+    /// schedule's `loop=`, and the arrivals and the steps per event; empty: off, as every
+    /// recorded value was taken
+    pub loops: Vec<u64>,
+    pub loop_clock: (u64, u64),
 }
 
 /// One VM held by this process (Hypervisor.framework allows one VM per process).
@@ -273,6 +278,11 @@ pub struct Vmm {
     /// The system-call clock ([`VmOpts::syscall_clock`]): its count is 0 at every exit, so it is
     /// in no snapshot and no fingerprint
     pub sc: Option<crate::syscalls::SysClock>,
+    /// The loop clock ([`VmOpts::loops`]): its count is 0 at every exit, so it is in no snapshot
+    /// and no fingerprint
+    pub lc: Option<crate::loops::LoopClock>,
+    /// the loop that a SPIN found ([`STOP_SPIN_LOOP`])
+    pub loop_found: Option<u64>,
 }
 
 /// The guest RAM view the devices use.
@@ -373,6 +383,9 @@ impl Vmm {
             sc: o
                 .syscall_clock
                 .map(|(k, st)| crate::syscalls::SysClock::new(k, st)),
+            lc: (!o.loops.is_empty())
+                .then(|| crate::loops::LoopClock::new(&o.loops, o.loop_clock.0, o.loop_clock.1)),
+            loop_found: None,
         };
         if VM_HELD.swap(true, Ordering::SeqCst) {
             fatal(
@@ -1176,7 +1189,8 @@ impl Vmm {
             || self.sp.ob_stepover
             || self.sp.rp_on
             || self.ct.as_ref().is_some_and(|c| c.armed())
-            || self.sc.as_ref().is_some_and(|c| c.armed);
+            || self.sc.as_ref().is_some_and(|c| c.armed)
+            || self.lc.as_ref().is_some_and(|c| c.armed);
         let w = want as i32;
         if self.sp.trap_dbg_applied != w {
             self.v().trap_debug_exceptions(want);
@@ -1378,6 +1392,9 @@ impl Vmm {
         if let Some(sc) = self.sc.as_mut() {
             sc.n = 0;
         }
+        if let Some(lc) = self.lc.as_mut() {
+            lc.c.n = 0;
+        }
         if self.crawl.on() {
             if self.crawl.kicked() {
                 self.crawl
@@ -1397,7 +1414,11 @@ impl Vmm {
         self.ct_arm();
         // the system-call clock's breakpoint too (Milestone 507, tentative number)
         self.sc_arm();
+        // and the loop clock's (Milestone 514, tentative number), after it: its disarm puts back
+        // the MDE bit it found
+        self.lc_arm();
         let r = self.run_until_inner(marker, hook);
+        self.lc_disarm();
         self.sc_disarm();
         self.ct_disarm();
         r
@@ -1480,22 +1501,53 @@ impl Vmm {
             // vector is no exit of the guest; the vCPU goes on at once, and the k-th system call
             // of the stretch is a clock event
             let mut sc_event = false;
-            while self.sc.as_ref().is_some_and(|s| s.armed)
-                && e.reason == hv::HV_EXIT_REASON_EXCEPTION
-                && (e.syndrome >> 26) & 0x3f == 0x30
-            {
-                let pc = self.rd(HV_REG_PC);
-                match self.sc_stop(pc) {
-                    Some(false) => {
-                        self.v().run();
-                        e = self.v().exit();
+            // the loop clock (Milestone 514, tentative number): a stop at one of its addresses and
+            // the step over the instruction there are no exits either
+            let mut lc_event = false;
+            while e.reason == hv::HV_EXIT_REASON_EXCEPTION {
+                let ec = (e.syndrome >> 26) & 0x3f;
+                if ec == 0x30 && self.sc.as_ref().is_some_and(|s| s.armed) {
+                    let pc = self.rd(HV_REG_PC);
+                    match self.sc_stop(pc) {
+                        Some(false) => {
+                            self.v().run();
+                            e = self.v().exit();
+                            continue;
+                        }
+                        Some(true) => {
+                            sc_event = true;
+                            break;
+                        }
+                        None => {}
                     }
-                    Some(true) => {
-                        sc_event = true;
-                        break;
-                    }
-                    None => break,
                 }
+                if ec == 0x30 && self.lc.as_ref().is_some_and(|l| l.armed) {
+                    let pc = self.rd(HV_REG_PC);
+                    match self.lc_stop(pc) {
+                        Some(false) => {
+                            self.v().run();
+                            e = self.v().exit();
+                            continue;
+                        }
+                        Some(true) => {
+                            lc_event = true;
+                            break;
+                        }
+                        None => {}
+                    }
+                }
+                if (ec == 0x32 || ec == 0x33) && self.lc_step_done() {
+                    self.v().run();
+                    e = self.v().exit();
+                    continue;
+                }
+                break;
+            }
+            // a step over a loop's instruction that a real exit cut short: the instruction ran,
+            // and its breakpoint goes in again. After a kick the step goes on when the guest
+            // does (the instruction has not run, and its arrival is counted already)
+            if e.reason != hv::HV_EXIT_REASON_CANCELED {
+                self.lc_settle();
             }
             self.watch.armed.store(false, Ordering::Relaxed);
             if e.reason != hv::HV_EXIT_REASON_CANCELED {
@@ -1533,7 +1585,8 @@ impl Vmm {
                         || self.sp.ob_stepover
                         || self.sp.rp_on
                         || self.ct_busy(pc_now)
-                        || self.sc_at(pc_now))
+                        || self.sc_at(pc_now)
+                        || self.lc_at(pc_now))
                 {
                     continue;
                 }
@@ -1565,11 +1618,21 @@ impl Vmm {
                     self.say(&format!("hvm: the system-call clock: {l}"));
                 }
                 self.ob_disarm();
+                // Milestone 514 (tentative number): a loop of user code gets its address, so that
+                // the host can run the schedule again with the loop clock there
+                if let Some(at) = self.loop_find() {
+                    self.loop_found = Some(at);
+                    self.say(&format!(
+                        "hvm: SPIN: the thread loops in user code at 0x{at:x} without a system call; \
+                         the host can run the schedule again with loop={at:x}, which lets the guest's clock move there"
+                    ));
+                    return STOP_SPIN_LOOP;
+                }
                 return STOP_SPIN;
             }
             let e2 = (e.syndrome >> 26) & 0x3f;
             let in_ram = e.pa >= RAM_BASE && e.pa < RAM_BASE + self.ram_size;
-            if sc_event {
+            if sc_event || lc_event {
                 // the system-call clock's event: an exit of the guest, which ends a look
                 if self.sp.rp_on {
                     fatal(3, "hvm: spin: replay from the checkpoint took the system-call clock's event before the loop -- nondeterminism, abort");
@@ -1707,8 +1770,9 @@ impl Vmm {
             }
             self.m.exits += 1;
             // the system-call clock's event moves the clock by its steps
-            let steps = match (&self.sc, sc_event) {
-                (Some(sc), true) => sc.steps,
+            let steps = match (&self.sc, sc_event, &self.lc, lc_event) {
+                (Some(sc), true, _, _) => sc.steps,
+                (_, _, Some(lc), true) => lc.c.steps,
                 _ => 1,
             };
             self.m.vtime = self.m.vtime.wrapping_add(self.step.wrapping_mul(steps));
@@ -1761,7 +1825,7 @@ impl Vmm {
                         return STOP_IDLE;
                     }
                 }
-                0x30 if sc_event => {
+                0x30 if sc_event || lc_event => {
                     // the system-call clock's event: the clock moved; the vCPU stays at the
                     // kernel's vector, and the interrupt rule runs at the loop top
                 }

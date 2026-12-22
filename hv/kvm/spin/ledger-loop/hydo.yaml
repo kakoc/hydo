@@ -1,0 +1,63 @@
+# The ledger of ledger-spin (hv/kvm/spin/ledger-spin) with a busy-wait per request whose loop
+# stores to memory in every pass (Milestone 514, tentative number). bin/spin_store is
+# hv/kvm/spin/spinvar.c built by hv/kvm/spin/build.sh with MODE=7. Without the loop clock the boot's
+# readiness check or the first request ends the run as a SPIN; the engine names the loop, and the
+# host runs the schedule again with loop= (an image of epoch 10, or HYDO_LOOP_CLOCK=1).
+#   sh hv/kvm/spin/build.sh hv/kvm/spin/ledger-loop/bin && hydo build hv/kvm/spin/ledger-loop/hydo.yaml
+#   HYDO_LOOP_CLOCK=1 hydo run --backend kvm --image hydo-out/explore-ob-ledger-loop-disk.img "disk=none | run"
+name: ledger-loop
+description: the ledger with a busy-wait that stores in every pass per request; every acknowledged entry must be stored exactly once.
+
+root:
+  files:
+    - {src: www, dst: /www}
+    - {src: bin/spin_store, dst: /bin/spin_store, mode: "0755"}
+
+data:
+  size_mib: 64
+  dirs: [ledger]
+
+provision: ": > /data/ledger/entries"
+
+services:
+  - name: front
+    cmd: /bin/busybox httpd -f -p 127.0.0.1:8080 -h /www
+    ready: wget -q -T 2 -O- http://127.0.0.1:8080/cgi-bin/ping | grep -q pong
+    port: 8080
+
+workload:
+  steps: 10
+  process: wget
+  run: |
+    i=$HYDO_FROM
+    while [ $i -lt $HYDO_TO ]; do
+      r=$(wget -q -T 2 -O- "http://127.0.0.1:8080/cgi-bin/put?id=$i" 2>/dev/null)
+      if [ "$r" = "OK $i" ]; then echo $i >> $HYDO_ACKED; echo "$i ack" >> $HYDO_OUTCOMES
+      else echo "$i unknown" >> $HYDO_OUTCOMES; fi
+      i=$((i + 1))
+    done
+  retry: |
+    for i in $(awk '{ o[$1] = $2 } END { for (i in o) if (o[i] != "ack") print i }' $HYDO_OUTCOMES | sort -n); do
+      r=$(wget -q -T 2 -O- "http://127.0.0.1:8080/cgi-bin/put?id=$i" 2>/dev/null)
+      if [ "$r" = "OK $i" ]; then echo $i >> $HYDO_ACKED; echo "$i ack" >> $HYDO_OUTCOMES; fi
+    done
+
+invariants:
+  - id: ledger.acked_exactly_once
+    msg: every entry the client saw acknowledged is stored exactly once
+    cmd: |
+      for i in $(cat $HYDO_ACKED); do
+        n=$(grep -cx "$i" /data/ledger/entries)
+        [ "$n" = 1 ] || { echo "entry $i stored $n times"; exit 1; }
+      done
+      echo "acked=$(wc -l < $HYDO_ACKED) each stored once"
+  - id: ledger.no_duplicates
+    msg: no entry is ever stored twice
+    every: 1
+    final: true
+    cmd: |
+      d=$(sort /data/ledger/entries | uniq -d | head -1)
+      [ -z "$d" ] || { echo "entry $d stored twice"; exit 1; }
+      echo "no duplicates ($(wc -l < /data/ledger/entries) entries)"
+
+faults: [kill, pause, clock]

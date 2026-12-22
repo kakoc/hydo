@@ -52,6 +52,7 @@
 
 pub mod budget;
 pub mod crawl;
+pub mod loop_clock;
 pub mod syscall_clock;
 
 use hydo_schedule::Schedule;

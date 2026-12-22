@@ -262,6 +262,14 @@ pub fn refusal(s: &Schedule) -> Option<String> {
              them"
         ));
     }
+    // Milestone 514 (tentative number): the loop clock is the Mac and KVM engines'; hvx's PMU
+    // clock counts the guest's branches, so a loop in user code moves it anyway
+    if let Some(t) = s.host_token("loop") {
+        return Some(format!(
+            "{t}: the loop clock runs on the Mac and KVM engines; hvx's clock counts the guest's \
+             branches, so a loop moves it without loop="
+        ));
+    }
     Sched::from_schedule(s).refusal()
 }
 

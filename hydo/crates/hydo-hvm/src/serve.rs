@@ -888,6 +888,7 @@ fn stop_name(s: i32) -> &'static str {
         STOP_SPIN_COUNTER => hydo_engine_proto::SPIN_COUNTER_WORDS,
         STOP_HUNG => crate::virtio::HUNG_WORDS,
         STOP_HOST_TIME => "the limit of host time",
+        STOP_SPIN_LOOP => hydo_engine_proto::SPIN_WORDS, // with its address: [`stop_words`]
         _ => "?",
     }
 }
@@ -907,19 +908,42 @@ fn phase_end(
     guest_secs: f64,
     crawl: Option<&str>,
     budget: Option<hydo_engine_proto::budget::Class>,
+    found: Option<u64>,
 ) -> String {
     if why == STOP_HOST_TIME {
         return hydo_engine_proto::host_time_end(phase, wall_secs, guest_secs, crawl);
     }
-    format!("ERROR {phase}: {}", stop_words(why, budget))
+    format!("ERROR {phase}: {}", stop_words(why, budget, found))
 }
 
 /// Milestone 484 (tentative number): [`stop_name`], and for a used-up exit budget the words of
 /// its class ([`hydo_engine_proto::budget::Class::verdict_words`]) when the window counted it.
-fn stop_words(why: i32, budget: Option<hydo_engine_proto::budget::Class>) -> String {
+fn stop_words(
+    why: i32,
+    budget: Option<hydo_engine_proto::budget::Class>,
+    found: Option<u64>,
+) -> String {
     match (why, budget) {
         (STOP_LIMIT, Some(c)) => format!("{} {}", stop_name(why), c.verdict_words()),
+        (STOP_SPIN_LOOP, _) => match found {
+            Some(at) => hydo_engine_proto::spin_loop_words(at),
+            None => stop_name(why).to_string(),
+        },
         _ => stop_name(why).to_string(),
+    }
+}
+
+/// Milestone 514 (tentative number): the addresses of the start schedule's `loop=`
+/// ([`crate::loops`]); a later run's `loop=` changes nothing, because the loop clock counts from
+/// the start of the conversation.
+pub fn start_loops(mode: &Mode) -> Vec<u64> {
+    let s = match mode {
+        Mode::One(s) => Some(s),
+        Mode::Serve { boot } => boot.as_ref(),
+    };
+    match s.and_then(|s| s.host_token("loop")) {
+        Some(hydo_schedule::HostToken::Loop(l)) => l.clone(),
+        _ => Vec::new(),
     }
 }
 
@@ -1356,7 +1380,10 @@ impl Engine {
             wfp = self.vm.xfp();
             self.h.ctl_verdict(&self.vm, r, 0)
         } else {
-            format!("ERROR boot: {}", stop_words(why, self.h.c.budget))
+            format!(
+                "ERROR boot: {}",
+                stop_words(why, self.h.c.budget, self.vm.loop_found)
+            )
         };
         self.save_log(tag, 0);
         let k = &self.h.c.k;
@@ -1567,6 +1594,7 @@ impl Engine {
             guest,
             self.vm.crawl.crawling(),
             self.h.c.budget,
+            self.vm.loop_found,
         )
     }
 
@@ -1625,7 +1653,8 @@ impl Engine {
         let verdict: String;
         'out: {
             if r < 0 && r != -3 {
-                self.h.spin_hit |= why == STOP_SPIN || why == STOP_SPIN_COUNTER;
+                self.h.spin_hit |=
+                    why == STOP_SPIN || why == STOP_SPIN_COUNTER || why == STOP_SPIN_LOOP;
                 verdict = self.phase_end(why, "workload");
                 break 'out;
             }
@@ -1650,7 +1679,8 @@ impl Engine {
                 self.phase_limit();
                 r = self.run_to(&mut why);
                 if r < 0 && r != -3 {
-                    self.h.spin_hit |= why == STOP_SPIN || why == STOP_SPIN_COUNTER;
+                    self.h.spin_hit |=
+                        why == STOP_SPIN || why == STOP_SPIN_COUNTER || why == STOP_SPIN_LOOP;
                     verdict = self.phase_end(why, "check");
                     break 'out;
                 }
@@ -1695,7 +1725,8 @@ impl Engine {
             let (r2, rc) = self.reboots(r, &mut why, &mut from, &tag, (0, 0, 0));
             r = r2;
             if r < 0 && r != -3 {
-                self.h.spin_hit |= why == STOP_SPIN || why == STOP_SPIN_COUNTER;
+                self.h.spin_hit |=
+                    why == STOP_SPIN || why == STOP_SPIN_COUNTER || why == STOP_SPIN_LOOP;
                 verdict = self.phase_end(why, "recovery");
             } else {
                 ffp = self.vm.xfp();
@@ -1862,6 +1893,11 @@ pub fn opts_from(o: &HvmOptions, hvmx: bool) -> VmOpts {
         clock_jitter: o.clock_jitter,
         // set by the image's epoch or HVM_SYSCALL_CLOCK in the engine's start (Milestone 507)
         syscall_clock: None,
+        loops: Vec::new(),
+        loop_clock: (
+            hydo_engine_proto::syscall_clock::DEFAULT_K,
+            hydo_engine_proto::syscall_clock::DEFAULT_STEPS,
+        ),
     }
 }
 
@@ -2033,6 +2069,28 @@ fn engine_main(
         );
         vo.syscall_clock = None;
     }
+    // Milestone 514 (tentative number): the loop clock at the start schedule's `loop=`, from the
+    // start of the conversation; off with the function contracts, which use the breakpoints
+    vo.loops = start_loops(&start.mode);
+    if !vo.loops.is_empty() && o.contracts.is_some() {
+        say(
+            &diag,
+            "hvm: the loop clock (loop=) is off: the function contracts use the breakpoints",
+        );
+        vo.loops.clear();
+    }
+    if !vo.loops.is_empty() {
+        let at: Vec<String> = vo.loops.iter().map(|a| format!("0x{a:x}")).collect();
+        say(
+            &diag,
+            &format!(
+                "hvm: the loop clock: every {}th arrival at {} without an exit moves the clock by {} steps",
+                vo.loop_clock.0,
+                at.join(" or "),
+                vo.loop_clock.1
+            ),
+        );
+    }
     let o_contracts = o.contracts.clone();
     let o_brk_protect = o.brk_protect;
     vo.ram_size = ram_mib << 20;
@@ -2156,29 +2214,45 @@ mod host_time_tests {
     #[test]
     fn a_phase_out_of_host_time_is_a_timeout() {
         assert_eq!(
-            phase_end(STOP_HOST_TIME, "workload", 60.0, 30.0, None, None),
+            phase_end(STOP_HOST_TIME, "workload", 60.0, 30.0, None, None, None),
             "TIMEOUT workload"
         );
         assert_eq!(
-            phase_end(STOP_HOST_TIME, "check", 60.0, 0.6, None, None),
+            phase_end(STOP_HOST_TIME, "check", 60.0, 0.6, None, None, None),
             "TIMEOUT check"
         );
         assert_eq!(
-            phase_end(STOP_LIMIT, "workload", 60.0, 0.0, None, None),
+            phase_end(STOP_LIMIT, "workload", 60.0, 0.0, None, None, None),
             "ERROR workload: exit budget exhausted"
         );
         // Milestone 484 (tentative number): the class of the phase's last exits
         use hydo_engine_proto::budget::Class;
         assert_eq!(
-            phase_end(STOP_LIMIT, "boot", 60.0, 0.0, None, Some(Class::Stuck)),
+            phase_end(STOP_LIMIT, "boot", 60.0, 0.0, None, Some(Class::Stuck), None),
             "ERROR boot: exit budget exhausted (no timer interrupt reached the guest: likely a hydo bug)"
         );
         assert_eq!(
-            phase_end(STOP_LIMIT, "check", 60.0, 0.0, None, Some(Class::Busy)),
+            phase_end(
+                STOP_LIMIT,
+                "check",
+                60.0,
+                0.0,
+                None,
+                Some(Class::Busy),
+                None
+            ),
             "ERROR check: exit budget exhausted (the guest was busy)"
         );
         assert_eq!(
-            phase_end(STOP_HOST_TIME, "check", 60.0, 30.0, None, Some(Class::Busy)),
+            phase_end(
+                STOP_HOST_TIME,
+                "check",
+                60.0,
+                30.0,
+                None,
+                Some(Class::Busy),
+                None
+            ),
             "TIMEOUT check"
         );
         assert!(!hydo_engine_proto::is_host_time(&phase_end(
@@ -2187,17 +2261,18 @@ mod host_time_tests {
             60.0,
             30.0,
             None,
+            None,
             None
         )));
         // a guest clock that moved less than a hundredth of the host time names it
-        let v = phase_end(STOP_HOST_TIME, "workload", 60.0, 0.2, None, None);
+        let v = phase_end(STOP_HOST_TIME, "workload", 60.0, 0.2, None, None, None);
         assert!(hydo_engine_proto::is_host_time(&v), "{v}");
         assert!(v.contains("300 times slower than the host's"), "{v}");
         // Milestone 469 (tentative number): a crawl that the watcher measured names it, the
         // address where the guest computed included
         let w = "the guest's clock moved 40.0 ms in 60 s of host time in which the guest computed \
                  between VM exits (the watchdog found it most often at pc 0x4012a0)";
-        let v = phase_end(STOP_HOST_TIME, "workload", 60.0, 0.04, Some(w), None);
+        let v = phase_end(STOP_HOST_TIME, "workload", 60.0, 0.04, Some(w), None, None);
         assert!(hydo_engine_proto::is_host_time(&v), "{v}");
         assert!(
             v.contains("at pc 0x4012a0") && v.contains("--run-limit SECS"),

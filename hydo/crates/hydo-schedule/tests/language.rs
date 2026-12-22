@@ -108,11 +108,28 @@ fn hand_written_forms() {
         "disk=none dseed=0 xtx=100,2000,30000 | run",
         "disk=none dseed=0 q=100 qs=3f qb=2000:20:250 qbs=9 qm=160 | run",
         "disk=none dseed=0 pct=abc pctn=10 pctk=3000 spin=rewind | run",
+        "disk=none loop=7fe790bab39c | run",
+        "disk=none loop=5649cd82185d,7f271d02214d | run C=4",
         "disk=lying:12 dseed=ea0cf4c47365be7a | run C=5",
         "| run",
     ] {
         round_trip(s);
     }
+}
+
+/// Milestone 514 (tentative number): `loop=` takes one or two hex addresses, never 0, and keeps
+/// one copy of an address given twice.
+#[test]
+fn loop_addresses() {
+    let s = Schedule::parse("disk=none loop=0x10,20,10 | run").unwrap();
+    assert_eq!(
+        s.host_token("loop"),
+        Some(&HostToken::Loop(vec![0x10, 0x20]))
+    );
+    assert_eq!(s.to_string(), "disk=none loop=10,20 | run");
+    refused("disk=none loop=1,2,3 | run", "at most 2");
+    refused("disk=none loop=0 | run", "not 0");
+    refused("disk=none loop=xyz | run", "not a hex number");
 }
 
 #[test]
