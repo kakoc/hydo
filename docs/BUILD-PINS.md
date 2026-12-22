@@ -1150,6 +1150,113 @@ Proof of the bytes: the bare-metal machine built the files a second time.
   (`40b1a3e2…`, `419a915b…`, `56f40773…`), and `Image-explore-containers-io` (`81fb1b5c…`,
   `5a03e130…`, `3b71563a…`).
 
+## The guest kernels with SYN cookies (Milestone 510, tentative number, the fingerprint epoch 10)
+
+An image built at the fingerprint epoch 10 or later boots a guest kernel with SYN cookies on the
+Mac and KVM engines (`hydo_image::EpochDefaults::syn_cookies`). A SYN cookie is the kernel's
+answer to a connection request when the listener's queue of waiting connections is full. Without
+the option, Linux drops every request to such a listener, and a listener with a backlog of 0, as
+each RabbitMQ stream replica has, never gets a connection. Each new kernel is a kernel of the
+epoch 7 above with the line of `hv/kvm/linux/hydo-kvm-syncookies.config` (the same line as
+`hv/hvm/explore/hvm-syncookies.config`) added to its list:
+
+```text
+CONFIG_SYN_COOKIES=y
+```
+
+Each `.config` differs from its predecessor's in that one line. The kernels of the epoch 7 stay
+pinned for the images built at the epochs 7 to 9. An image whose manifest says
+`guest.proc_io: false` keeps the kernels of the epoch 6 at every epoch. hvx's kernel does not
+change: nixpkgs's configuration of `linux_6_6` (`nqw0fhjq…-linux-config-6.6.35`, the input of
+`rp8637p7…-linux-6.6.35`) has `CONFIG_SYN_COOKIES=y`.
+
+The Mac kernels are built with `build-guest-cg.sh` and `build-guest-containers.sh` with
+`PROCIO=1 SYNCOOKIES=1`, from the inputs of "Mac guest kernel for service networks" above, and
+`SYMBOLS=1` writes their symbol files:
+
+```sh
+SYMBOLS=1 PROCIO=1 SYNCOOKIES=1 NETNS=0 sh hv/hvm/explore/build-guest-cg.sh   # Image-explore-io-sc
+SYMBOLS=1 PROCIO=1 SYNCOOKIES=1 NETNS=1 sh hv/hvm/explore/build-guest-cg.sh   # Image-explore-netns-io-sc
+SYMBOLS=1 PROCIO=1 SYNCOOKIES=1 sh hv/hvm/explore/build-guest-containers.sh   # Image-explore-containers-io-sc
+```
+
+| file | bytes | sha256 |
+|---|---|---|
+| `Image-explore-io-sc` | 6,866,952 | `0cf43e85fa73633b1a39b5bfefdab70dd239f7b3014a6fa2692f360c5d7432d2` |
+| `Image-explore-io-sc.config` | 51,529 | `ea1494cf57687edce783439c2d0f2c6d7969648749ae4ccb1be92019580c8518` |
+| `Image-explore-netns-io-sc` | 7,411,720 | `9162db0e7ed4344c8f4f861a78d00a158390cb7cfd65591700b03a22a6d11ba2` |
+| `Image-explore-netns-io-sc.config` | 56,001 | `ea0b09a232e0e5a85a2564f46ea83ebec03a1052bcbc9ac6f4dc63a2f580d166` |
+| `Image-explore-containers-io-sc` | 9,105,416 | `8f103b60bd50a053a28384f71948c85f2c2900e1fc471f9f024792f79a688f9e` |
+| `Image-explore-containers-io-sc.config` | 61,466 | `c0fc8610291ce70e3cc747ab0d2b6566bd530cd07f0c2d80a0cd201845ecfb50` |
+
+| file | bytes | sha256 |
+|---|---|---|
+| `Image-explore-io-sc.System.map` | 899,073 | `99ac8d900bc4a2144769c2dba4001ab5a892d14bf74d29c90d9b29b20d99a506` |
+| `Image-explore-io-sc.btf` | 1,670,437 | `d5fbcc1f353eb94c681b0aa14df4b5f278573ef2abf1f158fa52d86b1dce3aa7` |
+| `Image-explore-netns-io-sc.System.map` | 972,968 | `5b34e2fb35a735908ec26102d6082353dd4eec70891cedb8a2266f1b2a7d282b` |
+| `Image-explore-netns-io-sc.btf` | 1,789,536 | `f8a629038294f985775aade484cadb5b70df5b9bfea9347e65a5e627cf99c60e` |
+| `Image-explore-containers-io-sc.System.map` | 1,179,803 | `ee02e4b8304f7c8d758f44013cb8520eee5920465474ecf084b48289de0d3aa1` |
+| `Image-explore-containers-io-sc.btf` | 2,134,755 | `708de39a78cb5e4dd4e370edaaf9584d34c58c4c4966696643d876272cb45a74` |
+
+Proof: each Mac kernel was built on two GitHub runners, each in a directory of its own name, and
+on the bare-metal machine. All three builds of each kernel gave the same kernel, `.config`, map
+and `.btf` (run 51109439730, the one-off workflow `tmp-m510-kernels`; the runners were Intel Xeon
+Platinum 8573C and 6973P-C and AMD EPYC 7763 and 9V45 hosts). The second build of
+`kernel-symbols.sh` differs from the pinned build in a block of `.init.data`, as for the kernels
+of the epoch 7: 237, 212 and 213 lines. The sha256 values are in
+`hydo/crates/hydo-image/src/kernels.rs` (`ARM64_KERNEL_IO_SC`, `ARM64_NETNS_KERNEL_IO_SC`,
+`ARM64_KERNEL_CONTAINERS_IO_SC`) and in `hydo/dist/mac/assets.sha256`.
+
+The KVM kernels are built by `hv/kvm/linux/kernel-procio.nix` with `syncookies = true` and the
+pinned nixpkgs. With `syncookies = false`, the default, the recipe gives the derivations of
+before, so the kernels of the epoch 7 keep their store paths (`7yxpz7r4…`, `q8bcs2hi…`,
+`dqb2cha3…` and `vvyap1zp…`, and the symbol builds' paths too; `nix-instantiate` of this tree and
+of the tree before gave the same paths).
+
+```sh
+CHECK=1 PROCIO=1 SYNCOOKIES=1 [SMP=1] [CONTAINERS=1] sh hv/kvm/linux/build-kernel.sh
+SYMBOLS=1 PROCIO=1 SYNCOOKIES=1 [SMP=1] [CONTAINERS=1] sh hv/kvm/linux/build-kernel.sh
+```
+
+| file | bytes | sha256 |
+|---|---|---|
+| `bzImage-kvm-io-sc` | 3,167,232 | `46080b7a2ab39c08200134859d83ca0e4a18c49f9edbeb2312cc42b8693e3a8e` |
+| `bzImage-kvm-io-sc.config` | 51,623 | `4cd3b77d45ca55ca034b0eb94064b5dea251f3a0b065937414a5159d618efa82` |
+| `bzImage-kvm-smp-io-sc` | 3,421,184 | `9cf6ef3eaafc8bd32383fd6fd2bd92dfd5b928e886071975746544b437d44126` |
+| `bzImage-kvm-smp-io-sc.config` | 52,931 | `b435d1cbc0fa84afccc8bb3ff82bf03f9fb1476774ef7699dd7f063f62b2c27a` |
+| `bzImage-kvm-containers-io-sc` | 3,920,896 | `24aeef6e712bb513455ec05fe58d6e0e446cb59c72d5e2c59cbb883c5b1c3145` |
+| `bzImage-kvm-containers-io-sc.config` | 57,091 | `aa4c008c34c2df4ab7cba50a931b791d2109f348d02e153c5a14f16165394173` |
+| `bzImage-kvm-smp-containers-io-sc` | 4,211,712 | `17d452c9bf0c209aeb8fd514e14ce56353045bfe7c54aff6326d5bb61703f67c` |
+| `bzImage-kvm-smp-containers-io-sc.config` | 58,396 | `5f5ade1550b9db1fcb2d7075ceee683cb9f07bcf4a5bf650d11f87469a9ed004` |
+
+| file | bytes | sha256 |
+|---|---|---|
+| `bzImage-kvm-io-sc.System.map` | 985,183 | `a2b8a21a726d45b90dead5251cddc866182eff4f604d5481b5afff059573f2e6` |
+| `bzImage-kvm-io-sc.btf` | 1,834,844 | `ce26476d695d04af69822436d81051f95bdd104d4864fb37f7b645ff4c5678ea` |
+| `bzImage-kvm-smp-io-sc.System.map` | 1,045,713 | `4c2a093cbfbdf18e5803618e95031c982f0ec3fa70665cfddb0828b77b25f194` |
+| `bzImage-kvm-smp-io-sc.btf` | 1,905,636 | `bec598a6986b0b45f1248c4c7d9f17f3004f4346b0ecbc5157be02b6a7963036` |
+| `bzImage-kvm-containers-io-sc.System.map` | 1,187,284 | `49374a10528b18cce4ecee0597272c8fb981d5ef0ea93a3a17359dbab7779080` |
+| `bzImage-kvm-containers-io-sc.btf` | 2,174,706 | `bbe5fd5addbd740cb20554c3bfd931cffd0834ec8b252b1863a47d255d584b8e` |
+| `bzImage-kvm-smp-containers-io-sc.System.map` | 1,251,625 | `5f17e6c8d50d72e9513d6d34103d1c8bfde7ba1c04c183774e0657185020e229` |
+| `bzImage-kvm-smp-containers-io-sc.btf` | 2,250,389 | `004024f13d298fade0eda10266a3b96f3819496f5363f803185c8c69c9f4ede3` |
+
+Proof: the store paths are `d00bb52p…-hydo-kvm-guest-kernel-io-sc-6.6.35`,
+`04nkabl0…-hydo-kvm-guest-kernel-smp-io-sc-6.6.35`,
+`jzsv0hki…-hydo-kvm-guest-kernel-containers-io-sc-6.6.35` and
+`54baxrx9…-hydo-kvm-guest-kernel-smp-containers-io-sc-6.6.35`. Two GitHub runners for each
+kernel, with a multi-user Nix 2.18.9 that builds in a sandbox, ran `nix-build` and then
+`nix-build --check`. All eight reported "the second build has the same bytes", and both runners of
+each kernel gave the bytes of the pins (run 51109439730; AMD EPYC 7763, 9V45 and 9V74 and Intel
+Xeon 6975P-C hosts). The RDTSC audit of each `vmlinux` lists the same 10 sites as
+`bzImage-kvm-cg`'s. The second build's symbols match the pinned build's for `bzImage-kvm-io-sc`
+and `bzImage-kvm-smp-containers-io-sc`. They differ in one line for `bzImage-kvm-containers-io-sc`
+and `bzImage-kvm-smp-io-sc`, as they did for one kernel of the epoch 7. The map kept is the
+pinned build's own. The sha256 values are in
+`hydo/crates/hydo-kvm/src/kernel.rs` (`KERNEL_IO_SC`, `KERNEL_SMP_IO_SC`,
+`KERNEL_CONTAINERS_IO_SC`, `KERNEL_SMP_CONTAINERS_IO_SC`) and in `hydo/dist/linux/assets.sha256`.
+In a tree, put the KVM kernels in `hv/kvm/linux/out/` or `build/` and the Mac kernels in
+`hv/hvm/explore/out/`.
+
 ## Headless Chromium and the GUI driver (Milestone 166, an experiment)
 
 `hydo/onboard/examples/compose-voting-browser/` (docs/design/gui-testing.md) puts a real browser

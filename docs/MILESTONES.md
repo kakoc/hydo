@@ -2149,3 +2149,7 @@ build machine, before 2026-10-13.
   Linux does. On a GitHub runner of 4 threads, the 16-service system's command took 432 s and
   437 s instead of 503 s and 498 s, with the same fingerprints. Most of the late workers'
   "idle" time was the wait at the gate.
+- Milestone 510 (tentative number): seven guest kernels with SYN cookies for the KVM and Mac
+  engines, each built twice to the same bytes. They boot the images of the fingerprint epoch 10.
+  On both engines an epoch-10 image gave a RabbitMQ stream its three replicas, which the kernels
+  without SYN cookies refused. The epoch stays 9, and nothing recorded moved
