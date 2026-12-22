@@ -2947,7 +2947,10 @@ mod tests {
         let why = known_hazard(mongo).unwrap();
         assert!(why.contains("TCMalloc") && why.contains("39 bits"), "{why}");
         assert!(why.contains("fingerprint epoch 10"), "{why}");
-        assert!(why.contains("mongo:7.0") || why.contains("build the image again"), "{why}");
+        assert!(
+            why.contains("mongo:7.0") || why.contains("build the image again"),
+            "{why}"
+        );
         // Milestone 482 (tentative number): a lookup of the guest's own host name
         let kafka = "[2026-12-19 10:00:00,000] ERROR Exiting Kafka due to fatal exception (kafka.Kafka$)\njava.net.UnknownHostException: hvm: hvm: Try again\n\tat java.base/java.net.InetAddress.getLocalHost(InetAddress.java:1915)";
         let why = known_hazard(kafka).unwrap();
