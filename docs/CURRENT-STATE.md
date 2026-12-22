@@ -2188,6 +2188,25 @@ The epoch stays 8:
 
 The details are in `docs/HISTORY.md` Milestone 488; open item 285 has what is left.
 
+**Four false results of bug campaign T (M521, tentative number).** Nothing recorded moves at the
+epoch 9:
+- A power cut carries each line of `$HYDO_ACKED` into the recovery boot as the workload wrote it.
+  Before, a line of several words (`post 1 0`) became one word per line, and a check that reads
+  whole lines found no acknowledged write. A file of one word per line gives the same ids, report
+  lines and transcript as before.
+- The workload's commands of `hydo-drive` write the kept names of `keep` lines into the run's
+  `$HYDO_OUTCOMES`, so a power cut carries them without `test.first_records`. The new
+  `hydo-drive` build is pinned at the 0.15.0 release commit.
+- `fetch-images.sh` says what to do when this machine's Docker does not hold an image that `hydo
+  compose --from-docker` saved: pull it, or build it from its Dockerfile. It names the folder's
+  Dockerfiles and the `build:` key. `hydo compose --from-docker` warns when the folder has a
+  Dockerfile.
+- `hydo explore` warns, before the runs and after the first runs, when `faults:` lists pauses,
+  clock jumps or one-way faults that the strategy draws only with `--new-faults`. The default
+  stays, so that recorded explorations keep their schedules.
+
+The details are in `docs/HISTORY.md` Milestone 521.
+
 ## Rules and audits
 
 **Rules nobody wrote (M236, first version).** The skill proposes a project's business rules from

@@ -42921,3 +42921,167 @@ the same fingerprints with each program.
 **What stays open** (open item 291): the measures of Milestones 500 and 504 on hvx and on the
 Mac, once the 0.14.0 release is published. On the Mac only `--workers 1` can run under the user's
 rule of one VM at a time, with the pool's chosen count printed.
+
+## Milestone 521 (tentative number): four false results of bug campaign T
+
+Status: done on 2026-12-22, on GitHub's KVM runners and the bare-metal machine (builds and tests
+only), on the branch `m521-campaign-t-fixes` from `origin/main` at `f7ceac945`. The number may
+change at the merge. No VM ran on the Mac or on the bare-metal machine. Nothing recorded moves at
+the fingerprint epoch 9.
+
+Bug campaign T explored the folders of 13 web apps that `hydo onboard` wrote. Three of hydo's own
+causes gave users false results, and a fourth left most of the listed fault kinds untested. Each
+fix is general: no code path names an app.
+
+**1. Acknowledged lines of several words lost at a power cut.** Fider's client writes one line of
+three words to `$HYDO_ACKED` for each acknowledged write, such as `post 1 0`. The controller took
+the ids that a power cut carries from the words of the report line `hydo-explore-acked:`. So the
+recovery boot's `$HYDO_ACKED` had one word per line (`post`, `1`, `0`), and the check, which
+reads whole lines, found no acknowledged write after every honest power cut. Campaign T counted 7
+such false losses in 40 seeds.
+
+- The controller now carries the lines of the file as the workload wrote them, each without the
+  white space at its ends, and no empty line (`schedule::id_lines`). This holds for a `C=` cut, for
+  the cut that the engine makes at a `cf=` flush, and for the inputs that a run's transcript hands
+  over.
+- A file of one word per line gives exactly the words of before. Its recovery boot gets the same
+  bytes, the report lines are the same, and the transcript is the same. So no recorded value
+  moves, and the change needs no epoch.
+- When a line has several words, the controller also reports `hydo-explore-acked-lines:` with the
+  lines as a JSON array. The runner builds the engine's cut from it.
+- `MANIFEST.md` and `hydo guide composer` say that a line is usually an id and that a power cut
+  carries each line as written.
+
+**2. A kept value lost at a power cut.** Answer's plan of `hydo-drive` has a `setup` line with
+`keep question data.id`, and its comments name `{question}`. `hydo-drive init` keeps the value in
+its state folder and in `$HYDO_OUTCOMES`. The manifest of a hand-edited plan had no
+`test.first_records: true`, so the run's `$HYDO_OUTCOMES` started empty. The recovery boot after a
+power cut has no state folder (it is in `/tmp`), so `{question}` was empty there. The check's
+write was answered `400 Object not found`, and hydo reported that the system did not serve writes
+after every honest power cut (9 seeds of 40).
+
+- The workload's commands of `hydo-drive` (`write`, `list`, `patch`, `job`) first write the kept
+  names that the run's `$HYDO_OUTCOMES` lacks into it (`ops::carry_vars`). A power cut carries
+  `$HYDO_OUTCOMES` (`guest.outcomes_after_cut`, the default from epoch 6), so the recovery boot
+  has them.
+- A run whose `$HYDO_OUTCOMES` has them already writes nothing. That is every plan of `hydo
+  onboard --auto`, which sets `test.first_records`.
+- A power cut before the workload's first command still left no kept name: the KVM proof's seed
+  26 (`C=1`) failed so. The check `serves` now sends the setup request once more for a kept name
+  that no file has, and keeps the new value. No item was acknowledged before that command, so no
+  read-back needs the old value.
+- `hydo-drive` changed, so its two programs changed. The bare-metal machine and a GitHub runner
+  built both (`build.sh all`) to the same bytes (docs/BUILD-PINS.md). As for Milestone 503, the
+  pin moves at the 0.15.0 release commit. Until then the images keep 0.14.0's `hydo-drive`.
+
+**3. An image built by hand cannot be made on another machine.** The wallabag session built a
+self-contained image from `hydo/app-image/Dockerfile`, wrote `image: hydo/wallabag:2.6.19` into
+the Compose file, and imported it with `hydo compose --from-docker`. On a runner,
+`fetch-images.sh` stopped with Docker's error `reference does not exist`, and nothing named the
+Dockerfile.
+
+- `hydo-fetch-image docker`, which `fetch-images.sh` calls, now says what to do when this
+  machine's Docker does not hold the image. Pull it, or build it from the Dockerfile it came from,
+  and run the script again. It names the Dockerfiles of the folder and the `build:` key.
+- `hydo compose --from-docker` warns when the folder or the Compose file's folder has a
+  Dockerfile. If that Dockerfile built the image, the service needs `build:` (its `context:` and
+  `dockerfile:`) next to `image:`. Then `hydo compose` builds the image, and `fetch-images.sh`
+  builds it again on every machine whose file is missing (Milestone 214's local build).
+- hydo does not record the Dockerfile by itself. A Docker image keeps neither its Dockerfile nor
+  its build context, and a guessed context builds other bytes.
+- `hydo guide workflow` says that an image built from a Dockerfile takes `build:`, not
+  `--from-docker`.
+
+**4. Listed fault kinds not drawn.** The ten manifests of campaign T list
+`faults: [kill, pause, network, oneway, cut, clock, disk]`. `hydo explore` without
+`--new-faults` drew only kills, network faults, power cuts, and disk faults. The first line of an
+exploration named the option among the other kinds, and the campaign missed it.
+
+- Why the default draws them only with `--new-faults`: Milestone 46 added pauses, clock jumps and
+  one-way loss as a separate random stream. So the random and swarm strategies kept the schedule
+  of every seed. Drawing them by default would give every seed of every recorded
+  exploration and corpus another schedule. The strategies `process` and `swarm-pos` draw them
+  without the option.
+- So the default stays, and `hydo explore` warns twice: before the runs and after the first runs.
+  The warning names the listed kinds that the strategy does not draw, and the options that draw
+  them (`Space::listed_not_drawn`). Without a `faults:` list there is no warning.
+
+**Proof on GitHub's KVM runners.** The branch's `hydo`, `hydo-kvm`, `hydo-build`,
+`hydo-fetch-image` and `hydo-drive` over the published 0.14.0 Linux release, with the folders that
+campaign T explored, each in a fresh clone of its release tag. The workflow was on temporary
+branches, deleted after the runs. The first run (51178547545) used 0.14.0's own programs by
+mistake, because `hydo setup` restored them; its wallabag job is the record of before.
+
+- Fider 0.42.0 (run 51181941696, AMD EPYC 9V74). The 7 schedules of campaign T whose honest power
+  cut had given "no acknowledged write was recorded" each ran twice. All 14 runs were OK, with the
+  same fingerprint twice, for example `disk=cut dseed=0 | run C=9 W=953fb1ed,p2,q1,r100`
+  `76527cfcf92b6075`. The recovery boot's check said "all 9 acknowledged writes read back", and
+  the run reported `hydo-explore-acked-lines: ["post 1 0","comment 1 1",...]`. `hydo explore
+  --seeds 1-40` failed 7 schedules instead of 19, all with a failing disk. In 4 the disk gave I/O
+  errors, and PostgreSQL did not start again. In 3 the disk lied, and the check now reports 1 of
+  17 or 3 of 8 acknowledged writes lost, not all of them. The warning of part 4 came before the runs and
+  after the first runs.
+- Answer 2.0.4 (run 51189658516, AMD EPYC 9V74), its plan without `test.first_records`, with the
+  new `hydo-drive` staged (`f69ecb27…`). The 6 schedules of campaign T whose honest power cut had
+  given "400 Object not found" each ran twice, and all 12 runs were OK, with the same fingerprint
+  twice. Seed 26 (`C=1`, a cut before the workload's first command) is the one that made part 2's
+  second change: the run before it (51181941696) still failed there. Now its first boot carried no
+  outcome, and the check made the question again and passed after 2.55 s. After a later cut, such
+  as seed 11's, the carried outcomes start with `@question~<id>=var`. `hydo explore --seeds 1-40` failed 8
+  schedules instead of 21, all with a failing disk: 6 with I/O errors and 2 with a lying disk.
+- wallabag 2.6.19 (run 51181941696, AMD EPYC 9V74). Before, 0.14.0's `fetch-images.sh` stopped
+  with Docker's `reference does not exist` only. Now:
+  - `fetch-images.sh` on the runner, whose Docker did not hold `hydo/wallabag:2.6.19`, exited 1
+    with the message of part 3. It named `app-image/Dockerfile`, the command `docker build
+    --platform linux/amd64 -t hydo/wallabag:2.6.19 -f app-image/Dockerfile <its build context>`,
+    and the `build:` key.
+  - After a `docker build`, `hydo compose hydo2/compose.yaml --out hydo2/hydo.yaml --images-dir
+    images --from-docker` on a copy of the folder wrote 1 warning that names the Dockerfile; 0.14.0
+    wrote none.
+  - With `build:` (`context: ..`, `dockerfile: hydo2/app-image/Dockerfile`) next to `image:` in
+    the copy, `hydo compose` built the image. After `docker rmi` and with no image file,
+    `fetch-images.sh` built it again to the pinned digest and exited 0.
+  - The original folder then built, and its run without faults was OK (`fp=5d556967bfbd8747`).
+
+**Recorded values.** Nothing moves at the fingerprint epoch 9, and no default is keyed to an
+epoch.
+
+- Part 1 changes only a run whose `$HYDO_ACKED` has a line of several words. No recorded example
+  writes one: every writer in the repository writes one word per line. The goldens of
+  `hydo-control`'s corpus test, which hash every command and report line of the core controller's
+  runs and recoveries, stayed the same.
+- `hydo-bench rebaseline --check --thorough --platform kvm --only
+  kvm/release-redis,kvm/release-redis-netem` with the branch's programs (run 51181093537, AMD EPYC
+  9V74): 13 schedules, 26 runs, every image built twice to the same bytes, and 0 runs with a new
+  fingerprint or `ctl` value. Five of the schedules have a power cut.
+- Part 2 changes `hydo-drive`, which no recorded image stages; its pin moves at the 0.15.0 release
+  commit, as Milestone 503's does.
+- Parts 3 and 4 change only messages.
+
+**Tests.** Four tests are new:
+
+- `hydo-control` `tests/acked_lines.rs`: a fake workload that writes lines of three words, with a
+  `C=` cut and a `cf=` cut. A workload of one word per line keeps its ids, report lines, and
+  transcripts.
+- `hydo-drive` `tests/kept_after_cut.rs`: an app whose comments name a question.
+- `hydo-compose` `local_build::a_from_docker_image_built_by_hand_names_its_dockerfile`.
+- `hydo-explore` `fault_space_line::a_listed_kind_the_strategy_does_not_draw_is_named`.
+
+On the bare-metal machine these passed:
+
+- `cargo test -p hydo-control` (58 and 144 tests, with the corpus goldens);
+- `cargo test -p hydo-compose` (54 and 56);
+- `cargo test -p hydo-explore` (82, 41 and 86 of 87). The one that failed,
+  `identity::local_outputs_are_no_inputs`, asks git for ignored files, and the copied tree there
+  has no `.git`;
+- `cargo test` in `hydo/crates/hydo-drive`;
+- `cargo test -p hydo-agents --test it` (16);
+- `cargo clippy --all-targets -- -D warnings` of `hydo-control`, `hydo-compose`, `hydo-explore`
+  and `hydo-drive`, and `cargo fmt --all --check`.
+
+`cargo test -p hydo --test it equivalence::cli_matches_golden` differs in 4 answers. They are the
+output of `hydo guide composer` and `hydo guide manifest` on Linux and on the Mac, whose text this
+milestone changed. The golden is for the lead's next re-recording.
+
+**What stays open** (open item 294): the pin of the new `hydo-drive` at the 0.15.0 release commit,
+the default of `--new-faults`, and the Dockerfile that hydo does not record.

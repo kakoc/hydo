@@ -663,6 +663,18 @@ the 0.15.0 release commit, which ships this build and pins the values below:
 | x86_64 | aarch64-apple-darwin (the Mac) and x86_64-unknown-linux-gnu (a GitHub runner): the same bytes | 947,056 | `9644222987f4870a285515ce5183d88f9ac153b04b9f0c492f1bb0e343ef903d` |
 | aarch64 | aarch64-apple-darwin (the Mac) | 792,864 | `fc228ea3d38ad99456871519672159997d39293d9ebdde0a1eaea644750e4a0a` |
 
+Milestone 521 (tentative number) makes the workload's commands write the kept names that the run's
+`$HYDO_OUTCOMES` lacks into it, so that a power cut carries them without `test.first_records`.
+The check `serves` sends a setup request again for a kept name that no file has. Both programs
+changed again. The bare-metal machine and a GitHub runner (run 51189658516) each built both
+(`build.sh all`), with the same bytes on both. The 0.15.0 release commit pins these values
+instead of Milestone 503's:
+
+| target | built on | size | sha256 |
+|---|---|---|---|
+| x86_64 | x86_64-unknown-linux-gnu (the bare-metal machine and a GitHub runner): the same bytes | 961,392 | `f69ecb279a5e86c3a0c0663dca6001b0fa25446f93ccfcf5fee3b04655e58bac` |
+| aarch64 | x86_64-unknown-linux-gnu (the bare-metal machine and a GitHub runner): the same bytes | 801,824 | `92950e0f4bdeeed42ceb54d05b4d41ead8c3d31da9f017c7eada90b18acd4eb1` |
+
 ## hydo-sql: the ready-made SQL workloads and checks (Milestone 182)
 
 `hydo/crates/hydo-sql` (the program `hydo sql-gen`'s commands call; docs/design/workloads.md) is

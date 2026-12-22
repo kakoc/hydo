@@ -2149,3 +2149,7 @@ build machine, before 2026-10-13.
   Linux does. On a GitHub runner of 4 threads, the 16-service system's command took 432 s and
   437 s instead of 503 s and 498 s, with the same fingerprints. Most of the late workers'
   "idle" time was the wait at the gate.
+- Milestone 521 (tentative number): four false results of bug campaign T. A power cut carries
+  each line of `$HYDO_ACKED` as written. `hydo-drive` carries its kept names without
+  `test.first_records`. `fetch-images.sh` says how to make an image built by hand, and `hydo
+  explore` warns of listed fault kinds that it does not draw. Nothing recorded moves.

@@ -886,7 +886,7 @@ each service whose environment comes from Kubernetes Secrets, in a folder with a
 |---|---|
 | `HYDO_FROM`, `HYDO_TO` | the workload step range (`workload.run` only) |
 | `HYDO_STEPS` | `workload.steps` |
-| `HYDO_ACKED` | file: one line per operation the client saw acknowledged, usually its id. The workload appends; invariants read. A power cut carries each line into the recovery boot as written, also a line of several words such as `post 1 0` (since Milestone 521; before, each word became a line of its own). |
+| `HYDO_ACKED` | file: one line per operation the client saw acknowledged, usually its id. The workload appends; invariants read. A power cut carries each line into the recovery boot as written, also a line of several words such as `post 1 0`. Before Milestone 521 each word became a line of its own. |
 | `HYDO_OUTCOMES` | file: `<id> ack|failed|unknown` per attempt (the last line per id wins) |
 | `HYDO_FAILED` | file: ids whose last outcome was `failed` (computed before the check) |
 | `HYDO_FAULTS` | file: one line per fault of the run so far (`guest.faults_file: true` only; see "The run's faults") |
