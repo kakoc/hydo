@@ -6,7 +6,8 @@
 //! milestone a later line's `{question}` was empty there, the app answered 400, and hydo reported
 //! the system's failure after every power cut (campaign T, a question-and-answer app). Now the
 //! workload's first command writes the kept names into the run's `$HYDO_OUTCOMES`, which a power
-//! cut carries, and a run whose file already has them writes nothing.
+//! cut carries, and a run whose file already has them writes nothing. After a cut that came before
+//! that command, the check sends the setup request again for a name that no file has.
 
 use hydo_drive::ops::missing_var_lines;
 use std::collections::HashMap;
@@ -202,10 +203,19 @@ fn a_kept_value_survives_a_power_cut_without_first_records() {
     std::fs::remove_dir_all(&state).unwrap();
     let (c, out) = run(&["serves"]);
     assert_eq!(c, 0, "{out}");
-    // before Milestone 521: the run's outcomes had no kept name, so the recovery boot had none
-    std::fs::write(&outcomes, "r1-7 ack\n").unwrap();
+    // a power cut before the workload's first command: no file has the kept name. The check
+    // sends the setup request once more and keeps the new value (before Milestone 521 its write
+    // was answered 400)
+    let _ = std::fs::remove_dir_all(&state);
+    std::fs::write(&outcomes, "").unwrap();
     let (c, out) = run(&["serves"]);
-    assert_eq!(c, 1, "{out}");
-    assert!(out.contains("400"), "{out}");
+    assert_eq!(c, 0, "{out}");
+    let o = std::fs::read_to_string(&outcomes).unwrap();
+    assert!(o.contains("@question~q2 var"), "{o}");
+    // with the name in a file, no setup request is sent again
+    let (c, out) = run(&["serves"]);
+    assert_eq!(c, 0, "{out}");
+    let o = std::fs::read_to_string(&outcomes).unwrap();
+    assert!(!o.contains("@question~q3"), "{o}");
     let _ = std::fs::remove_dir_all(&dir);
 }
