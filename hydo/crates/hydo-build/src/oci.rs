@@ -1195,13 +1195,14 @@ impl Image {
     /// tree, its bytes), or None when the tree lacks it or it is no regular file of at most
     /// `max` bytes. Every layer's members are read once.
     pub fn read_files(&self, paths: &[String], max: u64) -> R<Vec<Option<ImageFile>>> {
+        let t = self.tree_view()?;
+        paths.iter().map(|p| t.read(p, max)).collect()
+    }
+
+    /// The image's final tree as the layers' members (whiteouts applied), read once, for
+    /// [`TreeView::read`] and [`TreeView::glob`] (Milestone 501, tentative number).
+    pub fn tree_view(&self) -> R<TreeView<'_>> {
         use std::collections::BTreeMap;
-        let rel = |n: &str| -> String {
-            n.split('/')
-                .filter(|c| !c.is_empty() && *c != ".")
-                .collect::<Vec<_>>()
-                .join("/")
-        };
         let mut view: BTreeMap<String, (usize, Member)> = BTreeMap::new();
         let under = |view: &mut BTreeMap<String, (usize, Member)>, p: &str, me: bool| {
             let pre = format!("{p}/");
@@ -1220,7 +1221,7 @@ impl Image {
         for (li, (name, _)) in self.layers.iter().enumerate() {
             let mems = self.layer_members(name)?;
             for mi in &mems {
-                let n = rel(&mi.name);
+                let n = tree_rel(&mi.name);
                 let (dir, base) = match n.rsplit_once('/') {
                     Some((d, b)) => (d.to_string(), b.to_string()),
                     None => (String::new(), n.clone()),
@@ -1237,7 +1238,7 @@ impl Image {
                 }
             }
             for mi in mems {
-                let n = rel(&mi.name);
+                let n = tree_rel(&mi.name);
                 if n.is_empty() || n.rsplit('/').next().unwrap_or("").starts_with(".wh.") {
                     continue;
                 }
@@ -1247,66 +1248,7 @@ impl Image {
                 view.insert(n, (li, mi));
             }
         }
-        // a path with its symbolic links followed, part by part
-        let resolve = |p: &str| -> Option<String> {
-            let mut todo: std::collections::VecDeque<String> =
-                p.split('/').map(str::to_string).collect();
-            let mut done: Vec<String> = Vec::new();
-            let mut hops = 0;
-            while let Some(c) = todo.pop_front() {
-                if c.is_empty() || c == "." {
-                    continue;
-                }
-                if c == ".." {
-                    done.pop();
-                    continue;
-                }
-                done.push(c);
-                let cur = done.join("/");
-                let (_, m) = view.get(&cur)?;
-                if m.issym() {
-                    hops += 1;
-                    if hops > 16 {
-                        return None;
-                    }
-                    done.pop();
-                    if m.linkname.starts_with('/') {
-                        done.clear();
-                    }
-                    for (i, t) in m.linkname.split('/').enumerate() {
-                        todo.insert(i, t.to_string());
-                    }
-                }
-            }
-            Some(done.join("/"))
-        };
-        let mut out = Vec::new();
-        for p in paths {
-            let got = resolve(p).and_then(|r| {
-                let (li, m) = view.get(&r)?;
-                let (li, m) = if m.islnk() {
-                    let t = view.get(&rel(&m.linkname))?;
-                    (t.0, t.1.clone())
-                } else {
-                    (*li, m.clone())
-                };
-                (m.isreg() && m.size <= max).then_some((r, li, m))
-            });
-            let Some((r, li, m)) = got else {
-                out.push(None);
-                continue;
-            };
-            let mut f = tarball::Forward::new(self.layer_reader(&self.layers[li].0)?);
-            f.seek(SeekFrom::Start(m.offset_data))
-                .map_err(|e| e.to_string())?;
-            let mut b = Vec::new();
-            (&mut f)
-                .take(m.size)
-                .read_to_end(&mut b)
-                .map_err(|e| e.to_string())?;
-            out.push(Some((format!("/{r}"), b)));
-        }
-        Ok(out)
+        Ok(TreeView { img: self, view })
     }
 
     fn config_section(&self) -> Value {
@@ -1314,6 +1256,115 @@ impl Image {
             .filter(|c| py::truthy(c))
             .cloned()
             .unwrap_or(Value::Object(Map::new()))
+    }
+}
+
+/// A path of an image's tree without its leading slash and without `.` parts.
+fn tree_rel(n: &str) -> String {
+    n.split('/')
+        .filter(|c| !c.is_empty() && *c != ".")
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+/// An image's final tree, from [`Image::tree_view`]: each path's layer and member.
+pub struct TreeView<'a> {
+    img: &'a Image,
+    view: std::collections::BTreeMap<String, (usize, Member)>,
+}
+
+impl TreeView<'_> {
+    /// A path with its symbolic links followed, part by part, inside the image.
+    fn resolve(&self, p: &str) -> Option<String> {
+        let mut todo: std::collections::VecDeque<String> =
+            p.split('/').map(str::to_string).collect();
+        let mut done: Vec<String> = Vec::new();
+        let mut hops = 0;
+        while let Some(c) = todo.pop_front() {
+            if c.is_empty() || c == "." {
+                continue;
+            }
+            if c == ".." {
+                done.pop();
+                continue;
+            }
+            done.push(c);
+            let cur = done.join("/");
+            let (_, m) = self.view.get(&cur)?;
+            if m.issym() {
+                hops += 1;
+                if hops > 16 {
+                    return None;
+                }
+                done.pop();
+                if m.linkname.starts_with('/') {
+                    done.clear();
+                }
+                for (i, t) in m.linkname.split('/').enumerate() {
+                    todo.insert(i, t.to_string());
+                }
+            }
+        }
+        Some(done.join("/"))
+    }
+
+    /// The regular file at `p` (absolute) as (its path in the tree, its bytes), or None when the
+    /// tree lacks it or it is no regular file of at most `max` bytes.
+    pub fn read(&self, p: &str, max: u64) -> R<Option<ImageFile>> {
+        let got = self.resolve(p).and_then(|r| {
+            let (li, m) = self.view.get(&r)?;
+            let (li, m) = if m.islnk() {
+                let t = self.view.get(&tree_rel(&m.linkname))?;
+                (t.0, t.1.clone())
+            } else {
+                (*li, m.clone())
+            };
+            (m.isreg() && m.size <= max).then_some((r, li, m))
+        });
+        let Some((r, li, m)) = got else {
+            return Ok(None);
+        };
+        let mut f = tarball::Forward::new(self.img.layer_reader(&self.img.layers[li].0)?);
+        f.seek(SeekFrom::Start(m.offset_data))
+            .map_err(|e| e.to_string())?;
+        let mut b = Vec::new();
+        (&mut f)
+            .take(m.size)
+            .read_to_end(&mut b)
+            .map_err(|e| e.to_string())?;
+        Ok(Some((format!("/{r}"), b)))
+    }
+
+    /// Milestone 501 (tentative number): the tree's paths (absolute, sorted) that match `pat`,
+    /// whose `*` parts stand for any one name (`/etc/s6/*/run`); the parts before the first `*`
+    /// have their symbolic links followed.
+    pub fn glob(&self, pat: &str) -> Vec<String> {
+        let parts: Vec<&str> = pat.split('/').filter(|x| !x.is_empty()).collect();
+        let Some(star) = parts.iter().position(|x| *x == "*") else {
+            return vec![format!("/{}", parts.join("/"))];
+        };
+        let Some(dir) = self.resolve(&parts[..star].join("/")) else {
+            return Vec::new();
+        };
+        let pre = if dir.is_empty() {
+            String::new()
+        } else {
+            format!("{dir}/")
+        };
+        let rest = &parts[star..];
+        let mut out: Vec<String> = self
+            .view
+            .range(pre.clone()..)
+            .take_while(|(k, _)| k.starts_with(&pre))
+            .map(|(k, _)| &k[pre.len()..])
+            .filter(|k| {
+                let ks: Vec<&str> = k.split('/').collect();
+                ks.len() == rest.len() && ks.iter().zip(rest).all(|(a, b)| *b == "*" || a == b)
+            })
+            .map(|k| format!("/{pre}{k}"))
+            .collect();
+        out.sort();
+        out
     }
 }
 

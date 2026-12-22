@@ -2128,3 +2128,8 @@ build machine, before 2026-10-13.
   an exit, by default from the fingerprint epoch 10. One RabbitMQ node and three nodes then pass
   twice with one fingerprint. AMD and Intel hosts give the same values. The Mac engine and RabbitMQ's
   streams (SYN cookies) stay open (item 292).
+- Milestone 501 (tentative number): `--auto` makes an item under another item's path after its
+  parents, and writes the item that the README names (Vikunja's tasks in projects). The route scan
+  lists `GET` routes for a setup token, and `hydo build --check` finds a user switch in a script
+  that the entrypoint starts. Proved on KVM with Vikunja, Dragonfly, Gitea, and a small example.
+  Nothing recorded moved (open item 288)

@@ -100,6 +100,13 @@ acknowledges with the answer of `SAVE`.
   like the app's main item, by its routes and the README, and makes an item that it names first
   (Docmost's page names its space). A service that switches from root to another user in its
   entrypoint gets its empty data folders given to that user.
+- Milestone 501 (tentative number) made the items that live inside other items (open item
+  288). A create under another item's path (Vikunja's `PUT /projects/{id}/tasks`) gets its
+  parents from `setup` lines with `keep`, and the path takes their ids. A required field that
+  names another item does the same. The item that the README names scores higher than the item that
+  holds it, so Vikunja's plan writes tasks. The route scan lists `GET` routes on request, so a
+  setup body's token is read first without an OpenAPI description. `hydo build --check` follows
+  the entrypoint through an init (`tini`) and two levels of scripts to a user switch.
 - `hydo onboard --auto` runs the import, the generator, the image fetch, the build, one run
   without faults, and an exploration of 20 seeds of the process strategy without shrinks. Each
   step prints its time, and a step that needs a person stops with one line.

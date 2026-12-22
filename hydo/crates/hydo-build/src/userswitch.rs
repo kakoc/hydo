@@ -164,6 +164,326 @@ pub fn numbers(user: &str, passwd: &str, group: &str) -> Option<String> {
     (num(&uid) && num(&gid)).then(|| format!("{uid}:{gid}"))
 }
 
+/// The files of an image's tree that [`follow`] reads: a regular file of at most
+/// [`MAX_SCRIPT`] bytes, and the paths that a pattern with `*` parts matches.
+pub trait Tree {
+    fn file(&self, p: &str) -> Option<crate::oci::ImageFile>;
+    fn matching(&self, pat: &str) -> Vec<String>;
+}
+
+impl Tree for crate::oci::TreeView<'_> {
+    fn file(&self, p: &str) -> Option<crate::oci::ImageFile> {
+        self.read(p, MAX_SCRIPT).ok().flatten()
+    }
+    fn matching(&self, pat: &str) -> Vec<String> {
+        self.glob(pat)
+    }
+}
+
+/// A switch that [`follow`] found: the user, the tool, the line, and the scripts from the
+/// entrypoint to the one that switches.
+#[derive(Debug, PartialEq)]
+pub struct Found {
+    pub user: String,
+    pub tool: String,
+    pub line: usize,
+    pub chain: Vec<String>,
+}
+
+/// Programs that start the next word of their command line as the program: an init for
+/// process 1 (`tini -- /docker-entrypoint.sh`).
+const WRAPPERS: &[&str] = &[
+    "tini",
+    "tini-static",
+    "dumb-init",
+    "catatonit",
+    "docker-init",
+];
+
+/// Their flags that take a value (`tini -p SIGTERM`, `dumb-init -r 15:2`).
+const WRAPPER_VALUES: &[&str] = &["-p", "-e", "-r", "-l"];
+
+/// Shells that run the script that their first word names (`sh /app/start.sh`).
+const SHELLS: &[&str] = &["sh", "bash", "ash", "dash"];
+
+/// Supervisors that run each service's `run` script of a folder (`s6-svscan /etc/s6`,
+/// `runsvdir -P /etc/service`).
+const SUPERVISORS: &[&str] = &["s6-svscan", "runsvdir"];
+
+/// How many levels of scripts below the entrypoint [`follow`] reads.
+const LEVELS: usize = 2;
+
+/// A shell line's words, with their quotes taken off (`'a b'`, `"$X"`, `\ `).
+pub fn shell_words(line: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut any = false;
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' => {
+                any = true;
+                for x in chars.by_ref() {
+                    if x == '\'' {
+                        break;
+                    }
+                    cur.push(x);
+                }
+            }
+            '"' => {
+                any = true;
+                while let Some(x) = chars.next() {
+                    match x {
+                        '"' => break,
+                        '\\' => {
+                            if let Some(y) = chars.next() {
+                                cur.push(y);
+                            }
+                        }
+                        _ => cur.push(x),
+                    }
+                }
+            }
+            '\\' => {
+                if let Some(y) = chars.next() {
+                    cur.push(y);
+                    any = true;
+                }
+            }
+            c if c.is_whitespace() => {
+                if any || !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                    any = false;
+                }
+            }
+            c => cur.push(c),
+        }
+    }
+    if any || !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+/// What a command line starts: the files to try for its program, and its arguments.
+type Start = (Vec<String>, Vec<String>);
+
+/// What a command line starts: the files to try for its program (a script, after the wrappers
+/// and shells before it), or a supervisor's folder as `<dir>/*/run`, and the program's
+/// arguments. None for `sh -c` and an empty line.
+fn program(words: &[String], dir: &str, workdir: &str, env: &[(String, String)]) -> Option<Start> {
+    let mut i = 0;
+    loop {
+        let w = words.get(i)?;
+        let base = w.rsplit('/').next().unwrap_or("");
+        if WRAPPERS.contains(&base) {
+            i += 1;
+            while let Some(x) = words.get(i) {
+                if x == "--" {
+                    i += 1;
+                    break;
+                }
+                if !x.starts_with('-') {
+                    break;
+                }
+                i += if WRAPPER_VALUES.contains(&x.as_str()) {
+                    2
+                } else {
+                    1
+                };
+            }
+            continue;
+        }
+        if SHELLS.contains(&base) {
+            i += 1;
+            while let Some(x) = words.get(i).filter(|x| x.starts_with('-')) {
+                if x.contains('c') {
+                    return None;
+                }
+                i += 1;
+            }
+            continue;
+        }
+        if SUPERVISORS.contains(&base) {
+            let d = words[i + 1..].iter().rfind(|x| !x.starts_with('-'))?;
+            return Some((
+                vec![format!("{}/*/run", d.trim_end_matches('/'))],
+                Vec::new(),
+            ));
+        }
+        let cands = if w.starts_with('/') {
+            vec![w.clone()]
+        } else if let Some(r) = w.strip_prefix("./") {
+            vec![format!("{}/{r}", dir.trim_end_matches('/'))]
+        } else if w.contains('/') {
+            vec![format!("{}/{w}", workdir.trim_end_matches('/'))]
+        } else {
+            let path = env
+                .iter()
+                .rev()
+                .find(|(k, _)| k == "PATH")
+                .map(|(_, v)| v.as_str())
+                .unwrap_or("/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin");
+            path.split(':')
+                .filter(|d| d.starts_with('/'))
+                .map(|d| format!("{}/{w}", d.trim_end_matches('/')))
+                .collect()
+        };
+        return Some((cands, words[i + 1..].to_vec()));
+    }
+}
+
+/// The command lines that a script starts: `exec "$@"` (the script's own arguments), `exec`,
+/// `source` or `.` of a file, a line that runs a script by its path, a shell, a wrapper or a
+/// supervisor. Variables are filled from the environment and the script's own defaults; a
+/// line whose program stays a variable is left out.
+fn calls(script: &str, args: &[String], me: &str, env: &[(String, String)]) -> Vec<Vec<String>> {
+    let mut out = Vec::new();
+    for raw in script.lines() {
+        let line = raw.trim();
+        if line.starts_with('#') || line.is_empty() {
+            continue;
+        }
+        for cmd in line.split([';', '&', '|']) {
+            let mut ws = shell_words(cmd);
+            // the words before the program
+            while let Some(f) = ws.first() {
+                let f = f.as_str();
+                let assign = f.contains('=') && !f.starts_with('=') && !f.starts_with('-');
+                if assign
+                    || matches!(
+                        f,
+                        "exec" | "then" | "else" | "do" | "{" | "(" | "command" | "nohup" | "!"
+                    )
+                {
+                    ws.remove(0);
+                } else {
+                    break;
+                }
+            }
+            let Some(first) = ws.first().cloned() else {
+                continue;
+            };
+            if matches!(first.as_str(), "$@" | "${@}" | "$*") {
+                out.push(args.to_vec());
+                continue;
+            }
+            let sourced = matches!(first.as_str(), "source" | ".");
+            if sourced {
+                ws.remove(0);
+            }
+            let Some(prog) = ws.first() else {
+                continue;
+            };
+            let base = prog.rsplit('/').next().unwrap_or("");
+            let known = WRAPPERS.contains(&base)
+                || SUPERVISORS.contains(&base)
+                || (SHELLS.contains(&base) && ws.len() > 1);
+            let pathy = prog.starts_with('/') || prog.starts_with("./") || prog.starts_with('$');
+            if !(sourced || known || pathy) {
+                continue;
+            }
+            let mut filled = Vec::new();
+            for w in &ws {
+                if matches!(w.as_str(), "$@" | "${@}") {
+                    filled.extend(args.iter().cloned());
+                    continue;
+                }
+                let w = w.replace("${BASH_SOURCE}", me).replace("$BASH_SOURCE", me);
+                let w = if w == "$0" { me.to_string() } else { w };
+                match fill(&w, script, env) {
+                    Some(x) => filled.push(x),
+                    None => break,
+                }
+            }
+            if filled.is_empty() || filled[0].contains('$') || filled[0] == me {
+                continue;
+            }
+            if sourced && !filled[0].contains('/') {
+                filled[0] = format!("./{}", filled[0]);
+            }
+            out.push(filled);
+        }
+    }
+    out
+}
+
+/// Milestone 501 (tentative number): the switch of a service's start: its entrypoint script,
+/// after the wrappers before it (`tini --`), and, when that script does not switch, the scripts
+/// that it starts, to [`LEVELS`] levels: `exec "$@"` with the image's command, `exec`,
+/// `source` and `.` of a file, a script run by its path, and a supervisor's `run` scripts
+/// (`s6-svscan /etc/s6` runs `/etc/s6/*/run`). The first script that switches wins.
+pub fn follow(
+    tree: &dyn Tree,
+    final_cmd: &str,
+    workdir: &str,
+    env: &[(String, String)],
+) -> Option<Found> {
+    let words = shell_words(final_cmd);
+    let first = program(&words, workdir, workdir, env)?;
+    let mut queue: Vec<(Start, Vec<String>)> = vec![(first, Vec::new())];
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for _ in 0..=LEVELS {
+        let mut next = Vec::new();
+        for ((cands, args), chain) in queue {
+            let paths: Vec<String> = cands
+                .iter()
+                .flat_map(|c| {
+                    if c.contains('*') {
+                        tree.matching(c)
+                    } else {
+                        vec![c.clone()]
+                    }
+                })
+                .collect();
+            let many = cands.iter().any(|c| c.contains('*'));
+            for p in paths {
+                let Some((path, bytes)) = tree.file(&p) else {
+                    continue;
+                };
+                if !bytes.starts_with(b"#!") || bytes.iter().take(4096).any(|b| *b == 0) {
+                    // a program, not a script: its start ends here
+                    if many {
+                        continue;
+                    }
+                    break;
+                }
+                if !seen.insert(path.clone()) {
+                    if many {
+                        continue;
+                    }
+                    break;
+                }
+                let script = String::from_utf8_lossy(&bytes).to_string();
+                let mut chain = chain.clone();
+                chain.push(path.clone());
+                if let Some((user, tool, line)) = switch_of(&script, env) {
+                    return Some(Found {
+                        user,
+                        tool,
+                        line,
+                        chain,
+                    });
+                }
+                let dir = path.rsplit_once('/').map(|x| x.0).unwrap_or("/");
+                for ws in calls(&script, &args, &path, env) {
+                    if let Some(c) = program(&ws, dir, workdir, env) {
+                        next.push((c, chain.clone()));
+                    }
+                }
+                if !many {
+                    break;
+                }
+            }
+        }
+        queue = next;
+        if queue.is_empty() {
+            break;
+        }
+    }
+    None
+}
+
 /// The warning for each service that starts as root, keeps folders on the data disk without
 /// `owner:`, and whose entrypoint script switches to another user: its numbers, and the line of
 /// the script. The image's files are read from its layers; an image that cannot be read gives
@@ -189,62 +509,40 @@ pub fn warnings(oci: &[OciService]) -> Vec<String> {
         if dsts.is_empty() {
             continue;
         }
-        let prog = o
-            .final_cmd
-            .split_whitespace()
-            .next()
-            .unwrap_or("")
-            .trim_matches(|c| c == '\'' || c == '"')
-            .to_string();
-        if prog.is_empty() {
-            continue;
-        }
-        let cands: Vec<String> = if prog.starts_with('/') {
-            vec![prog.clone()]
-        } else if prog.contains('/') {
-            vec![format!("{}/{prog}", o.workdir.trim_end_matches('/'))]
-        } else {
-            let path = o
-                .env
-                .iter()
-                .rev()
-                .find(|(k, _)| k == "PATH")
-                .map(|(_, v)| v.as_str())
-                .unwrap_or("/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin");
-            path.split(':')
-                .filter(|d| d.starts_with('/'))
-                .map(|d| format!("{}/{prog}", d.trim_end_matches('/')))
-                .collect()
-        };
-        let mut want = cands.clone();
-        want.push("/etc/passwd".into());
-        want.push("/etc/group".into());
-        let Ok(files) = o.img.read_files(&want, MAX_SCRIPT) else {
+        let Ok(tree) = o.img.tree_view() else {
             continue;
         };
-        let text = |i: usize| -> String {
-            files
-                .get(i)
-                .and_then(|f| f.as_ref())
-                .map(|(_, b)| String::from_utf8_lossy(b).to_string())
+        let Some(found) = follow(&tree, &o.final_cmd, &o.workdir, &o.env) else {
+            continue;
+        };
+        let text = |p: &str| -> String {
+            tree.file(p)
+                .map(|(_, b)| String::from_utf8_lossy(&b).to_string())
                 .unwrap_or_default()
         };
-        let Some((path, script)) = files[..cands.len()].iter().flatten().next() else {
+        let (passwd, group) = (text("/etc/passwd"), text("/etc/group"));
+        let Some(nums) = numbers(&found.user, &passwd, &group) else {
             continue;
         };
-        if !script.starts_with(b"#!") || script.iter().take(4096).any(|b| *b == 0) {
-            continue;
-        }
-        let script = String::from_utf8_lossy(script).to_string();
-        let Some((user, tool, line)) = switch_of(&script, &o.env) else {
-            continue;
-        };
-        let (passwd, group) = (text(cands.len()), text(cands.len() + 1));
-        let Some(nums) = numbers(&user, &passwd, &group) else {
-            continue;
+        let (user, tool, line) = (&found.user, &found.tool, found.line);
+        let path = found.chain.last().cloned().unwrap_or_default();
+        let what = match found.chain.as_slice() {
+            [_] => format!("its entrypoint {path}"),
+            [first, .., _] => format!(
+                "the script {path}, which its entrypoint {first} starts{},",
+                if found.chain.len() > 2 {
+                    format!(
+                        " through {}",
+                        found.chain[1..found.chain.len() - 1].join(" and ")
+                    )
+                } else {
+                    String::new()
+                }
+            ),
+            [] => continue,
         };
         out.push(format!(
-            "services: {}: starts as root, and its entrypoint {path} {MARK} {user} ({nums}) with \
+            "services: {}: starts as root, and {what} {MARK} {user} ({nums}) with \
              {tool} (line {line}): its folders on the data disk ({}) start empty and owned by \
              root, which that user cannot write unless the script gives them to it. Give them to \
              the user, as a person's chown of a bind folder does before the first start: \
@@ -309,6 +607,141 @@ mod tests {
         assert_eq!(
             switch_of("#!/bin/sh\necho 'run gosu redis to start'\n", &[]),
             None
+        );
+    }
+
+    /// An image's tree in memory: path → text.
+    struct Files(Vec<(&'static str, &'static str)>);
+
+    impl Tree for Files {
+        fn file(&self, p: &str) -> Option<crate::oci::ImageFile> {
+            self.0
+                .iter()
+                .find(|(k, _)| *k == p)
+                .map(|(k, v)| (k.to_string(), v.as_bytes().to_vec()))
+        }
+        fn matching(&self, pat: &str) -> Vec<String> {
+            let parts: Vec<&str> = pat.split('/').collect();
+            let mut v: Vec<String> = self
+                .0
+                .iter()
+                .map(|(k, _)| k.to_string())
+                .filter(|k| {
+                    let ks: Vec<&str> = k.split('/').collect();
+                    ks.len() == parts.len()
+                        && ks.iter().zip(&parts).all(|(a, b)| *b == "*" || a == b)
+                })
+                .collect();
+            v.sort();
+            v
+        }
+    }
+
+    /// Milestone 501 (tentative number): a switch in a script that the entrypoint starts. An
+    /// init before the script (`tini --`, a program and no script), a supervisor that `exec "$@"`
+    /// starts with the image's command (`s6-svscan /etc/s6`, whose service's `run` switches with
+    /// a variable of the environment), a script that the entrypoint sources or runs, and one
+    /// that a shell runs. Three levels down is too deep.
+    #[test]
+    fn a_switch_in_a_script_that_the_entrypoint_starts() {
+        let env = vec![
+            (
+                "PATH".to_string(),
+                "/usr/local/bin:/usr/bin:/bin".to_string(),
+            ),
+            ("USER".to_string(), "git".to_string()),
+        ];
+        // a key-value store's image: `tini -- entrypoint.sh dragonfly`
+        let kv = Files(vec![
+            ("/usr/bin/tini", "\u{7f}ELF\u{0}\u{0}"),
+            (
+                "/usr/local/bin/entrypoint.sh",
+                "#!/bin/sh\nif [ \"$1\" = 'dragonfly' -a \"$(id -u)\" = '0' ]; then\n\tchown -R dfly .\n\texec setpriv --reuid=dfly --regid=dfly --clear-groups -- \"$0\" \"$@\"\nfi\nexec \"$@\"\n",
+            ),
+        ]);
+        let f = follow(
+            &kv,
+            "tini -- entrypoint.sh dragonfly --logtostderr",
+            "/data",
+            &env,
+        )
+        .unwrap();
+        assert_eq!(
+            (f.user.as_str(), f.tool.as_str(), f.chain.as_slice()),
+            (
+                "dfly:dfly",
+                "setpriv",
+                &["/usr/local/bin/entrypoint.sh".to_string()][..]
+            )
+        );
+        // a forge's image: its entrypoint runs a setup script, then `exec "$@"` with the
+        // command `s6-svscan /etc/s6`; each service's run script sources its setup
+        let forge = Files(vec![
+            (
+                "/usr/bin/entrypoint",
+                "#!/bin/sh\nif [ -x /usr/local/bin/docker-setup.sh ]; then\n    /usr/local/bin/docker-setup.sh || { echo 'error'; exit 1; }\nfi\nif [ $# -gt 0 ]; then\n    exec \"$@\"\nelse\n    exec /usr/bin/s6-svscan /etc/s6\nfi\n",
+            ),
+            ("/usr/local/bin/docker-setup.sh", "#!/bin/bash\nmkdir -p /data/git\n"),
+            ("/usr/bin/s6-svscan", "\u{7f}ELF\u{0}"),
+            ("/etc/s6/openssh/run", "#!/bin/bash\nexec /usr/sbin/sshd -D\n"),
+            (
+                "/etc/s6/forge/run",
+                "#!/bin/bash\n[[ -f ./setup ]] && source ./setup\npushd /app >/dev/null\nexec su-exec $USER /usr/local/bin/forge web\npopd\n",
+            ),
+            ("/etc/s6/forge/setup", "#!/bin/bash\nchown -R ${USER}:git /data/forge\n"),
+        ]);
+        let f = follow(
+            &forge,
+            "/usr/bin/entrypoint /usr/bin/s6-svscan /etc/s6",
+            "/",
+            &env,
+        )
+        .unwrap();
+        assert_eq!(f.user, "git");
+        assert_eq!(f.tool, "su-exec");
+        assert_eq!(f.line, 4);
+        assert_eq!(f.chain, vec!["/usr/bin/entrypoint", "/etc/s6/forge/run"]);
+        // without a command, the script's own supervisor line
+        let f = follow(&forge, "/usr/bin/entrypoint", "/", &env).unwrap();
+        assert_eq!(f.chain, vec!["/usr/bin/entrypoint", "/etc/s6/forge/run"]);
+        // a sourced script and a script that a shell runs, by variables of the script
+        let app = Files(vec![
+            (
+                "/docker-entrypoint.sh",
+                "#!/bin/sh\nset -e\nSCRIPTS=/opt/app/scripts\n. \"$SCRIPTS/env.sh\"\nexec sh \"$SCRIPTS/start.sh\" \"$@\"\n",
+            ),
+            ("/opt/app/scripts/env.sh", "#!/bin/sh\nexport APP_HOME=/opt/app\n"),
+            (
+                "/opt/app/scripts/start.sh",
+                "#!/bin/sh\nchown -R app /var/lib/app\nexec gosu app /opt/app/bin/server \"$@\"\n",
+            ),
+        ]);
+        let f = follow(&app, "/docker-entrypoint.sh server", "/", &env).unwrap();
+        assert_eq!(f.user, "app");
+        assert_eq!(
+            f.chain,
+            vec!["/docker-entrypoint.sh", "/opt/app/scripts/start.sh"]
+        );
+        // three levels below the entrypoint: not read
+        let deep = Files(vec![
+            ("/e.sh", "#!/bin/sh\nexec /a.sh\n"),
+            ("/a.sh", "#!/bin/sh\nexec /b.sh\n"),
+            ("/b.sh", "#!/bin/sh\nexec /c.sh\n"),
+            ("/c.sh", "#!/bin/sh\nexec gosu app /bin/server\n"),
+        ]);
+        assert_eq!(follow(&deep, "/e.sh", "/", &env), None);
+        assert_eq!(
+            follow(&deep, "/a.sh", "/", &env).map(|f| f.chain.len()),
+            Some(3)
+        );
+        // a shell's own command line is no script
+        assert_eq!(
+            follow(&app, "sh -c 'exec /docker-entrypoint.sh'", "/", &env),
+            None
+        );
+        assert_eq!(
+            shell_words("exec 'a b' \"c $D\" e\\ f"),
+            vec!["exec", "a b", "c $D", "e f"]
         );
     }
 

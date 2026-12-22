@@ -1598,6 +1598,19 @@ pages (before: groups). Umami 3.5.1 passed after 108 s writing websites, and Vik
 it stopped with `Permission denied`. The details
 are in `docs/HISTORY.md` Milestone 496; open item 288 has what stays open.
 
+**Items inside other items, a setup token without a description, and user switches in called
+scripts (M501, tentative number).** A create under one or two path parameters gets its parents
+from `setup` lines with `keep`, and a required reference of a description's body gets its item the
+same way. An item that the README names scores higher than the item that holds it, so Vikunja's
+plan writes tasks in a project. When a setup route of the route scan takes a token, the scan lists
+the code's `GET` routes, and the plan reads the token first. `hydo build --check` follows the
+entrypoint through an init and two levels of scripts that it starts, also a supervisor's `run`
+scripts. On GitHub's KVM runners with `--workers 1`, Vikunja 2.8.0 passed after 78 s with 10
+seeds, and 32 acknowledged tasks were read back. Dragonfly with its snapshots in a bind folder
+passed after 62 s (before: `Permission denied`). hydo's own `notes` example passed after 51 s
+(before: a wrong setup token). Umami, Docmost, and Metabase still pass. With its tag's whole tree, Metabase's plan had taken databases, whose create needs an engine; a `database` collection scores as a connection now. The details are in
+`docs/HISTORY.md` Milestone 501; open item 288 has what stays open.
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in

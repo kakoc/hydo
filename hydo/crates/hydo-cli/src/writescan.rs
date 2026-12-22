@@ -1020,8 +1020,21 @@ const METHODS: &[(&str, &str)] = &[
     ("del", "DELETE"),
 ];
 
+thread_local! {
+    /// Milestone 501 (tentative number): the scan of this thread lists `GET` routes too
+    /// ([`scan_gets`]); the scan of the writes leaves them out.
+    static WITH_GETS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn with_gets() -> bool {
+    WITH_GETS.with(|g| g.get())
+}
+
 fn method_of(name: &str) -> Option<&'static str> {
     let l = name.to_ascii_lowercase();
+    if l == "get" && with_gets() {
+        return Some("GET");
+    }
     METHODS.iter().find(|m| m.0 == l).map(|m| m.1)
 }
 
@@ -1034,6 +1047,7 @@ fn methods_in(text: &str) -> Vec<&'static str> {
             "put" => "PUT",
             "patch" => "PATCH",
             "delete" => "DELETE",
+            "get" if with_gets() => "GET",
             _ => continue,
         };
         if !out.contains(&m) {
@@ -3202,7 +3216,7 @@ fn api_object_routes(fl: &Flat, c: &Call, ver: &str) -> Vec<(&'static str, Strin
             }
         }
     } else if let Some(m) = method_of(&c.name).filter(|_| c.name == c.name.to_ascii_lowercase()) {
-        if m == "GET" || c.args.len() < 2 {
+        if (m == "GET" && !with_gets()) || c.args.len() < 2 {
             return Vec::new();
         }
         let h = fl.text(c.args[c.args.len() - 1]);
@@ -4677,7 +4691,7 @@ fn rails_file(
                     blk.path = if kw == "member" { item } else { base }.clone();
                 }
             }
-            "post" | "put" | "patch" | "delete" | "match" => {
+            "post" | "put" | "patch" | "delete" | "match" | "get" if kw != "get" || with_gets() => {
                 let methods: Vec<String> = if kw == "match" {
                     ruby_opt(rest, "via")
                         .map(|v| {
@@ -4718,7 +4732,7 @@ fn rails_file(
                         })
                         .collect();
                     let p = join_path(&top.path, &seg.join("/"));
-                    for m in methods.into_iter().filter(|m| m != "GET") {
+                    for m in methods.into_iter().filter(|m| m != "GET" || with_gets()) {
                         emit.push((m, p.clone(), handler.clone()));
                     }
                 }
@@ -4812,6 +4826,10 @@ fn jvm_routes(cx: &mut Ctx) {
                     methods.push(method_of(name.trim_end_matches("Mapping")).unwrap_or("POST"));
                     path = Some(first_lit(args).unwrap_or_default());
                 }
+                "GetMapping" if with_gets() => {
+                    methods.push("GET");
+                    path = Some(first_lit(args).unwrap_or_default());
+                }
                 "RequestMapping" => {
                     if let Some(p) = args.find("method") {
                         methods.extend(methods_in(&args[p..]));
@@ -4819,6 +4837,7 @@ fn jvm_routes(cx: &mut Ctx) {
                     path = Some(first_lit(args).unwrap_or_default());
                 }
                 "POST" | "PUT" | "PATCH" | "DELETE" => methods.push(method_of(&name).unwrap()),
+                "GET" if with_gets() => methods.push("GET"),
                 "Path" => path = Some(first_lit(args).unwrap_or_default()),
                 _ => {}
             }
@@ -5634,6 +5653,25 @@ fn cpp_routes(code: &[String]) -> Vec<(usize, &'static str, String, String)> {
 }
 
 /// Reads every route of the project in `root` that writes.
+/// Milestone 501 (tentative number): the `GET` routes of the code, read as the write routes
+/// are (each framework's registrations, with their prefixes). `hydo onboard --auto` takes a
+/// setup token from one of them when no OpenAPI description lists the reads.
+pub fn scan_gets(root: &Path) -> Vec<Route> {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            WITH_GETS.with(|g| g.set(false));
+        }
+    }
+    WITH_GETS.with(|g| g.set(true));
+    let _reset = Reset;
+    scan_writes(root)
+        .routes
+        .into_iter()
+        .filter(|r| r.method == "GET")
+        .collect()
+}
+
 pub fn scan_writes(root: &Path) -> Writes {
     let mut paths = Vec::new();
     crate::rules::walk(root, &mut paths);
@@ -6428,6 +6466,8 @@ fn next_route_path(rel: &str) -> Option<String> {
 /// Router's handler compares `req.method` with.
 fn next_methods(rel: &str, code: &[String]) -> Vec<(&'static str, usize)> {
     const WRITES: &[&str] = &["POST", "PUT", "PATCH", "DELETE"];
+    const WITH_GET: &[&str] = &["POST", "PUT", "PATCH", "DELETE", "GET"];
+    let methods = if with_gets() { WITH_GET } else { WRITES };
     let mut out: Vec<(&'static str, usize)> = Vec::new();
     let app = rel
         .rsplit('/')
@@ -6435,7 +6475,7 @@ fn next_methods(rel: &str, code: &[String]) -> Vec<(&'static str, usize)> {
         .is_some_and(|f| f.starts_with("route."));
     for (i, l) in code.iter().enumerate() {
         let t = l.trim_start();
-        for m in WRITES {
+        for m in methods {
             let hit = if app {
                 [
                     format!("export async function {m}("),
