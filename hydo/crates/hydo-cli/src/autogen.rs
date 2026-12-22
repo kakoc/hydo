@@ -2999,6 +2999,10 @@ const NOT_MAIN: &[&str] = &[
     "connection",
     "provider",
     "credential",
+    // Milestone 501 (tentative number): a connection to an outside data store (Metabase's
+    // `POST /api/database` needs an engine that the description does not list)
+    "database",
+    "datasource",
 ];
 
 /// A collection's word in the singular, lowercase, without separators: `/api/pages` → `page`,
@@ -8882,6 +8886,8 @@ mod tests {
         assert_eq!(main_score(&h, "/api/v1/albums", 0, 0), 3);
         assert_eq!(main_score(&h, "/api/v1/albums/photos", 0, 0), 0);
         assert_eq!(main_score(&h, "/api/v1/labels", 0, 0), 3 - 15);
+        // Milestone 501 (tentative number): a connection to an outside database
+        assert_eq!(main_score(&h, "/api/database", 0, 0), 3 - 15);
         let _ = std::fs::remove_dir_all(&d);
         let _ = std::fs::remove_dir_all(&d2);
     }

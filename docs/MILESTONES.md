@@ -2099,3 +2099,8 @@ build machine, before 2026-10-13.
   and the host names. 120 examples name the guest's host name. The pass re-recorded every value
   on hvx (43 images, 141 runs), the Mac (21, 76) and KVM (6, 19). One hvx verdict changed, as at
   earlier epochs, and the NATS turn lengths moved. KVM gives one list on AMD and Intel
+- Milestone 501 (tentative number): `--auto` makes an item under another item's path after its
+  parents, and writes the item that the README names (Vikunja's tasks in projects). The route scan
+  lists `GET` routes for a setup token, and `hydo build --check` finds a user switch in a script
+  that the entrypoint starts. Proved on KVM with Vikunja, Dragonfly, Gitea, and a small example.
+  Nothing recorded moved (open item 288)
