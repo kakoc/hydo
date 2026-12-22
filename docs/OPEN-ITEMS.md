@@ -2597,7 +2597,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - A service can stay alive but not ready while its database is cut off. Its restart after a
       fault still ends the run with `ERROR <service> restart failed`, also while the fault is in
       force. Mattermost exits, so its
-      runs take the restart policy's path.
+      runs take the restart policy's path. Since Milestone 513 (tentative number) the check
+      waits while the database is paused; other faults remain (item 296).
     - The host's lack of memory is known only from the hvx engine's `(os error 12)` lines; the Mac
       and KVM engines give no such verdict. No real run showed the new verdict, because the
       shared machine's memory was not exhausted on purpose.
@@ -4585,3 +4586,17 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       `stream-keeps-no-leader-after-backward-clock-step` and
       `stream-loses-confirmed-messages-at-power-cut`. The pass of the epoch 10 checks whether
       their findings still show, or whether they need new schedules.
+296. What Milestone 513 (tentative number) left of restarts while a service they need is
+    unavailable. The number may change at the merge.
+    - Only a pause of whole steps (`P=<svc>@<at>+<n>`) holds a restart's readiness check back. A
+      dependency that is down (killed, a power loss, or a reaction's `kill-<svc>` until the
+      heal) or cut off by a network fault still makes the check fail at once. The Directus
+      example's seed 22 and the River example's seed 17 of `x3` are such runs. Item 221's
+      second bullet stays open for network faults.
+    - A setup command (`setup:`) still runs at the restart's step. A setup that waits for the
+      paused service blocks the run until the pause ends at the earliest.
+    - A timed pause (`P=<svc>@<at>~<off>:<dur>`) is not waited for. A pause longer than its step
+      can still overlap the next step's restart.
+    - In a manifest without `depends_on:` every service before the restarted one counts as
+      needed, so its check also waits for a pause of a service that it does not use.
+

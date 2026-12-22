@@ -806,6 +806,34 @@ impl Fake {
                                 .is_some_and(|x| x.running && !x.dying)
                         })
                 });
+                // Milestone 513: `HYDO_FAKE_DEPS=<h>,<h>`: the same, and every named service must
+                // also not be paused (a server whose readiness needs its database to answer)
+                let deps_down = p.argv.join(" ").split("HYDO_FAKE_DEPS=").nth(1).map(|l| {
+                    l.split_whitespace()
+                        .next()
+                        .unwrap_or("")
+                        .split(',')
+                        .any(|h| {
+                            !self
+                                .world
+                                .procs
+                                .get(h)
+                                .is_some_and(|x| x.running && !x.dying && !x.stopped)
+                        })
+                });
+                // and `HYDO_FAKE_ONCE`: only the service's first process gets ready
+                let again = p.argv.join(" ").contains("HYDO_FAKE_ONCE").then(|| {
+                    p.alive
+                        .as_ref()
+                        .and_then(|h| self.world.procs.get(h))
+                        .is_some_and(|x| x.starts > 1)
+                });
+                let peers_down = match (peers_down, deps_down, again) {
+                    (None, None, None) => None,
+                    (a, b, c) => {
+                        Some(a.unwrap_or(false) || b.unwrap_or(false) || c.unwrap_or(false))
+                    }
+                };
                 let (ok, why, tries) = if !alive {
                     (false, ProbeEnd::Died, 1)
                 } else if let Some(down) = peers_down {

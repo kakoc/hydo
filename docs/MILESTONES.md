@@ -2177,3 +2177,8 @@ build machine, before 2026-10-13.
 - Milestone 520 (tentative number): one exit-status contract for every command (0 done, 1 the
   check failed, 2 hydo could not do it; `HYDO_STOP_STATUS=1` gives stops their old 1), and
   `hydo explore --fail-on new`, which fails a job on a problem the project does not know yet.
+- Milestone 513 (tentative number): a restart before a step (`K=`, `G=`, `L=`) starts its
+  service at its step. While a service it needs (`depends_on:`, or without it the services before it) is
+  paused, its readiness check waits until the pause ends. An imported app whose readiness needs its
+  paused Redis no longer ends in a false `ERROR app restart failed`. No recorded run restarts a
+  service during a pause, so nothing recorded moved (open item 296)
