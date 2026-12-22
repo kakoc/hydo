@@ -163,6 +163,10 @@ pub struct VmOpts {
     /// clock on, a breakpoint there chooses the addresses of `loop=` that the incoming process
     /// maps ([`crate::loops`]); None: the first addresses mapped at each exit only
     pub loop_hook: Option<u64>,
+    /// KVM's guest debugging stays on between the engine's breakpoints ([`Cpu::keep_debug_on`],
+    /// Milestone 515, tentative number); false: off between them, as every recorded value was
+    /// taken
+    pub guest_debug: bool,
 }
 
 /// The largest seeded amount of a clock read with `guest.clock_jitter`, in ns (Milestone 454).
@@ -299,6 +303,8 @@ pub struct Vmm {
     /// [`VmOpts::loop_hook`], and the addresses of `loop=` in the debug registers now
     lc_hook: Option<u64>,
     lc_active: Vec<u64>,
+    /// [`VmOpts::guest_debug`]: every vCPU of every fresh VM keeps KVM's guest debugging on
+    guest_debug: bool,
 }
 
 /// What a kick means with the branch tick on ([`Vmm::bt_kick`]).
@@ -533,6 +539,7 @@ impl Vmm {
             loop_found: None,
             lc_hook: o.loop_hook.filter(|_| !o.loops.is_empty()),
             lc_active: Vec::new(),
+            guest_debug: o.guest_debug,
         };
         let mut cmdline = cmdline(&o.cmdline, vm.vio.ndev());
         if ncpu > 1 {
@@ -588,6 +595,12 @@ impl Vmm {
             *k = Some(c[0].kicker());
         }
         self.cpus = c;
+        if self.guest_debug {
+            // before the first run: KVM never hands the guest the hardware's debug registers
+            for c in self.cpus.iter_mut() {
+                c.keep_debug_on();
+            }
+        }
     }
 
     pub(crate) fn cpu(&self) -> &dyn Cpu {
@@ -2746,6 +2759,18 @@ impl Vmm {
         const MATCHES: u32 = 8;
         if !self.cpu().can_single_step() || !self.cpu().may_step() {
             self.state_why = "the vCPU cannot be stepped";
+            return Outcome::GaveUp;
+        }
+        if self.cpu().dr_unsettled() {
+            // Milestone 515 (tentative number): a kick at an instruction that moves a debug
+            // register, with KVM's guest debugging off. KVM may have given the guest the
+            // hardware's debug registers for this instruction ([`Cpu::dr_unsettled`]): the look's
+            // breakpoint would go into registers the guest then writes, and at the next VM exit
+            // KVM would read it back as the guest's own. The guest then took its own debug
+            // exception at the instruction, again after every return of its handler: a boot of
+            // 600 ended as a SPIN in `cpu_init` on an Intel host.
+            self.state_why = "a kick at an instruction that moves a debug register";
+            self.state_gave_up += 1;
             return Outcome::GaveUp;
         }
         let t0 = Instant::now();

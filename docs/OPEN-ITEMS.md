@@ -431,6 +431,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       Mac quickstart's three values gave their recorded values with the new programs. From the
       epoch 10 the KVM and Mac engines boot the kernels with SYN cookies, so every Mac and KVM
       value moves. hvx's values do not move with this change.
+    - M515 (tentative number): nothing recorded moves at the epoch 9. From the epoch 10 the KVM
+      engine keeps KVM's guest debugging on (`EpochDefaults::kvm_guest_debug`). The checked runs
+      kept their values with it: the Redis quickstart's `disk=cut | run C=11 R=everysec` gave
+      `69340308380d36c1` without the system-call clock and `f4a847027479d5d1` with it. A run
+      whose guest reads DR6 can move, because DR6 then reads as KVM models it.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
@@ -4444,12 +4449,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Done in Milestone 507 (tentative number): the one divergent run of 62. A full-state look at
       a kick where the vCPU had RF set, on AMD hosts, proved a cycle of no length. The look now
       gives up there.
-    - One boot of 600 without the clock ended `ERROR boot: SPIN` on an Intel Xeon 6975P-C, with the
-      watchdog's kicks after 0.2 ms instead of 5 ms (Milestone 507, run 51047070976). The guest
-      looped between `cpu_init`'s writes of its debug registers and its own handler of debug
-      exceptions (`asm_exc_debug`, `exc_debug`). The 4,800 runs with the clock and 3,000 earlier
-      runs without it did not show it, and its cause is not found. A look's breakpoint that
-      reaches the guest as its own `#DB` would give this loop.
+    - Done in Milestone 515 (tentative number): the boot that ended `ERROR boot: SPIN` in
+      `cpu_init` on an Intel Xeon 6975P-C. A kick at the guest's first `MOV` to a debug register
+      came while KVM had given the guest the hardware's debug registers. The full-state look's
+      breakpoint then became the guest's own. The look now gives up at such a kick. From the
+      epoch 10 KVM's guest debugging stays on for the whole run.
 
 293. What Milestones 499 and 503 (tentative numbers) left of `--auto`'s run without faults on 12
     apps that it had never seen, and of its writes through the apps' own APIs. The numbers may

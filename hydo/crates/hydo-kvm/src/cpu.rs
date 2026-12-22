@@ -458,6 +458,17 @@ pub trait Cpu: Send {
     fn last_dr6(&self) -> u64 {
         0
     }
+    /// Milestone 515 (tentative number): whether breakpoints set now could reach the guest's own
+    /// debug registers. KVM's vCPU: the last run ended at a kick, with KVM's guest debugging
+    /// off, at an instruction that moves a debug register, where KVM may have given the guest
+    /// the hardware's debug registers until the next VM exit.
+    fn dr_unsettled(&self) -> bool {
+        false
+    }
+    /// Milestone 515 (tentative number): keep KVM's guest debugging on between breakpoints (from
+    /// now on, for the vCPU's life), so that every access of the guest to a debug register exits
+    /// to KVM, which keeps the guest's debug registers apart from the engine's breakpoints.
+    fn keep_debug_on(&mut self) {}
     /// The function contracts' breakpoints (Milestone 255): up to four instruction addresses
     /// where a run stops with [`Exit::Contract`]. They are in the vCPU's debug registers only
     /// while the spin observer neither steps it nor single-steps it, and they leave the guest's

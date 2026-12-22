@@ -404,6 +404,13 @@ pub struct EpochDefaults {
     /// `OplogWriter` loop like this while the threads they wait for need the CPU. Only runs that
     /// ended as a SPIN change: from epoch 10. `HYDO_LOOP_CLOCK` turns it on or off for any image.
     pub loop_clock: bool,
+    /// The KVM engine keeps KVM's guest debugging on between its breakpoints (Milestone 515,
+    /// tentative number), so that KVM never gives the guest the hardware's debug registers: the
+    /// guest's accesses to them always exit to KVM, and its debug registers stay apart from the
+    /// engine's breakpoints. DR6 then reads as KVM models it rather than as the host's CPU
+    /// leaves it, which an image built before keeps: from epoch 10. `HYDO_KVM_GUEST_DEBUG`
+    /// turns it on or off for any image.
+    pub kvm_guest_debug: bool,
 }
 
 /// The guest's host name, which the guest kernel of `arch` gives itself (`uname -n`): `hvm` on
@@ -487,6 +494,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         container_sysctls: epoch >= 10,
         oci_hostname_env: epoch >= 10,
         loop_clock: epoch >= 10,
+        kvm_guest_debug: epoch >= 10,
     }
 }
 
@@ -1077,6 +1085,8 @@ mod tests {
             // Milestone 514 (tentative number): the host's runs again with loop= too
             assert!(!defaults(e, "x86_64").loop_clock, "epoch {e}");
             assert!(!defaults(e, "arm64").loop_clock, "epoch {e}");
+            // Milestone 515 (tentative number): KVM's guest debugging on between breakpoints
+            assert!(!defaults(e, "x86_64").kvm_guest_debug, "epoch {e}");
         }
         // Milestone 512 (tentative number): Docker's sysctls and the variable HOSTNAME wait for
         // the epoch 10
@@ -1098,6 +1108,7 @@ mod tests {
                 container_sysctls: true,
                 oci_hostname_env: true,
                 loop_clock: true,
+                kvm_guest_debug: true,
                 ..defaults(9, "x86_64")
             }
         );

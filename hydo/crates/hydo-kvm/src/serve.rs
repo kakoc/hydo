@@ -1696,6 +1696,7 @@ pub fn vm_opts(o: &KvmOptions, disk: Option<&std::path::Path>) -> VmOpts {
         loops: Vec::new(),
         loop_clock: (crate::syscalls::DEFAULT_K, crate::syscalls::DEFAULT_STEPS),
         loop_hook: None,
+        guest_debug: false,
     }
 }
 
@@ -1909,6 +1910,9 @@ fn engine_main(
     if !vo.loops.is_empty() {
         vo.loop_hook = hydo_engine_proto::loop_clock::switch_symbol(&start.kernel);
     }
+    // Milestone 515 (tentative number): KVM's guest debugging on between the engine's
+    // breakpoints, HYDO_KVM_GUEST_DEBUG when it is set, else the image's epoch (on from 10)
+    vo.guest_debug = o.guest_debug.unwrap_or(d.kvm_guest_debug);
     vo.ram_size = ram_mib << 20;
     vo.vcpus = start.vcpus.max(1);
     if vo.vcpus > 1 {

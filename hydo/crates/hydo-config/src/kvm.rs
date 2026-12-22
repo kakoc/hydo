@@ -141,6 +141,10 @@ pub struct Options {
     /// off, a number the system calls per clock event, any other value on with the default;
     /// None (unset): the image's epoch decides.
     pub syscall_clock: Option<String>,
+    /// `HYDO_KVM_GUEST_DEBUG`: KVM's guest debugging stays on between the engine's breakpoints
+    /// (Milestone 515, tentative number); None (unset): the image's epoch decides (on from epoch
+    /// 10), `0` off, any other value on.
+    pub guest_debug: Option<bool>,
 }
 
 impl Options {
@@ -174,6 +178,7 @@ impl Options {
                 .filter(|&n| n > 0),
             phases: e.set_not_0(HYDO_KVM_PHASES),
             syscall_clock: t(HYDO_KVM_SYSCALL_CLOCK),
+            guest_debug: e.text(HYDO_KVM_GUEST_DEBUG).map(|v| v != "0"),
         }
     }
 }

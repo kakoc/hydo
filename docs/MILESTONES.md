@@ -2198,3 +2198,7 @@ build machine, before 2026-10-13.
   the clock. An engine that ends a run as a SPIN in user code names the loop. The host then runs
   the schedule again with it, by default from the fingerprint epoch 10. Pulsar's boot on KVM passes after eight such runs, one per Java
   virtual machine. `ledger-loop` gave one value per schedule in 1,000 KVM runs and 60 Mac runs.
+- Milestone 515 (tentative number): the KVM engine's SPIN in the guest's boot. A kick came at the
+  guest's first `MOV` to a debug register, while the guest owned the hardware's debug registers.
+  A full-state look's breakpoint then became the guest's own. The look gives up there, and from
+  the fingerprint epoch 10 KVM's guest debugging stays on.

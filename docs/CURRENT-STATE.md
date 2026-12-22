@@ -649,6 +649,15 @@ generic example `ledger-loop` gave one value per schedule in 1,000 KVM runs on A
 hosts and 60 Mac runs. hvx refuses `loop=`, because its clock counts the guest's branches. The
 section "The loop clock" of `docs/design/exit-free-loops.md` has the design.
 
+**The guest's debug registers on KVM (M515, tentative number).** A kick at the guest's first `MOV`
+to a debug register can come while KVM has given the guest the hardware's debug registers. A
+full-state look's breakpoint then became the guest's own. One boot of 600 ended as a SPIN in
+`cpu_init`. Frequent kicks made 22 of 1,600 boots end as a SPIN or with another value. The look
+now gives up at such a kick, and the contracts' and the system-call clock's breakpoints wait
+for the next run. From the fingerprint epoch 10 the engine keeps KVM's guest debugging on for
+the whole run (`EpochDefaults::kvm_guest_debug`, `HYDO_KVM_GUEST_DEBUG`). The design is in
+the section "The guest's debug registers" of `docs/design/kvm-engine.md`.
+
 **A limit of host time on every engine (M461 and M462, tentative numbers).** hvx ends a phase of
 a run (the workload, the checks, the recovery) after 900 s of host time. The KVM engine
 (`HYDO_KVM_WALL_SECS`) and the Mac engine (`HVM_WALL_SECS`) have the same limit since M462. Since
