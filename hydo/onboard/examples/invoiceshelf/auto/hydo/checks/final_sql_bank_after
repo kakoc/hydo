@@ -1,0 +1,11 @@
+#!/bin/sh
+# hydo-msg: after the faults, the bank's total on database is unchanged and no balance is negative
+# hydo-sql exits 2 when the database does not answer: it may still recover from a fault, so
+# the check asks again for up to 180 s and keeps the last answer.
+n=0
+while out=$(hydo-sql bank check database 2>&1); rc=$?; [ "$rc" = 2 ] && [ "$n" -lt 90 ]; do
+  n=$((n + 1))
+  sleep 2
+done
+printf '%s\n' "$out"
+exit "$rc"

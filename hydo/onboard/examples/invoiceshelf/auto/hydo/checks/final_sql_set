@@ -1,0 +1,11 @@
+#!/bin/sh
+# hydo-msg: every acknowledged insert is in the set on database
+# hydo-sql exits 2 when the database does not answer: it may still recover from a fault, so
+# the check asks again for up to 180 s and keeps the last answer.
+n=0
+while out=$(hydo-sql set check database 2>&1); rc=$?; [ "$rc" = 2 ] && [ "$n" -lt 90 ]; do
+  n=$((n + 1))
+  sleep 2
+done
+printf '%s\n' "$out"
+exit "$rc"

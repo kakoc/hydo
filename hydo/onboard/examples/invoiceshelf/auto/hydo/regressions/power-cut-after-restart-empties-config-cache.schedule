@@ -1,0 +1,6 @@
+# A candidate in InvoiceShelf 2.4.9 (RESULTS.md, "Bug campaign S"). The webapp is killed before
+# step 3 and restarted before step 7, and a power cut before step 20 leaves bootstrap/cache/config.php
+# empty: every later start stops at `php artisan config:clear` with "Target class [config] does not
+# exist". RESULTS.md has the fingerprints.
+# expect: violation      (change to ok when the bug is fixed)
+disk=cut dseed=0 | run K=webapp@3+4 C=20
