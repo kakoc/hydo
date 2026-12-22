@@ -427,6 +427,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       the default from the epoch 10 too. With it the Mac values move: the three runs of the Mac
       quickstart's image that were checked moved, with their verdicts. The next pass re-records
       the Mac list with the epoch 10.
+    - M510 (tentative number): nothing recorded moves at the epoch 9; the 19 KVM values and the
+      Mac quickstart's three values gave their recorded values with the new programs. From the
+      epoch 10 the KVM and Mac engines boot the kernels with SYN cookies, so every Mac and KVM
+      value moves. hvx's values do not move with this change.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
@@ -4406,6 +4410,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       dropped the connections (`Possible SYN flooding on port 0.0.0.0:6174`). The fix is the
       option in every KVM and Mac kernel, new kernel twins for the next fingerprint epoch. Item
       295 has the plan.
+    - Done in Milestone 510 (tentative number) for the epoch 10: seven KVM and Mac kernels with
+      `CONFIG_SYN_COOKIES=y` boot the images of the epoch 10. A stream got its replicas there on
+      both engines.
     - A loop without system calls still ends as a SPIN on KVM and on the Mac engine. Its memory
       changes in every pass, so neither the spin observer nor the system-call clock ends it. Items
       13 and 265 have more of this kind. In the example `rocketchat` the thread `OplogWriter` of MongoDB loops
@@ -4556,3 +4563,12 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The proof: the RabbitMQ example's provisioning, which waits for its stream's replicas, on
       KVM and on the Mac at the epoch 10.
     - Images of the epoch 9 and before keep their kernels, so nothing recorded moves.
+    - Done in Milestone 510 (tentative number): the kernels of this plan, each built twice to the
+      same bytes, with the pins in docs/BUILD-PINS.md "The guest kernels with SYN cookies". The
+      RabbitMQ proof passed on KVM and on the Mac with images of the epoch 10. What stays is the
+      raise of the epoch to 10 and a release that ships the kernels; the release index takes their
+      lines then.
+    - At the epoch 10 on KVM, two regressions of the RabbitMQ example end `OK` (run 51119296978):
+      `stream-keeps-no-leader-after-backward-clock-step` and
+      `stream-loses-confirmed-messages-at-power-cut`. The pass of the epoch 10 checks whether
+      their findings still show, or whether they need new schedules.

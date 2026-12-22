@@ -617,8 +617,9 @@ default for images of the fingerprint epoch 10 (`EpochDefaults::kvm_syscall_cloc
 `HYDO_KVM_SYSCALL_CLOCK=64:8` turns it on for older images. With it one RabbitMQ node and a
 three-node cluster pass on KVM, twice with one fingerprint. AMD and Intel hosts give the same values. Zulip and Plane, which
 use RabbitMQ, run too. A
-RabbitMQ boot takes about 40 per cent more host time. RabbitMQ's streams do not replicate on
-the KVM and Mac kernels, which lack SYN cookies (open item 295). The design is in
+RabbitMQ boot takes about 40 per cent more host time. RabbitMQ's streams replicate on the KVM
+and Mac kernels only from the fingerprint epoch 10, whose kernels have SYN cookies (M510, open
+item 295). The design is in
 `docs/design/exit-free-loops.md`.
 
 **Loops through system calls on the Mac engine and hvx (M507, tentative number).** The Mac engine
@@ -848,6 +849,22 @@ sizes and a root on the disk still use a helper VM. The arm64 disk is assembled 
 chunks of zeros. All 21 recorded Mac images keep their bytes. The voting build's disk thread takes
 about 1 s instead of 6 s to 12 s. At a test epoch 9, two builds of three images took 31 s instead
 of 40 s to 47 s. The details are in `docs/HISTORY.md` Milestone 475.
+
+**The guest kernels with SYN cookies, for the fingerprint epoch 10 (M510, tentative number).** A
+listener with a backlog of 0, such as each RabbitMQ stream replica, gets its connections only
+through SYN cookies, and the KVM and Mac guest kernels had none. So a stream never got its
+replicas on those engines. Seven new kernels add `CONFIG_SYN_COOKIES=y` to the kernels of the
+epoch 7: `bzImage-kvm-io-sc`, `bzImage-kvm-smp-io-sc`, `bzImage-kvm-containers-io-sc`,
+`bzImage-kvm-smp-containers-io-sc`, `Image-explore-io-sc`, `Image-explore-netns-io-sc` and
+`Image-explore-containers-io-sc`. Each was built twice to the same bytes, and docs/BUILD-PINS.md
+"The guest kernels with SYN cookies" has the pins. `hydo_image::EpochDefaults::syn_cookies`
+chooses them for an image of the epoch 10 or later. `hydo_image::EPOCH` stays 9, so nothing
+recorded moves. hvx's kernel has the option already. On KVM and on the Mac, an image of the epoch
+10 gave a stream its three replicas on three RabbitMQ nodes. The RabbitMQ example's provisioning
+passed too. At the epoch 9 both failed with `Possible SYN flooding` in the guest's log.
+The milestone also listed the options of a Docker host that the KVM and Mac kernels lack. It
+added none of the others, because no real system has needed them yet. The details are in
+`docs/HISTORY.md` Milestone 510.
 
 ## One service's own clock
 

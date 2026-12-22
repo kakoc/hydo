@@ -135,6 +135,23 @@ filled once from the machine with the Nix store paths).
   `HYDO_KERNEL_CONTAINERS_IO`). A hydo
   built from a tree after a release can pin a guest file that the release lacks; `hydo setup`
   then names the file and refuses (Milestone 301).
+- From the first release with Milestone 510, both tarballs also ship the kernels with SYN cookies
+  for the fingerprint epoch 10. Linux: `guest/bzImage-kvm-io-sc`, `guest/bzImage-kvm-smp-io-sc`,
+  `guest/bzImage-kvm-containers-io-sc` and `guest/bzImage-kvm-smp-containers-io-sc` (in
+  `~/hydo/build`, made by `PROCIO=1 SYNCOOKIES=1 [SMP=1] [CONTAINERS=1] sh
+  hv/kvm/linux/build-kernel.sh` with a sandboxed Nix). Mac: `Image-explore-io-sc`,
+  `Image-explore-netns-io-sc` and `Image-explore-containers-io-sc` (`HYDO_KERNEL_IO_SC`,
+  `HYDO_KERNEL_NETNS_IO_SC` and `HYDO_KERNEL_CONTAINERS_IO_SC`). Each has its symbol files beside
+  it, as the kernels of Milestone 419 below, made by `SYMBOLS=1` with the same variables
+  (docs/BUILD-PINS.md, "The guest kernels with SYN cookies"):
+  - Linux, in `guest/`: `bzImage-kvm-io-sc.System.map`, `bzImage-kvm-io-sc.btf`,
+    `bzImage-kvm-smp-io-sc.System.map`, `bzImage-kvm-smp-io-sc.btf`,
+    `bzImage-kvm-containers-io-sc.System.map`, `bzImage-kvm-containers-io-sc.btf`,
+    `bzImage-kvm-smp-containers-io-sc.System.map` and `bzImage-kvm-smp-containers-io-sc.btf`.
+  - Mac, in `hv/hvm/explore/out/`, from `HYDO_KERNEL_SYMBOLS`: `Image-explore-io-sc.System.map`,
+    `Image-explore-io-sc.btf`, `Image-explore-netns-io-sc.System.map`,
+    `Image-explore-netns-io-sc.btf`, `Image-explore-containers-io-sc.System.map` and
+    `Image-explore-containers-io-sc.btf`.
 - From the first release with Milestone 419, both tarballs also ship the kernels' symbol files
   beside the kernels. `hydo inspect stacks` and the resource account read them. Each file is a
   pinned asset, so `hydo setup` checks it and restores it like a kernel:

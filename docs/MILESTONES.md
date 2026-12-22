@@ -2161,3 +2161,7 @@ build machine, before 2026-10-13.
   clock's one divergent run of 62 came from a full-state look at a kick where the vCPU had RF set
   on AMD hosts. The look now gives up there. SYN cookies for RabbitMQ's streams are planned
   (item 295).
+- Milestone 510 (tentative number): seven guest kernels with SYN cookies for the KVM and Mac
+  engines, each built twice to the same bytes. They boot the images of the fingerprint epoch 10.
+  On both engines an epoch-10 image gave a RabbitMQ stream its three replicas, which the kernels
+  without SYN cookies refused. The epoch stays 9, and nothing recorded moved (open item 295).

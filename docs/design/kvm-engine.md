@@ -290,6 +290,38 @@ hvx's kernel did not change. Its `.config` (`extract-ikconfig` of `bzImage` `0a9
 `CONFIG_TASKSTATS=y`, `CONFIG_TASK_DELAY_ACCT=y`, `CONFIG_TASK_XACCT=y` and
 `CONFIG_TASK_IO_ACCOUNTING=y`, as nixpkgs's `linux_6_6` sets them.
 
+## SYN cookies in the guest (Milestones 498 and 510, tentative numbers)
+
+A SYN cookie is a TCP connection request's answer that the kernel encodes in the sequence number
+when the listener's queue of waiting connections is full. Linux sends one only with
+`CONFIG_SYN_COOKIES`; without it, the kernel drops every request to a full queue. A listener with
+a backlog of 0 has a full queue from the start. Each RabbitMQ stream replica listens so (osiris's
+`listener_opts`), so on the KVM and Mac guest kernels a stream's writer never reached its
+replicas, and the guest logged `Possible SYN flooding on port 0.0.0.0:6174. Dropping request.`
+(Milestone 498).
+
+Milestone 510 added the option in new builds beside the kernels of the epoch 7:
+
+- `hv/kvm/linux/hydo-kvm-syncookies.config` and `hv/hvm/explore/hvm-syncookies.config` hold the
+  one line `CONFIG_SYN_COOKIES=y`. It depends on `CONFIG_INET` alone. With it the default of
+  `net.ipv4.tcp_syncookies` is 1, so the kernel sends cookies only to a full queue, and a
+  listener with a normal backlog sees no change.
+- `kernel-procio.nix` with `syncookies = true` (`SYNCOOKIES=1` of `build-kernel.sh`) and
+  `SYNCOOKIES=1` of `build-guest-cg.sh` and `build-guest-containers.sh` append the line. Each
+  `.config` differs from its predecessor's in that line. With `syncookies = false` the recipe's
+  derivations are those of before, byte for byte. docs/BUILD-PINS.md "The guest kernels with SYN
+  cookies" has the pins.
+- `hydo_image::EpochDefaults::syn_cookies` is true from the epoch 10, and `hydo_image::EPOCH`
+  stays 9. `hydo_kvm::kernel` gives the kernels of the epoch 7 the epochs 7 to 9, and the new
+  builds the epochs from 10 (`Twin::syn_cookies`). An arm64 image of the epoch 10 names its new
+  kernel in its record (`hydo_image::kernels::record_at`). An image with `guest.proc_io: false`
+  keeps the builds of the epoch 6.
+- The cookie's secret comes from the guest's own random numbers, and its time from the guest's
+  clock, so it adds nothing that differs between two runs of one schedule. The RDTSC audit of each
+  new `vmlinux` lists the 10 sites of `bzImage-kvm-cg`.
+
+hvx's kernel did not change: nixpkgs's configuration of `linux_6_6` has `CONFIG_SYN_COOKIES=y`.
+
 ## Devices and layout
 
 | what | where |

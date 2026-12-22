@@ -11,7 +11,13 @@
 # The result: bzImage-kvm-io, bzImage-kvm-smp-io, bzImage-kvm-containers-io or
 # bzImage-kvm-smp-containers-io, its .config, and vmlinux for audit-rdtsc.sh. Pins:
 # docs/BUILD-PINS.md "The guest kernels with /proc/<pid>/io".
-{ nixpkgs, smp ? false, containers ? false }:
+#
+# syncookies = true (Milestone 510, the fingerprint epoch 10) appends hydo-kvm-syncookies.config
+# after the I/O lines and adds -sc to the names: bzImage-kvm-io-sc and so on
+# (SYNCOOKIES=1 PROCIO=1 sh hv/kvm/linux/build-kernel.sh; docs/BUILD-PINS.md "The guest kernels
+# with SYN cookies"). With syncookies = false the derivation is the one of before, byte for byte,
+# so the kernels of the epochs 7 to 9 keep their store paths and pins.
+{ nixpkgs, smp ? false, containers ? false, syncookies ? false }:
 let
   base = import (if smp then ./kernel-smp.nix else ./kernel.nix) { inherit nixpkgs; };
   pkgs = import nixpkgs {
@@ -21,7 +27,7 @@ let
   };
   stem = (if smp then "bzImage-kvm-smp" else "bzImage-kvm")
     + (if containers then "-containers" else "");
-  name = "${stem}-io";
+  name = "${stem}-io" + (if syncookies then "-sc" else "");
   # the list of kernel-cg.nix or kernel-containers.nix, as those recipes make it
   config = pkgs.runCommand "${name}.allconfig" { } (
     (if smp then ''
@@ -43,14 +49,17 @@ let
       cat base > $out
     '') + ''
       cat ${./hydo-kvm-procio.config} >> $out
-    ''
+    '' + (if syncookies then ''
+      cat ${./hydo-kvm-syncookies.config} >> $out
+    '' else "")
   );
 in
 base.overrideAttrs (old: {
   pname = "hydo-kvm-guest-kernel"
     + (if smp then "-smp" else "")
     + (if containers then "-containers" else "")
-    + "-io";
+    + "-io"
+    + (if syncookies then "-sc" else "");
   configurePhase = ''
     runHook preConfigure
     make ARCH=x86_64 allnoconfig KCONFIG_ALLCONFIG=${config}
