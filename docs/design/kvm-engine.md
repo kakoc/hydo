@@ -635,7 +635,7 @@ guest debugging was off in that run, and the instruction at RIP moves a debug re
 - the full-state look gives up, as for any instruction it cannot use, and the guest runs on as in
   free running;
 - the function contracts' and the system-call clock's breakpoints do not go in, as when KVM
-  refuses them, and go in before a later run;
+  refuses them, also when the end of a look would put them back. They go in before a later run;
 - the register look of the observer needs no rule: it does not step a `MOV` of a debug register.
 
 The rule changes only runs that the kick's host time decided, so no recorded value moves. From the

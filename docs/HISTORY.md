@@ -42033,3 +42033,153 @@ in the changed pages.
 
 **What stays open** is in open items 290 and 291. They name the SYN cookies, the loops without
 system calls, and the host time that the clock costs.
+
+## Milestone 515 (tentative number): the guest's debug registers on KVM, and the SPIN in `cpu_init`
+
+Status: done on 2026-12-22 on the branch `m515-early-boot-spin`, made from Milestone 507's branch
+(`m507-syscall-clock-2` at `ae80790a6`). The runs were on GitHub's KVM runners, from a one-off
+branch named `tmp-m515-hunt`, deleted after the runs. Nothing recorded moves at the fingerprint
+epoch 9.
+
+**Why.** In Milestone 507's run 51047070976 one boot of 600 ended `ERROR boot: SPIN` on an Intel
+Xeon 6975P-C. The run had no system-call clock, and the watchdog kicked after 0.2 ms instead of
+5 ms. The guest looped between `cpu_init`'s writes of its debug registers and its own handler of
+debug exceptions. Its cause was not found (open item 290).
+
+### Where the guest looped
+
+The trace's addresses resolve with the symbol file of the kernel that KVM runs,
+`guest/bzImage-kvm-io.System.map` of the 0.14.0 Linux release:
+
+| address | symbol |
+|---|---|
+| `ffffffff81020abf` | `cpu_init+0x12f`, `mov dr0, rdx` in `clear_all_debug_regs` |
+| `ffffffff81400b20` | `asm_exc_debug`, the entry of debug exceptions |
+| `ffffffff813d478c` | `exc_debug+0xc`, where the handler reads DR6 |
+
+The exits of the SPIN and of a good run were the same up to exit 1154. After it the SPIN's
+first look was a full-state look at a kick at `cpu_init+0x12f`. It reported `1 arrivals`, and
+the vCPU never made another exit. The vCPU's DR7 then had a breakpoint enabled, so the register
+look of the observer did not step it.
+
+### How it was made to repeat
+
+A bug that depends on where a kick lands shows more often with more kicks. A temporary kick storm
+(`HYDO_KVM_DIAG_STORM`, only on the temporary branch) kicked the vCPU every 20 µs while the exit
+count was between 1000 and 1300, where `cpu_init` runs. Every job also had kicks after 0.2 ms
+and two busy loops on the host. Each job built the Redis quickstart and ran
+`disk=cut | run C=11 R=everysec` 400 times, four runs at a time. The temporary branch could turn
+the new rule off (`HYDO_KVM_DIAG_NOGUARD`) and wrote KVM's debug state into the trace at each look
+at a debug-register instruction. Run 51131769257:
+
+| host | the rule | KVM's guest debugging | system-call clock | runs | values | KVM's warning |
+|---|---|---|---|---|---|---|
+| Intel Xeon 6975P-C | off | off between breakpoints | off | 400 | 383 `69340308380d36c1`, 17 SPIN | 17 |
+| Intel Xeon Platinum 8573C | off | off between breakpoints | off | 400 | 398, 1 SPIN, 1 `b5f839c99797ec9d` | 25 |
+| AMD EPYC 9V74 | off | off between breakpoints | off | 400 | 399, 1 SPIN | 10 |
+| AMD EPYC 7763 | off | off between breakpoints | off | 400 | 398, 2 SPIN | 11 |
+| Intel Xeon 6975P-C | on | off between breakpoints | off | 400 | 400 `69340308380d36c1` | 0 |
+| AMD EPYC 9V74 | on | off between breakpoints | off | 400 | 400 `69340308380d36c1` | 0 |
+| Intel Xeon 6975P-C | off | always on | off | 400 | 400 `69340308380d36c1` | 0 |
+| AMD EPYC 9V74 | off | always on | `64:8` | 400 | 400 `f4a847027479d5d1` | 0 |
+
+The last column counts the host kernel's lines
+`WARNING: arch/x86/kvm/x86.c:11053 at vcpu_enter_guest`. The host's boot-time notice of SRSO, a
+hardware weakness of AMD CPUs, is not counted.
+
+### The cause
+
+The host kernel's warning names the cause. It is KVM's `WARN_ON(vcpu->guest_debug &
+KVM_GUESTDBG_USE_HW_BP)` for the state `KVM_DEBUGREG_WONT_EXIT`:
+
+- While guest debugging is off, the guest's first `MOV` to or from a debug register exits to
+  KVM. KVM turns the exits of such accesses off and runs the instruction again with the guest's
+  values in the hardware. At the next VM exit it reads the hardware's debug registers back as the
+  guest's.
+- A kick between the two returns to the engine with the vCPU still at the instruction and that
+  state pending.
+- The full-state look then set its breakpoint (`KVM_SET_GUEST_DEBUG` with
+  `KVM_GUESTDBG_USE_HW_BP`). KVM put it into the hardware for the next run and, at that run's
+  first VM exit, read it back as the guest's own DR0 and DR7.
+
+The trace of a SPIN on the Intel Xeon 6975P-C shows the guest's registers before and after the
+look's first run:
+
+```text
+DIAG look start eintr true ran_ctl 0x0 kvm_ctl 0x0 movdr true rip 0xffffffff81020abf rflags 0x46 dr0-3 [0, 0, 0, 0] dr6 0xffff0ff0 dr7 0x400
+DIAG exit Debug eintr false ran_ctl 0x20001 kvm_ctl 0x20001 movdr true rip 0xffffffff81020abf rflags 0x46 dr0-3 [ffffffff81020abf, 0, 0, 0] dr6 0xffff0ff0 dr7 0x401
+```
+
+After the look the guest had an enabled breakpoint at `mov dr0` in its own registers. It took a
+debug exception there before the instruction ran. Its handler returned to the same instruction
+without RF, so the exception came again, without an exit to the engine. The host's warning showed
+`DR0: ffffffff81020abf`. A kick at `mov dr6` (`cpu_init+0x117`) left the look's address in the
+guest's DR0 without the enable bit. That run had no SPIN, but DR0 is in the fingerprint, so it
+gave `b5f839c99797ec9d`.
+
+### The fix
+
+- **The rule, at every epoch.** `Cpu::dr_unsettled` is true when the last run ended at a kick,
+  guest debugging was off in that run, and the instruction at RIP moves a debug register
+  (`spin::mov_dr`). Then the full-state look gives up, as for any instruction it cannot use. The
+  function contracts' and the system-call clock's breakpoints wait for a later run, as when KVM
+  refuses them. The register look needs no rule, because it does not step such an instruction.
+  The rule acts only where the kick's host time decided the run, so nothing recorded moves.
+- **The rule in the observer's steps.** The first verification showed KVM's warning 2 to 4 times
+  in 600 boots with the system-call clock. `set_contract_bps` held the clock's breakpoint back,
+  but the end of the register look (`step_to(None)`) put it back through `guest_debug`. The
+  host's warning then showed `DR0: ffffffff81400040`, the kernel's `entry_SYSCALL_64`.
+  `guest_debug` now leaves the contracts' breakpoints out in that state too.
+- **KVM's guest debugging on from the epoch 10.** The engine keeps `KVM_GUESTDBG_ENABLE` on for
+  the whole run, with no breakpoint between the engine's breakpoints
+  (`EpochDefaults::kvm_guest_debug`, `HYDO_KVM_GUEST_DEBUG`). Every access of the guest to a
+  debug register then exits to KVM, so the state never arises. DR6 then reads as KVM models it,
+  so a run whose guest reads DR6 can move. It is keyed to the epoch 10 for that reason.
+
+The code is `KvmCpu::unsettled`, `KvmCpu::guest_debug` and `KvmCpu::keep_debug_on` in
+`hydo/crates/hydo-kvm/src/sys.rs`, and `Vmm::observe_state` in `vmm.rs`.
+
+### Verification
+
+Both runs had the kick storm, kicks after 0.2 ms and two busy loops, and 600 runs per job of
+`disk=cut | run C=11 R=everysec`. Each kept KVM's warnings from the host kernel.
+
+Run 51137424151, with the rule but without its part in the observer's steps:
+
+| the rule | KVM's guest debugging | system-call clock | hosts | runs | values | KVM's warning |
+|---|---|---|---|---|---|---|
+| on | off between breakpoints | off | Intel 8573C ×2, AMD 7763 ×2 | 2,400 | 1 (`69340308380d36c1`) | 0 |
+| on | off between breakpoints | `64:8` | AMD 9V74, Intel 8370C, Intel 6975P-C, AMD 9V45 | 2,400 | 1 (`f4a847027479d5d1`) | 8 |
+| off | always on | off | AMD 9V74 ×2, AMD 7763, Intel 6975P-C | 2,400 | 1 (`69340308380d36c1`) | 0 |
+| off | always on | `64:8` | Intel 6975P-C ×2, AMD 9V74, Intel 8573C | 2,400 | 1 (`f4a847027479d5d1`) | 0 |
+
+The 8 warnings with the system-call clock came from its breakpoint, which the end of a look put
+back (the section "The fix"). Run 51146699166, with the rule complete:
+
+| the rule | KVM's guest debugging | system-call clock | hosts | runs | values | KVM's warning |
+|---|---|---|---|---|---|---|
+| on | off between breakpoints | `64:8` | Intel 6975P-C ×4, AMD 9V45, AMD 7763 | 3,600 | 1 (`f4a847027479d5d1`) | 0 |
+| on | off between breakpoints | off | AMD 9V74, Intel 6975P-C | 1,200 | 1 (`69340308380d36c1`) | 0 |
+| on | always on | `64:8` | AMD 9V74, AMD 9V45 | 1,200 | 1 (`f4a847027479d5d1`) | 0 |
+
+`69340308380d36c1` is the recorded value of the schedule, and `f4a847027479d5d1` is its value
+with the system-call clock in Milestone 507.
+
+**The recorded values.** Each run also checked the KVM list of `hydo/onboard/recorded.json` (6
+images, 19 schedules) with `hydo-bench rebaseline --platform kvm --check --thorough`. The release
+was the published 0.14.0 with the branch's programs. Every check reported `0 images with new
+bytes, 0 runs with a new fingerprint or ctl value`, every run twice identical, and every image
+built twice with the same bytes. The checks ran on these hosts:
+
+- in run 51137424151, on an Intel Xeon Platinum 8573C and twice on an AMD EPYC 9V45;
+- in run 51146699166, on an Intel Xeon Platinum 8370C and an AMD EPYC 9V74.
+
+The diagnostic lines and the kick storm were only on the temporary branch, and are inert without
+their variables.
+
+### What moves
+
+Nothing recorded moves at the epoch 9: `hydo-bench rebaseline --platform kvm --check --thorough`
+gave every recorded KVM value, twice each, with every image built twice with the same bytes.
+From the epoch 10 KVM's guest debugging stays on. The Redis schedule of the verification kept its values with
+it, with and without the system-call clock. Open item 105 names it for the next pass.
