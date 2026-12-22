@@ -2153,3 +2153,8 @@ build machine, before 2026-10-13.
   engines, each built twice to the same bytes. They boot the images of the fingerprint epoch 10.
   On both engines an epoch-10 image gave a RabbitMQ stream its three replicas, which the kernels
   without SYN cookies refused. The epoch stays 9, and nothing recorded moved
+- Milestone 519 (tentative number): `mongo:8.0` stopped at its start on the Mac. The Mac kernels
+  gave a program 39 bits of address space, and TCMalloc places memory up to 2^47. The Mac
+  kernels of the fingerprint epoch 10 have 48 bits, and there `mongo:8.0` passed twice with one
+  fingerprint. An arm64 build leaves the import's `guest.cpu: v3` out instead of refusing it, and
+  the diagnosis names the cause. Nothing recorded moved.

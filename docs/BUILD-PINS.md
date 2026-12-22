@@ -1170,6 +1170,20 @@ pinned for the images built at the epochs 7 to 9. An image whose manifest says
 change: nixpkgs's configuration of `linux_6_6` (`nqw0fhjq…-linux-config-6.6.35`, the input of
 `rp8637p7…-linux-6.6.35`) has `CONFIG_SYN_COOKIES=y`.
 
+The three Mac kernels of the epoch 10 also have 48 bits of virtual address, the line of
+`hv/hvm/explore/hvm-va48.config` (Milestone 519, tentative number):
+
+```text
+CONFIG_ARM64_VA_BITS_48=y
+```
+
+With 4 KiB pages, `allnoconfig` chooses 39 bits, so a program had 512 GiB of address space.
+TCMalloc, the memory allocator of MongoDB 8.0, places its memory at addresses up to 2^47, and it
+aborted mongod at its start. The line also changes three derived lines of each `.config`:
+`CONFIG_ARM64_VA_BITS=48`, `CONFIG_PGTABLE_LEVELS=4` and `CONFIG_ARCH_MMAP_RND_BITS_MAX=33`.
+`CONFIG_ARCH_MMAP_RND_BITS` stays 18. The KVM kernels give a program 47 bits, as every x86_64
+kernel with four levels of page tables.
+
 The Mac kernels are built with `build-guest-cg.sh` and `build-guest-containers.sh` with
 `PROCIO=1 SYNCOOKIES=1`, from the inputs of "Mac guest kernel for service networks" above, and
 `SYMBOLS=1` writes their symbol files:
@@ -1182,28 +1196,32 @@ SYMBOLS=1 PROCIO=1 SYNCOOKIES=1 sh hv/hvm/explore/build-guest-containers.sh   # 
 
 | file | bytes | sha256 |
 |---|---|---|
-| `Image-explore-io-sc` | 6,866,952 | `0cf43e85fa73633b1a39b5bfefdab70dd239f7b3014a6fa2692f360c5d7432d2` |
-| `Image-explore-io-sc.config` | 51,529 | `ea1494cf57687edce783439c2d0f2c6d7969648749ae4ccb1be92019580c8518` |
-| `Image-explore-netns-io-sc` | 7,411,720 | `9162db0e7ed4344c8f4f861a78d00a158390cb7cfd65591700b03a22a6d11ba2` |
-| `Image-explore-netns-io-sc.config` | 56,001 | `ea0b09a232e0e5a85a2564f46ea83ebec03a1052bcbc9ac6f4dc63a2f580d166` |
-| `Image-explore-containers-io-sc` | 9,105,416 | `8f103b60bd50a053a28384f71948c85f2c2900e1fc471f9f024792f79a688f9e` |
-| `Image-explore-containers-io-sc.config` | 61,466 | `c0fc8610291ce70e3cc747ab0d2b6566bd530cd07f0c2d80a0cd201845ecfb50` |
+| `Image-explore-io-sc` | 6,866,952 | `8670bdc58e17f512d9f51540beff91ca20e9101b77f9fe6240f160d52fb00f75` |
+| `Image-explore-io-sc.config` | 51,529 | `3cb4ba47f01a5924de04814bdc30404dd07c74da30f8a1a712493e3158b1d5ce` |
+| `Image-explore-netns-io-sc` | 7,411,720 | `7deaf0cb132ed9bb2d72663b153a477acdcb090474ffd757489d5c3ee446d27d` |
+| `Image-explore-netns-io-sc.config` | 56,001 | `b250096954f7ede857d9527f13833cfae6d6b1b030c6749504cf3ec9f92f4549` |
+| `Image-explore-containers-io-sc` | 9,105,416 | `7f22122b1f9fb9ff11b07665768fd6064f31769763205c85f8c529f0304454c2` |
+| `Image-explore-containers-io-sc.config` | 61,466 | `ff4ad2c365b431d424f62ca4183430e1c984db223400620de51824c9c66b5f05` |
 
 | file | bytes | sha256 |
 |---|---|---|
-| `Image-explore-io-sc.System.map` | 899,073 | `99ac8d900bc4a2144769c2dba4001ab5a892d14bf74d29c90d9b29b20d99a506` |
-| `Image-explore-io-sc.btf` | 1,670,437 | `d5fbcc1f353eb94c681b0aa14df4b5f278573ef2abf1f158fa52d86b1dce3aa7` |
-| `Image-explore-netns-io-sc.System.map` | 972,968 | `5b34e2fb35a735908ec26102d6082353dd4eec70891cedb8a2266f1b2a7d282b` |
-| `Image-explore-netns-io-sc.btf` | 1,789,536 | `f8a629038294f985775aade484cadb5b70df5b9bfea9347e65a5e627cf99c60e` |
-| `Image-explore-containers-io-sc.System.map` | 1,179,803 | `ee02e4b8304f7c8d758f44013cb8520eee5920465474ecf084b48289de0d3aa1` |
-| `Image-explore-containers-io-sc.btf` | 2,134,755 | `708de39a78cb5e4dd4e370edaaf9584d34c58c4c4966696643d876272cb45a74` |
+| `Image-explore-io-sc.System.map` | 899,265 | `e8004cd124cb92aeb215cbc07d71a4c968526878e200721317760a0f720a2596` |
+| `Image-explore-io-sc.btf` | 1,670,647 | `fb3dc990b9f549cae76b3506d663b1bac80dc9a6fcf7f8fc00c9ef3751511540` |
+| `Image-explore-netns-io-sc.System.map` | 973,160 | `e989ea75b8a75b7b62ea6deee9557dc0dfb30e56468d82363ab65cf9ff7a2e93` |
+| `Image-explore-netns-io-sc.btf` | 1,789,746 | `cd0351acecd592802fe14e69117cb7fd422cece22650a25c8a790150c048dc1d` |
+| `Image-explore-containers-io-sc.System.map` | 1,179,995 | `4a9844dd7ff120395243d1da232cb33905b792de3eefaad7ec1e79784d8d4fc7` |
+| `Image-explore-containers-io-sc.btf` | 2,134,965 | `fa1496ac041f7267ad2795de18c8244bf115ed7a9261cf2d3861baeea57090a2` |
 
-Proof: each Mac kernel was built on two GitHub runners, each in a directory of its own name, and
-on the bare-metal machine. All three builds of each kernel gave the same kernel, `.config`, map
-and `.btf` (run 51109439730, the one-off workflow `tmp-m510-kernels`; the runners were Intel Xeon
-Platinum 8573C and 6973P-C and AMD EPYC 7763 and 9V45 hosts). The second build of
-`kernel-symbols.sh` differs from the pinned build in a block of `.init.data`, as for the kernels
-of the epoch 7: 237, 212 and 213 lines. The sha256 values are in
+Proof of the kernels with 48 bits: each Mac kernel was built on two GitHub runners, each in a
+directory of its own name. Both builds gave the same kernel, `.config`, map and `.btf` (run
+51148843603, the one-off workflow `tmp-m519-kernels`). The runners were AMD EPYC 7763, 9V45, and
+9V74 hosts and Intel Xeon 6973P-C and 6975P-C hosts. Milestone 510's builds without the line had
+the pins `0cf43e85…`, `9162db0e…` and `8f103b60…`, and no release shipped them.
+
+Milestone 510's kernels were built on two GitHub runners and on the bare-metal machine, and the
+three builds of each kernel gave the same files (run 51109439730, the one-off workflow
+`tmp-m510-kernels`). The second build of `kernel-symbols.sh` differs from the pinned build in a
+block of `.init.data`, as for the kernels of the epoch 7. The sha256 values are in
 `hydo/crates/hydo-image/src/kernels.rs` (`ARM64_KERNEL_IO_SC`, `ARM64_NETNS_KERNEL_IO_SC`,
 `ARM64_KERNEL_CONTAINERS_IO_SC`) and in `hydo/dist/mac/assets.sha256`.
 

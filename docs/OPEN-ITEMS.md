@@ -4480,3 +4480,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
         - Zipline's `.env` has no example;
         - KitchenOwl's guessed route keeps Flask's `<int:id>`;
         - Shiori's and Formbricks's disks pass the 4,096 MiB that hvx maps.
+
+294. What Milestone 519 (tentative number) left of MongoDB 8.0 on the Mac engine. The number may
+    change.
+    - `mongo:8.0` runs on the Mac only in an image of the fingerprint epoch 10, whose kernels have
+      48 bits of virtual address. Until a release raises the epoch, the way around on the Mac is
+      `mongo:7.0`, and the diagnosis says so.
+    - An image whose manifest says `guest.proc_io: false` keeps the kernels of the epoch 6 at
+      every epoch, with 39 bits. MongoDB 8.0 aborts there too.
