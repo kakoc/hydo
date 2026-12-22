@@ -484,6 +484,75 @@ pub fn follow(
     None
 }
 
+/// Milestone 523 (tentative number): whether a script of the start gives the folder `dst` to
+/// the user before it switches: a `chown` of the folder or, with `-R`, of a folder above it, or a
+/// `find` over such a folder that runs `chown` (`find "$PGDATA" \! -user postgres -exec chown
+/// postgres '{}' +`, with `PGDATA` from the environment). A folder that stays a variable the
+/// script computes (MariaDB's and MySQL's `find "$DATADIR" ...`, whose `DATADIR` comes from the
+/// server's own configuration) counts as the data folder: the official database images give
+/// their data folder to their user this way, and their runs took writes without `owner:`
+/// (Milestone 509: PostgreSQL, MariaDB and MongoDB). A relative folder is the working
+/// directory's (`chown -R dfly .`, which does not give Dragonfly's `--dir /var/lib/dfly`).
+pub fn given(scripts: &[String], dst: &str, workdir: &str, env: &[(String, String)]) -> bool {
+    let dst = dst.trim_end_matches('/');
+    for script in scripts {
+        for raw in script.lines() {
+            let line = raw.trim();
+            if line.starts_with('#') {
+                continue;
+            }
+            for cmd in line.split([';', '&', '|']) {
+                let ws = shell_words(cmd);
+                let (targets, recursive): (Vec<&String>, bool) =
+                    if let Some(f) = ws.iter().position(|w| w == "find") {
+                        if !ws[f..].iter().any(|w| w == "chown") {
+                            continue;
+                        }
+                        (
+                            ws[f + 1..]
+                                .iter()
+                                .take_while(|w| {
+                                    !w.starts_with('-')
+                                        && !w.starts_with('!')
+                                        && !w.starts_with('(')
+                                        && *w != "\\!"
+                                })
+                                .collect(),
+                            true,
+                        )
+                    } else if let Some(c) = ws.iter().position(|w| w == "chown") {
+                        let args: Vec<&String> = ws[c + 1..].iter().collect();
+                        let recursive = args.iter().any(|a| {
+                            a.starts_with('-') && !a.starts_with("--") && a.contains('R')
+                                || *a == "--recursive"
+                        });
+                        let rest: Vec<&String> =
+                            args.into_iter().filter(|a| !a.starts_with('-')).collect();
+                        (rest.into_iter().skip(1).collect(), recursive)
+                    } else {
+                        continue;
+                    };
+                for t in targets {
+                    let Some(t) = fill(&unquote(t), script, env).filter(|t| !t.contains('$'))
+                    else {
+                        return true;
+                    };
+                    let t = if t.starts_with('/') {
+                        t
+                    } else {
+                        format!("{}/{t}", workdir.trim_end_matches('/'))
+                    };
+                    let t = t.trim_end_matches("/.").trim_end_matches('/');
+                    if t == dst || (recursive && dst.starts_with(&format!("{t}/"))) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
 /// The warning for each service that starts as root, keeps folders on the data disk without
 /// `owner:`, and whose entrypoint script switches to another user: its numbers, and the line of
 /// the script. The image's files are read from its layers; an image that cannot be read gives
@@ -520,6 +589,16 @@ pub fn warnings(oci: &[OciService]) -> Vec<String> {
                 .map(|(_, b)| String::from_utf8_lossy(&b).to_string())
                 .unwrap_or_default()
         };
+        // Milestone 523 (tentative number): the folders that the scripts give to the user
+        // before the switch need no `owner:`
+        let scripts: Vec<String> = found.chain.iter().map(|p| text(p)).collect();
+        let dsts: Vec<&str> = dsts
+            .into_iter()
+            .filter(|d| !given(&scripts, d, &o.workdir, &o.env))
+            .collect();
+        if dsts.is_empty() {
+            continue;
+        }
         let (passwd, group) = (text("/etc/passwd"), text("/etc/group"));
         let Some(nums) = numbers(&found.user, &passwd, &group) else {
             continue;
@@ -743,6 +822,44 @@ mod tests {
             shell_words("exec 'a b' \"c $D\" e\\ f"),
             vec!["exec", "a b", "c $D", "e f"]
         );
+    }
+
+    /// Milestone 523 (tentative number): the official database images give their data folder to
+    /// their user before the switch; Dragonfly's entrypoint gives only its working directory.
+    #[test]
+    fn a_folder_that_the_script_gives_needs_no_owner() {
+        let env = vec![("PGDATA".to_string(), "/var/lib/postgresql/data".to_string())];
+        let pg = "#!/usr/bin/env bash\ndocker_create_db_directories() {\n\tmkdir -p \"$PGDATA\"\n\tif [ \"$user\" = '0' ]; then\n\t\tfind \"$PGDATA\" \\! -user postgres -exec chown postgres '{}' +\n\tfi\n}\nexec gosu postgres \"$BASH_SOURCE\" \"$@\"\n".to_string();
+        assert!(given(
+            std::slice::from_ref(&pg),
+            "/var/lib/postgresql/data",
+            "/",
+            &env
+        ));
+        assert!(!given(&[pg], "/srv/other", "/", &env));
+        let maria = "#!/bin/bash\nDATADIR=\"$(mysql_get_config 'datadir' \"$@\")\"\nfind \"$DATADIR\" \\! -user mysql -exec chown mysql: '{}' \\;\nexec gosu mysql \"$BASH_SOURCE\" \"$@\"\n".to_string();
+        assert!(given(&[maria], "/var/lib/mysql", "/", &[]));
+        let mongo = "#!/bin/bash\nif [ \"$(id -u)\" = '0' ]; then\n\tfind /data/configdb /data/db \\! -user mongodb -exec chown mongodb '{}' +\nfi\n".to_string();
+        assert!(given(std::slice::from_ref(&mongo), "/data/db", "/", &[]));
+        assert!(!given(&[mongo], "/data/dump", "/", &[]));
+        let df = "#!/bin/sh\nif [ \"$1\" = 'dragonfly' -a \"$(id -u)\" = '0' ]; then\n\tchown -R dfly .\n\texec setpriv --reuid=dfly --regid=dfly --clear-groups -- \"$0\" \"$@\"\nfi\n".to_string();
+        assert!(!given(
+            std::slice::from_ref(&df),
+            "/var/lib/dfly",
+            "/data",
+            &[]
+        ));
+        assert!(given(&[df], "/data/x", "/data", &[]));
+        // a chown without -R gives the folder itself only; a comment gives nothing
+        let one = "#!/bin/sh\nchown app /srv/app\n# chown -R app /var/lib\n".to_string();
+        assert!(given(std::slice::from_ref(&one), "/srv/app", "/", &[]));
+        assert!(!given(
+            std::slice::from_ref(&one),
+            "/srv/app/data",
+            "/",
+            &[]
+        ));
+        assert!(!given(&[one], "/var/lib/app", "/", &[]));
     }
 
     #[test]

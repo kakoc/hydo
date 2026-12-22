@@ -38,6 +38,9 @@ pub struct Svc {
     pub env: Vec<(String, String)>,
     pub addr: Option<String>,
     pub port: Option<u16>,
+    /// `job: true`: a one-shot job (a migration), which serves no API while the test runs
+    /// (Milestone 523, tentative number).
+    pub job: bool,
 }
 
 /// What the generator wrote.
@@ -855,6 +858,7 @@ pub fn services(text: &str) -> Result<Vec<Svc>, String> {
             env,
             addr: s.get("addr").and_then(str_of),
             port,
+            job: s.get("job").and_then(Value::as_bool).unwrap_or(false),
         });
     }
     Ok(o)
@@ -4813,6 +4817,95 @@ fn parent_setup(
     ))
 }
 
+/// Ports of stores and brokers: a service that listens there serves a database's protocol, not
+/// the project's HTTP API (Milestone 523, tentative number: Wekan's FerretDB, built on a plain
+/// Debian image, listens on MongoDB's 27017).
+const STORE_PORTS: &[u16] = &[
+    5432, 3306, 27017, 6379, 11211, 9200, 9300, 5672, 2181, 2379, 9092, 4222, 7687, 9042, 8086,
+    26257,
+];
+
+/// The names that the repository goes by: its folder's name, and the owner's and the
+/// repository's names of its `origin` remote (`git@github.com:owner/repo.git`), lower case,
+/// without the ones too short or too common to name an image.
+pub fn repo_names(top: &Path) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut add = |w: &str| {
+        let w = w.trim_end_matches(".git").to_ascii_lowercase();
+        let common = [
+            "app", "src", "code", "repo", "server", "docker", "main", "web",
+        ];
+        if w.len() >= 3 && !common.contains(&w.as_str()) && !out.contains(&w) {
+            out.push(w);
+        }
+    };
+    if let Some(n) = top
+        .canonicalize()
+        .ok()
+        .and_then(|p| p.file_name().map(|x| x.to_string_lossy().to_string()))
+    {
+        add(&n);
+    }
+    let config = std::fs::read_to_string(top.join(".git/config")).unwrap_or_default();
+    let mut origin = false;
+    for l in config.lines() {
+        let t = l.trim();
+        if t.starts_with('[') {
+            origin = t == "[remote \"origin\"]";
+            continue;
+        }
+        if let Some(url) = t.strip_prefix("url").map(str::trim_start) {
+            if !origin || !url.starts_with('=') {
+                continue;
+            }
+            let url = url[1..].trim().trim_end_matches('/');
+            let parts: Vec<&str> = url.rsplit(['/', ':']).take(2).collect();
+            for w in parts {
+                add(w);
+            }
+        }
+    }
+    out
+}
+
+/// Milestone 523 (tentative number): the service that serves the project's own API among the
+/// candidates (services with a port, no store's or known app's image). The import marks a
+/// one-shot job (`job: true`, a migration that sleeps after its work) and a store's port too, so
+/// those come last; a service whose image is named after the repository comes first. In service
+/// order otherwise. Flagsmith's plan went to its migration job `migrate_db` (the server's image,
+/// port 8000), Formbricks's to `spicedb_migrate` and Wekan's to its FerretDB service.
+fn api_server<'a>(candidates: &[&'a Svc], names: &[String]) -> Option<&'a Svc> {
+    let score = |s: &Svc| -> i32 {
+        let mut v = 0;
+        if s.job {
+            v -= 100;
+        }
+        if s.port.is_some_and(|p| STORE_PORTS.contains(&p)) {
+            v -= 10;
+        }
+        let img = s.image.to_ascii_lowercase();
+        let base = image_name(&s.image);
+        let named = names.iter().any(|n| {
+            base == *n
+                || img
+                    .split(['/', ':', '@'])
+                    .any(|part| part == n.as_str() || part.split(['-', '_', '.']).any(|w| w == n))
+        });
+        if named {
+            v += 20;
+        }
+        v
+    };
+    let mut best: Option<(&Svc, i32)> = None;
+    for s in candidates {
+        let v = score(s);
+        if best.is_none_or(|(_, b)| v > b) {
+            best = Some((s, v));
+        }
+    }
+    best.map(|(s, _)| s)
+}
+
 /// Infrastructure images that an application talks to, not the application itself: no API of
 /// the project.
 const INFRA: &[&str] = &[
@@ -5059,16 +5152,20 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
     // the project's own API: the first service with a port that is no store and no known image
     // Milestone 445 (tentative number): not another service of a known web app's image (a
     // Windmill worker beside the server that the plan drives)
-    let app = svcs.iter().find(|s| {
-        let n = image_name(&s.image);
-        let known_image = svcs
-            .iter()
-            .any(|k| k.name != s.name && k.image == s.image && webapp_of(k).is_some());
-        !driven.contains(&s.name)
-            && s.port.is_some()
-            && !INFRA.iter().any(|i| n.contains(i))
-            && !known_image
-    });
+    let candidates: Vec<&Svc> = svcs
+        .iter()
+        .filter(|s| {
+            let n = image_name(&s.image);
+            let known_image = svcs
+                .iter()
+                .any(|k| k.name != s.name && k.image == s.image && webapp_of(k).is_some());
+            !driven.contains(&s.name)
+                && s.port.is_some()
+                && !INFRA.iter().any(|i| n.contains(i))
+                && !known_image
+        })
+        .collect();
+    let app = api_server(&candidates, &repo_names(top));
     // Milestone 432 (tentative number): a Strapi app's content types and uploads
     let strapi = app.and_then(|s| from_strapi(top).map(|x| (s, x)));
     if let Some((s, (found, _))) = &strapi {
@@ -5557,8 +5654,27 @@ pub fn rewrite(
     out.push("# `hydo onboard --auto` replaced the import's placeholders with the workload and the checks of".into());
     out.push("# hydo's ready-made client hydo-drive (hydo/workload/helper_drive.conf; MANIFEST.md, \"A client".into());
     out.push("# without code\").".into());
+    // Milestone 523 (tentative number): the import's steps for a person (the placeholders, the
+    // TODO invariant to delete) are done; a header that still named them misled three of the
+    // sessions of Milestone 509
+    let head_end = lines
+        .iter()
+        .position(|l| !l.starts_with('#'))
+        .unwrap_or(lines.len());
+    let mut import_steps = false;
     for (i, l) in lines.iter().enumerate() {
         let l = *l;
+        if i < head_end {
+            if l.starts_with("# A STARTING POINT") {
+                import_steps = true;
+            }
+            if import_steps {
+                if l.starts_with("# 3. hydo build") {
+                    import_steps = false;
+                }
+                continue;
+            }
+        }
         let ind = l.len() - l.trim_start().len();
         if ind == 0 && l.starts_with("# TODO(") {
             todo_block = true;
@@ -5588,7 +5704,14 @@ pub fn rewrite(
         }
         let t = l.trim_start();
         if top == "description" && ind == 0 && l.contains("TODO") {
-            out.push(l.replace("TODO: what is tested", "every acknowledged write of hydo-drive is read back after kills, pauses, network faults, power cuts, clock steps and disk faults"));
+            // Milestone 523 (tentative number): a plan without a resource drives no API, and the
+            // description says so instead of naming hydo-drive's writes (Unleash's SQL-only plan)
+            let what = if drive {
+                "every acknowledged write of hydo-drive is read back after kills, pauses, network faults, power cuts, clock steps and disk faults"
+            } else {
+                "hydo-sql's acknowledged writes to the database are read back after kills, pauses, network faults, power cuts, clock steps and disk faults; no workload writes through the application's own API yet (hydo/workload/helper_drive.conf has no resource)"
+            };
+            out.push(l.replace("TODO: what is tested", what));
             continue;
         }
         if l.starts_with("guest:")
@@ -8862,6 +8985,37 @@ mod tests {
             .any(|(_, t)| t.contains("postgres://postgres:a%20b@127.0.0.1:5432/postgres")));
     }
 
+    /// Milestone 523 (tentative number): the rewritten manifest no longer tells a person to
+    /// replace the placeholders, and a plan without a resource says that no workload writes
+    /// through the application's API.
+    #[test]
+    fn the_header_and_description_say_what_auto_wrote() {
+        let t = "# Generated by hydo compose from ../docker-compose.yml.\n# A STARTING POINT: the services, images, readiness checks and volumes come from the Compose\n# file; the workload and the invariant below are placeholders (search for TODO). `hydo guide\n# services` and MANIFEST.md, \"From Docker Compose\", explain every mapping.\n#\n# 1. sh fetch-images.sh           # fetch the images by digest (needs network, once)\n# 2. delete workload.run and the TODO invariant below (keep workload.steps and\n#    workload.timeout), and write the test as commands in hydo/workload/ and hydo/checks/\n#    (or a test: section): hydo guide workflow\n# 3. hydo build hydo.yaml\n#\n# Notes:\n# - version: 3 ignored\nformat: 1\nname: x\ndescription: \"imported from docker-compose.yml (1 services); TODO: what is tested\"\nservices:\n  - name: db\n    image_ref: postgres:16\n    port: 5432\n";
+        let g = generate(t, Path::new("/nonexistent")).unwrap();
+        let m = &g.manifest;
+        assert!(
+            !m.contains("are placeholders") && !m.contains("TODO"),
+            "{m}"
+        );
+        assert!(m.contains("# Generated by hydo compose from ../docker-compose.yml.\n#\n# Notes:\n# - version: 3 ignored\n"), "{m}");
+        assert!(
+            m.contains("no workload writes through the application's own API yet"),
+            "{m}"
+        );
+        assert!(!m.contains("every acknowledged write of hydo-drive"), "{m}");
+        let web = t.replace(
+            "  - name: db\n    image_ref: postgres:16\n    port: 5432\n",
+            "  - name: kv\n    image_ref: redis:8\n    port: 6379\n",
+        );
+        let g = generate(&web, Path::new("/nonexistent")).unwrap();
+        assert!(
+            g.manifest
+                .contains("every acknowledged write of hydo-drive is read back"),
+            "{}",
+            g.manifest
+        );
+    }
+
     /// Milestone 437 (tentative number): Vaultwarden through the Bitwarden API, with a form
     /// sign-in, and a plan that hydo-drive reads.
     #[test]
@@ -9038,6 +9192,7 @@ mod tests {
             env: vec![],
             addr: None,
             port: Some(3000),
+            job: false,
         };
         assert_eq!(
             default_signin(&g).unwrap(),
@@ -9146,6 +9301,53 @@ mod tests {
             "{}",
             g.plan
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Milestone 523 (tentative number): the plan's API goes to the service that serves it, not
+    /// to a one-shot job of the same image that the import lists first (a migration that sleeps
+    /// after its work), not to a service on a store's port, and first to a service whose image
+    /// is named after the repository.
+    #[test]
+    fn the_api_goes_to_the_server_not_a_job() {
+        let dir = std::env::temp_dir().join(format!("hydo-autogen-server-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("api")).unwrap();
+        std::fs::write(
+            dir.join("api/app.js"),
+            "const express = require('express');\nconst app = express();\napp.post('/api/notes', notes.add);\n",
+        )
+        .unwrap();
+        let job = "format: 1\nname: x\nservices:\n  - name: migrate\n    image_ref: \"example/app:1\"\n    port: 8000\n    job: true\n  - name: app\n    image_ref: \"example/app:1\"\n    port: 8000\n";
+        let g = generate(job, &dir).unwrap();
+        assert!(g.plan.contains("\n  service app\n"), "{}", g.plan);
+        assert!(
+            g.said
+                .iter()
+                .any(|l| l.starts_with("migrate: no resource (no known protocol")),
+            "{:?}",
+            g.said
+        );
+        // a database protocol on a plain image's port, before the app
+        let store = "format: 1\nname: x\nservices:\n  - name: docdb\n    image_ref: \"debian:bookworm-slim\"\n    port: 27017\n  - name: web\n    image_ref: \"example/web:1\"\n    port: 8080\n";
+        let g = generate(store, &dir).unwrap();
+        assert!(g.plan.contains("\n  service web\n"), "{}", g.plan);
+        // a job and a sidecar before the service of the repository's own image
+        let named = dir.join("notesapp");
+        std::fs::create_dir_all(named.join(".git")).unwrap();
+        std::fs::create_dir_all(named.join("api")).unwrap();
+        std::fs::copy(dir.join("api/app.js"), named.join("api/app.js")).unwrap();
+        std::fs::write(
+            named.join(".git/config"),
+            "[core]\n\tbare = false\n[remote \"origin\"]\n\turl = https://github.com/someone/notesapp.git\n",
+        )
+        .unwrap();
+        assert_eq!(repo_names(&named), vec!["notesapp", "someone"]);
+        let side = "format: 1\nname: x\nservices:\n  - name: authz\n    image_ref: \"example/authz:2\"\n    port: 50051\n  - name: notes\n    image_ref: \"ghcr.io/someone/notesapp:latest\"\n    port: 3000\n";
+        let g = generate(side, &named).unwrap();
+        assert!(g.plan.contains("\n  service notes\n"), "{}", g.plan);
+        // without such a name, the first one in service order as before
+        let g = generate(side, &dir).unwrap();
+        assert!(g.plan.contains("\n  service authz\n"), "{}", g.plan);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -9335,6 +9537,7 @@ mod tests {
                 .collect(),
             addr: None,
             port: Some(2342),
+            job: false,
         }
     }
 

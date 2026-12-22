@@ -2573,7 +2573,7 @@ fn go_routes(cx: &mut Ctx) {
         ) && c.dot
         {
             if let Some(a0) = c.args.first() {
-                if let Some(p) = fl.path_arg(*a0, &consts) {
+                if let Some(p) = fl.path_arg(*a0, &consts).map(|p| without_base(&p)) {
                     if path_like(&p) {
                         let before = fl.s[fl.starts[line]..c.at].trim();
                         let var = before
@@ -2798,6 +2798,29 @@ fn go_routes(cx: &mut Ctx) {
         }
     }
     groups.extend(aliases);
+    // Milestone 523 (tentative number): a group passed to a function that adds its routes
+    // (`authV1 := r.Group("/answer/api/v1")`, then `router.RegisterAnswerAPIRouter(authV1)` in
+    // Apache Answer, whose function writes `r.POST("/question", ...)` in another file): the
+    // function's routes get the group's prefix, as for a group made inside the call
+    for c in &fl.calls {
+        if matches!(
+            c.name.as_str(),
+            "Group" | "PathPrefix" | "WithPrefix" | "Prefix" | "Use"
+        ) || !c.name.starts_with(|ch: char| ch.is_ascii_alphabetic())
+        {
+            continue;
+        }
+        for a in &c.args {
+            let v = fl.text(*a).trim();
+            if v.is_empty() || !v.bytes().all(is_ident_char) {
+                continue;
+            }
+            if let Some((_, p, parent)) = groups.iter().rev().find(|g| g.0 == v) {
+                let parent = (!parent.is_empty()).then(|| format!("{}#{parent}", f.rel));
+                mounts.push((c.name.clone(), p.clone(), parent));
+            }
+        }
+    }
     for (v, p, parent) in groups {
         let parent = if parent.is_empty() {
             String::new()
@@ -2808,6 +2831,27 @@ fn go_routes(cx: &mut Ctx) {
     }
     for (k, p, o) in mounts {
         cx.mounts.entry(k).or_insert((p, o));
+    }
+}
+
+/// Milestone 523 (tentative number): a group's prefix without a leading base path that comes
+/// from the configuration (`uiConf.APIBaseURL + "/answer/api/v1"` reads `{APIBaseURL}/answer/api/v1`):
+/// such a base path is empty unless a person sets it, so the route is served at the rest.
+fn without_base(p: &str) -> String {
+    let Some(rest) = p.strip_prefix('{') else {
+        return p.to_string();
+    };
+    let Some((name, tail)) = rest.split_once('}') else {
+        return p.to_string();
+    };
+    let low = name.to_ascii_lowercase();
+    let base = ["base", "prefix", "root", "path", "url"]
+        .iter()
+        .any(|w| low.contains(w));
+    if base && tail.starts_with('/') {
+        tail.to_string()
+    } else {
+        p.to_string()
     }
 }
 
@@ -3092,6 +3136,12 @@ fn js_routes(cx: &mut Ctx) {
                     .map(|c| c as char)
                     .collect::<String>()
             });
+            // Milestone 523 (tentative number): `this.route({...})` in a class whose instance
+            // another router mounts (Unleash's controllers): the class owns the route
+            let owner = (c.recv == "this")
+                .then(|| js_class_at(&f.code, line))
+                .flatten()
+                .map(|k| format!("{}#{k}", f.rel));
             if let Some(p) = path.filter(|p| path_like(p)) {
                 for m in ms {
                     found.push((
@@ -3102,7 +3152,7 @@ fn js_routes(cx: &mut Ctx) {
                         c.at,
                         "hapi or fastify",
                         "a route object",
-                        None,
+                        owner.clone(),
                     ));
                 }
             }
@@ -3126,6 +3176,17 @@ fn js_routes(cx: &mut Ctx) {
         }
         let full = join_path(&scopes_at(f, c.at), &p);
         let h = fl.text(c.args[c.args.len() - 1]).to_string();
+        // Milestone 523 (tentative number): a route in a chain without a receiver
+        // (`export const filesRoute = new Hono().post('/upload-pdf', ...)`, which Documenso
+        // mounts with `app.route('/api/files', filesRoute)`): the variable of the chain owns it
+        let recv = if c.recv.is_empty() {
+            let first = chain_of(fl, k_of(fl, c)).first().copied();
+            first
+                .and_then(|j| js_chain_var(&f.code, fl.line(fl.calls[j].at)))
+                .unwrap_or_default()
+        } else {
+            c.recv.clone()
+        };
         found.push((
             m.into(),
             full,
@@ -3134,12 +3195,73 @@ fn js_routes(cx: &mut Ctx) {
             c.at,
             "express, fastify or koa",
             "a router call",
-            Some(format!("{}#{}", f.rel, c.recv)),
+            Some(format!("{}#{recv}", f.rel)),
         ));
     }
     for (m, p, h, hl, at, src, shape, owner) in found {
         cx.push(&m, p, h, hl, at, src, shape, owner);
     }
+}
+
+/// The index of a call in its file's list.
+fn k_of(fl: &Flat, c: &Call) -> usize {
+    fl.calls.iter().position(|x| x.at == c.at).unwrap_or(0)
+}
+
+/// Milestone 523 (tentative number): the class whose body holds a line of a JavaScript or
+/// TypeScript file: the nearest `class Name` above it (`export class SimplePasswordProvider
+/// extends Controller {`).
+fn js_class_at(code: &[String], line: usize) -> Option<String> {
+    for i in (0..=line.min(code.len().saturating_sub(1))).rev() {
+        let mut t = code[i].trim();
+        for pre in ["export ", "default ", "abstract "] {
+            t = t.strip_prefix(pre).unwrap_or(t).trim_start();
+        }
+        if let Some(rest) = t.strip_prefix("class ") {
+            let name: String = rest
+                .bytes()
+                .take_while(|c| is_ident_char(*c))
+                .map(|c| c as char)
+                .collect();
+            return (!name.is_empty()).then_some(name);
+        }
+    }
+    None
+}
+
+/// Milestone 523 (tentative number): the variable that a chain of calls starting at `line` is
+/// assigned to (`export const filesRoute = new Hono<HonoEnv>()`), at most 40 lines up, within
+/// one statement.
+fn js_chain_var(code: &[String], line: usize) -> Option<String> {
+    let lo = line.saturating_sub(40);
+    for i in (lo..=line.min(code.len().saturating_sub(1))).rev() {
+        let t = code[i].trim();
+        if i < line && t.ends_with(';') {
+            return None;
+        }
+        let mut u = t.strip_prefix("export ").unwrap_or(t).trim_start();
+        let mut decl = false;
+        for kw in ["const ", "let ", "var "] {
+            if let Some(r) = u.strip_prefix(kw) {
+                u = r.trim_start();
+                decl = true;
+            }
+        }
+        if !decl {
+            continue;
+        }
+        let name: String = u
+            .bytes()
+            .take_while(|c| is_ident_char(*c))
+            .map(|c| c as char)
+            .collect();
+        let rest = u[name.len()..].trim_start();
+        // `name =` or `name: Type =`
+        let assigned = rest.starts_with('=') && !rest.starts_with("==")
+            || (rest.starts_with(':') && rest.contains('='));
+        return (!name.is_empty() && assigned).then_some(name);
+    }
+    None
 }
 
 /// Whether a receiver names an API version (`v1`, `v2`): `API.v1.addRoute(...)`.
@@ -3752,6 +3874,37 @@ fn js_reexport(f: &Src, all: &HashSet<String>) -> Option<String> {
     js_module(all, &f.rel, spec)
 }
 
+/// Milestone 523 (tentative number): the local name of an exported declaration (`export class
+/// SimplePasswordProvider extends Controller`, `export const filesRoute = new Hono()`, `export
+/// default class IndexRouter`) that a module exports as `name`.
+fn js_declared(f: &Src, name: &str) -> Option<String> {
+    for l in f.code.iter().flat_map(|l| l.split(';')) {
+        let t = l.trim();
+        let Some(d) = t.strip_prefix("export ") else {
+            continue;
+        };
+        let (dflt, d) = match d.trim_start().strip_prefix("default ") {
+            Some(r) => (true, r.trim_start()),
+            None => (false, d.trim_start()),
+        };
+        let d = d.strip_prefix("abstract ").unwrap_or(d).trim_start();
+        for kw in ["class ", "const ", "let ", "var ", "function "] {
+            if let Some(r) = d.strip_prefix(kw) {
+                let n: String = r
+                    .trim_start()
+                    .bytes()
+                    .take_while(|c| is_ident_char(*c))
+                    .map(|c| c as char)
+                    .collect();
+                if !n.is_empty() && (n == name || (dflt && name == "default")) {
+                    return Some(n);
+                }
+            }
+        }
+    }
+    None
+}
+
 fn js_exported(f: &Src, name: &str) -> Option<String> {
     let text = f.code.join("\n");
     // Milestone 505 (tentative number): an object of exports (`module.exports = { api:
@@ -3821,10 +3974,21 @@ fn express_mounts(
     // an owner all the same (Kutt's `apiRouter.use("/auth", auth)`, which `app.use("/api/v2",
     // routes.api)` mounts)
     let mut owners_all: HashSet<String> = owners.clone();
+    // Milestone 523 (tentative number): the owner of `x.use(...)`: `x`, or for `this.use(...)`
+    // the class around it (Unleash's `this.use('/auth/simple', new
+    // SimplePasswordProvider(config, services).router)` inside `class IndexRouter`)
+    let mounter = |f: &Src, c: &Call| -> Option<String> {
+        if c.recv == "this" {
+            return js_class_at(&f.code, f.flat.line(c.at)).map(|k| format!("{}#{k}", f.rel));
+        }
+        (!c.recv.is_empty()).then(|| format!("{}#{}", f.rel, c.recv))
+    };
     for f in files.iter().filter(|f| f.lang == Lang::Js) {
         for c in &f.flat.calls {
-            if c.name == "use" && c.dot && c.args.len() >= 2 && !c.recv.is_empty() {
-                owners_all.insert(format!("{}#{}", f.rel, c.recv));
+            if matches!(c.name.as_str(), "use" | "route") && c.dot && c.args.len() >= 2 {
+                if let Some(o) = mounter(f, c) {
+                    owners_all.insert(o);
+                }
             }
         }
     }
@@ -3844,6 +4008,13 @@ fn express_mounts(
         }
         let m = m.as_str();
         let f = by_rel.get(m)?;
+        // Milestone 523 (tentative number): a router or a class declared with its export
+        if let Some(local) = name.and_then(|n| js_declared(f, n)) {
+            let k = format!("{m}#{local}");
+            if owners.contains(&k) {
+                return Some(k);
+            }
+        }
         if let Some(local) = name.and_then(|n| js_exported(f, n)) {
             let k = format!("{m}#{local}");
             if owners.contains(&k) {
@@ -3869,7 +4040,8 @@ fn express_mounts(
         let consts = |n: &str| f.consts.get(n).cloned();
         let mut imports: Option<Vec<(String, String, Option<String>)>> = None;
         for c in &fl.calls {
-            if !(c.name == "use" || c.name == "register")
+            // Milestone 523 (tentative number): Hono's `app.route('/api/files', filesRoute)`
+            if !(c.name == "use" || c.name == "register" || c.name == "route")
                 || !c.dot
                 || c.args.len() < 2
                 || c.recv.is_empty()
@@ -3911,6 +4083,16 @@ fn express_mounts(
             if !path_like(&p) || p.contains('{') || p.contains('$') {
                 continue;
             }
+            // Milestone 523 (tentative number): a router of a class's instance, `new
+            // SimplePasswordProvider(config, services).router`: the class
+            let last = match last.strip_prefix("new ") {
+                Some(r) => {
+                    let n = r.trim_start();
+                    let end = n.bytes().take_while(|b| is_ident_char(*b)).count();
+                    &n[..end]
+                }
+                None => last,
+            };
             if last.is_empty() || !last.bytes().all(|b| is_ident_char(b) || b == b'.') {
                 continue;
             }
@@ -3931,7 +4113,9 @@ fn express_mounts(
                 }
                 None => None,
             };
-            let parent = format!("{}#{}", f.rel, c.recv);
+            let Some(parent) = mounter(f, c) else {
+                continue;
+            };
             let Some(child) = child.filter(|ch| *ch != parent) else {
                 continue;
             };
@@ -7870,6 +8054,53 @@ func createOrder(c *gin.Context) {}
         has_route(&w, "POST /local/ping-write -> <inline>");
         has_route(&w, "POST /top -> <inline>");
         assert!(!f.iter().any(|x| x.starts_with("POST /access/")), "{f:#?}");
+    }
+
+    /// Milestone 523 (tentative number): routers made in one file and mounted with a prefix in
+    /// another. A gin group, under a base path from the configuration, passed to a method that
+    /// adds its routes (Apache Answer's shape); classes whose instances' routers a router class
+    /// mounts with `this.use` (Unleash's controllers); and a Hono chain that the app mounts with
+    /// `app.route` (Documenso's files API).
+    #[test]
+    fn routers_mounted_with_a_prefix_in_another_file() {
+        let starts = |w: &Writes, p: &str| {
+            let f = found(w);
+            assert!(f.iter().any(|x| x.starts_with(p)), "{p} not in {f:#?}");
+        };
+        let server = "package server\nimport \"github.com/gin-gonic/gin\"\nfunc NewHTTPServer(r *gin.Engine, apiRouter *router.APIRouter) {\n\tauthV1 := r.Group(uiConf.APIBaseURL + \"/notes/api/v1\")\n\tauthV1.Use(auth.MustLogin)\n\tapiRouter.RegisterAPIRouter(authV1)\n}\n";
+        let routes = "package router\nimport \"github.com/gin-gonic/gin\"\nfunc (a *APIRouter) RegisterAPIRouter(r *gin.RouterGroup) {\n\tr.POST(\"/note\", a.noteController.AddNote)\n\tr.PUT(\"/note\", a.noteController.UpdateNote)\n}\n";
+        let w = scan_texts(&[
+            ("internal/server/http.go", server),
+            ("internal/router/api_router.go", routes),
+        ]);
+        starts(&w, "POST /notes/api/v1/note -> ");
+        assert!(
+            !found(&w).iter().any(|x| x.starts_with("POST /note ")),
+            "{:#?}",
+            found(&w)
+        );
+        // classes
+        let index = "import type { Request } from 'express';\nimport Controller from './controller';\nimport { PasswordProvider } from './auth/password-provider';\nimport AdminApi from './admin-api';\nclass IndexRouter extends Controller {\n    constructor(config) {\n        super(config);\n        this.use('/auth/simple', new PasswordProvider(config).router);\n        this.use('/api/admin', new AdminApi(config).router);\n    }\n}\nexport default IndexRouter;\n";
+        let provider = "import type { Request, Response } from 'express';\nimport Controller from '../controller';\nexport class PasswordProvider extends Controller {\n    constructor(config) {\n        super(config);\n        this.route({\n            method: 'post',\n            path: '/login',\n            handler: this.login,\n        });\n    }\n}\n";
+        let admin = "import type { Request } from 'express';\nimport Controller from './controller';\nexport default class AdminApi extends Controller {\n    constructor(config) {\n        super(config);\n        this.route({ method: 'post', path: '/projects', handler: this.create });\n    }\n}\n";
+        let w = scan_texts(&[
+            ("src/routes/index.ts", index),
+            ("src/routes/auth/password-provider.ts", provider),
+            ("src/routes/admin-api.ts", admin),
+        ]);
+        starts(&w, "POST /auth/simple/login -> ");
+        starts(&w, "POST /api/admin/projects -> ");
+        // Hono
+        let router = "import { Hono } from 'hono';\nimport { filesRoute } from './api/files/files';\nconst app = new Hono();\napp.route('/api/files', filesRoute);\n";
+        let files = "import { Hono } from 'hono';\nexport const filesRoute = new Hono<HonoEnv>()\n  .post('/upload-pdf', async (c) => {\n    const a = 1;\n    return c.json({ a });\n  })\n  .post('/presigned-post-url', async (c) => {\n    return c.json({});\n  });\n";
+        let w = scan_texts(&[
+            ("apps/server/router.ts", router),
+            ("apps/server/api/files/files.ts", files),
+        ]);
+        starts(&w, "POST /api/files/upload-pdf -> ");
+        starts(&w, "POST /api/files/presigned-post-url -> ");
+        assert_eq!(without_base("{basePath}/api"), "/api");
+        assert_eq!(without_base("{bucket}/object"), "{bucket}/object");
     }
 
     /// Milestone 445 (tentative number): a gin route at the end of a chain of a group, as

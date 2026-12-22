@@ -280,6 +280,26 @@ fn covered(o: &OciService, path: &str) -> bool {
         || o.mounts.iter().any(|m| under(path, &m.dst))
 }
 
+/// Milestone 523 (tentative number): a folder that the build makes writable for every user so
+/// that the program's data folder can be made below it, where the service mounts its data:
+/// PostgreSQL's images make `/var/lib/postgresql` writable and keep their data in `$PGDATA`,
+/// `/var/lib/postgresql/data`, which the import mounts from the data disk. The program writes
+/// into the mount, so the read-only folder around it is no failure (four sessions of Milestone
+/// 509 read the warning, and every run passed). A variable of the environment that names
+/// another path below the folder, outside the mounts, keeps the warning: PostgreSQL 18's
+/// `PGDATA=/var/lib/postgresql/18/docker` beside a mount on `/var/lib/postgresql/data`.
+fn holds_the_mounted_data(o: &OciService, p: &str, image_env: &[(String, String)]) -> bool {
+    let p = p.trim_end_matches('/');
+    let below = |d: &str| d.trim_end_matches('/').starts_with(&format!("{p}/"));
+    if !o.mounts.iter().any(|m| !m.tmpfs && below(&m.dst)) {
+        return false;
+    }
+    !image_env.iter().chain(o.env.iter()).any(|(_, v)| {
+        let v = canonical(v.trim_end_matches('/'));
+        v.starts_with('/') && below(&v) && !covered(o, &v)
+    })
+}
+
 /// The usual symbolic links of a Debian or Alpine root, so that a path names the folder that a
 /// mount covers (`/var/run/postgresql` is under a mount on `/run`).
 fn canonical(p: &str) -> String {
@@ -495,6 +515,9 @@ pub fn read_only_root_warnings(oci: &[OciService]) -> Vec<String> {
         {
             let step = h.get("created_by").and_then(Value::as_str).unwrap_or("");
             for p in world_writable_paths(step, &env) {
+                if holds_the_mounted_data(o, &p, &env) {
+                    continue;
+                }
                 add(
                     p.clone(),
                     format!("its image's build makes {p} writable for every user"),
@@ -916,6 +939,49 @@ mod tests {
         });
         let w = read_only_root_warnings(&[test_service("app", cfg, json!([]), false)]);
         assert!(!w[0].contains("working directory"), "{}", w[0]);
+    }
+
+    /// Milestone 523 (tentative number): PostgreSQL's images make `/var/lib/postgresql`
+    /// writable for every user and keep their data in `$PGDATA` below it, which the service
+    /// mounts: no warning. PostgreSQL 18's `PGDATA` elsewhere below it, outside the mount, and a
+    /// folder without a mount below it, still warn.
+    #[test]
+    fn a_writable_folder_around_the_mounted_data_does_not_warn() {
+        let pg = |pgdata: &str| {
+            json!({
+                "config": {"Env": [format!("PGDATA={pgdata}")], "Volumes": {pgdata: {}}},
+                "history": [
+                    {"created_by": "RUN /bin/sh -c set -eux; install --verbose --directory --owner postgres --group postgres --mode 1777 /var/lib/postgresql # buildkit"}
+                ]
+            })
+        };
+        let data = json!([{"src": "/data/vol/db", "dst": "/var/lib/postgresql/data"}]);
+        let w = read_only_root_warnings(&[test_service(
+            "db",
+            pg("/var/lib/postgresql/data"),
+            data.clone(),
+            false,
+        )]);
+        assert!(w.is_empty(), "{w:?}");
+        let w = read_only_root_warnings(&[test_service(
+            "db",
+            pg("/var/lib/postgresql/18/docker"),
+            data,
+            false,
+        )]);
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(
+            w[0].contains("its image's build makes /var/lib/postgresql writable for every user"),
+            "{}",
+            w[0]
+        );
+        let w = read_only_root_warnings(&[test_service(
+            "db",
+            pg("/var/lib/postgresql/data"),
+            json!([]),
+            false,
+        )]);
+        assert!(w[0].contains("/var/lib/postgresql writable"), "{}", w[0]);
     }
 
     #[test]
