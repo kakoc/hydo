@@ -43903,9 +43903,17 @@ yet.
 **Checks.**
 
 - On the bare-metal machine: `cargo clippy --all-targets -D warnings` on `hydo-engine-proto`,
-  `hydo-kvm`, `hydo-control`, `hydo-config`, `hydo-engine` and `hydo-hvm`; the tests of
-  `hydo-engine-proto` (32), `hydo-kvm` (78 and 37), `hydo-control`'s library (60) and
-  `hydo-config` (its inventory written again for `HYDO_LOOP_CLOCK`).
+  `hydo-kvm`, `hydo-control`, `hydo-config`, `hydo-engine`, `hydo-image` and `hydo-hvm`, and on
+  `hydo-kvm` for `x86_64-unknown-linux-musl`. The tests of `hydo-engine-proto` (32), `hydo-kvm`
+  (78 and 37), `hydo-control` (60, and 138 of its integration tests without the two of the
+  corpus), `hydo-image`, `hydo-schedule`, `hydo-engine`, `hydo-agents` (16) and `hydo-config`
+  (its inventory written again for `HYDO_LOOP_CLOCK` and `HYDO_KVM_CMDLINE_EXTRA`).
+- Two KVM tests compare the epoch 10 with the epoch 9 on the scripted guest. Its kernel command
+  line is in guest memory, so they now give the epoch 9's run `norandmaps` too.
+- The CI workflow ran on the merged branch before the last three commits (run 51161000698):
+  1,877 of 1,879 tests passed. The two others are `hydo-config`'s inventory, which the merge's
+  conflict left old, and `hydo-explore`'s `identity::explorer_identity`, whose golden reads the
+  Mac's `ledger-loop` (open item 294).
 - On this Mac: `cargo fmt --all --check`; `cargo clippy --all-targets -D warnings` on `hydo-hvm`
   and `hydo-engine-proto`; the tests of `hydo-hvm` (28 and 1).
 - `sh ci/vale.sh` on the changed pages.
