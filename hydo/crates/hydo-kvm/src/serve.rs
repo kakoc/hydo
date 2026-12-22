@@ -1928,6 +1928,10 @@ fn engine_main(
         say(&diag, &format!("hydo-kvm: guest RAM {ram_mib} MiB"));
     }
     vo.cmdline = format!("{} quiet loglevel=1", vo.cmdline);
+    // Milestone 517 (tentative number): a fixed memory layout of each process, from epoch 10
+    if d.norandmaps {
+        vo.cmdline = format!("{} norandmaps", vo.cmdline);
+    }
     let opts = Opts {
         vm: vo.clone(),
         run_exits: o

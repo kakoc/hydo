@@ -384,6 +384,13 @@ pub struct EpochDefaults {
     /// `OplogWriter` loop like this while the threads they wait for need the CPU. Only runs that
     /// ended as a SPIN change: from epoch 10. `HYDO_LOOP_CLOCK` turns it on or off for any image.
     pub loop_clock: bool,
+    /// The guest kernel boots with `norandmaps` on the Mac and KVM engines (Milestone 517,
+    /// tentative number): a process's memory layout no longer follows the kernel's random
+    /// numbers, which the timing of a run changes. So a loop of user code has the same address in
+    /// a run with the loop clock's search and in the run again, and the eight Java virtual
+    /// machines of Pulsar's boot spin at the same two addresses instead of eight. Every run's
+    /// values move: from epoch 10.
+    pub norandmaps: bool,
 }
 
 /// The guest's host name, which the guest kernel of `arch` gives itself (`uname -n`): `hvm` on
@@ -465,6 +472,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         hvm_syscall_clock: epoch >= 10,
         syn_cookies: epoch >= 10,
         loop_clock: epoch >= 10,
+        norandmaps: epoch >= 10,
     }
 }
 
@@ -1055,6 +1063,8 @@ mod tests {
             // Milestone 514 (tentative number): the host's runs again with loop= too
             assert!(!defaults(e, "x86_64").loop_clock, "epoch {e}");
             assert!(!defaults(e, "arm64").loop_clock, "epoch {e}");
+            // Milestone 517 (tentative number): and the guest kernels' fixed layout
+            assert!(!defaults(e, "x86_64").norandmaps, "epoch {e}");
         }
         assert_eq!(
             defaults(10, "x86_64"),
@@ -1063,6 +1073,7 @@ mod tests {
                 hvm_syscall_clock: true,
                 syn_cookies: true,
                 loop_clock: true,
+                norandmaps: true,
                 ..defaults(9, "x86_64")
             }
         );

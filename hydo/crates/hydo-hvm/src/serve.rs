@@ -2126,6 +2126,10 @@ fn engine_main(
         return 2;
     }
     vo.bootargs = format!("{} quiet loglevel=1", vo.bootargs);
+    // Milestone 517 (tentative number): a fixed memory layout of each process, from epoch 10
+    if d.norandmaps {
+        vo.bootargs = format!("{} norandmaps", vo.bootargs);
+    }
     let o = Opts {
         vm: vo.clone(),
         ram_mib,
