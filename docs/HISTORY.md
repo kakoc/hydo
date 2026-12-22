@@ -41910,7 +41910,11 @@ rest in the guest's, `network: loopback`, a refused value), `hydo-build`'s
 changed in 45 cases: 18 get `guest.container_sysctls: true` (the test registry's images run as
 the user 1000), the 7 `unsupported` cases get `sysctls:`, and 20 cases of Immich, Mastodon and
 Sentry get the `/dev/shm` sizes of their `shm_size:`. `hydo-manifest`'s answers changed in 513 lines and
-`hydo-build`'s in 121, the lists of known keys in their refusals.
+`hydo-build`'s in 121, the lists of known keys in their refusals. The CLI golden of `hydo guide
+manifest` changed with MANIFEST.md. On the bare-metal machine every test of the changed crates
+passed: `hydo-control`'s 58 and 144, with the recorded transcripts of the corpora unchanged,
+`hydo-build`'s 81 and 40, `hydo-compose`'s 54 and 56, `hydo-manifest`'s 81 and 28, `hydo-image`'s
+13 and 10, `hydo-config`'s 2 and 6, `hydo-agents`' 16, and `hydo`'s 86.
 
 **What moves.** Nothing at the epoch 9: without the keys, the controller sends the same commands
 and the launcher has the same bytes. At the epoch 10 every run's control transcript and
