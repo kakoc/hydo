@@ -2349,6 +2349,72 @@ fn syscall_run_at(
     r
 }
 
+/// Milestone 517 (tentative number): a guest thread that spins in two loops in turn, each until
+/// the timer has ticked a number of times: the first until 2 ticks, the second until 4.
+fn two_loops_program() -> Program {
+    use Op::*;
+    let mut p = program(4);
+    let tail = p.ops.split_off(15);
+    let handler = p.ops.len() + 10;
+    p.ops.extend([
+        Sti,                    // 15: the first loop, interrupts on
+        Bump,                   // 16
+        JmpIfCountBelow(2, 15), // 17
+        Bump,                   // 18: the second loop
+        Bump,                   // 19
+        JmpIfCountBelow(4, 18), // 20
+        InPair(PORT_CLOCK),
+        Print(b"HYDO-ORACLE: OK ticks\n".to_vec()),
+        Cli,
+        Hlt,
+    ]);
+    assert_eq!(p.ops.len(), handler);
+    p.ops.extend(tail[6..].iter().cloned());
+    p.handlers = HashMap::from([(TIMER_VECTOR, handler)]);
+    p
+}
+
+/// Milestone 517 (tentative number): with the loop search on, one run names both loops; the run
+/// with both in `loop=` passes, twice with one fingerprint; and a worker's next run from S1
+/// counts at its own `loop=` only, so it finds both loops again.
+#[test]
+fn one_run_names_every_loop() {
+    let script = || {
+        let mut s = Script::new(two_loops_program());
+        s.steps = true;
+        s
+    };
+    // without the search the first SPIN ends the run at the first loop
+    let one = loop_run(script(), "rb=4 | run", "one", true);
+    assert_eq!(
+        hydo_engine_proto::spin_loops_at(&one.verdict),
+        vec![at_op(15)],
+        "{}",
+        one.verdict
+    );
+    // with it, one run finds both, and the worker's second run finds both again
+    let r = loop_runs(script(), "rb=4 | run", &["s1", "s2"], false, Some("1"));
+    for x in &r {
+        assert_eq!(
+            hydo_engine_proto::spin_loops_at(&x.verdict),
+            vec![at_op(15), at_op(18)],
+            "{}",
+            x.verdict
+        );
+        assert!(x.verdict.starts_with("ERROR workload: SPIN"), "{}", x.verdict);
+    }
+    // the run again with both from the start passes, with one fingerprint, the search on or off
+    let boot = format!("rb=4 loop={:x},{:x} | run", at_op(18), at_op(15));
+    let a = loop_runs(script(), &boot, &["a"], false, Some("1")).remove(0);
+    let b = loop_runs(script(), &boot, &["b"], false, None).remove(0);
+    assert_eq!(a.verdict, "HYDO-ORACLE: OK ticks");
+    assert_eq!((&a.fp, &a.wfp), (&b.fp, &b.wfp));
+    // the order of the addresses in loop= changes nothing
+    let boot2 = format!("rb=4 loop={:x},{:x} | run", at_op(15), at_op(18));
+    let c = loop_run(script(), &boot2, "c", false);
+    assert_eq!((&a.fp, &a.wfp), (&c.fp, &c.wfp));
+}
+
 #[test]
 fn the_system_call_clock_ends_a_loop_through_system_calls() {
     // without the clock the loop gets no tick: the run ends as a SPIN
@@ -2428,8 +2494,21 @@ fn at_op(i: u64) -> u64 {
 /// One run of `rb=4 | run` from S1 of a worker booted with `boot`: its result. `spin`: whether
 /// the engine is expected to end the run (it is then driven with CONT to its end).
 fn loop_run(hv: Script, boot_s: &str, tag: &str, spin: bool) -> RunResult {
+    loop_runs(hv, boot_s, &[tag], spin, None).remove(0)
+}
+
+/// [`loop_run`] for several runs of one worker, one per tag, with `HYDO_LOOP_CLOCK` at `search`
+/// (Milestone 517, tentative number).
+fn loop_runs(
+    hv: Script,
+    boot_s: &str,
+    tags: &[&str],
+    spin: bool,
+    search: Option<&str>,
+) -> Vec<RunResult> {
     let o = KvmOptions {
         spin_secs: Some("0.3".into()),
+        loop_clock: search.map(String::from),
         ..KvmOptions::default()
     };
     let (mut h, _) = Host::start_epoch(
@@ -2443,21 +2522,25 @@ fn loop_run(hv: Script, boot_s: &str, tag: &str, spin: bool) -> RunResult {
     );
     boot(&mut h);
     h.recv();
-    h.tx.send(HostMsg::Request(Request::Ctl {
-        tag: tag.into(),
-        schedule: sched("rb=4 | run"),
-    }))
-    .unwrap();
-    let r = h.drive(|h, _, _, why| {
-        if !spin && why == StopWhy::Exit {
-            h.cmd(HostCmd::End(None));
-            return true;
-        }
-        false
-    });
-    eprintln!("{tag}: {} fp={}", r.verdict, r.fp);
+    let mut out = Vec::new();
+    for tag in tags {
+        h.tx.send(HostMsg::Request(Request::Ctl {
+            tag: tag.to_string(),
+            schedule: sched("rb=4 | run"),
+        }))
+        .unwrap();
+        let r = h.drive(|h, _, _, why| {
+            if !spin && why == StopWhy::Exit {
+                h.cmd(HostCmd::End(None));
+                return true;
+            }
+            false
+        });
+        eprintln!("{tag}: {} fp={}", r.verdict, r.fp);
+        out.push(r);
+    }
     h.quit();
-    r
+    out
 }
 
 #[test]

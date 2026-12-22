@@ -141,6 +141,9 @@ pub struct Options {
     /// off, a number the system calls per clock event, any other value on with the default;
     /// None (unset): the image's epoch decides.
     pub syscall_clock: Option<String>,
+    /// `HYDO_LOOP_CLOCK`: the loop clock's search (Milestone 517, tentative number): `0` off,
+    /// another value on; None (unset): the image's epoch decides.
+    pub loop_clock: Option<String>,
 }
 
 impl Options {
@@ -174,6 +177,7 @@ impl Options {
                 .filter(|&n| n > 0),
             phases: e.set_not_0(HYDO_KVM_PHASES),
             syscall_clock: t(HYDO_KVM_SYSCALL_CLOCK),
+            loop_clock: t(HYDO_LOOP_CLOCK).filter(|v| !v.is_empty()),
         }
     }
 }

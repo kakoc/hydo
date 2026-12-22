@@ -34,6 +34,7 @@
 //! - The function contracts use the same breakpoint pairs: the engine refuses `loop=` with them.
 
 use crate::hv::{sr, HV_REG_CPSR, HV_REG_PC};
+use crate::layout::{KERNEL_IPA, KIMAGE_VA, RAM_BASE};
 use crate::vmm::Vmm;
 
 pub use hydo_engine_proto::loop_clock::{
@@ -45,6 +46,13 @@ pub use hydo_engine_proto::loop_clock::{
 pub const FIRST_SLOT: u16 = 2;
 /// DBGBCR: enabled, every byte of the word, EL0 only (PMC 0b10).
 const BCR_EL0: u64 = (0xf << 5) | (0b10 << 1) | 1;
+/// DBGBCR: enabled, every byte of the word, EL1 only (PMC 0b01): the context switch's pair.
+const BCR_EL1: u64 = (0xf << 5) | (1 << 1) | 1;
+/// The pair of the context switch's breakpoint (Milestone 517, tentative number), after the
+/// loops' pairs.
+pub const HOOK_SLOT: u16 = FIRST_SLOT + ACTIVE as u16;
+/// Instructions of `__switch_to` that the engine reads for its call of `cpu_switch_to` at most.
+const HOOK_SCAN: usize = 512;
 /// MDSCR_EL1.MDE: breakpoints on; .SS: software step.
 const MDE: u64 = 1 << 15;
 const SS: u64 = 1;
@@ -71,6 +79,12 @@ pub struct LoopClock {
     /// the addresses in the breakpoint pairs now: the first [`ACTIVE`] of `loop=` that the
     /// current page tables (TTBR0_EL1) map ([`Vmm::lc_choose`])
     pub active: Vec<u64>,
+    /// Milestone 517 (tentative number): the context switch's call of `cpu_switch_to` in
+    /// `__switch_to` (its address, the target, whether it links), once read from guest RAM;
+    /// its breakpoint is in while there are more addresses than pairs
+    pub hook: Option<(u64, u64, bool)>,
+    /// stops at the context switch (statistics)
+    pub switches: u64,
 }
 
 impl LoopClock {
@@ -81,6 +95,8 @@ impl LoopClock {
             guest_mde: false,
             stepping: None,
             active: Vec::new(),
+            hook: None,
+            switches: 0,
         }
     }
 }
@@ -117,8 +133,92 @@ impl Vmm {
                     .set_sys("hv_vcpu_set_sys_reg(loop clock)", bcr(i), 0),
             }
         }
+        // Milestone 517 (tentative number): the context switch, where the addresses do not fit
+        match self.lc_hook_wanted() {
+            Some(h) => {
+                self.v().set_sys(
+                    "hv_vcpu_set_sys_reg(loop clock)",
+                    sr::DBGBVR0_EL1 + 8 * HOOK_SLOT,
+                    h,
+                );
+                self.v().set_sys(
+                    "hv_vcpu_set_sys_reg(loop clock)",
+                    sr::DBGBCR0_EL1 + 8 * HOOK_SLOT,
+                    BCR_EL1,
+                );
+            }
+            None => self.v().set_sys(
+                "hv_vcpu_set_sys_reg(loop clock)",
+                sr::DBGBCR0_EL1 + 8 * HOOK_SLOT,
+                0,
+            ),
+        }
         self.v()
             .set_sys("hv_vcpu_set_sys_reg(loop clock)", sr::MDSCR_EL1, m | MDE);
+    }
+
+    /// Milestone 517 (tentative number): the address of the context switch's breakpoint while
+    /// the loop clock has more addresses than pairs, or None. The call of `cpu_switch_to` is
+    /// read from guest RAM once, from the symbols of the kernel's `System.map`.
+    fn lc_hook_wanted(&mut self) -> Option<u64> {
+        let (sw, target) = self.lc_switch?;
+        let lc = self.lc.as_ref()?;
+        if lc.c.at.len() <= ACTIVE {
+            return None;
+        }
+        if lc.hook.is_none() {
+            let b = self.ram.bytes();
+            let o = sw.checked_sub(KIMAGE_VA)? + (KERNEL_IPA - RAM_BASE);
+            let insns: Vec<u32> = (0..HOOK_SCAN as u64)
+                .map_while(|i| {
+                    let o = (o + 4 * i) as usize;
+                    b.get(o..o + 4)
+                        .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
+                })
+                .collect();
+            let Some((at, link)) = hydo_engine_proto::loop_clock::switch_call(&insns, sw, target)
+            else {
+                self.lc_switch = None;
+                self.say(&format!(
+                    "hvm: the loop clock: no call of cpu_switch_to in __switch_to at 0x{sw:x}; \
+                     its addresses are chosen at exits and at the kernel's vector only"
+                ));
+                return None;
+            };
+            if let Some(lc) = self.lc.as_mut() {
+                lc.hook = Some((at, target, link));
+            }
+            self.say(&format!(
+                "hvm: the loop clock: the context switch at 0x{at:x} (the call of cpu_switch_to in __switch_to) chooses each process's addresses"
+            ));
+        }
+        self.lc.as_ref()?.hook.map(|h| h.0)
+    }
+
+    /// Milestone 517 (tentative number): a breakpoint stop at `pc` (EC 0x30) at the context
+    /// switch's call: the engine does the branch (and the link), so no step is needed, and the
+    /// incoming process's addresses go in. True when it was this stop: the guest goes on.
+    pub(crate) fn lc_hook_stop(&mut self, pc: u64) -> bool {
+        let Some((at, target, link)) = self
+            .lc
+            .as_ref()
+            .filter(|l| l.armed && l.c.at.len() > ACTIVE)
+            .and_then(|l| l.hook)
+        else {
+            return false;
+        };
+        if pc != at {
+            return false;
+        }
+        if link {
+            self.wr(crate::hv::HV_REG_X0 + 30, at + 4);
+        }
+        self.wr(HV_REG_PC, target);
+        if let Some(lc) = self.lc.as_mut() {
+            lc.switches += 1;
+        }
+        self.lc_rearm();
+        true
     }
 
     /// Take the breakpoints out (at every stop of the run loop), so the guest's own state is what
@@ -139,6 +239,11 @@ impl Vmm {
             self.v()
                 .set_sys("hv_vcpu_set_sys_reg(loop clock)", bcr(i), 0);
         }
+        self.v().set_sys(
+            "hv_vcpu_set_sys_reg(loop clock)",
+            sr::DBGBCR0_EL1 + 8 * HOOK_SLOT,
+            0,
+        );
         // back to MDE as it was before the loop clock armed (the system-call clock's or the
         // guest's own)
         let m = self.v().sys(sr::MDSCR_EL1, 0);
@@ -158,37 +263,96 @@ impl Vmm {
     /// Whether `pc` is one of the loop clock's addresses while it is armed (the spin observer
     /// then does not look).
     pub(crate) fn lc_at(&self, pc: u64) -> bool {
-        self.lc
-            .as_ref()
-            .is_some_and(|l| l.armed && l.active.contains(&pc))
+        self.lc.as_ref().is_some_and(|l| {
+            l.armed && (l.active.contains(&pc) || l.hook.is_some_and(|h| h.0 == pc))
+        })
     }
 
     /// The addresses of `loop=` in the breakpoint pairs: all of them when they fit, else those
-    /// that the current page tables map, the first [`ACTIVE`] in their order: a function of the
-    /// guest's state, chosen when the breakpoints go in, at every exit
-    /// from EL0, and at every stop at the kernel's vector for exceptions from EL0 (a system call
-    /// or a page fault), so each process counts the arrivals at its own loops.
+    /// that the current page tables map as code of user mode, the first [`ACTIVE`] in their
+    /// order: a function of the guest's state, chosen when the breakpoints go in, at every exit
+    /// from EL0, at every stop at the kernel's vector for exceptions from EL0 (a system call
+    /// or a page fault), and (Milestone 517, tentative number) at the context switch's call, so
+    /// each process counts the arrivals at its own loops.
     pub(crate) fn lc_choose(&mut self) {
         let Some(lc) = self.lc.as_ref() else { return };
         if lc.c.at.len() <= ACTIVE {
-            // they all fit: every process counts them. The walk of the page tables at the
-            // kernel's vector did not find a process's own code on the Mac engine's kernels
-            // (open item 294)
+            // they all fit: every process counts them
             let all = lc.c.at.clone();
             if let Some(lc) = self.lc.as_mut() {
                 lc.active = all;
             }
             return;
         }
+        // an instruction abort from EL0 at the vector: the page the kernel maps next is the
+        // process's code too
+        let pending = (self.rd(HV_REG_CPSR) & 0xf != 0
+            && self.sc.as_ref().is_some_and(|s| {
+                s.vec.is_some_and(|v| v.0 == self.rd(HV_REG_PC) || v.1 == self.rd(HV_REG_PC))
+            })
+            && (self.v().sys(sr::ESR_EL1, 0) >> 26) & 0x3f == 0x20)
+            .then(|| self.v().sys(sr::FAR_EL1, 0) >> 12);
         let want: Vec<u64> =
             lc.c.at
                 .iter()
                 .copied()
-                .filter(|&a| self.ct_pa(a).is_some())
+                .filter(|&a| pending == Some(a >> 12) || self.user_code(a))
                 .take(ACTIVE)
                 .collect();
         if let Some(lc) = self.lc.as_mut() {
             lc.active = want;
+        }
+    }
+
+    /// Milestone 517 (tentative number): whether the EL0 page tables (TTBR0_EL1, 4 KiB granule)
+    /// map `va` as code that EL0 may run: valid at every level, `UXNTable` clear on the tables
+    /// and `UXN` clear on the page.
+    pub(crate) fn user_code(&self, va: u64) -> bool {
+        let v = self.v();
+        if va >> 63 != 0 || v.sys(sr::SCTLR_EL1, 0) & 1 == 0 {
+            return false;
+        }
+        let tcr = v.sys(sr::TCR_EL1, 0);
+        let bits = 64 - (tcr & 63) as i32;
+        if (tcr >> 7) & 1 != 0 || va >> bits != 0 {
+            // EPD0: no walks of TTBR0; or the address is past its range
+            return false;
+        }
+        let first = 4 - (bits - 12 + 8) / 9;
+        let ram = self.ram.bytes();
+        let rd8 = |pa: u64| -> Option<u64> {
+            if pa < RAM_BASE || pa + 8 > RAM_BASE + self.ram_size {
+                return None;
+            }
+            let o = (pa - RAM_BASE) as usize;
+            Some(u64::from_le_bytes(ram[o..o + 8].try_into().ok()?))
+        };
+        let mut level = first;
+        let mut table = v.sys(sr::TTBR0_EL1, 0) & 0x0000_ffff_ffff_fffe;
+        loop {
+            let shift = 12 + 9 * (3 - level);
+            let m = if level == first {
+                (1u64 << (bits - shift)).wrapping_sub(1)
+            } else {
+                511
+            };
+            let idx = (va >> shift) & m;
+            let Some(d) = rd8((table & 0x0000_ffff_ffff_f000).wrapping_add(idx * 8)) else {
+                return false;
+            };
+            if d & 1 == 0 {
+                return false;
+            }
+            if level == 3 || d & 2 == 0 {
+                // a page, or a block: UXN
+                return d & (1 << 54) == 0;
+            }
+            if d & (1 << 60) != 0 {
+                // UXNTable
+                return false;
+            }
+            table = d & 0x0000_ffff_ffff_f000;
+            level += 1;
         }
     }
 
@@ -282,6 +446,59 @@ impl Vmm {
             self.v()
                 .set_sys("hv_vcpu_set_sys_reg(loop clock)", sr::MDSCR_EL1, m & !SS);
             self.wr(HV_REG_CPSR, self.rd(HV_REG_CPSR) & !PSTATE_SS);
+        }
+    }
+
+    /// Milestone 517 (tentative number): the loop search's step at a loop `at` that a SPIN found
+    /// ([`crate::vmm::VmOpts::loop_search`]). The loop clock gets the address and counts there
+    /// from this point on; the SPIN's timer starts again, and the run goes on. False: no search
+    /// (off, or the function contracts hold the breakpoints), or the address is in the loop clock
+    /// already or there is no room: the SPIN ends the run.
+    pub(crate) fn loop_add(&mut self, at: u64) -> bool {
+        if !self.loop_search || self.ct.is_some() {
+            return false;
+        }
+        match self.lc.as_mut() {
+            Some(lc) => {
+                if !lc.c.add(at) {
+                    return false;
+                }
+            }
+            None => {
+                let (k, st) = self.lc_kst;
+                self.lc = Some(LoopClock::new(&[at], k, st));
+            }
+        }
+        self.loops_found.push(at);
+        // the pairs again (and the context switch's, when the addresses no longer fit)
+        if let Some(lc) = self.lc.as_mut() {
+            lc.stepping = None;
+        }
+        self.lc_arm();
+        self.spin_restart();
+        true
+    }
+
+    /// Milestone 517 (tentative number): a new run from a snapshot (a worker's run from S1, a
+    /// RESUME) counts at the conversation's own `loop=` only: the addresses that the loop search
+    /// added in an earlier run of the conversation go out. The breakpoints are in the vCPU only
+    /// while the guest runs, so nothing else changes.
+    pub fn loop_restart(&mut self) {
+        self.loops_found.clear();
+        let start = self.lc_start.clone();
+        if self.lc.as_ref().is_none_or(|l| l.c.at == {
+            let mut s = start.clone();
+            s.sort_unstable();
+            s.dedup();
+            s
+        }) {
+            return;
+        }
+        if start.is_empty() {
+            self.lc = None;
+        } else {
+            let (k, st) = self.lc_kst;
+            self.lc = Some(LoopClock::new(&start, k, st));
         }
     }
 

@@ -893,14 +893,11 @@ fn stop_name(s: i32) -> &'static str {
 fn stop_words(
     why: i32,
     budget: Option<hydo_engine_proto::budget::Class>,
-    found: Option<u64>,
+    found: &[u64],
 ) -> String {
     match (why, budget) {
         (STOP_LIMIT, Some(c)) => format!("{} {}", stop_name(why), c.verdict_words()),
-        (STOP_SPIN_LOOP, _) => match found {
-            Some(at) => hydo_engine_proto::spin_loop_words(at),
-            None => stop_name(why).to_string(),
-        },
+        (STOP_SPIN_LOOP, _) if !found.is_empty() => hydo_engine_proto::spin_loops_words(found),
         _ => stop_name(why).to_string(),
     }
 }
@@ -1092,6 +1089,7 @@ impl Engine {
         let (s, rb) = self.ctl_sched(sched);
         let snap = self.h.snaps[cs].as_ref().expect("S1");
         self.vm.restore(&snap.x);
+        self.vm.loop_restart();
         let k = snap.k.clone();
         self.h.ctl_begin(tag);
         self.h.c.k = k;
@@ -1126,9 +1124,11 @@ impl Engine {
         } else {
             format!(
                 "ERROR boot: {}",
-                stop_words(why, self.h.c.budget, self.vm.loop_found)
+                stop_words(why, self.h.c.budget, &self.vm.loops_found)
             )
         };
+        let verdict =
+            hydo_engine_proto::loop_clock::found_verdict(verdict, "boot", &self.vm.loops_found);
         self.save_log(tag, 0);
         let k = &self.h.c.k;
         let extras = format!(" stops={} typed={} inh={:016x}", k.nstop, k.ntyped, k.inh);
@@ -1184,6 +1184,7 @@ impl Engine {
         };
         let snap = self.h.snaps[i].as_ref().expect("a snapshot");
         self.vm.restore(&snap.x);
+        self.vm.loop_restart();
         // the timing of the run the snapshot was taken in (none for S0, S1 and every snapshot
         // of a run without timing tokens: what a RESUME found before snapshots kept it)
         self.vm.tj = snap.tj;
@@ -1381,7 +1382,7 @@ impl Engine {
         if why != STOP_HOST_TIME {
             return format!(
                 "ERROR {phase}: {}",
-                stop_words(why, self.h.c.budget, self.vm.loop_found)
+                stop_words(why, self.h.c.budget, &self.vm.loops_found)
             );
         }
         let guest = self.phase_guest_secs();
@@ -1532,6 +1533,10 @@ impl Engine {
             }
             log_tag = format!("{tag}.recovery");
         }
+        // Milestone 517 (tentative number): a run in which the loop search found a loop is
+        // invalid, whatever came after; its verdict names every loop
+        let verdict =
+            hydo_engine_proto::loop_clock::found_verdict(verdict, "workload", &self.vm.loops_found);
         self.vm.deadline = None;
         self.save_log(&log_tag, from);
         // Milestone 313: what the block faults did, beside the logs
@@ -1693,6 +1698,7 @@ pub fn vm_opts(o: &KvmOptions, disk: Option<&std::path::Path>) -> VmOpts {
         loops: Vec::new(),
         loop_clock: (crate::syscalls::DEFAULT_K, crate::syscalls::DEFAULT_STEPS),
         loop_hook: None,
+        loop_search: false,
     }
 }
 
@@ -1903,7 +1909,10 @@ fn engine_main(
     // Milestone 514 (tentative number): the loop clock, at the addresses of the start schedule's
     // `loop=` (the boot's, or the fresh boot's run), from the start of the conversation
     vo.loops = start_loops(&start.mode);
-    if !vo.loops.is_empty() {
+    // Milestone 517 (tentative number): the loop search, when the host runs a SPIN at a loop
+    // again (HYDO_LOOP_CLOCK, else the image's epoch)
+    vo.loop_search = hydo_engine_proto::loop_clock::search(o.loop_clock.as_deref(), d.loop_clock);
+    if !vo.loops.is_empty() || vo.loop_search {
         vo.loop_hook = hydo_engine_proto::loop_clock::switch_symbol(&start.kernel);
     }
     vo.ram_size = ram_mib << 20;
@@ -1969,6 +1978,15 @@ fn engine_main(
                         .to_string(),
                 }
             ),
+        );
+    }
+    if vm.loop_search_on() && (o.contracts.is_some() || vo.branch_tick.is_some()) {
+        vm.no_loop_search();
+    }
+    if vm.loop_search_on() {
+        say(
+            &diag,
+            "hydo-kvm: the loop search: a SPIN at a loop of user code does not end the run; the loop clock counts there from that point on, and the run goes on to find the next loop (Milestone 517)",
         );
     }
     // Milestone 255: the function contracts' plan, when the image has one

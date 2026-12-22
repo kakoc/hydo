@@ -126,12 +126,12 @@ pub fn rewind_again(
 }
 
 /// Milestone 514 (tentative number): the schedule to run again with the loop clock, or None: a
-/// run on hvm or kvm whose verdict is a SPIN at a loop of user code whose address the engine
-/// named ([`hydo_engine::spin_loop_at`]), when the schedule's `loop=` does not have the
-/// address yet and has room for it ([`hydo_schedule::LOOP_MAX`]). The run again counts the
-/// arrivals at the address from the start of its conversation, so it is a pure function of the
-/// new schedule, as any run is. The engine names the same address in every run of the schedule,
-/// so the run again is the same too.
+/// run on hvm or kvm whose verdict is a SPIN at loops of user code whose addresses the engine
+/// named ([`hydo_engine::spin_loops_at`]), when the schedule's `loop=` lacks one of them and has
+/// room for it ([`hydo_schedule::LOOP_MAX`]). The run again counts the arrivals at the addresses
+/// from the start of its conversation, so it is a pure function of the new schedule, as any run
+/// is. Milestone 517 (tentative number): the engine's loop search names every loop of a run at
+/// once, and the addresses go into `loop=` in their order ([`loops_with`]).
 pub fn loop_again(
     kind: EngineKind,
     r: &RunResult,
@@ -144,13 +144,28 @@ pub fn loop_again(
     {
         return None;
     }
-    let at = hydo_engine::spin_loop_at(&r.verdict)?;
-    let mut have = loops_of(s);
-    if have.contains(&at) || have.len() >= hydo_schedule::LOOP_MAX {
+    let have = loops_of(s);
+    let all = loops_with(&have, &hydo_engine::spin_loops_at(&r.verdict))?;
+    Some(with_loops(s, &all))
+}
+
+/// Milestone 517 (tentative number): `have` with the addresses of `found` that it lacks, as far
+/// as there is room ([`hydo_schedule::LOOP_MAX`]), in the order of their addresses; None when
+/// nothing new fits. The engines count at the addresses as a set, so the order is only the
+/// printed schedule's.
+pub fn loops_with(have: &[u64], found: &[u64]) -> Option<Vec<u64>> {
+    let mut all = have.to_vec();
+    for &a in found {
+        if !all.contains(&a) && all.len() < hydo_schedule::LOOP_MAX {
+            all.push(a);
+        }
+    }
+    if all.len() == have.len() {
         return None;
     }
-    have.push(at);
-    Some(with_loops(s, &have))
+    all.sort_unstable();
+    all.dedup();
+    Some(all)
 }
 
 /// The addresses of `loop=` in `s` (Milestone 514, tentative number).
@@ -170,6 +185,43 @@ pub fn with_loops(s: &Schedule, at: &[u64]) -> Schedule {
         out.host.insert(i, HostToken::Loop(at.to_vec()));
     }
     out
+}
+
+/// Milestone 517 (tentative number): the schedule for a fresh boot's run of `s`, or None: when the
+/// verdict of a worker's run names loops ([`hydo_engine::spin_loops_at`]) that the worker's boot
+/// (`booted`, its `loop=`) did not count at. The schedule's `loop=` gets the boot's loops and
+/// the new ones, so the fresh run counts where the worker's run did and at the new loops too.
+fn fresh_again(r: &RunResult, s: &Schedule, booted: &[u64]) -> Option<Schedule> {
+    if !r.verdict.starts_with("ERROR") {
+        return None;
+    }
+    let found = hydo_engine::spin_loops_at(&r.verdict);
+    if found.iter().all(|a| booted.contains(a)) {
+        return None;
+    }
+    let base = loops_with(&loops_of(s), booted).unwrap_or_else(|| loops_of(s));
+    let all = loops_with(&base, &found)?;
+    Some(with_loops(s, &all))
+}
+
+/// Milestone 517 (tentative number): the files of a fresh boot's run in `from` (`hydo run`'s
+/// names: the tag `one`, no prefix) moved into `to` under the names of a worker's run `tag`
+/// (`<tag>.` before each). The inverse of [`move_run_as_one`]. Returns how many entries moved.
+pub fn move_one_as_run(from: &Path, tag: &str, to: &Path) -> usize {
+    let mut n = 0;
+    if let Ok(rd) = std::fs::read_dir(from) {
+        for e in rd.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let rest = name.strip_prefix("one.").unwrap_or(&name);
+            let d = to.join(format!("{tag}.{rest}"));
+            let _ = std::fs::remove_dir_all(&d);
+            let _ = std::fs::remove_file(&d);
+            if std::fs::rename(e.path(), &d).is_ok() {
+                n += 1;
+            }
+        }
+    }
+    n
 }
 
 /// The `guest:` section of the manifest an image carries (`guest.ram_mib`, `guest.cpu`,
@@ -975,6 +1027,13 @@ impl AgentEngine {
                     recs: std::collections::HashMap::new(),
                     prefix: crate::prefix::Store::new(crate::prefix::keep(self.inner.kind())),
                     errlog: stderr_log.to_path_buf(),
+                    fresh: (self.loop_on(spec)
+                        && matches!(self.inner.kind(), EngineKind::Hvm | EngineKind::Kvm))
+                    .then(|| FreshRun {
+                        engine: self.clone(),
+                        spec: spec.clone(),
+                        loops: loops.to_vec(),
+                    }),
                 }))
             }
             Err(e) => {
@@ -1241,28 +1300,34 @@ impl Engine for AgentEngine {
             };
             let line =
                 std::fs::read_to_string(stderr_log.with_extension(BOOT_RESULT)).unwrap_or_default();
-            let at = match hydo_engine::spin_loop_at(&line) {
-                Some(a)
-                    if self.loop_on(spec)
-                        && matches!(self.inner.kind(), EngineKind::Hvm | EngineKind::Kvm)
-                        && !used.contains(&a)
-                        && tries < hydo_schedule::LOOP_MAX =>
-                {
-                    a
-                }
-                _ => return Err(e),
-            };
-            if let Ok(mut l) = self.boot_loops.lock() {
-                if !l.contains(&at) {
-                    if l.len() >= hydo_schedule::LOOP_MAX {
-                        return Err(e);
-                    }
-                    l.push(at);
-                }
+            // Milestone 517 (tentative number): every loop that the boot's search found
+            let found = hydo_engine::spin_loops_at(&line);
+            if found.is_empty()
+                || !self.loop_on(spec)
+                || !matches!(self.inner.kind(), EngineKind::Hvm | EngineKind::Kvm)
+                || tries >= hydo_schedule::LOOP_MAX
+            {
+                return Err(e);
             }
+            let all = match self.boot_loops.lock() {
+                Ok(mut l) => {
+                    // another worker's boot may have added some meanwhile
+                    let Some(all) = loops_with(&l, &found).or_else(|| {
+                        (l.as_slice() != used.as_slice()).then(|| l.clone())
+                    }) else {
+                        return Err(e);
+                    };
+                    *l = all.clone();
+                    all
+                }
+                Err(_) => return Err(e),
+            };
             if !self.quiet || tries == 0 {
+                let at: Vec<String> = found.iter().map(|a| format!("{a:#x}")).collect();
                 eprintln!(
-                    "hydo: the boot ended as SPIN at a loop of user code at {at:#x}; booting again with the loop clock there (loop=)"
+                    "hydo: the boot ended as SPIN at loops of user code at {}; booting again with the loop clock there (loop={})",
+                    at.join(" "),
+                    all.iter().map(|a| format!("{a:x}")).collect::<Vec<_>>().join(",")
                 );
             }
             tries += 1;
@@ -1311,6 +1376,22 @@ pub struct AgentWorker {
     /// Milestone 484 (tentative number): the worker engine's diagnostics, where it writes the
     /// summary of a phase that used up its exit budget ([`crate::resources::Taker::with_engine_log`]).
     errlog: PathBuf,
+    /// Milestone 517 (tentative number): the run from a fresh boot of a schedule whose run from
+    /// S1 ended as a SPIN at a loop that this worker's boot did not count at (None: the loop
+    /// clock is off, or the engine has none).
+    fresh: Option<FreshRun>,
+}
+
+/// Milestone 517 (tentative number): what a worker needs to run a schedule from a fresh boot
+/// with the loop clock, as `hydo run` of the schedule does ([`AgentEngine::one_with`]). The
+/// loop clock counts from the start of a conversation, so a loop that a worker's run finds
+/// after S1 cannot join that worker's conversation.
+#[derive(Clone)]
+struct FreshRun {
+    engine: AgentEngine,
+    spec: BootSpec,
+    /// the loops of this worker's boot (`loop=` of its boot schedule)
+    loops: Vec<u64>,
 }
 
 /// The driver of a state search's run: a recording run from S1, or a branch from a snapshot.
@@ -1400,16 +1481,58 @@ impl AgentWorker {
         policy: &Policy,
     ) -> Result<RunResult, EngineError> {
         let r = self.run_once(tag, schedule, policy)?;
-        match (
+        let r = match (
             policy,
             rewind_again(self.kind, &r, schedule, self.spin_rewind),
         ) {
             (Policy::Schedule, Some(again)) => {
                 say_rewind_again(tag);
-                self.run_once(tag, &again, policy)
+                self.run_once(tag, &again, policy)?
             }
-            _ => Ok(r),
+            _ => r,
+        };
+        // Milestone 517 (tentative number): a SPIN at a loop that this worker's boot did not
+        // count at runs again from a fresh boot with the loop clock there, as `hydo run` does
+        let again = match (policy, self.fresh.as_ref()) {
+            (Policy::Schedule, Some(f)) => fresh_again(&r, schedule, &f.loops),
+            _ => None,
+        };
+        match again {
+            Some(s) => Ok(self.fresh_run(tag, &s).unwrap_or(r)),
+            None => Ok(r),
         }
+    }
+
+    /// Milestone 517 (tentative number): the run of `s` from a fresh boot ([`FreshRun`]), its
+    /// files moved under the names of this worker's run `tag`, its result with the tag. None:
+    /// the fresh run gave no result (the worker's own result stands).
+    fn fresh_run(&mut self, tag: &str, s: &Schedule) -> Option<RunResult> {
+        let f = self.fresh.clone()?;
+        let dir = self.outdir.join(format!("{tag}.fresh"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).ok()?;
+        eprintln!(
+            "hydo: {tag}: the run ended as SPIN at a loop of user code that the worker's boot did \
+             not count at; running it from a fresh boot with the loop clock there ({s})"
+        );
+        let spec = BootSpec {
+            outdir: dir.clone(),
+            ..f.spec.clone()
+        };
+        let one = f.engine.one_with(&spec, s, &Policy::Schedule);
+        move_one_as_run(&dir, tag, &self.outdir);
+        let _ = std::fs::remove_dir_all(&dir);
+        let r = match one {
+            Ok(o) => o.result?,
+            Err(e) => {
+                eprintln!("hydo: {tag}: the run from a fresh boot failed: {e}");
+                return None;
+            }
+        };
+        let line = r
+            .line
+            .replacen(&format!("RESULT {} ", r.tag), &format!("RESULT {tag} "), 1);
+        RunResult::parse(&line).or(Some(r))
     }
 
     fn run_once(
@@ -2007,9 +2130,10 @@ mod tests {
             true,
         )
         .expect("a second loop");
+        // Milestone 517 (tentative number): in the order of their addresses
         assert_eq!(
             two.to_string(),
-            "disk=none loop=7fe790bab39c,5649cd82185d | run P=front@10+2"
+            "disk=none loop=5649cd82185d,7fe790bab39c | run P=front@10+2"
         );
         assert!(loop_again(EngineKind::Kvm, &at(0x7fe7_90ba_b39c, "boot"), &again, true).is_none());
         let full = with_loops(
@@ -2030,6 +2154,62 @@ mod tests {
         }
         // with_loops takes the token out again
         assert_eq!(with_loops(&two, &[]).to_string(), s.to_string());
+        // Milestone 517 (tentative number): a run that found several loops adds them all at once
+        let several = RunResult::parse(&format!(
+            "RESULT one fp=0 wfp=0 secs=1 verdict=ERROR workload: {}",
+            hydo_engine::spin_loops_words(&[0x30, 0x7fe7_90ba_b39c, 0x10])
+        ))
+        .unwrap();
+        assert_eq!(
+            loop_again(EngineKind::Kvm, &several, &again, true)
+                .unwrap()
+                .to_string(),
+            "disk=none loop=10,30,7fe790bab39c | run P=front@10+2"
+        );
+        assert_eq!(loops_with(&[1, 2], &[2, 1]), None);
+        assert_eq!(loops_with(&[], &[5, 3]), Some(vec![3, 5]));
+    }
+
+    /// Milestone 517 (tentative number): a worker's run that ended as a SPIN at a loop that its
+    /// boot did not count at runs from a fresh boot with the boot's loops and the new ones; a
+    /// SPIN at the boot's own loops, or another verdict, does not.
+    #[test]
+    fn a_workers_spin_at_a_new_loop_runs_from_a_fresh_boot() {
+        let s: Schedule = "disk=none | run C=4".parse().unwrap();
+        let r = |v: String| RunResult::parse(&format!("RESULT a fp=1 wfp=2 secs=0 verdict={v}")).unwrap();
+        let new = r(format!("ERROR workload: {}", hydo_engine::spin_loop_words(0x4010b8)));
+        assert_eq!(
+            fresh_again(&new, &s, &[0x7f00]).unwrap().to_string(),
+            "disk=none loop=7f00,4010b8 | run C=4"
+        );
+        assert_eq!(
+            fresh_again(&new, &s, &[]).unwrap().to_string(),
+            "disk=none loop=4010b8 | run C=4"
+        );
+        assert!(fresh_again(&new, &s, &[0x4010b8]).is_none());
+        assert!(fresh_again(&r("HYDO-ORACLE: OK x".into()), &s, &[]).is_none());
+        assert!(fresh_again(&r(format!("ERROR workload: {}", hydo_engine::SPIN_WORDS)), &s, &[]).is_none());
+        // the fresh run's files take the worker run's names
+        let d = std::env::temp_dir().join(format!("hydo-move-fresh-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (from, to) = (d.join("f"), d.join("c"));
+        std::fs::create_dir_all(from.join("logs")).unwrap();
+        std::fs::create_dir_all(&to).unwrap();
+        for f in ["one.log", "control.jsonl", "resources.json", "one.engine.err"] {
+            std::fs::write(from.join(f), f).unwrap();
+        }
+        std::fs::write(to.join("w3.log"), "the SPIN's").unwrap();
+        assert_eq!(move_one_as_run(&from, "w3", &to), 5);
+        for (name, was) in [
+            ("w3.log", "one.log"),
+            ("w3.control.jsonl", "control.jsonl"),
+            ("w3.resources.json", "resources.json"),
+            ("w3.engine.err", "one.engine.err"),
+        ] {
+            assert_eq!(std::fs::read_to_string(to.join(name)).unwrap(), was, "{name}");
+        }
+        assert!(to.join("w3.logs").is_dir());
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// M130: on hvm a run that ended as SPIN at a counter loop is run again with `spin=rewind`
