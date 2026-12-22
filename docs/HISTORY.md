@@ -41850,8 +41850,9 @@ service's setup and process at its step, as the documentation says. Then hydo lo
 services that the restarted service needs:
 
 - its `depends_on:`, and the services that those need in turn;
-- without the key, every service before it in the start order, because the boot starts it after
-  them.
+- when no service of the manifest has the key, every service before it in the start order,
+  because the boot starts it after them. Where some service has the key, a service without it
+  needs none.
 
 When one of them is paused by `P=<svc>@<at>+<n>`, the readiness check waits. It runs after the
 SIGCONT that ends the pause: before the step that ends it, or at the end of the run when the pause
@@ -41922,7 +41923,7 @@ service that a restarted service needs but that was down or cut off, not paused.
 `a_restart_needs_its_dependencies_and_theirs`, and six tests in `tests/restart_pause.rs`:
 
 - the check waits for a pause that ends at a later step, in the same step, or at the end;
-- without `depends_on:` the services before it in the start order count;
+- in a manifest without `depends_on:` the services before it in the start order count;
 - a service that needs no paused service is checked at once, as before;
 - a check that still fails after the pause is a failed restart.
 

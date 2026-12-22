@@ -2139,12 +2139,15 @@ fn start_together(
 }
 
 /// Milestone 513 (tentative number): the services that `s` needs before its readiness check can
-/// pass, in the start order: its `depends_on:` (without the key, every service before it in the
-/// start order, as the boot starts it after them), and the services those need in turn.
+/// pass, in the start order: its `depends_on:`, and the services those need in turn. In a
+/// manifest where no service has the key, every service before it in the start order counts, as
+/// the boot starts it after them; where some service has it, a service without it needs none.
 fn needs(plan: &Plan, s: &str) -> Vec<String> {
+    let declared = plan.services.iter().any(|x| x.depends_on.is_some());
     let direct = |n: &str| -> Vec<String> {
         match plan.service(n).and_then(|sv| sv.depends_on.clone()) {
             Some(d) => d,
+            None if declared => Vec::new(),
             None => plan
                 .services
                 .iter()
@@ -4767,29 +4770,42 @@ mod tests {
     use super::*;
 
     /// Milestone 513 (tentative number): what a restart's readiness check waits for while a
-    /// service is paused: `depends_on:` and the services those need; without the key, every
-    /// service before it in the start order.
+    /// service is paused: `depends_on:` and the services those need. A service without the key
+    /// needs none when another service has it, and every service before it in the start order
+    /// when no service has it.
     #[test]
     fn a_restart_needs_its_dependencies_and_theirs() {
-        let text = "name: p\nservices:\n  - name: cache\n    cmd: c\n    ready: r\n\
-                    \x20 - name: db\n    cmd: d\n    ready: r\n    depends_on: []\n\
-                    \x20 - name: app\n    cmd: a\n    ready: r\n    depends_on: [db]\n\
-                    \x20 - name: worker\n    cmd: w\n    ready: r\n    depends_on: [app]\n\
-                    \x20 - name: side\n    cmd: s\n    ready: r\n\
-                    workload:\n  steps: 2\n  run: echo x\ninvariants:\n  - id: i\n    cmd: /bin/true\n";
-        let plan = crate::agent::plan_of_embedded(text, None).unwrap();
-        assert_eq!(needs(&plan, "cache"), Vec::<String>::new());
-        assert_eq!(
-            needs(&plan, "db"),
-            Vec::<String>::new(),
-            "depends_on: [] needs nothing"
+        let plan_of = |services: &str| {
+            let text = format!(
+                "name: p\nservices:\n{services}workload:\n  steps: 2\n  run: echo x\n\
+                 invariants:\n  - id: i\n    cmd: /bin/true\n"
+            );
+            crate::agent::plan_of_embedded(&text, None).unwrap()
+        };
+        let plan = plan_of(
+            "  - name: cache\n    cmd: c\n    ready: r\n\
+             \x20 - name: db\n    cmd: d\n    ready: r\n    depends_on: []\n\
+             \x20 - name: app\n    cmd: a\n    ready: r\n    depends_on: [db]\n\
+             \x20 - name: worker\n    cmd: w\n    ready: r\n    depends_on: [app]\n\
+             \x20 - name: side\n    cmd: s\n    ready: r\n",
         );
+        let none = Vec::<String>::new();
+        assert_eq!(needs(&plan, "cache"), none);
+        assert_eq!(needs(&plan, "db"), none, "depends_on: [] needs nothing");
         assert_eq!(needs(&plan, "app"), ["db"]);
         assert_eq!(needs(&plan, "worker"), ["db", "app"]);
-        assert_eq!(needs(&plan, "side"), ["cache", "db", "app", "worker"]);
+        assert_eq!(needs(&plan, "side"), none, "others have the key, side does not");
         assert_eq!(paused_needs(&plan, "worker", &["db".into()]), ["db"]);
         assert!(paused_needs(&plan, "worker", &["cache".into()]).is_empty());
         assert!(paused_needs(&plan, "worker", &[]).is_empty());
+        // no service has the key: the start order
+        let plan = plan_of(
+            "  - name: db\n    cmd: d\n    ready: r\n\
+             \x20 - name: app\n    cmd: a\n    ready: r\n\
+             \x20 - name: side\n    cmd: s\n    ready: r\n",
+        );
+        assert_eq!(needs(&plan, "db"), none);
+        assert_eq!(needs(&plan, "side"), ["db", "app"]);
     }
 
     /// Milestone 328: the kernel's line that it could not unpack the initramfs ends the boot at

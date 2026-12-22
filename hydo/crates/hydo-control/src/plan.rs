@@ -148,8 +148,8 @@ pub struct PlanService {
     pub hostname: String,
     /// `depends_on:` as written (Milestone 513, tentative number); None when the key is absent.
     /// A restart waits for its readiness check until no service it needs is paused
-    /// (`schedule.rs` `needs`): these services, or without the key every service before it in
-    /// the start order.
+    /// (`schedule.rs` `needs`): these services, or every service before it in the start order
+    /// when no service of the plan has the key.
     pub depends_on: Option<Vec<String>>,
 }
 

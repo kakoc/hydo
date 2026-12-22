@@ -939,7 +939,8 @@ services and partitions` of `hydo/onboard/MANIFEST.md`.
 `G=` or `L=` with `+<down>`) starts the service's setup and process at its step, as before. While
 `P=<svc>@<at>+<n>` keeps a service paused that the restarted service needs, its readiness check
 waits until the SIGCONT that ends the pause, or until the end of the run. The services it needs
-are its `depends_on:` and theirs, or without the key the services before it in the start order.
+are its `depends_on:` and theirs. When no service has the key, the services before it in the
+start order count.
 Before, the check ran at once. An imported app whose readiness needs its paused Redis ended in a
 false `ERROR app restart failed` (campaign S, Activepieces). A schedule without such a restart
 sends the same commands as before, and no recorded run has one, so nothing recorded moved. The

@@ -1077,8 +1077,8 @@ rejected. `hydo explore --freeze-call` draws `F=` for a manifest whose `faults:`
 A restart before a step (`K=`, and `G=` or `L=` with `+<down>`) starts the service's setup and
 process at its step. Its readiness check then waits while `P=<svc>@<at>+<n>` keeps a service
 paused that the restarted service needs (Milestone 513, tentative number). The services it needs
-are those in its `depends_on:`, and the services that those need in turn. Without the key, the
-services before it in the start order count. The check runs after the SIGCONT that ends the
+are those in its `depends_on:`, and the services that those need in turn. When no service of
+the manifest has the key, the services before it in the start order count. The check runs after the SIGCONT that ends the
 pause, before the step that ends it, or at the end when the pause lasts until then. A check that
 fails then is a failed restart, as before. A process that ended while the pause lasted is
 started once more.

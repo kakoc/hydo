@@ -4340,6 +4340,6 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       paused service blocks the run until the pause ends at the earliest.
     - A timed pause (`P=<svc>@<at>~<off>:<dur>`) is not waited for. A pause longer than its step
       can still overlap the next step's restart.
-    - Without `depends_on:` every service before the restarted one counts as needed, so its check
-      also waits for a pause of a service that it does not use.
+    - In a manifest without `depends_on:` every service before the restarted one counts as
+      needed, so its check also waits for a pause of a service that it does not use.
 
