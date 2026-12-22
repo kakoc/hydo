@@ -9741,7 +9741,7 @@ mod tests {
                 ),
                 (
                     "src/board/board.controller.ts",
-                    "import { Controller, Post, Patch, Delete, Body } from '@nestjs/common';\nimport { CreateBoardDto } from './dto/create-board.dto';\nimport { CreateCardDto } from './dto/create-card.dto';\n@Controller('boards')\nexport class BoardController {\n  @Post()\n  create(@Body() dto: CreateBoardDto) {}\n  @Patch(':id')\n  update(@Body() dto: CreateBoardDto) {}\n  @Delete(':id')\n  remove() {}\n  @Post(':boardId/cards')\n  addCard(@Body() dto: CreateCardDto) {}\n}\n",
+                    "import { Controller, Get, Post, Patch, Delete, Body } from '@nestjs/common';\nimport { CreateBoardDto } from './dto/create-board.dto';\nimport { CreateCardDto } from './dto/create-card.dto';\n@Controller('boards')\nexport class BoardController {\n  @Post()\n  create(@Body() dto: CreateBoardDto) {}\n  @Get(':id')\n  findOne() {}\n  @Patch(':id')\n  update(@Body() dto: CreateBoardDto) {}\n  @Delete(':id')\n  remove() {}\n  @Post(':boardId/cards')\n  addCard(@Body() dto: CreateCardDto) {}\n}\n",
                 ),
                 (
                     "src/board/dto/create-board.dto.ts",
@@ -9753,7 +9753,7 @@ mod tests {
                 ),
                 (
                     "src/card/card.controller.ts",
-                    "import { Controller, Patch, Delete, Body } from '@nestjs/common';\n@Controller('cards')\nexport class CardController {\n  @Patch(':id')\n  update(@Body() dto: any) {}\n  @Delete(':id')\n  remove() {}\n}\n",
+                    "import { Controller, Get, Patch, Delete, Body } from '@nestjs/common';\n@Controller('cards')\nexport class CardController {\n  @Get(':id')\n  findOne() {}\n  @Patch(':id')\n  update(@Body() dto: any) {}\n  @Delete(':id')\n  remove() {}\n}\n",
                 ),
             ]
         };
