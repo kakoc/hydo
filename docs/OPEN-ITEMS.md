@@ -422,6 +422,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       Qdrant's flaky test `P=workload/tests::wal_reco@0~243:500` passes, so its regression needs a
       new pause point. The Redis quickstart's `disk=cut | run C=11 R=everysec` keeps `k:1`. The
       next pass re-records them with the epoch 10.
+    - M507 (tentative number): nothing recorded moves at the epoch 9. The Mac quickstart's image
+      gave its three recorded values without the variable. The Mac engine's system-call clock is
+      the default from the epoch 10 too. With it the Mac values move: the three runs of the Mac
+      quickstart's image that were checked moved, with their verdicts. The next pass re-records
+      the Mac list with the epoch 10.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
@@ -4333,18 +4338,16 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       default is the Mac's, and nothing says so but the comment.
 290. What Milestone 498 (tentative number) left of loops through system calls. It also has what
     it left of RabbitMQ on the Mac and KVM engines.
-    - The Mac engine has no system-call clock. Three RabbitMQ nodes ended `ERROR boot: SPIN` there
-      in Milestone 492, with `erts_aux_1` running. The same rule fits the Mac. Its breakpoint
-      would be at `VBAR_EL1` plus `0x400`, the kernel's vector for exceptions from user mode.
-      The engine would count the stops whose `ESR_EL1` says SVC and step over the instruction.
-      It was not built, because no Mac VM could run while the 0.14.0 release was checked.
+    - Done in Milestone 507 (tentative number): the Mac engine has the system-call clock, a
+      breakpoint at `VBAR_EL1` plus `0x400`. One RabbitMQ node and three nodes pass on the Mac.
     - RabbitMQ's streams do not replicate on the KVM and Mac engines. The stream's replica listens
       with a backlog of 0 (osiris's `listener_opts`), and Linux drops every connection to such a
       listener unless it answers with SYN cookies. The KVM and Mac guest kernels are built from
       `allnoconfig` without `CONFIG_SYN_COOKIES`. On KVM the RabbitMQ example's provisioning
       failed: `the stream has 0 replicas besides its leader`. The guest's kernel logged that it
       dropped the connections (`Possible SYN flooding on port 0.0.0.0:6174`). The fix is the
-      option in every KVM and Mac kernel, new kernel twins for the next fingerprint epoch.
+      option in every KVM and Mac kernel, new kernel twins for the next fingerprint epoch. Item
+      291 has the plan.
     - A loop without system calls still ends as a SPIN on KVM and on the Mac engine. Its memory
       changes in every pass, so neither the spin observer nor the system-call clock ends it. Items
       13 and 265 have more of this kind. In the example `rocketchat` the thread `OplogWriter` of MongoDB loops
@@ -4357,8 +4360,48 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       ioctls of each stop.
     - The engine turns the clock off when the function contracts or the branch tick are on,
       because all three use the debug registers.
-    - One run of 62 of the Redis quickstart's `disk=cut | run C=11 R=everysec` with the clock gave
-      another fingerprint and verdict (`d3d855f30be9a28a`, `k:1` lost) than the other 61
-      (`f4a847027479d5d1`, `OK`), on an AMD EPYC 9V45. 30 traced runs and 24 untraced runs on
-      that model and on Intel did not repeat it, and its cause is not found. It needs to be found
-      before the epoch 10 makes the clock the default.
+    - Done in Milestone 507 (tentative number): the one divergent run of 62. A full-state look at
+      a kick where the vCPU had RF set, on AMD hosts, proved a cycle of no length. The look now
+      gives up there.
+    - One boot of 600 without the clock ended `ERROR boot: SPIN` on an Intel Xeon 6975P-C, with the
+      watchdog's kicks after 0.2 ms instead of 5 ms (Milestone 507, run 51047070976). The guest
+      looped between `cpu_init`'s writes of its debug registers and its own handler of debug
+      exceptions (`asm_exc_debug`, `exc_debug`). The 4,800 runs with the clock and 3,000 earlier
+      runs without it did not show it, and its cause is not found. A look's breakpoint that
+      reaches the guest as its own `#DB` would give this loop.
+291. What Milestone 507 (tentative number) left of RabbitMQ on every engine, the SYN cookies of the
+    KVM and Mac guest kernels. A RabbitMQ stream replica listens with a backlog of 0, so Linux
+    drops each connection to it unless the kernel has `CONFIG_SYN_COOKIES` (item 290). The
+    milestone did not build the kernels, because each needs two builds with the same bytes on
+    two machines and a release that ships them. The plan:
+    - The option is one line. `SYN_COOKIES` sits under `INET` in `net/ipv4/Kconfig` and depends
+      on nothing else. With it the default of `net.ipv4.tcp_syncookies` is 1, so no sysctl is
+      needed. Each `.config` changes in that one line.
+
+      ```diff
+      +# The KVM and Mac guest kernels from the fingerprint epoch 10 (item 291): a listener with a
+      +# backlog of 0 (RabbitMQ's stream replicas) gets its connections through SYN cookies.
+      +CONFIG_SYN_COOKIES=y
+      ```
+
+    - KVM: put the lines into `hv/kvm/linux/hydo-kvm-syncookies.config`. Write
+      `hv/kvm/linux/kernel-syncookies.nix`, which takes `kernel-procio.nix`'s list and appends
+      the file, as `kernel-procio.nix` does with its own. Give `build-kernel.sh` the variable
+      `SYNCOOKIES=1`. Build the four kernels `bzImage-kvm-io-sc`, `bzImage-kvm-smp-io-sc`,
+      `bzImage-kvm-containers-io-sc` and `bzImage-kvm-smp-containers-io-sc`, and their symbol
+      files with `SYMBOLS=1`. Pin each on two GitHub runners with a sandboxed Nix, `nix-build`
+      and then `nix-build --check`.
+    - Mac: put the same lines into `hv/hvm/explore/hvm-syncookies.config`. Give
+      `build-guest-cg.sh` and `build-guest-containers.sh` the variable `SYNCOOKIES=1`, which
+      appends the file after `hvm-procio.config`. Build `Image-explore-io-sc`,
+      `Image-explore-netns-io-sc` and `Image-explore-containers-io-sc`, each twice in two
+      directories on the bare-metal machine, with the same bytes, and their symbol files.
+    - The pins: new twins in `hydo/crates/hydo-kvm/src/kernel.rs` with the epochs from 10, and
+      the twins of epoch 7 ending at 9. New entries in `hydo/crates/hydo-image/src/kernels.rs`,
+      chosen by a new `EpochDefaults::syn_cookies` (`epoch >= 10`). The files go into both
+      releases' `assets.sha256` and into `docs/BUILD-PINS.md`, in a section "The guest kernels
+      with SYN cookies".
+    - The proof: the RabbitMQ example's provisioning, which waits for its stream's replicas, on
+      KVM and on the Mac at the epoch 10.
+    - Images of the epoch 9 and before keep their kernels, so nothing recorded moves.
+

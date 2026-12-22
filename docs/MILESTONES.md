@@ -2106,3 +2106,9 @@ build machine, before 2026-10-13.
   an exit, by default from the fingerprint epoch 10. One RabbitMQ node and three nodes then pass
   twice with one fingerprint. AMD and Intel hosts give the same values. The Mac engine and RabbitMQ's
   streams (SYN cookies) stay open (item 290).
+- Milestone 507 (tentative number): the Mac engine's system-call clock counts each `SVC` at a
+  breakpoint on the kernel's vector for exceptions from user mode, by default from the
+  fingerprint epoch 10. One RabbitMQ node and three nodes pass on the Mac and on hvx. The KVM
+  clock's one divergent run of 62 came from a full-state look at a kick where the vCPU had RF set
+  on AMD hosts. The look now gives up there. SYN cookies for RabbitMQ's streams are planned
+  (item 291).

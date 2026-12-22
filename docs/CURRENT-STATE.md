@@ -598,9 +598,20 @@ default for images of the fingerprint epoch 10 (`EpochDefaults::kvm_syscall_cloc
 `HYDO_KVM_SYSCALL_CLOCK=64:8` turns it on for older images. With it one RabbitMQ node and a
 three-node cluster pass on KVM, twice with one fingerprint. AMD and Intel hosts give the same values. Zulip and Plane, which
 use RabbitMQ, run too. A
-RabbitMQ boot takes about 40 per cent more host time. The Mac engine does not have it, and
-RabbitMQ's streams do not replicate on the KVM and Mac kernels, which lack SYN cookies (open
-item 290). The design is in `docs/design/exit-free-loops.md`.
+RabbitMQ boot takes about 40 per cent more host time. RabbitMQ's streams do not replicate on
+the KVM and Mac kernels, which lack SYN cookies (open item 291). The design is in
+`docs/design/exit-free-loops.md`.
+
+**Loops through system calls on the Mac engine and hvx (M507, tentative number).** The Mac engine
+has the same clock since M507: a hardware breakpoint at the guest kernel's vector for exceptions
+from user mode counts each `SVC`. It is the default for images of the fingerprint epoch 10
+(`EpochDefaults::hvm_syscall_clock`), and `HVM_SYSCALL_CLOCK=64:8` turns it on for older images.
+With it one RabbitMQ node and a three-node cluster pass on the Mac, each twice with one
+fingerprint. Without it both end as a SPIN. hvx needs no such clock, because its clock counts the
+guest's branches: both pass there unchanged. M507 also fixed the one divergent run of the KVM
+engine's clock. On AMD hosts a full-state look at a kick where the vCPU had RF set proved a cycle
+of no length. The look now gives up there, and 4,800 runs of the schedule on AMD and Intel hosts
+gave one value.
 
 **A limit of host time on every engine (M461 and M462, tentative numbers).** hvx ends a phase of
 a run (the workload, the checks, the recovery) after 900 s of host time. The KVM engine

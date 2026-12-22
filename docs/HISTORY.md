@@ -41866,3 +41866,170 @@ new in the changed pages.
 **What stays open** is in open item 290. The Mac engine has no system-call clock. RabbitMQ's
 streams need SYN cookies in the KVM and Mac kernels. Loops without system calls stay SPINs. The
 clock costs host time, and one divergent run of 62 is not explained.
+
+## Milestone 507 (tentative number): the system-call clock on the Mac engine, and the KVM clock's divergent run
+
+Status: done on 2026-12-22 on the branch `m507-syscall-clock-2`, made from Milestone 498's branch
+(`m498-erlang-spin` at `a925849a9`). The KVM runs were on GitHub's runners, from a one-off branch
+named `tmp-m507-hunt`, deleted after the runs. The Mac runs were on this Mac under the lock of Mac
+VMs, and the hvx runs on the bare-metal machine. Nothing recorded moves at the fingerprint epoch 9.
+
+**Why.** Milestone 498 gave the KVM engine a system-call clock and left three things open (open
+item 290). One run of 62 of the Redis quickstart with the clock gave another value on an AMD EPYC
+9V45, and its cause was not found. The Mac engine had no such clock, so RabbitMQ did not start
+there. RabbitMQ's streams need SYN cookies, which the KVM and Mac guest kernels lack.
+
+### The divergent run on KVM
+
+**How it was made to repeat.** The engine's watchdog kicks the vCPU after `HYDO_KVM_SPIN_MS`
+(5 ms by default) without an exit, and the spin observer looks at each kick. A kick comes at a
+host time, so an engine bug that depends on where a kick lands shows more often with more kicks.
+Each job of run 51040096575 built the quickstart and ran `disk=cut | run C=11 R=everysec` 600
+times, four runs at a time, with `HYDO_KVM_SYSCALL_CLOCK=64:8`:
+
+| host | kicks after | other load | runs | values |
+|---|---|---|---|---|
+| Intel Xeon 6975P-C | 5 ms | none | 600 | 1 |
+| Intel Xeon 6975P-C | 0.5 ms | none | 600 | 1 |
+| Intel Xeon Platinum 8573C | 5 ms | 4 busy loops | 600 | 1 |
+| AMD EPYC 7763 | 5 ms | none | 600 | 1 |
+| AMD EPYC 7763 | 0.5 ms | none | 600 | 2 (599 and 1) |
+| AMD EPYC 7763 | 0.5 ms, one run at a time | none | 300 | 1 |
+| AMD EPYC 9V74 | 0.2 ms | 2 busy loops | 600 | 4 (596, 2, 1 and 1) |
+
+Without the clock, an Intel Xeon Platinum 8573C gave the recorded value `69340308380d36c1` 600
+times with kicks after 0.5 ms. The divergent runs came only on AMD hosts and only with frequent
+kicks.
+
+**Where the runs part.** Each run wrote the engine's trace (`HYDO_KVM_TRACE`, one line per exit
+and per look). In every divergent run the traces part at a look of the full-state observer. The
+kick came at the guest's clock read, `rep insl` from port `0x5e0`, right after that instruction's
+exit. The look reported `3 arrivals, 1 matches` and resolved a cycle. After it the guest read the
+clock again instead of going on to its system calls.
+
+Run 51044129372 added the vCPU's registers to the trace at each kick and each arrival. On AMD
+EPYC 9V45 hosts it showed the state of a divergent run:
+
+```text
+DBG KICK-FIRST exit 3122 rip ffffffff81246738 rflags 10097 rax ffff8880022dfc78 rcx 0 ... code f36d488b0c24
+DBG ARRIVE1    exit 3122 rip ffffffff81246738 rflags 10097 ... rcx 0
+DBG ARRIVE2    exit 3122 rip ffffffff81246738 rflags 10097 ... rcx 0
+WALK-START period 3 arrivals 3 matches 1
+```
+
+- KVM had used up the instruction's count (`rcx 0`), but it resumed the vCPU at the same
+  instruction with `RFLAGS.RF` set (`rflags 10097`). The CPU runs such an instruction as a
+  no-op.
+- The kick came before the guest ran. The look put a host breakpoint at the instruction and ran
+  the vCPU. On AMD the CPU stops at a `rep insl` of count 0 too, and KVM emulates it. KVM's
+  emulation checks the host's breakpoints and stops there without running the instruction,
+  whether RF is set or not (`kvm_vcpu_check_code_breakpoint`).
+- So the vCPU arrived at the same state again and again without moving. The look took that for
+  a cycle of no length and walked it, at a point that the kick's host time chose.
+
+**The fix** (`hydo/crates/hydo-kvm/src/vmm.rs`, `Vmm::observe_state`). A full-state look gives up
+when the vCPU has RF set at the kick, and at an arrival with RF set. A real arrival at a hardware
+breakpoint always has RF clear, because the CPU clears RF after each instruction it completes. The
+next kick looks again, so a real cycle is still resolved at its canonical state, which the guest
+alone decides.
+
+**The proof.** Run 51047070976 ran the schedule with the fix, 600 times in each job, four runs
+at a time. With the clock, each job gave one value, `f4a847027479d5d1`, the value of Milestone
+498:
+
+| host | kicks after | other load | jobs | runs | values |
+|---|---|---|---|---|---|
+| AMD EPYC 9V45 | 0.2 ms | 2 busy loops | 1 | 600 | 1 |
+| AMD EPYC 7763 | 0.2 ms | 2 busy loops | 3 | 1,800 | 1 |
+| AMD EPYC 7763, 9V74 | 5 ms | none | 2 | 1,200 | 1 |
+| Intel Xeon Platinum 8370C, Xeon 6975P-C | 0.2 ms | 2 busy loops | 2 | 1,200 | 1 |
+
+Before the fix the same AMD settings gave another value in 10 of 2,400 runs (run 51044129372).
+Without the clock, the recorded value `69340308380d36c1` came 1,199 times of 1,200 on an AMD EPYC
+7763 and an Intel Xeon 6975P-C. The other run, on the Intel host, ended `ERROR boot: SPIN` in the
+guest kernel's early boot (open item 290). The traces of the runs without the clock showed the
+same looks of no length before the fix, 1 to 17 in a run. There they ended at an exit or at an
+instruction that saves RFLAGS, so no value moved.
+
+`hydo-bench rebaseline --platform kvm --check --thorough` checked the 19 KVM values of
+`hydo/onboard/recorded.json` without the clock, on an Intel Xeon Platinum 8573C and an AMD EPYC
+7763. Every run gave its recorded value twice, and every image built twice with the same bytes.
+
+### The system-call clock on the Mac engine
+
+**The cause there.** One RabbitMQ node of `rabbitmq:4.4.1` (Milestone 498's case) and Milestone
+492's three nodes as Compose writes them ran `disk=none | run` on the Mac engine. Each ended `ERROR
+boot: SPIN`. `hydo`'s diagnosis named the thread: `vCPU 0 ran erts_aux_1 ... in the system call
+read, called from erts_check_io; runnable and waiting for a vCPU: erts_sched_1`. It is the cause
+that Milestone 498 found on KVM.
+
+**The clock** (`hydo/crates/hydo-hvm/src/syscalls.rs`; `docs/design/exit-free-loops.md`, "The
+system-call clock on the Mac engine"):
+
+- arm64's `SVC` has no single entry address. The engine puts a hardware breakpoint, matched at
+  EL1, at the kernel's vector for synchronous exceptions from user mode (`VBAR_EL1` plus
+  `0x400`). Every page fault from user mode stops there too, so the engine counts a stop only
+  when `ESR_EL1` says `SVC` (class `0x15`).
+- arm64 has no resume flag. Linux's EL0 vectors start with a branch, so the engine does the branch
+  itself: it sets the PC to the branch's target. A stop costs one trip to the engine.
+- The count and the event are the KVM engine's: 64 calls of a stretch without an exit move the
+  clock by 8 steps. The vCPU stays at the vector at the event.
+- The breakpoint needs `MDSCR_EL1.MDE` and the engine's trap of debug exceptions. The engine sets
+  both only while the guest runs, and every save of the vCPU leaves the bit out, as for the
+  function contracts.
+- The spin observer gives up a look whose passes make a system call, and does not look at a kick
+  at the vector.
+- The default is on for an image of the fingerprint epoch 10
+  (`EpochDefaults::hvm_syscall_clock`). `HVM_SYSCALL_CLOCK=64:8` turns it on and `0` off for any
+  image. The engine turns it off with the function contracts, which use the same breakpoints.
+- The numbers and the variable's reading moved into `hydo_engine_proto::syscall_clock`, which
+  both engines use.
+
+The first version left the trap of debug exceptions off while only the clock's breakpoint was in.
+Then the breakpoint stopped the vCPU only while the spin observer looked, 24 stops in a boot, and
+the node still ended as a SPIN.
+
+**The proof on the Mac** (an M2 Pro, macOS 27.2.1, the epoch-9 images, each run under the lock of
+Mac VMs):
+
+| case | without the clock | with `HVM_SYSCALL_CLOCK=64:8` |
+|---|---|---|
+| one node | `ERROR boot: SPIN` | `OK`, `7b4af48e24388846`, three runs |
+| three nodes as Compose writes them | `ERROR boot: SPIN` | `OK`, the cluster formed, `a2c2e8b7f09260ca`, twice |
+
+The engine's counts of the three-node run (`HVMX_DIAG=1`): 2,805,383 system calls of 3,089,269
+stops at the vector in the run's phase, and 3,845 clock events. The run phase of one node took 2.4
+s to 2.6 s.
+
+**Nothing moves at the epoch 9 on the Mac.** The Mac quickstart's image built with this branch
+has the recorded bytes (`2b98c2771e3602d7`). Without the variable its runs gave their recorded
+values: `disk=none | run` `82233d670b839842`, `disk=cut | run C=12 R=everysec`
+`36128498fc8e9f2a`, and `disk=cut | run C=12` `f44cba1aa5c2c958`. With the clock the three moved
+(`210eb90f368dc438`, `a26d5ae32875b0cd` and `3eff8ff1990eff76`), with the same verdicts.
+
+### What hvx needs
+
+hvx's clock counts the guest's retired branches with the PMU, so a thread that loops through
+system calls moves it. With the 0.14.0 release on the bare-metal machine, one node passed twice
+with `c73174ca407e00c4`, and three nodes formed the cluster twice with `7d014cde768ae006`. hvx
+needs no system-call clock.
+
+### The kernel option for the streams
+
+Not built. The kernels need two builds with the same bytes each, on GitHub's runners for KVM and
+on the bare-metal machine for the Mac, and a release that ships them. Open item 291 has the plan
+and the one-line configuration change.
+
+**Tests.** `syscall_clock::tests` in `hydo-engine-proto` (the variable's values, the variable or
+the epoch), `syscalls::tests` in `hydo-hvm` (the count, the vector's branch), and `hydo_image`'s
+test of the epoch defaults (the Mac clock waits for the epoch 10).
+
+**Checks.** `cargo fmt --all --check`; `cargo clippy -p hydo-hvm -p hydo-kvm -p hydo-engine-proto
+-p hydo-config -p hydo-image --all-targets -- -D warnings` on macOS, and `-p hydo-kvm` for
+`x86_64-unknown-linux-musl`; the tests of `hydo-kvm` (78 and 34), `hydo-hvm` (28 and 1),
+`hydo-config` (with its inventory written again for `HVM_SYSCALL_CLOCK`), `hydo-image` (13 and
+10), `hydo-engine-proto` (19), and `hydo-agents --test it` (16). `sh ci/vale.sh` found nothing new
+in the changed pages.
+
+**What stays open** is in open items 290 and 291. They name the SYN cookies, the loops without
+system calls, and the host time that the clock costs.
