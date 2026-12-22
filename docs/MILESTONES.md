@@ -2110,3 +2110,7 @@ build machine, before 2026-10-13.
   Linux does. On a GitHub runner of 4 threads, the 16-service system's command took 432 s and
   437 s instead of 503 s and 498 s, with the same fingerprints. Most of the late workers'
   "idle" time was the wait at the gate.
+- Milestone 508 (tentative number): `hydo explore` on hvx and on the Mac after Milestones 500
+  and 504. The hvx pool keeps one more VM and 1 GiB free, so the four-service stack gets 3
+  workers instead of 4, which had left 2,488 MiB free. `--workers N` prints the count the
+  machine would give. hvx and the Mac gave the same fingerprints with 0.14.0 and the branch.

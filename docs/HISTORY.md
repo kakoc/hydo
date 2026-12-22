@@ -41954,3 +41954,158 @@ the same fingerprints with each program.
 **What stays open** (open item 290): the measures of Milestones 500 and 504 on hvx and on the
 Mac, once the 0.14.0 release is published. On the Mac only `--workers 1` can run under the user's
 rule of one VM at a time, with the pool's chosen count printed.
+
+## Milestone 508 (tentative number): `hydo explore` on hvx and on the Mac after Milestones 500 and 504
+
+Status: done on 2026-12-22, on the bare-metal machine and on this Mac, on the branch
+`m508-explore-speed-hvx-mac` (from Milestone 504's branch at `2f6c5fc0`). Nothing recorded moved.
+
+Milestones 500 and 504 changed how `hydo explore` sizes its pool of workers and when its replays
+run. They were measured on KVM only, because the 0.14.0 release used the bare-metal machine and
+the Mac at the time (open item 290). This milestone measured them on hvx and on the Mac, found
+that the hvx pool keeps no memory free beside its workers, and fixed that.
+
+**1. How it was measured on hvx.** The bare-metal machine has 8 hardware threads (4 cores) and
+31,780 MiB, and the main module `0A6E3C6949244C0115815E0` was loaded. `hydo-bench rebaseline
+--build-only` built the three images with 0.14.0's programs, each with its recorded bytes:
+
+- the release's Redis example (`hvx/release-redis`): 1,024 MiB of guest RAM, a 129 MiB image;
+- the voting app (`hvx/voting`): 2,048 MiB, a 2,689 MiB image with a data partition of 1,280 MiB;
+- the four-service stack of MySQL, Kafka, Redis, and a gRPC order service (`hvx/stack-fix`): 1,024
+  MiB, a 2,305 MiB image with a data partition of 512 MiB.
+
+Two programs ran `hydo explore --seeds 1-40 --backend hvx` on each image, alternately, twice
+each: 0.14.0's `hydo` (`rel`) and this branch's (`branch`). The branch's `hydo` was built static
+with the pinned musl C compiler and `--cfg hydo_release`, as the release builds it. It ran from a
+copy of the release folder, with the release's `hydo-hvx`, so both programs used the same engine,
+the same guest kernel and its `System.map`. Each exploration started only when the 1-minute load
+was under 2 and at least 20 GB were available. A loop wrote `MemAvailable` every 2 s, and a
+watchdog stopped the exploration below 3,000 MiB.
+
+**2. Results on hvx.** "Exploration" is `total_wall_s` of `stats.json`, "command" the wall time of
+the whole `hydo explore`, and "least available" the lowest `MemAvailable` during the command.
+
+| example | program | workers | exploration | command | runs per minute | least available |
+|---|---|---|---|---|---|---|
+| Redis | rel | 6, 6 | 37.1 s, 36.2 s | 41.5 s, 40.4 s | 126, 129 | 12,927, 13,553 MiB |
+| Redis | branch | 7, 7 | 38.2 s, 37.6 s | 42.5 s, 41.5 s | 123, 125 | 11,793, 11,426 MiB |
+| the voting app | rel | 2, 2 | 269.3 s, 269.7 s | 282.3 s, 282.0 s | 16.0, 16.0 | 8,708, 8,832 MiB |
+| the voting app | branch | 2, 2 | 264.2 s, 268.1 s | 277.0 s, 280.1 s | 16.4, 16.1 | 8,907, 8,778 MiB |
+| the stack | rel | 4 | 204.3 s | 239.1 s | 23.5 | 3,572 MiB |
+| the stack | branch | 4, 4 | 188.5 s, 203.2 s | 208.1 s, 224.5 s | 25.5, 23.6 | 4,133, 4,055 MiB |
+
+The runs per minute count every run: 78 for Redis, 72 for the voting app, and 80 for the stack.
+All explorations of an example gave the same fingerprints, verdicts and failures (35, 38, and 42
+runs that were not `OK`). The second stack exploration of `rel` is not in the table: available
+memory fell to 2,488 MiB during its shrinks, and the watchdog stopped it.
+
+- The busy threads of Milestone 500 gave Redis 7 workers instead of 6. The load average was
+  about 1.9, from other sessions' programs, and few threads were busy at the start. The seventh
+  worker shares a core with another, so the exploration took as long.
+- The voting app and the stack had the workers that the memory estimate allowed with both
+  programs, 2 and 4, so their explorations took as long.
+- The stack's two replays from fresh boots (Milestone 504) ran side by side. The command took
+  19.6 s and 21.3 s after its exploration, instead of 34.8 s.
+
+**3. The hvx estimate of a worker's memory.** The hvx pool counts a worker as its VM, 256 MiB,
+and twice the guest RAM and the data partition for S0 and S1. The VM is the guest RAM and the
+image, which the module holds. The engine keeps S0 and S1 in memory as their pages that are not
+zero, which is much less. But the engine also makes the next run's VM while a run runs, when
+the machine has room for two more VMs and 1 GiB. It tears the last VM down on a helper thread. The drop of available memory over the workers was:
+
+| example | estimate per worker | measured per worker |
+|---|---|---|
+| Redis | 3,585 MiB | 2,717 to 2,848 MiB |
+| the voting app | 11,649 MiB | 10,684 to 10,942 MiB |
+| the stack | 6,657 MiB | 6,567 to 6,671 MiB, 6,988 MiB in the stopped exploration |
+
+So the estimate is close on average, but the pool fitted the estimates into all of the
+available memory. On a machine that other sessions share, 4 stack workers left 2,488 MiB to
+4,133 MiB. A VM that another session starts then fails, or the kernel ends an engine.
+
+**4. The fix.** The hvx pool now keeps one more VM (the guest RAM and the image) and 1 GiB
+free beside its workers' estimates (`run::hvx_workers`). With 30,440 MiB available, the stack
+gets 3 workers instead of 4. The voting app keeps 2 and Redis keeps 7, which the threads limit.
+`--workers N` works as before. Two explorations of the stack with this rule:
+
+| program | workers | exploration | command | runs per minute | least available |
+|---|---|---|---|---|---|
+| branch with the fix | 3, 3 | 195.5 s, 193.5 s | 214.4 s, 212.0 s | 24.6, 24.8 | 6,442, 6,003 MiB |
+
+They took as long as with 4 workers and gave the same fingerprints. The bare-metal machine has 4
+cores, and the stack's runs also wait for memory copies, so a fourth worker added little. With
+room to spare, each engine made more VMs ahead: the drop was 7,867 MiB to 8,057 MiB per worker.
+
+**5. The pool's count under `--workers`.** With `--workers N`, `hydo explore` prints a second
+`pool:` line that says how many workers the machine would give without it, and why:
+
+```text
+pool: 1 worker, snapshots in files
+pool: without --workers this machine would have 3 workers: 4 of 8 hardware threads are free (4 busy), and 8512 MiB available hold 3 workers of 2304 MiB each
+```
+
+On hvx the line names the memory it keeps free too. On KVM it names the workers that the memory
+gate may add. Both quickstarts say so.
+
+**6. The Mac.** The user's rule allows one Mac VM at a time. So each exploration ran with
+`--workers 1` under the shared lock, on the M2 Pro with macOS 27.2.1. `HVM_RAM_SHARE` was unset
+(off). 0.14.0's signed `hydo` (`rel`) and this branch's (`branch`) explored the release's
+two examples, 1,024 MiB each, with `--seeds 1-40`, alternately, twice each:
+
+| example | program | exploration | first run, mean |
+|---|---|---|---|
+| Redis | rel | 24.3 s, 22.0 s | 0.28 s, 0.26 s |
+| Redis | branch | 22.8 s, 23.7 s | 0.26 s, 0.27 s |
+| the busy-wait ledger | rel | 116.0 s, 118.2 s | 6.51 s, 6.67 s |
+| the busy-wait ledger | branch | 116.4 s, 118.5 s | 6.51 s, 6.61 s |
+
+Each example gave the same fingerprints with both programs: Redis 78 runs with 32 not `OK`, the
+ledger 40 runs. With one worker the two programs do the same work, so the times are the same.
+In each branch exploration the second `pool:` line said 3 workers:
+
+- 3 to 5 of the 8 performance cores were free, by the threads busy now (Milestone 504). Other
+  agents' builds and VMs kept the rest busy.
+- 7,680 MiB to 8,882 MiB were available. With `HVM_RAM_SHARE` off a Mac worker counts twice
+  its guest RAM and 256 MiB, 2,304 MiB, so 3 workers fit.
+
+The engine's peak memory was 1,382 MiB to 1,443 MiB per worker for Redis, 60 % of the estimate.
+Twice that measure and 1 GiB, the rule of the KVM gate (Milestone 500), would also give 2 or 3
+workers here. The Mac's free memory limits it, not the estimate: swap held 12.9 GB of 14 GB.
+
+**7. The resource account on the Mac.** The first branch explorations ran with the guest
+kernel that `hydo` fetched into its store, without `Image-explore-io.System.map` beside it. So
+they took no resource account (Milestone 406), which needs that map. Redis then took 11.9 s
+instead of about 24 s, and a first run 0.11 s instead of 0.26 s to 0.31 s. Each account writes
+the guest's RAM to a file (`DUMP`) at a service's exit and at the verdict. On KVM those writes
+took 1.06 s of 57 Redis runs (Milestone 500); on the Mac they take about half of a short run.
+The busy-wait ledger's runs of 7 s did not change. This milestone did not change the account
+(open item 290).
+
+**8. What several Mac VMs would need.** A measurement of 2 and 3 workers on the Mac needs:
+
+- the user's permission to run up to 3 Mac VMs at once, for about 20 minutes, while no other
+  agent holds the Mac VM lock;
+- at least 8 GB available and less swap than now: 3 Redis workers use about 4.3 GB;
+- the same two examples with `--workers 1`, `2` and `3` and without `--workers`, twice each,
+  alternately, with `MemAvailable` sampled as on hvx.
+
+**Tests.** `run::tests::the_hvx_pool_keeps_room_for_one_more_vm` checks the hvx count, and
+`run::tests::the_machine_line_names_threads_and_memory` the second `pool:` line. The following
+passed on the Mac:
+
+- `cargo test -p hydo-explore` (81, 41 and 86 tests);
+- `cargo test -p hydo --test it docs::` (14);
+- `cargo test -p hydo-agents --test it` (16);
+- `cargo fmt --all --check`, and `cargo clippy -p hydo-explore --all-targets -- -D warnings`.
+
+On the bare-metal machine the branch's `hydo` built static for `x86_64-unknown-linux-musl`, and
+`--workers 2` on Redis printed:
+
+```text
+pool: 2 workers, snapshots in memory
+pool: without --workers this machine would have 7 workers: 8 of 8 hardware threads are free (0 busy), and 30275 MiB available hold 7 workers of 3585 MiB each beside 2177 MiB kept free
+```
+
+**Recorded values.** Nothing moves, and the fingerprint epoch stays 9. The changes decide how
+many workers run and what the pool prints, not what a run does. Every exploration of an example
+gave the same fingerprints with each program and each number of workers.

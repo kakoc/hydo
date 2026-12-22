@@ -4340,5 +4340,13 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       side by side, the memory gate decides at S1, and the Mac counts busy threads as Linux
       does. Most of the late workers' idle time was the wait at the gate, which now counts as
       starting.
-    - Left: measure Milestones 500 and 504 on hvx and on the Mac once 0.14.0 is published. On
-      the Mac, run only `--workers 1` with the pool's chosen count printed (one VM at a time).
+    - Milestone 508 (tentative number) measured both on hvx and on the Mac with one VM, and
+      made the hvx pool keep one more VM and 1 GiB free. Left:
+      - A measurement of 2 and 3 Mac workers, which needs the user's permission for several Mac
+        VMs at once (Milestone 508, section 8). The pool would give the release's examples 3.
+      - On the Mac the resource account (Milestone 406) writes the guest's RAM to a file twice
+        per run. It took about half of each short Redis run: an exploration of 40 seeds took
+        about 24 s with it and 11.9 s without.
+      - On hvx a worker's engine makes the next VM ahead and so holds two VMs. With a smaller
+        estimate more workers would fit; whether they run faster than the VMs made ahead was not
+        measured.

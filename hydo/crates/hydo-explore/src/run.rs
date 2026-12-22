@@ -1642,12 +1642,22 @@ fn size_pool(
     let per_mem = per_files + 2 * (ram + data_partition_mib(&spec.image).unwrap_or(img_mib));
     let avail = hydo_engine::available_mib();
     let hvx = cx.ex.backend == Backend::Hvx;
-    let free = free_threads();
-    let n = match cx.a.workers {
-        Some(n) => n,
-        None if hvx => hydo_engine::machine_workers(per_mem).min(free),
-        None => engine.max_workers(&spec).min(free),
+    let threads = thread_measure();
+    let free = threads.free();
+    let estimate = if hvx {
+        hydo_engine::WorkerMemory {
+            shared: 0,
+            per_worker: per_mem,
+        }
+    } else {
+        engine.worker_memory(&spec)
     };
+    let machine = if hvx {
+        hvx_workers(threads.hw, avail, per_mem, ram + img_mib).min(free)
+    } else {
+        engine.max_workers(&spec).min(free)
+    };
+    let n = cx.a.workers.unwrap_or(machine);
     // Milestone 500 (tentative number): on KVM the workers past the engine's estimate start when
     // the memory the first ones use leaves room for them, up to the free hardware threads
     let scripted = cx.env.config.pool.scripted_engine.is_some();
@@ -1747,7 +1757,87 @@ fn size_pool(
             String::new()
         }
     );
+    // Milestone 508 (tentative number): with --workers, what the pool would be without it, so a
+    // run held to one VM still shows the machine's measures
+    if cx.a.workers.is_some() && !scripted {
+        let kvm = engine.kind() == hydo_engine::EngineKind::Kvm;
+        eprintln!(
+            "{}",
+            machine_line(
+                threads,
+                machine,
+                avail,
+                estimate,
+                if hvx { ram + img_mib + 1024 } else { 0 },
+                if kvm && free > machine {
+                    free - machine
+                } else {
+                    0
+                }
+            )
+        );
+    }
     (gated.max(1), spec, boots, mem)
+}
+
+/// The hvx pool's workers by memory (Milestone 508, tentative number): the workers whose estimate
+/// `per_mem` fits into `avail` MiB beside one more VM (`vm_mib`, the guest RAM and the image) and
+/// 1 GiB, at most `threads`, at least 1. A worker's engine makes its next VM while a run runs and
+/// tears its last one down on a helper thread, so at moments the workers hold more than the
+/// estimate. On the bare-metal machine 4 workers of the four-service stack (estimate 6,657 MiB
+/// each) left 2,488 MiB of 30,440 MiB available at their lowest; the estimate kept no room for that.
+fn hvx_workers(threads: usize, avail: Option<u64>, per_mem: u64, vm_mib: u64) -> usize {
+    let by_mem = avail
+        .map(|m| (m.saturating_sub(vm_mib + 1024) / per_mem.max(1)) as usize)
+        .unwrap_or(threads);
+    threads.min(by_mem).max(1)
+}
+
+/// The line that says how many workers the pool would have without `--workers` (`machine`): the
+/// free hardware threads, the available memory and the workers the engine's estimate fits into
+/// it beside `keep` MiB (hvx: [`hvx_workers`]), and on KVM the workers that the memory gate may
+/// add (`gate`, Milestone 500).
+fn machine_line(
+    threads: Threads,
+    machine: usize,
+    avail: Option<u64>,
+    estimate: hydo_engine::WorkerMemory,
+    keep: u64,
+    gate: usize,
+) -> String {
+    let s = |k: usize| if k == 1 { "" } else { "s" };
+    let mem = match avail {
+        Some(av) => {
+            let fit =
+                (av.saturating_sub(estimate.shared + keep) / estimate.per_worker.max(1)) as usize;
+            let shared = if estimate.shared > 0 {
+                format!(" beside {} MiB that they share", estimate.shared)
+            } else if keep > 0 {
+                format!(" beside {keep} MiB kept free")
+            } else {
+                String::new()
+            };
+            format!(
+                "{av} MiB available hold {fit} worker{} of {} MiB each{shared}",
+                s(fit),
+                estimate.per_worker
+            )
+        }
+        None => "the available memory is unknown".into(),
+    };
+    let more = if gate > 0 {
+        format!(", and up to {gate} more when the memory of the first allows")
+    } else {
+        String::new()
+    };
+    format!(
+        "pool: without --workers this machine would have {machine} worker{}{more}: {} of {} \
+         hardware threads are free ({} busy), and {mem}",
+        s(machine),
+        threads.free(),
+        threads.hw,
+        threads.busy
+    )
 }
 
 /// The size of a hydo image's data partition (the second MBR entry; hydo-build puts the root at
@@ -1769,6 +1859,27 @@ fn data_partition_mib(image: &Path) -> Option<u64> {
 /// machine is already running ([`busy_threads`]: the test machines are shared by several
 /// sessions, and a pool sized past them slows every run down). At least 1.
 pub fn free_threads() -> usize {
+    thread_measure().free()
+}
+
+/// The hardware threads a pool may use and how many of them other programs keep busy
+/// ([`free_threads`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Threads {
+    pub hw: usize,
+    pub busy: usize,
+}
+
+impl Threads {
+    /// The threads left to the pool, at least 1.
+    pub fn free(&self) -> usize {
+        self.hw.saturating_sub(self.busy).max(1)
+    }
+}
+
+/// The parts of [`free_threads`]: the hardware threads (on a Mac its performance cores) and
+/// the busy ones ([`busy_threads`]).
+pub fn thread_measure() -> Threads {
     let mut threads = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(1);
@@ -1787,7 +1898,10 @@ pub fn free_threads() -> usize {
             threads = threads.min(p.max(1));
         }
     }
-    threads.saturating_sub(busy_threads()).max(1)
+    Threads {
+        hw: threads,
+        busy: busy_threads(),
+    }
 }
 
 /// The hardware threads that other programs keep busy: the 1-minute load average, but at most
@@ -4514,6 +4628,49 @@ mod tests {
         assert_eq!(cpu_times(stat), Some((170, 990, 2)));
         assert_eq!(cpu_times("intr 1\n"), None);
         assert_eq!(cpu_times("cpu  1 2\n"), None);
+    }
+
+    /// Milestone 508 (tentative number): the hvx pool keeps one more VM and 1 GiB free beside its
+    /// workers' estimates.
+    #[test]
+    fn the_hvx_pool_keeps_room_for_one_more_vm() {
+        use super::hvx_workers;
+        // the four-service stack: 1,024 MiB RAM, a 2,305 MiB image, 6,657 MiB per worker
+        assert_eq!(hvx_workers(8, Some(30440), 6657, 3329), 3);
+        // the voting app and the release's Redis keep their counts
+        assert_eq!(hvx_workers(8, Some(30440), 11649, 4737), 2);
+        assert_eq!(hvx_workers(8, Some(30440), 3585, 1153), 7);
+        assert_eq!(hvx_workers(8, Some(2000), 3585, 1153), 1);
+        assert_eq!(hvx_workers(6, None, 3585, 1153), 6);
+    }
+
+    /// Milestone 508 (tentative number): with --workers the pool names what the machine would give.
+    #[test]
+    fn the_machine_line_names_threads_and_memory() {
+        use super::{machine_line, Threads};
+        let t = Threads { hw: 8, busy: 2 };
+        assert_eq!(t.free(), 6);
+        assert_eq!(Threads { hw: 4, busy: 7 }.free(), 1);
+        let copies = hydo_engine::WorkerMemory::copies(2048);
+        assert_eq!(
+            machine_line(t, 2, Some(9000), copies, 0, 0),
+            "pool: without --workers this machine would have 2 workers: 6 of 8 hardware threads \
+             are free (2 busy), and 9000 MiB available hold 2 workers of 4352 MiB each"
+        );
+        let shared = hydo_engine::WorkerMemory {
+            shared: 1024,
+            per_worker: 1280,
+        };
+        assert_eq!(
+            machine_line(Threads { hw: 8, busy: 0 }, 1, Some(2000), shared, 0, 3),
+            "pool: without --workers this machine would have 1 worker, and up to 3 more when the \
+             memory of the first allows: 8 of 8 hardware threads are free (0 busy), and 2000 MiB \
+             available hold 0 workers of 1280 MiB each beside 1024 MiB that they share"
+        );
+        assert!(machine_line(t, 6, None, copies, 0, 0).ends_with("the available memory is unknown"));
+        assert!(machine_line(t, 3, Some(30440), copies, 4353, 0).ends_with(
+            "30440 MiB available hold 5 workers of 4352 MiB each beside 4353 MiB kept free"
+        ));
     }
 
     /// Milestone 504 (tentative number): the Mac's processors' ticks, and a real sample on a Mac.
