@@ -648,12 +648,12 @@ same bytes on both:
 
 Milestone 503 (tentative number) puts the kept names into a `login` request's path and body, and
 keeps a field of a `4xx` answer of a `firstuser` request when a `keep` line names it. Both
-programs changed again. This Mac built both (`build.sh all`). The x86_64 build of GitHub's runner
-is in the HISTORY section of Milestone 503:
+programs changed again. This Mac built both (`build.sh all`), and a GitHub runner built the x86_64
+program to the same bytes (run 51006636831):
 
 | target | built on | size | sha256 |
 |---|---|---|---|
-| x86_64 | aarch64-apple-darwin (the Mac) | 947,056 | `9644222987f4870a285515ce5183d88f9ac153b04b9f0c492f1bb0e343ef903d` |
+| x86_64 | aarch64-apple-darwin (the Mac) and x86_64-unknown-linux-gnu (a GitHub runner): the same bytes | 947,056 | `9644222987f4870a285515ce5183d88f9ac153b04b9f0c492f1bb0e343ef903d` |
 | aarch64 | aarch64-apple-darwin (the Mac) | 792,864 | `fc228ea3d38ad99456871519672159997d39293d9ebdde0a1eaea644750e4a0a` |
 
 ## hydo-sql: the ready-made SQL workloads and checks (Milestone 182)

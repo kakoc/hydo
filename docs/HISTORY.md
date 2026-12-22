@@ -41838,3 +41838,165 @@ hydo-config (2 and 6). The new tests are these:
   file's variable.
 
 What stays open is open item 290.
+
+## Milestone 503 (tentative number): `--auto`'s plans write through the apps' own APIs
+
+Status: done on 2026-12-22, on GitHub's KVM runners, on the branch `m503-auto-round2` (from
+Milestone 499's branch `m499-auto-pass-rate` at `ccf3a6190`). The number may change at the merge.
+No VM ran on the Mac or on the bare-metal machine. Nothing recorded moved.
+
+Milestone 499 raised the first run's pass rate of `hydo onboard --auto` on 12 new apps from 1 to
+7. Only Audiobookshelf's plan wrote through the app's own API; the six others drove only their
+database through `hydo-sql`. This milestone finds why for each of the six, fixes the causes that
+other apps share, fixes three causes of open item 290, and measures the result on 12 more apps
+that hydo had never onboarded. No code path names an app.
+
+**Why five plans wrote only through the database.** Each cause was read from the app's code at
+its release tag:
+
+| app | why the plan found no sign-in or no write route |
+|---|---|
+| Planka 2.3.1 | Sails.js routes in `config/routes.js`, which the scan does not read; the API's description exists only in `@swagger` comments; the first administrator only in commented Compose lines; the sign-in answers 403 with a pending token until the user accepts the terms |
+| Ghostfolio 3.108.0 | NestJS's URI versions (`/api/v1`), which the scan left out; the sign-up `POST /api/v1/user` takes no password and answers an access token, which `POST /api/v1/auth/anonymous` takes |
+| Snipe-IT 8.8.7 | the API takes a Passport token, which an administrator that a command makes (`snipeit:create-admin`) gets from another command |
+| Healthchecks 5.1 | the API takes a project's API key, which a person makes on a web page |
+| Wakapi 2.20.0 | the sign-up and the sign-in are web forms, and the API's heartbeats have no id to read back |
+| Documenso 2.23.1 | the sign-in refuses an address that a mail has not confirmed |
+
+**1. Sign-ins that need no person (Ghostfolio, Planka).**
+
+- An account without a password. A sign-up route counts by its handler's name too
+  (`signupUser`). When its body takes no password and a sign-in route takes one token-like field
+  as its only required field, the plan keeps that field of the sign-up's answer and signs in with
+  it: `firstuser POST /api/v1/user {}`, `keep accesstoken accessToken`, and `login POST
+  /api/v1/auth/anonymous {"accessToken":"{accesstoken}"}`.
+- A first administrator that the Compose file leaves in comments. The import turns on a password
+  variable whose prefix names an administrator, with the variables of the same prefix that name
+  the user, and gives them hydo's test account. Planka's `DEFAULT_ADMIN_*` lines become the user
+  `hydodrive`, `hydo-drive@example.com` and `Hydo-drive-pass-1`. The user name has letters only,
+  because Planka refuses a dash.
+- A sign-in step with a pending token. A `POST` under the sign-in's path that requires a field
+  named `pending...` and fields that `GET` operations answer is a `firstuser` step before the
+  sign-in. Planka's terms: the sign-in, `keep pendingtoken pendingToken`, `GET /api/terms` with
+  `keep signature item.signature`, and `POST /api/access-tokens/accept-terms`.
+- An OpenAPI description in `@swagger` or `@openapi` comments, as swagger-jsdoc reads it, with the
+  server's path and the security of its definition. A sign-in counts by its summary or its id
+  ("User login", `createAccessToken`). The token is a text field that the description calls a
+  token (`item`), and an item's id may be inside a wrapper (`item.id`).
+- NestJS's URI versions, a controller's array of paths (`['accounts', 'account']`), and the
+  handler after decorators of several lines. A NestJS item route counts only beside a `@Get(':`.
+- A body's currency field gets `USD`, and a field that must be there and may be `null` gets
+  `null` (Ghostfolio's account's `platformId`).
+
+`hydo-drive` puts the kept names into a `login` request, and keeps a field of a `4xx` answer of a
+`firstuser` request when a `keep` line names it. Its new build is `96442229…` (x86_64) and
+`fc228ea3…` (aarch64), the same bytes on the Mac and on a GitHub runner (docs/BUILD-PINS.md).
+
+**2. Open item 290's causes.**
+
+- An image's working folder `/data` (Linkwarden keeps its program there). The guest's `/data` hid
+  it, and the import's folder of the data disk was mounted after the Compose bind
+  `./data:/data/data`, which it hid too. The import now gives such a folder `copy_up: true` and
+  mounts it before the mounts under it. `hydo-build` takes `copy_up` on `dst: /data`: an image
+  whose own `/data` holds files keeps it in place, from a bind of the service's root without its
+  mounts, and an empty one takes the data disk's folder. A first version copied the files into
+  the folder, and Linkwarden's run stopped with `No space left on device`.
+- An empty value that the program refuses at its start. `--auto` reads the log's lines around the
+  last line that names an empty variable. A name with a secret's word, or a refusal that names a
+  length, gets a test secret; any other is left out, so the program takes its own default. The
+  guest's output stream counts too, because a service's log keeps only its last lines. Joplin
+  Server's `TRANSCRIBE_ENABLED` is left out, and Rallly's `SECRET_PASSWORD` (the zod error `Too
+  small: expected string to have >=32 characters`) gets 32 characters.
+- An env file's example elsewhere. A missing env file without an example beside it takes the
+  example of the same name in the Compose file's folder, then in the folders above it up to the
+  repository's top. Rallly's example was beside its env file after all; its stop was the empty
+  secret above.
+
+**The measurement.** Each app ran in a job of its own on a GitHub runner with KVM, as in
+Milestone 499: the published Linux release with the branch's `hydo`, `hydo-kvm`, `hydo-build`,
+`hydo-fetch-image` and `hydo-drive` over it, and `HYDO_BACKEND=kvm hydo onboard <app> --auto
+--workers 1 --no-explore` in a fresh clone of the release tag. Temporary branches held the
+temporary workflow and were deleted after the runs. "Own API" means that the plan has a resource
+of the app's own HTTP API and that the run passed with that resource's acknowledged writes read
+back.
+
+The 12 apps of Milestone 499. The before column is Milestone 499's own final runs (50995336168
+and 50998185091), the after column this branch's run 51010789168 of `5c33e906c`:
+
+| app | before | after | own API after |
+|---|---|---|---|
+| Linkwarden 2.17.0 | step 4, `prisma: not found` | passed after 225 s | no: a comment; Meilisearch's documents are a resource |
+| Joplin Server 3.7.27 | step 4, `TRANSCRIBE_ENABLED=""` refused | step 4 after 636 s: `TRANSCRIBE_ENABLED` is left out, then `mkdir '/home/joplin/packages/server/logs'` fails with `ENOENT` | none found |
+| Snipe-IT 8.8.7 | passed | passed after 146 s | no |
+| Planka 2.3.1 | passed | passed after 70 s | yes: 9 acknowledged projects read back |
+| Homebox 0.27.1 | step 4, `500` for the trial write | the same | no |
+| Wakapi 2.20.0 | passed | passed after 77 s | no |
+| Healthchecks 5.1 | passed | passed after 146 s | no |
+| Ghostfolio 3.108.0 | passed | passed after 155 s | yes: 10 acknowledged accounts read back |
+| Audiobookshelf 3.0.0 | passed | passed after 46 s | yes: 18 acknowledged libraries read back |
+| Rallly 4.18.0 | step 4, its environment refused | passed after 264 s: `SECRET_PASSWORD` gets 32 characters | no: a comment |
+| Documenso 2.23.1 | passed | passed after 176 s | no |
+| Wekan 13.78 | step 4, FerretDB's `apt-get` | the same | no |
+
+The run without faults passed on 9 of the 12 apps, against 7 before. The plan writes through the
+app's own API on 3, against 1 before.
+
+The held-out set: 12 popular self-hosted apps with a Compose file in their repository that hydo
+had never onboarded, chosen before any fix was measured. The before column is Milestone 499's
+build (`ccf3a6190`, run 51004343920), the after column the same run 51010789168. Their code was
+not read for the fixes.
+
+| app (Compose file) | before | after |
+|---|---|---|
+| Kutt 3.2.7 (`docker-compose.yml`) | step 4, `server` exits at its start | the same |
+| Kanboard 1.2.60 (`docker-compose.postgres.yml`) | step 4, `db` exits at its start | the same |
+| Typebot 3.19.1 (`docker-compose.yml`) | passed; Redis is the only resource | the same |
+| Zipline 4.8.5 (`docker-compose.yml`) | the import stopped: `.env` does not exist | the same |
+| Pingvin Share 1.13.0 (`docker-compose.yml`) | step 4, its sign-up refuses the user name `hydo-drive` | the same |
+| LubeLogger 1.7.5 (`docker-compose.postgresql.yml`) | passed, SQL only | the same |
+| LinkAce 2.6.5 (`docker-compose.production.yml`) | step 4, `app` exits at its start | the same |
+| Activepieces 0.95.0 (`docker-compose.yml`) | passed; Redis is the only resource | the same |
+| KitchenOwl 0.9.1 (`docker-compose.yml`) | step 4, the guessed route `POST /<int:id>/add-item-by-name` answers 405 | the same |
+| Shiori 1.8.0 (`docker-compose.yaml`) | step 3, the disk would be 5,249 MiB | the same |
+| Formbricks 6.3.1 (`docker/docker-compose.yml`) | step 3, the disk would be 7,809 MiB | the same |
+| InvoiceShelf 2.4.9 (`docker/production/docker-compose.mysql.yml`) | passed, SQL only | the same |
+
+The run without faults passed on 4 of 12 before and after, and no plan writes through the app's
+own API before or after. The fixes of this milestone did not reach any of these 12: each stops
+for a cause that none of them changes. Pingvin Share's stop is the cause of Planka's user name in
+another place: the plan's first user `hydo-drive` has a dash, and Pingvin Share's sign-up refuses
+it. Making that name letters only is left for the next milestone, so that this set stays
+unfitted.
+
+**Real-run evidence of each fix.** Run 51010789168, in the after table: Ghostfolio's and Planka's
+plans sign in as above, and their trial writes and read-backs pass. Linkwarden's service keeps
+its image's `/data` (its run passed after `writable: overlay`). Joplin Server's
+`TRANSCRIBE_ENABLED` is left out, and Rallly's `SECRET_PASSWORD` gets a test secret. The first
+after run (51006636831, of `25cd94ce4`) showed two faults of the first versions, which the second
+fixed: Planka refused the user name `hydo-drive`, and Linkwarden's copy of `/data` filled the data
+disk.
+
+**Nothing recorded moved.** No engine, guest kernel or default of a run changed, so the
+fingerprint epoch stays 9 and no value would move at the epoch 10. `hydo-build` writes a new
+launcher line only for `copy_up` on `dst: /data`, which it refused before. `hydo-drive` changed,
+and no recorded image holds it. The import's golden changed in 5 of 185 cases (`voting-default`,
+`-loopback`, `-noaddr`, `-bridge` and `-named`): their Redis's working folder `/data` gets
+`copy_up: true` (`HYDO_BLESS=1`). The golden `cli.jsonl` was recorded again for MANIFEST.md's rows.
+
+**Tests.** On this Mac, `cargo fmt --all --check` and `cargo clippy -p hydo -p hydo-compose -p
+hydo-build --all-targets -- -D warnings` passed, and so did `cargo clippy --all-targets -- -D
+warnings` in `hydo/crates/hydo-drive`. These tests passed: hydo's `--bin hydo` (363) and `it`
+(86, with `equivalence::cli_matches_golden`), hydo-compose (54 and 55), hydo-build's library (79),
+hydo-drive's own tests, hydo-agents's `it` (16), and hydo-config (2 and 6). hydo-drive's
+`drivers::an_upload_behind_a_sign_in` failed once in about 40 runs before this milestone and after
+it, because its tests set `HYDO_DRIVE_STATE` for the whole process while they run in parallel. The new tests are
+these:
+
+- `autogen::tests::milestone_503_a_token_account_in_a_versioned_nest_app`;
+- `autogen::tests::milestone_503_a_description_in_swagger_comments`;
+- `autogen::tests::milestone_503_an_empty_value_that_the_program_refuses`;
+- `guide_steps::milestone_503_a_commented_administrator_and_an_example_elsewhere`;
+- `oci::tests::copy_up_on_data_keeps_the_images_files`;
+- hydo-drive's `token_and_pending::a_token_account_and_a_pending_step`.
+
+What stays open is open item 291.

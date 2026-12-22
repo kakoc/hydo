@@ -4348,3 +4348,31 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - A required variable without a value gets a test value by its name. A value that the program
       checks against a list (Documenso's `NEXT_PRIVATE_SMTP_TRANSPORT`) gets `hydo`, which passed
       its start but would fail when it sends mail.
+
+291. What Milestone 503 (tentative number) left of `--auto`'s own-API writes. The number may
+    change at the merge.
+    - The plan's first user `hydo-drive` has a dash, which some sign-ups refuse. Pingvin Share
+      1.13.0's `POST /api/auth/signUp` answers 400 ("Username can only contain letters, numbers,
+      dots and underscores"). The import's commented administrator is `hydodrive` already. The
+      plan's `bodyscan::FIRST_USER` is not, so that the held-out set stayed unfitted.
+    - Four passing plans write only through their database. Each API needs what only a person
+      or a program inside the app makes:
+      - Snipe-IT's Passport token after `snipeit:create-admin`;
+      - Healthchecks's project API key;
+      - Wakapi's sign-up by a web form, and heartbeats that have no id;
+      - Documenso's address that a mail confirms.
+    - Linkwarden's and Rallly's write routes stay comments: no sign-in was found for them.
+    - An image that keeps its program in its user's home. Joplin Server's `mkdir
+      '/home/joplin/packages/server/logs'` fails with `ENOENT` under the tmpfs on the home that
+      the import gives a user that is not root.
+    - Linkwarden's image `/data` is read-only on a read-only root, so the mount point of its bind
+      `/data/data` cannot be made. The diagnosis added two tmpfs mounts that do nothing
+      (`/oci/linkwarden/data/data`, `/data/vol/bind-data`) before `writable: overlay` passed.
+    - Item 290's Homebox and Wekan causes stay as they were.
+    - The held-out set's stops:
+      - Kutt's, Kanboard's and LinkAce's services exit at their start without a cause that hydo
+        knows;
+      - Zipline's `.env` has no example;
+      - KitchenOwl's guessed route keeps Flask's `<int:id>`;
+      - Shiori's and Formbricks's disks pass the 4,096 MiB that hvx maps.
+
