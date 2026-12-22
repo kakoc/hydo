@@ -90,8 +90,7 @@ run faster and lets the exploration run more workers. A failed run without fault
 build and run after each of these fixes:
 
 - a secret that a service's log names when it refuses to start gets a test value of the length
-  that the log asks, also when the log lists it under a line such as `Missing environment
-  variables:`;
+  that the log asks. A list under a line such as `Missing environment variables:` counts too;
 - a PostgreSQL 18 image that refuses the Compose file's volume at `/var/lib/postgresql/data`, the
   data folder of the images before 18, gets `PGDATA: /var/lib/postgresql/data`;
 - an empty value that a service's log refuses at its start gets a test secret when its name
