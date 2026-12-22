@@ -160,6 +160,11 @@ pub fn read_command(ln: &[u8]) -> Cmd {
     if let Some(r) = ln.strip_prefix(b"DUMP ") {
         return Cmd::Host(HostCmd::Dump(lossy(r)));
     }
+    // Milestone 511 (tentative number): the resource account, read by the engine itself (the
+    // Mac engine; the others refuse it)
+    if let Some(r) = ln.strip_prefix(b"RESOURCES ") {
+        return Cmd::Host(HostCmd::Resources(lossy(r)));
+    }
     let mut l = "unknown command ".to_string();
     ctl::esc(ln, &mut l);
     Cmd::Bad(l)
@@ -265,6 +270,8 @@ mod tests {
         assert_eq!(c(b"SNAP s again"), "ERR snap bad request");
         assert_eq!(c(b"SNAP "), "ERR snap bad request");
         assert_eq!(c(b"ENDX"), "ERR unknown command ENDX");
+        assert_eq!(c(b"DUMP /tmp/a b"), "DUMP /tmp/a b");
+        assert_eq!(c(b"RESOURCES /tmp/a b"), "RESOURCES /tmp/a b");
         assert_eq!(c(b"END\x00junk"), "END");
         assert_eq!(c(b"PING\x01"), "ERR unknown command PING\\x01");
     }

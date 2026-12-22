@@ -133,18 +133,67 @@ fn funcs_of(prog: Option<&Program>, bias: u64, fr: &[user::UFrame]) -> Vec<(u64,
 pub struct Kernel<'d> {
     pub arch: Arch,
     pub k: linux::KSpace<'d>,
-    pub syms: linux::KSyms,
-    pub btf: btf::Btf,
+    pub syms: std::sync::Arc<linux::KSyms>,
+    pub btf: std::sync::Arc<btf::Btf>,
     pub l: linux::Layout,
     pub init_task: u64,
+}
+
+/// Milestone 511 (tentative number): a guest kernel's `System.map` and its layouts file
+/// (`<kernel>.btf`), parsed once for many stops: the Mac engine reads an account at each run's
+/// verdict, and parsing them took most of a reading.
+pub struct Parsed {
+    pub syms: std::sync::Arc<linux::KSyms>,
+    /// None: the kernel keeps its BTF in its image, read from each stop's RAM.
+    pub btf: Option<std::sync::Arc<btf::Btf>>,
+}
+
+impl Parsed {
+    pub fn new(kernel_map: &str, kernel_btf: Option<&[u8]>) -> Result<Parsed, String> {
+        Ok(Parsed {
+            syms: std::sync::Arc::new(linux::KSyms::parse(kernel_map)),
+            btf: match kernel_btf {
+                Some(b) => Some(std::sync::Arc::new(btf::Btf::parse(b)?)),
+                None => None,
+            },
+        })
+    }
+}
+
+/// The layouts a kernel's opening takes: a layouts file's bytes (None: the BTF in the kernel's
+/// image), or layouts parsed before ([`Parsed`]).
+enum BtfIn<'b> {
+    Raw(Option<&'b [u8]>),
+    Parsed(std::sync::Arc<btf::Btf>),
 }
 
 /// Open the guest kernel of `d` with its `System.map` and, for a kernel that keeps no BTF in its
 /// image, its layouts as raw BTF; checked against the guest (`init_task`'s name and list).
 pub fn kernel<'d>(
-    d: &'d Dump,
+    d: &'d Dump<'_>,
     kernel_map: &str,
     kernel_btf: Option<&[u8]>,
+) -> Result<Kernel<'d>, String> {
+    kernel_with(
+        d,
+        std::sync::Arc::new(linux::KSyms::parse(kernel_map)),
+        BtfIn::Raw(kernel_btf),
+    )
+}
+
+/// [`kernel`] with its files parsed before.
+pub fn kernel_parsed<'d>(d: &'d Dump<'_>, p: &Parsed) -> Result<Kernel<'d>, String> {
+    let btf = match &p.btf {
+        Some(b) => BtfIn::Parsed(b.clone()),
+        None => BtfIn::Raw(None),
+    };
+    kernel_with(d, p.syms.clone(), btf)
+}
+
+fn kernel_with<'d>(
+    d: &'d Dump<'_>,
+    syms: std::sync::Arc<linux::KSyms>,
+    kernel_btf: BtfIn<'_>,
 ) -> Result<Kernel<'d>, String> {
     let arch = match d.arch.as_str() {
         "x86_64" => Arch::X86_64,
@@ -156,7 +205,6 @@ pub fn kernel<'d>(
             ))
         }
     };
-    let syms = linux::KSyms::parse(kernel_map);
     let sym = |n: &str| {
         syms.get(n)
             .ok_or_else(|| format!("the kernel's System.map has no {n}"))
@@ -197,8 +245,9 @@ pub fn kernel<'d>(
     }
     let init_task = sym("init_task")?;
     let btf_bytes = match kernel_btf {
-        Some(b) => b.to_vec(),
-        None => {
+        BtfIn::Parsed(_) => Vec::new(),
+        BtfIn::Raw(Some(b)) => b.to_vec(),
+        BtfIn::Raw(None) => {
             let (Some(a), Some(b)) = (syms.get("__start_BTF"), syms.get("__stop_BTF")) else {
                 return Err(
                     "the guest kernel keeps no BTF in its image (its System.map has no \
@@ -212,7 +261,10 @@ pub fn kernel<'d>(
                 .ok_or("the kernel's BTF is not in guest RAM")?
         }
     };
-    let btf = btf::Btf::parse(&btf_bytes)?;
+    let btf = match kernel_btf {
+        BtfIn::Parsed(b) => b,
+        BtfIn::Raw(_) => std::sync::Arc::new(btf::Btf::parse(&btf_bytes)?),
+    };
     let l = linux::Layout::read(&btf, arch)?;
     let swapper = k.cstr(init_task + l.comm, 16).unwrap_or_default();
     if !swapper.starts_with("swapper") {
@@ -661,7 +713,7 @@ pub fn read(dump: &Path, inp: &Inputs) -> Result<InspectStacks, String> {
 /// idle task and a kernel thread that the reading leaves out are named too) and the innermost
 /// named function, the program's from the thread's stack in user mode.
 fn vcpus_of(
-    d: &Dump,
+    d: &Dump<'_>,
     k: &linux::KSpace,
     l: &linux::Layout,
     syms: &linux::KSyms,

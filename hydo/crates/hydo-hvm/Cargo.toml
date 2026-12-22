@@ -25,9 +25,13 @@ hydo-engine-proto = { workspace = true }
 hydo-schedule = { workspace = true }
 # the engine's options, read once by the program's main (M144)
 hydo-config = { workspace = true }
-# function contracts: the plan it follows and the records it writes (M241)
-hydo-contracts = { workspace = true }
+# function contracts: the plan it follows and the records it writes (M241); the stacks' reader
+# for the resource account it reads itself (RESOURCES, Milestone 511), which `compile` builds. The
+# release builds the engine with hydo, which turns the feature on anyway.
+hydo-contracts = { workspace = true, features = ["compile"] }
 hydo-image = { workspace = true }
+# the resource account read in the engine, written as JSON (RESOURCES, Milestone 511)
+serde_json = { workspace = true }
 
 [dev-dependencies]
 # the state dump's test reads the file with the stacks' reader (docs/design/inspect-stacks.md)

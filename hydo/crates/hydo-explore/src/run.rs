@@ -1283,6 +1283,10 @@ fn make_pool(cx: &Cx) -> Pool {
         match hydo_control::agent::AgentEngine::for_image(engine, &spec.image) {
             Ok(a) => {
                 let a = a.with_control(&cx.env.config.control);
+                // Milestone 511 (tentative number): runs without their resource account say so
+                if let Some(w) = a.account_off(&spec.kernel) {
+                    eprintln!("hydo explore: {w}");
+                }
                 // Milestone 432 (tentative number): the eventually checks of known findings stop
                 // waiting a minute after their anchor
                 let keys: Vec<String> = cx

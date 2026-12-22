@@ -43524,3 +43524,130 @@ pool: without --workers this machine would have 7 workers: 8 of 8 hardware threa
 **Recorded values.** Nothing moves, and the fingerprint epoch stays 9. The changes decide how
 many workers run and what the pool prints, not what a run does. Every exploration of an example
 gave the same fingerprints with each program and each number of workers.
+
+## Milestone 511 (tentative number): the resource account on the Mac without a dump of guest RAM
+
+Status: done on 2026-12-22, on this Mac, the bare-metal machine and GitHub's KVM runners, on the
+branch `m511-mac-account-cost` (from `main` at `4e19113f`). Nothing recorded moved, and the
+fingerprint epoch stays 9.
+
+Milestone 508 found that on the Mac the resource account (Milestone 406) about doubled a short
+run. An exploration of the release's Redis example with one worker took 11.9 s without the account
+and about 24 s with it. It also found that a `hydo` built from a source tree took no account
+without saying so. This milestone removes the account's cost on the Mac and fixes the silence.
+
+**Where the time went.** `sample` of `hydo` and of its engine `hydo-hvm` during `hydo explore
+--seeds 1-40 --workers 1` of the release's Redis example, with this branch's start (`main` at
+`4e19113f`), named three parts of each account:
+
+- the engine's `DUMP`: it compared each 4 KiB page of the 1,024 MiB guest RAM with zeros and
+  wrote the pages that are not zero to a file (`hydo_hvm::dump::write`, its `pwrite` and its
+  `close`), about 1,150 of 12,000 samples;
+- the host's delete of that file (`unlink`), about 600 samples;
+- the host's reading of the account from the file, a few milliseconds.
+
+A run of Redis reads one account, at the verdict; a run in which a service exits reads one more
+at the exit. Each took about 100 ms, measured around the host's reading. The account itself
+needs a few hundred pages of the kernel's structures: the task list, each process's memory and
+files, the file systems, and the memory counters.
+
+**The change.** The engines get a new command at a stop, `RESOURCES <file>`
+(`hydo_engine_proto::HostCmd::Resources`). The Mac engine reads the account itself, from the guest
+RAM in its own memory, and writes only the account to the file as JSON:
+
+- `hydo_contracts::stacks::mem::Dump::in_memory` is a dump whose RAM is a slice of memory, with
+  the header that `DUMP` would write. It reads every address as the file reads it.
+- `hydo_contracts::stacks::resources::read_parsed` reads the account from such a dump. The engine
+  parses the kernel's `System.map` and `.btf` beside its kernel once (`stacks::Parsed`).
+  Parsing them was 80 % of a reading in memory. A reading in memory took 13.6 ms when it parsed
+  them each time. Now the first reading of an engine takes 11 ms, and each later one about
+  2 ms.
+- The host (`hydo_control::resources::Taker::in_engine`) asks the Mac engine for `RESOURCES`.
+  An engine that refuses it gets a `DUMP` for the rest of the run, as before. hvx and KVM refuse
+  it, so their runs take `DUMP`s as before.
+
+The reading is the same code over the same bytes, so each account is the same. The command reads
+only, so no fingerprint and no control transcript moves. The test
+`stacks::resources::tests::the_account_from_memory_is_the_account_from_the_file` reads one stop
+both ways and through JSON, and `stacks::mem::tests::a_dump_in_memory_reads_as_its_file` reads
+both ways at page edges and over a hole.
+
+**A source tree's kernel and its symbols.** A `hydo` built from a source tree takes the guest
+kernel from the install cache (`~/.hydo/store/<sha256>/`), out of the release archive that shipped
+it. It took the kernel alone, so the account had no `System.map` and was silently off. Now:
+
+- `hydo_cli::cache::Cache::obtain_kernel` also takes the kernel's `.System.map` and `.btf` out of
+  the same archive and puts them beside the kernel. It does so for a kernel whose name the
+  release ships symbols for, also when the kernel is in the store already. An archive without
+  them is read once and marked (`downloads/<sha256>.no-symbols`). The test
+  `cache::tests::a_kernel_gets_the_symbols_its_release_ships_beside_it` checks both cases.
+- When the symbols are still missing, `hydo run` and `hydo explore` say so in one line:
+
+```text
+hydo: no resource account (each service's processes, memory and open files at its exit and at the verdict) in these runs: the guest kernel's symbols are not beside it (<kernel>.System.map is missing). A release's guest kernels have it beside them; HYDO_RESOURCES=0 turns the account and this line off
+```
+
+A `hydo` built from this branch's source tree ran the release's Redis image with a fresh install
+cache (`HYDO_HOME`) that held the kernel `21928f712ca3a575…` alone, as before this milestone:
+
+- offline (`HYDO_OFFLINE=1`), the run printed the line `no resource account ...` and gave `82233d670b839842` without
+  an account;
+- online, `hydo` said `fetching .../v0.14.0/hydo-mac-0.14.0.tar.gz (64.9 MB) for the guest
+  kernel's symbols`, put `Image-explore-io.System.map` (`f4fd9787…`) and `Image-explore-io.btf`
+  (`fc016bbc…`) beside the kernel, the release's files, and the run printed its account with the
+  same fingerprint.
+
+**Before and after on the Mac.** The M2 Pro with macOS 27.2.1, `HVM_RAM_SHARE` unset, each command
+under the Mac VM lock while other agents built and ran their VMs. Two copies of the 0.14.0 release
+tree held the release's guest files and images: one with `hydo` and `hydo-hvm` built from `main`
+(before), one with this branch's (after). The commands ran alternately. The images are the
+release's (Redis `2b98c2771e3602d7…`).
+
+| command | before | after | account off |
+|---|---|---|---|
+| Redis, `hydo explore --seeds 1-40 --workers 1` | 24.3 s, 27.3 s | 13.3 s, 13.3 s | 12.5 s |
+| the same, mean run | 0.3 s, 0.3 s | 0.1 s, 0.1 s | 0.1 s |
+| the busy-wait ledger, the same | 133.4 s, 135.0 s | 130.2 s, 130.2 s, 113.3 s | 112.0 s, 112.0 s |
+| Redis, `hydo run "disk=none \| run"` | 1.03 s, 0.85 s | 1.32 s, 0.69 s | |
+| the ledger, the same | 8.16 s, 8.03 s | 8.09 s, 9.16 s | |
+
+The third ledger exploration of this branch ran when the Mac was less loaded. It took 113.3 s,
+and the second one without the account right after it took 112.0 s. A single run's time is mostly the
+start of the programs and of the VM, and the noise of the loaded Mac is larger than the 100 ms
+saved.
+
+Every exploration gave the same fingerprints for each run, before and after: Redis 78 runs with 8
+failures, the ledger 40 runs. Every run's accounts in `events.jsonl` were the same before and
+after: 118 accounts of Redis and 58 of the ledger. Each single run printed the same lines, its fingerprint
+(`82233d670b839842` for Redis, `76953376364bc733` for the ledger) and its resources included.
+
+**hvx and KVM.** Their accounts still take `DUMP`s; only the host code around them changed.
+They refuse `RESOURCES`, and the host does not ask them for it. Both were
+measured to check that nothing else got slower.
+
+- KVM: the one-off workflow `tmp-m511` ran on a temporary branch, run 51126856642. The runner
+  had an AMD EPYC 7763 with 4 CPUs and the 0.14.0 Linux release's guest files. One `hydo` and
+  `hydo-kvm` came from `main` (before), the other from this branch (after). They ran
+  alternately.
+  - `hydo run "disk=none | run"` of the Redis example gave `c11a8f65e19f8a71` each time.
+  - Four runs took 1.12 s to 1.18 s before, and four took 1.03 s to 1.18 s after.
+  - `hydo explore --seeds 1-40 --workers 1` took 22.2 s and 22.8 s before, and 22.6 s and 22.9 s
+    after.
+  - All four explorations gave the same 21 fingerprints and the same accounts of 71 runs. The
+    runs printed the same resource lines.
+- hvx: the bare-metal machine ran the main module while other sessions built. Each VM ran
+  through `~/bin/hvx-run`, one at a time. The 0.14.0 Linux release ran with a `hydo` from `main`
+  or from this branch, alternately.
+  - `hydo run "disk=none | run"` of the release's Redis image (`fe2aa1ae…`) gave
+    `e3937494e1a3165c` and the same printed lines each time.
+  - Four runs took 3.57 s to 4.25 s before, and four took 3.49 s to 3.71 s after.
+  - `hydo explore --seeds 1-40 --workers 1` took 125.1 s and 133.3 s before, and 128.2 s and
+    133.8 s after.
+  - All four explorations gave the same fingerprints of 78 runs and the same 114 accounts.
+
+**Tests.** On the bare-metal machine, in a copy of this branch: `cargo fmt --all --check`, and
+`cargo clippy` with `-D warnings` and `--all-targets` of `hydo-contracts`, `hydo-engine-proto`,
+`hydo-engine`, `hydo-control`, `hydo-hvx`, `hydo-kvm`, `hydo-hvm`, `hydo` and `hydo-explore`. The
+tests of the same crates passed, and `cargo test -p hydo-agents --test it` (16). Two tests need a
+git checkout and passed once the copy was one. On this Mac, `cargo clippy -p hydo-hvm
+--all-targets -- -D warnings` checked the engine's own code, and its 26 tests passed.

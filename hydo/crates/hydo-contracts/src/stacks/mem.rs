@@ -29,29 +29,63 @@ impl Vcpu {
     }
 }
 
-/// A dump file: its header and its RAM, read page by page.
-pub struct Dump {
+/// A dump: its header and its RAM, read page by page from the file an engine wrote, or, in the
+/// engine itself, straight from the guest RAM it maps ([`Dump::in_memory`]).
+pub struct Dump<'a> {
     pub arch: String,
     pub engine: String,
     pub vcpus: Vec<Vcpu>,
     /// (gpa, len, file offset)
     ranges: Vec<(u64, u64, u64)>,
-    file: File,
-    cache: RefCell<HashMap<u64, Box<[u8; PAGE as usize]>>>,
+    src: Src<'a>,
 }
 
-impl Dump {
-    pub fn open(path: &Path) -> Result<Dump, String> {
+/// Where a dump's RAM is.
+enum Src<'a> {
+    File {
+        file: File,
+        cache: RefCell<HashMap<u64, Box<[u8; PAGE as usize]>>>,
+    },
+    /// The guest RAM of the one range, in the engine's own memory (Milestone 511, tentative
+    /// number): nothing is written to a file and nothing is copied.
+    Mem(&'a [u8]),
+}
+
+impl Dump<'static> {
+    pub fn open(path: &Path) -> Result<Dump<'static>, String> {
         let file = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let mut head = vec![0u8; PAGE as usize];
         let n = file
             .read_at(&mut head, 0)
             .map_err(|e| format!("{}: {e}", path.display()))?;
         head.truncate(n);
-        Dump::from_header(&head, file)
+        Dump::from_header(
+            &head,
+            Src::File {
+                file,
+                cache: RefCell::new(HashMap::new()),
+            },
+        )
+    }
+}
+
+impl<'a> Dump<'a> {
+    /// Milestone 511 (tentative number): the dump an engine would write with the header `head`
+    /// (the dump file's first lines), its one range of RAM being `ram`. It reads as the file
+    /// would: the same header, the same bytes at every guest-physical address.
+    pub fn in_memory(head: &[u8], ram: &'a [u8]) -> Result<Dump<'a>, String> {
+        let d = Dump::from_header(head, Src::Mem(ram))?;
+        match d.ranges.as_slice() {
+            [(_, len, _)] if *len == ram.len() as u64 => Ok(d),
+            _ => Err(format!(
+                "a dump in memory has one range of RAM of {} bytes, not {:?}",
+                ram.len(),
+                d.ranges
+            )),
+        }
     }
 
-    fn from_header(head: &[u8], file: File) -> Result<Dump, String> {
+    fn from_header(head: &[u8], src: Src<'a>) -> Result<Dump<'a>, String> {
         let text = String::from_utf8_lossy(head);
         let mut lines = text.lines();
         if lines.next() != Some("HYDODUMP 1") {
@@ -92,13 +126,17 @@ impl Dump {
             engine: s("engine"),
             vcpus,
             ranges,
-            file,
-            cache: RefCell::new(HashMap::new()),
+            src,
         })
     }
 
-    fn page(&self, pfn: u64) -> Option<Box<[u8; PAGE as usize]>> {
-        if let Some(p) = self.cache.borrow().get(&pfn) {
+    fn page(
+        &self,
+        file: &File,
+        cache: &RefCell<HashMap<u64, Box<[u8; PAGE as usize]>>>,
+        pfn: u64,
+    ) -> Option<Box<[u8; PAGE as usize]>> {
+        if let Some(p) = cache.borrow().get(&pfn) {
             return Some(p.clone());
         }
         let gpa = pfn * PAGE;
@@ -108,8 +146,8 @@ impl Dump {
             .find(|(b, l, _)| *b <= gpa && gpa < b + l)?;
         let mut buf = Box::new([0u8; PAGE as usize]);
         // a hole of the file reads as zeros
-        let _ = self.file.read_at(&mut buf[..], off + gpa - base);
-        let mut c = self.cache.borrow_mut();
+        let _ = file.read_at(&mut buf[..], off + gpa - base);
+        let mut c = cache.borrow_mut();
         if c.len() > 65536 {
             c.clear();
         }
@@ -118,12 +156,28 @@ impl Dump {
     }
 }
 
-impl Phys for Dump {
+impl Phys for Dump<'_> {
     fn read(&self, gpa: u64, buf: &mut [u8]) -> bool {
+        let (file, cache) = match &self.src {
+            Src::File { file, cache } => (file, cache),
+            Src::Mem(ram) => {
+                // the one range (Dump::in_memory)
+                let Some(&(base, len, _)) = self.ranges.first() else {
+                    return false;
+                };
+                let end = gpa.checked_add(buf.len() as u64);
+                if gpa < base || end.is_none_or(|e| e > base + len) {
+                    return false;
+                }
+                let o = (gpa - base) as usize;
+                buf.copy_from_slice(&ram[o..o + buf.len()]);
+                return true;
+            }
+        };
         let mut done = 0usize;
         while done < buf.len() {
             let a = gpa + done as u64;
-            let Some(p) = self.page(a / PAGE) else {
+            let Some(p) = self.page(file, cache, a / PAGE) else {
                 return false;
             };
             let o = (a % PAGE) as usize;
@@ -298,6 +352,59 @@ mod tests {
     use super::*;
 
     const A48: Arch = Arch::Arm64 { va_bits: 48 };
+
+    /// Milestone 511 (tentative number): a dump in memory reads every byte as the dump file
+    /// with the same header and RAM, a hole of the file and a read across pages included, and
+    /// nothing outside its range.
+    #[test]
+    fn a_dump_in_memory_reads_as_its_file() {
+        let base = 0x4000_0000u64;
+        let mut ram = vec![0u8; 5 * PAGE as usize];
+        for (i, b) in ram.iter_mut().enumerate() {
+            // page 2 stays zero, a hole of the file
+            if !(2 * PAGE as usize..3 * PAGE as usize).contains(&i) {
+                *b = (i * 7 % 251) as u8;
+            }
+        }
+        let head = format!(
+            "HYDODUMP 1\n{{\"arch\":\"arm64\",\"engine\":\"hvm\",\"vcpus\":[{{\"pc\":5}}],\"ram\":[{{\"gpa\":{base},\"len\":{},\"off\":4096}}]}}\n",
+            ram.len()
+        );
+        let dir = std::env::temp_dir().join(format!("hydo-mem-dump-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let p = dir.join("x.dump");
+        let mut f = head.clone().into_bytes();
+        f.resize(PAGE as usize, 0);
+        for (i, page) in ram.chunks(PAGE as usize).enumerate() {
+            if i != 2 {
+                f.extend_from_slice(page);
+            } else {
+                f.resize(f.len() + PAGE as usize, 0);
+            }
+        }
+        std::fs::write(&p, f).unwrap();
+        let file = Dump::open(&p).unwrap();
+        let mem = Dump::in_memory(head.as_bytes(), &ram).unwrap();
+        assert_eq!((mem.arch.as_str(), mem.engine.as_str()), ("arm64", "hvm"));
+        assert_eq!(mem.vcpus[0].get("pc"), 5);
+        for (at, len) in [
+            (0u64, 8usize),
+            (4090, 20),
+            (2 * PAGE + 3, 9),
+            (5 * PAGE - 8, 8),
+        ] {
+            let (mut a, mut b) = (vec![1u8; len], vec![2u8; len]);
+            assert!(file.read(base + at, &mut a));
+            assert!(mem.read(base + at, &mut b));
+            assert_eq!(a, b, "at {at}");
+            assert_eq!(&b[..], &ram[at as usize..at as usize + len]);
+        }
+        let mut b = [0u8; 8];
+        assert!(!mem.read(base - 8, &mut b), "below RAM");
+        assert!(!mem.read(base + 5 * PAGE - 4, &mut b), "across its end");
+        assert!(!mem.read(u64::MAX - 3, &mut b), "past the address space");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn put(m: &mut [u8], gpa: u64, v: u64) {
         m[gpa as usize..gpa as usize + 8].copy_from_slice(&v.to_le_bytes());

@@ -593,7 +593,8 @@ rest of such a run's host time is in three parts (open item 282):
 
 - the guest's own work, where MySQL's first start is 84% of the boot's exits;
 - the snapshots S0 and S1, with guest RAM in files;
-- the resource account's dump of guest RAM.
+- the resource account's dump of guest RAM, gone since M511 (tentative number): the engine reads
+  the account from guest RAM itself.
 
 Details: `docs/HISTORY.md` Milestone 486.
 
@@ -2417,12 +2418,17 @@ services of the same program. A run reads at most 8 stops, and a service that en
 status again is not read again. It needs `<kernel>.System.map` beside the kernel (and on KVM and
 the Mac `<kernel>.btf`); without it nothing is read. Since M419 the releases ship these files.
 An installed hydo reads the account on every hvx run and on the KVM and Mac runs of images of
-the epoch 7. `HYDO_RESOURCES=0` turns it off. The control
+the epoch 7. `HYDO_RESOURCES=0` turns it off. Since M511 (tentative number) the Mac engine reads
+the account itself from the guest RAM in its memory (`RESOURCES`) and writes no dump. An
+exploration of the release's Redis example with one worker took 13.3 s instead of 24.3 s to
+27.3 s. The fingerprints and the accounts were the same. A `hydo` built from a source tree takes the
+kernel's `System.map` and `.btf` into the install cache with the kernel. A run whose kernel has
+no `System.map` says that it takes no account. The control
 transcript does not change, and the pinned reproducers and Garnet's finding A kept their
 fingerprints. On the Mac (M418) the 9 recorded runs of the release's Redis and Ledger examples
 gave their fingerprints with the account and without it. A service that filled its own file
 system was named full. The design is `docs/design/resource-account.md`, the details are in
-`docs/HISTORY.md` Milestones 406 and 418 (open items 211 and 219).
+`docs/HISTORY.md` Milestones 406, 418 and 511 (open items 211 and 219).
 
 **Function contracts (M241 and M255, a prototype on the Mac and KVM engines).** `// hydo:
 requires` and `ensures` comments next to a function, with `old()` and `result`, are checked at

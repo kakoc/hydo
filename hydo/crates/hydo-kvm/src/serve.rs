@@ -756,6 +756,9 @@ impl Host {
                     }
                     Err(e) => self.refuse(format!("dump {e}")),
                 },
+                // Milestone 511 (tentative number): the Mac engine's account read in the engine;
+                // the host takes a DUMP here
+                HostCmd::Resources(_) => self.refuse("resources not built in this engine".into()),
                 HostCmd::Reboot => {
                     let no = if !matches!(self.c.phase, Phase::Workload | Phase::Recovery) {
                         Some("only in the workload and recovery phases")

@@ -21,12 +21,12 @@
 
 use super::btf::Btf;
 use super::mem::{Dump, Paged, Space};
-use super::{kernel, linux, service_of, Kernel};
+use super::{kernel, kernel_parsed, linux, service_of, Kernel, Parsed};
 use std::collections::BTreeMap;
 use std::path::Path;
 
 /// One process (thread group) at the stop.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Proc {
     pub pid: u64,
     pub comm: String,
@@ -44,7 +44,7 @@ pub struct Proc {
 }
 
 /// One mounted file system at the stop.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Fs {
     /// The kernel's name of its device (`vda5`).
     pub dev: String,
@@ -59,14 +59,14 @@ pub struct Fs {
 }
 
 /// The guest's memory at the stop, in KiB: `MemTotal` and `MemAvailable` of `/proc/meminfo`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct MemUse {
     pub total_kib: u64,
     pub available_kib: u64,
 }
 
 /// The resources of one stop.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Account {
     pub engine: String,
     pub procs: Vec<Proc>,
@@ -137,14 +137,31 @@ fn list(k: &dyn Space, head: u64, max: usize) -> Vec<u64> {
 /// Read the resources of the stop in `dump`, with the guest kernel's `System.map` and, for a
 /// kernel that keeps no BTF in its image, its layouts.
 pub fn read(dump: &Path, kernel_map: &str, kernel_btf: Option<&[u8]>) -> Result<Account, String> {
-    let d = Dump::open(dump)?;
-    let kn = kernel(&d, kernel_map, kernel_btf)?;
+    read_dump(&Dump::open(dump)?, kernel_map, kernel_btf)
+}
+
+/// [`read`] of a dump already open: a file, or the guest RAM of an engine that reads the account
+/// itself (Milestone 511, tentative number: the Mac engine's `RESOURCES`).
+pub fn read_dump(
+    d: &Dump<'_>,
+    kernel_map: &str,
+    kernel_btf: Option<&[u8]>,
+) -> Result<Account, String> {
+    read_kernel(d, kernel(d, kernel_map, kernel_btf)?)
+}
+
+/// [`read_dump`] with the kernel's files parsed before (the Mac engine parses them once).
+pub fn read_parsed(d: &Dump<'_>, p: &Parsed) -> Result<Account, String> {
+    read_kernel(d, kernel_parsed(d, p)?)
+}
+
+fn read_kernel(d: &Dump<'_>, kn: Kernel<'_>) -> Result<Account, String> {
     let cpus = cpu_offsets(&kn.k, &kn.syms, d.vcpus.len());
     let mut out = Account {
         engine: d.engine.clone(),
         ..Account::default()
     };
-    out.procs = procs(&d, &kn, &cpus, &mut out.notes);
+    out.procs = procs(d, &kn, &cpus, &mut out.notes);
     out.fs = filesystems(&kn, &cpus, &mut out.notes);
     out.mem = memory(&kn);
     Ok(out)
@@ -200,7 +217,7 @@ fn low_watermarks(kn: &Kernel) -> Option<u64> {
 }
 
 /// Every process with its own memory (no kernel thread), in the task list's order.
-fn procs(d: &Dump, kn: &Kernel, cpus: &[u64], notes: &mut Vec<String>) -> Vec<Proc> {
+fn procs(d: &Dump<'_>, kn: &Kernel, cpus: &[u64], notes: &mut Vec<String>) -> Vec<Proc> {
     let (k, b, l) = (&kn.k, &kn.btf, &kn.l);
     let pc = Pc::of(b);
     let rss = b.member("mm_struct", "rss_stat");
@@ -696,6 +713,29 @@ mod tests {
                 available_kib: (280 + 130 + 20) * 4,
             })
         );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Milestone 511 (tentative number): the account read from the RAM in memory, as the Mac
+    /// engine reads it (`RESOURCES`), is the account read from the dump file, and it goes through
+    /// JSON (the engine's answer file) unchanged.
+    #[test]
+    fn the_account_from_memory_is_the_account_from_the_file() {
+        let d = std::env::temp_dir().join(format!("hydo-res-mem-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&d);
+        let (dump, map) = stop(&d);
+        let file = read(&dump, &map, Some(&layouts())).unwrap();
+        let bytes = std::fs::read(&dump).unwrap();
+        let head_len = bytes.iter().position(|&b| b == 0).unwrap();
+        let ram = &bytes[4096..];
+        let m = Dump::in_memory(&bytes[..head_len], ram).unwrap();
+        let mem = read_dump(&m, &map, Some(&layouts())).unwrap();
+        assert_eq!(mem, file);
+        assert!(!mem.procs.is_empty() && !mem.fs.is_empty() && mem.mem.is_some());
+        let back: Account = serde_json::from_str(&serde_json::to_string(&mem).unwrap()).unwrap();
+        assert_eq!(back, file);
+        // a RAM of another length than the header's range is refused
+        assert!(Dump::in_memory(&bytes[..head_len], &ram[..4096]).is_err());
         let _ = std::fs::remove_dir_all(&d);
     }
 }

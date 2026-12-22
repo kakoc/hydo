@@ -82,6 +82,16 @@ pub struct FsPlace {
     pub own: bool,
 }
 
+/// Milestone 511 (tentative number): the line that says a command's runs take no resource
+/// account, with the reason `why` ([`Setup::of`]'s).
+pub fn off_line(why: &str) -> String {
+    format!(
+        "no resource account (each service's processes, memory and open files at its exit and at \
+         the verdict) in these runs: {why}. A release's guest kernels have it beside them; \
+         HYDO_RESOURCES=0 turns the account and this line off"
+    )
+}
+
 /// What the account needs of an image and its kernel, read once per engine.
 #[derive(Clone, Debug)]
 pub struct Setup {
@@ -261,6 +271,9 @@ pub struct Taker {
     /// Milestone 484 (tentative number): the engine's diagnostics and their length when the
     /// run started ([`Taker::with_engine_log`]).
     engine_log: Option<(PathBuf, u64)>,
+    /// Milestone 511 (tentative number): the engine reads the account itself (`RESOURCES`)
+    /// instead of writing the guest's RAM to a file ([`Taker::in_engine`]).
+    in_engine: bool,
 }
 
 impl Taker {
@@ -275,7 +288,19 @@ impl Taker {
             accounts: true,
             stacks: None,
             engine_log: None,
+            in_engine: false,
         }
+    }
+
+    /// Milestone 511 (tentative number): ask the engine to read each account from the guest RAM
+    /// it maps (`RESOURCES`, the Mac engine) instead of writing the RAM to a file (`DUMP`) that
+    /// this host reads and deletes. On the Mac those writes and deletes were about half of a
+    /// short run. The reading is the same code over the same bytes, so every account is the
+    /// same. An engine that refuses (one without it, or a reading that fails) gets `DUMP`s from
+    /// then on, as before.
+    pub fn in_engine(mut self, on: bool) -> Taker {
+        self.in_engine = on;
+        self
     }
 
     /// Milestone 484 (tentative number): the engine writes its diagnostics to `log`; at a stop
@@ -576,6 +601,41 @@ impl Taker {
         }
     }
 
+    /// Milestone 511 (tentative number): the account of this stop as the engine read it
+    /// (`RESOURCES`); None when the engine does not read it (then this run takes `DUMP`s).
+    fn in_engine_read(
+        &mut self,
+        ls: &mut Lockstep<'_>,
+    ) -> Result<Option<Result<res::Account, String>>, EngineError> {
+        if !self.in_engine {
+            return Ok(None);
+        }
+        let file = self.account_file();
+        let path = file.display().to_string();
+        if ls.resources(&path)?.is_err() {
+            // a refusal says nothing the DUMP that follows would not say better
+            self.in_engine = false;
+            let _ = std::fs::remove_file(&file);
+            return Ok(None);
+        }
+        let text = std::fs::read_to_string(&file);
+        let _ = std::fs::remove_file(&file);
+        Ok(Some(
+            text.map_err(|e| format!("{}: {e}", file.display()))
+                .and_then(|t| {
+                    serde_json::from_str(&t)
+                        .map_err(|e| format!("the engine's account {}: {e}", file.display()))
+                }),
+        ))
+    }
+
+    /// Where the engine writes an account it read (`<dump>.json` beside the dump's place).
+    fn account_file(&self) -> PathBuf {
+        let mut p = self.dump.as_os_str().to_owned();
+        p.push(".json");
+        PathBuf::from(p)
+    }
+
     /// Dump this stop and read it into `acc`; Ok(false) when it was not read.
     fn take(
         &mut self,
@@ -589,20 +649,26 @@ impl Taker {
             self.more += 1;
             return Ok(false);
         }
-        let path = self.dump.display().to_string();
-        if let Err(why) = ls.dump(&path)? {
-            self.off = true;
-            self.out
-                .notes
-                .push(format!("the engine wrote no state of a stop: {why}"));
-            return Ok(false);
-        }
-        let r = res::read(
-            &self.dump,
-            &self.setup.kernel_map,
-            self.setup.kernel_btf.as_deref(),
-        );
-        let _ = std::fs::remove_file(&self.dump);
+        let r = match self.in_engine_read(ls)? {
+            Some(r) => r,
+            None => {
+                let path = self.dump.display().to_string();
+                if let Err(why) = ls.dump(&path)? {
+                    self.off = true;
+                    self.out
+                        .notes
+                        .push(format!("the engine wrote no state of a stop: {why}"));
+                    return Ok(false);
+                }
+                let r = res::read(
+                    &self.dump,
+                    &self.setup.kernel_map,
+                    self.setup.kernel_btf.as_deref(),
+                );
+                let _ = std::fs::remove_file(&self.dump);
+                r
+            }
+        };
         match r {
             Ok(a) => {
                 let (s, f) = account(&self.setup, &a);

@@ -20,6 +20,10 @@ use std::path::{Component, Path, PathBuf};
 /// The release's asset list: `SHA256SUMS` next to the archives.
 pub const SUMS_ASSET: &str = "SHA256SUMS";
 
+/// Milestone 511 (tentative number): the files a release ships beside a guest kernel for the
+/// resource account and `hydo inspect stacks`, its symbols first.
+pub const SYMBOL_FILES: [&str; 2] = [".System.map", ".btf"];
+
 /// The install cache of one platform.
 pub struct Cache {
     pub home: Home,
@@ -342,15 +346,33 @@ impl Cache {
 
     /// A guest file with `want`'s sha256: the store, else the newest release of this platform
     /// the index says shipped it (the file is taken out of that release's archive).
+    ///
+    /// Milestone 511 (tentative number): a kernel whose release ships its `System.map` and
+    /// `.btf` beside it gets them beside it in the store too, from the same archive, so that the
+    /// resource account and `hydo inspect stacks` read its runs as a release's do. Before, a
+    /// hydo built from a source tree fetched the kernel alone and silently took no account.
     pub fn obtain_kernel(&self, want: &FileRef) -> Result<PathBuf, String> {
         if let Some(p) = self.home.get(&want.sha256) {
-            return Ok(p);
+            if !self.symbols_missing(&p, &want.sha256) {
+                return Ok(p);
+            }
         }
         let _lock = self.lock()?;
-        if let Some(p) = self.home.get(&want.sha256) {
-            return Ok(p);
+        let have = self.home.get(&want.sha256);
+        if let Some(p) = &have {
+            if !self.symbols_missing(p, &want.sha256) {
+                return Ok(p.clone());
+            }
         }
         let ms = self.index.with_sha256(self.platform, &want.sha256);
+        if let (Some(p), Some(m)) = (&have, ms.first()) {
+            // best effort: without them the run says that it takes no account
+            let _ = self.symbols_beside(p, &want.sha256, &m.version, &m.path);
+            return Ok(p.clone());
+        }
+        if let Some(p) = have {
+            return Ok(p);
+        }
         let Some(m) = ms.first() else {
             return Err(format!(
                 "no hydo release this hydo knows (the {} releases {}) shipped a file with sha256 \
@@ -366,7 +388,95 @@ impl Cache {
             &want.sha256[..16],
             m.version
         );
-        self.member(&m.version, &m.path, &m.sha256, &why)
+        let p = self.member(&m.version, &m.path, &m.sha256, &why)?;
+        let _ = self.symbols_beside(&p, &want.sha256, &m.version, &m.path);
+        Ok(p)
+    }
+
+    /// Milestone 511 (tentative number): whether the kernel `kernel` lacks the `System.map` that
+    /// releases of this platform ship beside a kernel of its name (this hydo's pinned assets name
+    /// them), and its archive was not found without them before ([`Cache::no_symbols`]).
+    fn symbols_missing(&self, kernel: &Path, sha256: &str) -> bool {
+        let Some(name) = kernel.file_name().and_then(|n| n.to_str()) else {
+            return false;
+        };
+        let map = format!("{name}{}", SYMBOL_FILES[0]);
+        let platform = if self.platform == "mac" {
+            crate::ctx::Platform::Mac
+        } else {
+            crate::ctx::Platform::Linux
+        };
+        let shipped = setup::pins(platform)
+            .iter()
+            .any(|p| p.path == map || p.path.ends_with(&format!("/{map}")));
+        shipped && !kernel.with_file_name(&map).is_file() && !self.no_symbols(sha256).is_file()
+    }
+
+    /// The mark that the archive of the kernel with this sha256 has no `System.map` beside it (a
+    /// release before Milestone 419), so that each run does not read the archive again.
+    fn no_symbols(&self, sha256: &str) -> PathBuf {
+        self.home.downloads().join(format!("{sha256}.no-symbols"))
+    }
+
+    /// Milestone 511 (tentative number): the `System.map` and `.btf` that `version`'s archive
+    /// ships beside the kernel at `path`, written beside the store's `kernel` (read-only, as the
+    /// store's files are). The archive's sha256 is pinned, so its files are the release's. The
+    /// names written; Err when the archive cannot be had.
+    fn symbols_beside(
+        &self,
+        kernel: &Path,
+        sha256: &str,
+        version: &str,
+        path: &str,
+    ) -> Result<Vec<String>, String> {
+        let name = kernel
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| format!("{}: no file name", kernel.display()))?
+            .to_string();
+        let want: Vec<(String, String)> = SYMBOL_FILES
+            .iter()
+            .map(|ext| (format!("{path}{ext}"), format!("{name}{ext}")))
+            .filter(|(_, n)| !kernel.with_file_name(n).is_file())
+            .collect();
+        if want.is_empty() {
+            return Ok(Vec::new());
+        }
+        let archive = self.archive(version, "the guest kernel's symbols")?;
+        let mut done = Vec::new();
+        self.entries(&archive, version, |rel, e| {
+            let Some((_, n)) = want.iter().find(|(r, _)| r == rel) else {
+                return Ok(true);
+            };
+            if !e.header().entry_type().is_file() {
+                return Ok(true);
+            }
+            let dest = kernel.with_file_name(n);
+            let tmp = kernel.with_file_name(format!(".tmp-{n}-{}", std::process::id()));
+            let r = (|| {
+                let mut f =
+                    std::fs::File::create(&tmp).map_err(|x| format!("{}: {x}", tmp.display()))?;
+                std::io::copy(e, &mut f).map_err(|x| format!("{rel}: {x}"))?;
+                drop(f);
+                let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o444));
+                std::fs::rename(&tmp, &dest).map_err(|x| format!("{}: {x}", dest.display()))
+            })();
+            if r.is_err() {
+                let _ = std::fs::remove_file(&tmp);
+            }
+            r?;
+            done.push(n.clone());
+            Ok(done.len() < want.len())
+        })?;
+        if !kernel
+            .with_file_name(format!("{name}{}", SYMBOL_FILES[0]))
+            .is_file()
+        {
+            let m = self.no_symbols(sha256);
+            let _ = mkdirs(m.parent().unwrap_or(Path::new(".")));
+            let _ = std::fs::write(&m, "");
+        }
+        Ok(done)
     }
 
     /// Write `files` (path, sha256) of `version`'s archive into the release tree `root`,

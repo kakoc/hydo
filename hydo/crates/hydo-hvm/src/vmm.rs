@@ -1858,6 +1858,24 @@ impl Vmm {
     /// `DUMP <path>` (docs/design/inspect-stacks.md): the vCPU's registers and the guest RAM, in
     /// the format of `crate::dump`; the file's length. It only reads, as the fingerprint does.
     pub fn dump(&self, path: &str) -> Result<u64, String> {
+        let cpus = self.dump_cpus();
+        crate::dump::write(self.ram.bytes(), RAM_BASE, &cpus, path)
+    }
+
+    /// `RESOURCES <path>` (Milestone 511, tentative number): the resource account of this stop,
+    /// read from guest RAM in this process as the host reads it from a [`Vmm::dump`], written to
+    /// `path` as JSON; the file's length. It only reads, as the dump does.
+    pub fn resources(
+        &self,
+        kernel: &hydo_contracts::stacks::Parsed,
+        path: &str,
+    ) -> Result<u64, String> {
+        let cpus = self.dump_cpus();
+        crate::dump::resources(self.ram.bytes(), RAM_BASE, &cpus, kernel, path)
+    }
+
+    /// The vCPU's registers as a dump's JSON names them ([`crate::dump::vcpu_json`]).
+    fn dump_cpus(&self) -> [String; 1] {
         let s = self.vtake();
         let sr_of = |r: u16| {
             SR.iter()
@@ -1880,8 +1898,7 @@ impl Vmm {
             esr_el1: sr_of(sr::ESR_EL1),
             far_el1: sr_of(sr::FAR_EL1),
         };
-        let cpus = [crate::dump::vcpu_json(&r, self.m.exits)];
-        crate::dump::write(self.ram.bytes(), RAM_BASE, &cpus, path)
+        [crate::dump::vcpu_json(&r, self.m.exits)]
     }
 
     // ---------------- fingerprints ----------------

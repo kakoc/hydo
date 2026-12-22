@@ -2169,3 +2169,8 @@ build machine, before 2026-10-13.
   and 504. The hvx pool keeps one more VM and 1 GiB free, so the four-service stack gets 3
   workers instead of 4, which had left 2,488 MiB free. `--workers N` prints the count the
   machine would give. hvx and the Mac gave the same fingerprints with 0.14.0 and the branch.
+- Milestone 511 (tentative number): the Mac engine reads the resource account from guest RAM
+  itself (`RESOURCES`) instead of writing the RAM to a file for each account. An exploration of
+  the release's Redis example with one worker took 13.3 s instead of 24.3 s to 27.3 s, with the
+  same fingerprints and accounts. A `hydo` built from a source tree takes the kernel's symbol
+  files with the kernel, and a run without them says that it takes no account.

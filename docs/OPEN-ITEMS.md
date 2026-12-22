@@ -4180,9 +4180,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       `hv_vm_protect` (1.5 s). A run without a power cut and without `hydo inspect` uses neither
       snapshot. The host asks for them at the controlled boot's steps. So leaving them out needs
       a proof that every fingerprint stays.
-    - The resource account dumps the whole guest RAM at the run's end (Milestone 406). It reads
-      the services' processes from the dump. The dump took 10.5 s. The engine could instead answer reads of the
-      pages that the account needs.
+    - Closed by Milestone 511 (tentative number): the resource account dumped the whole guest
+      RAM at the run's end (Milestone 406), and the dump took 10.5 s. The Mac engine now reads
+      the account from guest RAM itself and writes no dump.
     - MySQL's first start is 2,186,432 of the boot's 2,614,208 exits (84%). The guest does this
       work in every boot. An image whose data directory is already made (a seeded image) skips
       it.

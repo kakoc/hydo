@@ -895,6 +895,20 @@ impl AgentEngine {
             .map(|s| Arc::new(s.with_image(&spec.image)))
     }
 
+    /// Milestone 511 (tentative number): why this engine's runs take no resource account
+    /// although it is on (`HYDO_RESOURCES`, on by default): the guest kernel `kernel` has no
+    /// `System.map` beside it. A line for people, said once per command, so that a run without
+    /// the account is not taken for one with it (its accounts are missing, and on the Mac its
+    /// runs are quicker). None when the account is off or is taken.
+    pub fn account_off(&self, kernel: &Path) -> Option<String> {
+        if !self.resources {
+            return None;
+        }
+        crate::resources::Setup::of(&self.plan, kernel)
+            .err()
+            .map(|why| crate::resources::off_line(&why))
+    }
+
     /// The engine for `image`, its plan read from the image. A shell-init image (built before
     /// Milestone 136) is refused ([`hydo_engine::image::control`]), and so is an agent image whose
     /// protocol or plan this hydo cannot drive.
@@ -985,6 +999,7 @@ impl AgentEngine {
         let _ = std::fs::remove_file(spec.outdir.join(crate::resources::BUDGET_AT_END));
         let taker = self.account_setup(spec).map(|s| {
             crate::resources::Taker::new(s, spec.outdir.join("resources.dump"))
+                .in_engine(self.inner.kind() == EngineKind::Hvm)
                 .with_stacks(stacks_file.clone())
                 .with_engine_log(errlog.clone())
         });
@@ -1318,6 +1333,7 @@ impl AgentWorker {
             ran: None,
             account: self.resources.clone().map(|s| {
                 crate::resources::Taker::new(s, self.outdir.join(format!("{tag}.resources.dump")))
+                    .in_engine(self.kind == EngineKind::Hvm)
                     .with_stacks(stacks_file)
                     .with_engine_log(self.errlog.clone())
             }),
