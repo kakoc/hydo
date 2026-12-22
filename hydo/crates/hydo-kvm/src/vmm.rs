@@ -325,6 +325,10 @@ pub struct XSnap {
 /// Exits between two checkpoints of the rewind mode when no stop comes sooner.
 pub const CK_EVERY: u64 = 1024;
 
+/// RFLAGS.RF, the resume flag: set, the next instruction runs past an instruction breakpoint at
+/// it (Milestone 507, tentative number: a full-state look gives up when the vCPU has it).
+const RFLAGS_RF: u64 = 1 << 16;
+
 /// A stretch without exits ends the run as a SPIN after `spin_secs` of the guest's own running
 /// ([`Vmm::free_secs`]), or after this many times `spin_secs` of host time, whichever comes first.
 pub const SPIN_WALL: f64 = 3.0;
@@ -1548,8 +1552,13 @@ impl Vmm {
                         .as_ref()
                         .map(|sm| format!("{:?}", sm.run))
                         .unwrap_or_default();
+                    let sc = self
+                        .sc
+                        .as_ref()
+                        .map(|s| format!(" sc {} of {}", s.n, s.hits))
+                        .unwrap_or_default();
                     self.trace_line(&format!(
-                        "{ex} LOOK vCPU {cur} {seen:?} rip {rip:x} vtime {v} {runs} look {dt:.4}"
+                        "{ex} LOOK vCPU {cur} {seen:?} rip {rip:x} vtime {v} {runs} look {dt:.4}{sc}"
                     ));
                 }
                 match seen {
@@ -2600,6 +2609,17 @@ impl Vmm {
             self.state_gave_up += 1;
             return Outcome::GaveUp;
         }
+        if s0.regs.rflags & RFLAGS_RF != 0 {
+            // Milestone 507 (tentative number): the vCPU stands in the middle of an instruction
+            // that KVM emulates. On AMD hosts KVM resumes a `rep insl` whose count it has used up
+            // at the same instruction with RF set (the guest's clock read, after its exit).
+            // Emulating that instruction, KVM stops at the look's own breakpoint there without
+            // doing it, RF or not, so the vCPU arrives again and again without moving: a cycle of
+            // no length, which the look would resolve at a point the kick's host time chose.
+            self.state_why = "the vCPU is in the middle of an instruction (RF)";
+            self.state_gave_up += 1;
+            return Outcome::GaveUp;
+        }
         let mut arrivals = 0u64;
         // Milestone 472 (tentative number): first to an arrival in the kick's whole state, without
         // KVM's dirty-page log. A proof needs two such arrivals in a row with the same pages, so a
@@ -2624,6 +2644,11 @@ impl Vmm {
             }
             arrivals += 1;
             self.state_arrivals += 1;
+            if self.cpu().regs().rflags & RFLAGS_RF != 0 {
+                // the vCPU did not move: the instruction at r0 did not run (see above)
+                self.state_why = "an arrival without a pass (RF)";
+                break Some(Outcome::GaveUp);
+            }
             if arrivals > ARRIVALS || t0.elapsed().as_secs_f64() > budget {
                 self.state_why = "no repeat in time";
                 break Some(Outcome::GaveUp);
@@ -2664,6 +2689,10 @@ impl Vmm {
                     }
                     arrivals += 1;
                     self.state_arrivals += 1;
+                    if self.cpu().regs().rflags & RFLAGS_RF != 0 {
+                        self.state_why = "an arrival without a pass (RF)";
+                        break Outcome::GaveUp;
+                    }
                     if arrivals > ARRIVALS || t0.elapsed().as_secs_f64() > budget {
                         self.state_why = "no repeat in time";
                         break Outcome::GaveUp;
