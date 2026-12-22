@@ -2108,3 +2108,8 @@ build machine, before 2026-10-13.
   verified on hvx, the Mac and KVM, where a runner rebuilt the Linux tarball byte for byte. The
   tag's workflow published the crates, `hydo-assert` and the Go tag, and the Homebrew tap names
   0.14.0.
+- Milestone 511 (tentative number): the Mac engine reads the resource account from guest RAM
+  itself (`RESOURCES`) instead of writing the RAM to a file for each account. An exploration of
+  the release's Redis example with one worker took 13.3 s instead of 24.3 s to 27.3 s, with the
+  same fingerprints and accounts. A `hydo` built from a source tree takes the kernel's symbol
+  files with the kernel, and a run without them says that it takes no account.
