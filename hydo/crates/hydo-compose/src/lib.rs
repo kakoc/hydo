@@ -477,6 +477,56 @@ fn secret_docs(dir: &str, compose: &str) -> Vec<String> {
     docs
 }
 
+/// Milestone 499 (tentative number): the Compose file's first PostgreSQL or MySQL service, as
+/// its text writes it (before interpolation), for a required database URL that no `.env` sets.
+fn database_hint(doc: &Y) -> Option<interp::DbHint> {
+    for (n, s) in doc.getn("services").map_items() {
+        let image = pstr(s.getn("image"));
+        let repo = image.split(['@', ':']).next().unwrap_or("");
+        let short = repo.rsplit('/').next().unwrap_or("");
+        let (scheme, port, keys, defaults) = if re(FAMILIES[0].0).is_match(short) {
+            (
+                "postgresql",
+                5432,
+                ["POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB"],
+                ["postgres", "", ""],
+            )
+        } else if re(FAMILIES[1].0).is_match(short) {
+            (
+                "mysql",
+                3306,
+                ["MYSQL_USER", "MYSQL_PASSWORD", "MYSQL_DATABASE"],
+                ["root", "", ""],
+            )
+        } else {
+            continue;
+        };
+        let env = s.getn("environment");
+        let get = |k: &str| -> Option<String> {
+            match env {
+                Y::Map(m) => m.iter().find(|(x, _)| pstr(x) == k).map(|(_, v)| pstr(v)),
+                Y::Seq(a) => a.iter().find_map(|e| {
+                    let e = pstr(e);
+                    e.split_once('=')
+                        .filter(|(x, _)| *x == k)
+                        .map(|(_, v)| v.to_string())
+                }),
+                _ => None,
+            }
+        };
+        let [u, p, d] = keys.map(get);
+        return Some(interp::DbHint {
+            scheme,
+            service: pstr(n),
+            port,
+            user: u.unwrap_or_else(|| defaults[0].into()),
+            password: p.unwrap_or_else(|| defaults[1].into()),
+            db: d.unwrap_or_else(|| defaults[2].into()),
+        });
+    }
+    None
+}
+
 /// Milestone 437 (tentative number): the example of a missing environment file that a project
 /// keeps beside it (`.env.example`, `.env.sample`, `.env.dist`, `.env.template`, and Immich's
 /// `example.env` for `.env`). Milestone 499 (tentative number): first `.env.docker`, the file
@@ -1442,6 +1492,7 @@ impl<'a> Importer<'a> {
         // Milestone 479 (tentative number): the texts that say how a secret is made, for the
         // test secrets of placeholders and of unset variables
         self.interp.docs = secret_docs(&self.cdir, &text);
+        self.interp.database = database_hint(&doc);
         self.doc = self.interp.walk(&doc, "compose", &mut self.w)?;
         self.anchors = anchor_services(&text);
         for k in self.doc.iter_keys() {

@@ -118,6 +118,48 @@ pub struct Interp {
     /// Milestone 479 (tentative number): the texts that may say how a secret is made (the
     /// Compose file with its comments, the README, the example `.env`), for [`secret_form`].
     pub docs: Vec<String>,
+    /// Milestone 499 (tentative number): the Compose file's database service, for a required
+    /// database URL that no `.env` sets: (scheme, service, port, the user's, the password's and
+    /// the database's texts as the Compose file writes them, each with its default).
+    pub database: Option<DbHint>,
+    /// The test values that required variables got, so that each variable has one value.
+    filled: Vec<(String, String)>,
+}
+
+/// A database service of the Compose file (Milestone 499, tentative number).
+#[derive(Clone, Debug)]
+pub struct DbHint {
+    pub scheme: &'static str,
+    pub service: String,
+    pub port: u16,
+    pub user: String,
+    pub password: String,
+    pub db: String,
+}
+
+/// Milestone 499 (tentative number): the test value of a required variable that is no secret
+/// and that no `.env` sets, by its name: a user's or a database's name `hydo`, a password, an
+/// address, a URL of this machine, or the word `hydo`. A database URL comes from the Compose
+/// file's database service ([`Interp::database`]) instead.
+pub fn test_value(k: &str) -> String {
+    let up = k.to_ascii_uppercase();
+    let last = up.rsplit('_').next().unwrap_or("");
+    if matches!(last, "PASSWORD" | "PASS" | "PASSWD" | "PWD") {
+        return "hydo-test-password".into();
+    }
+    if up.ends_with("_ADDRESS") || up.ends_with("EMAIL") || up.ends_with("_MAIL") {
+        return "hydo@example.com".into();
+    }
+    if last == "URL" || last == "URI" || up.ends_with("_ORIGIN") {
+        return "http://localhost".into();
+    }
+    if last == "PORT" {
+        return "80".into();
+    }
+    if last == "HOST" || last == "HOSTNAME" {
+        return "localhost".into();
+    }
+    "hydo".into()
 }
 
 fn lookup<'a>(v: &'a [(String, String)], k: &str) -> Option<&'a String> {
@@ -132,7 +174,54 @@ impl Interp {
             use_env,
             used_shell: Vec::new(),
             docs: Vec::new(),
+            database: None,
+            filled: Vec::new(),
         }
+    }
+
+    /// Milestone 499 (tentative number): the value of a required variable `k` that is no
+    /// secret and that no `.env` sets (Documenso's production file requires `POSTGRES_USER`,
+    /// `NEXT_PRIVATE_DATABASE_URL` and others, which its guide has a person write into `.env`).
+    /// A database URL points at the Compose file's database service with that service's own
+    /// user, password and database; any other variable gets [`test_value`]. Each variable keeps
+    /// its first value.
+    fn fill_required(&mut self, k: &str, wh: &str, w: &mut Warn) -> Result<String, ComposeError> {
+        if let Some((_, v)) = self.filled.iter().find(|(x, _)| x == k) {
+            return Ok(v.clone());
+        }
+        let up = k.to_ascii_uppercase();
+        let db_url = (up.contains("DATABASE") || up.contains("DB"))
+            && (up.ends_with("URL") || up.ends_with("URI"));
+        let mut how = String::from("a test value");
+        let v = match self.database.clone().filter(|_| db_url) {
+            Some(d) => {
+                // the database service's texts, which may name required variables too
+                self.filled.push((k.to_string(), String::new()));
+                let user = self.sub(&d.user, wh, w)?;
+                let pw = self.sub(&d.password, wh, w)?;
+                let db = self.sub(&d.db, wh, w)?;
+                let db = if db.is_empty() { user.clone() } else { db };
+                self.filled.retain(|(x, _)| x != k);
+                how = format!("the URL of the service {}", d.service);
+                if pw.is_empty() {
+                    format!("{}://{user}@{}:{}/{db}", d.scheme, d.service, d.port)
+                } else {
+                    format!("{}://{user}:{pw}@{}:{}/{db}", d.scheme, d.service, d.port)
+                }
+            }
+            None if own_secret_name(k) => {
+                let (s, h) = documented_secret(k, None, &self.docs);
+                how = format!("a test secret{h}");
+                s
+            }
+            None => test_value(k),
+        };
+        w.warn(
+            "interpolation",
+            format!("{wh}: ${{{k}}} is required and not set (no .env sets it); it became {how}, {v} (the guide has a person write it into .env)"),
+        );
+        self.filled.push((k.to_string(), v.clone()));
+        Ok(v)
     }
 
     pub fn get(&mut self, k: &str, w: &mut Warn) -> Option<String> {
@@ -173,7 +262,31 @@ impl Interp {
                     i += 2;
                 }
                 Some('{') if cs[i + 2..].contains(&'}') => {
-                    let end = i + 2 + cs[i + 2..].iter().position(|&c| c == '}').unwrap();
+                    // Milestone 499 (tentative number): the brace that closes this one, past
+                    // a nested `${...}` in a default (Documenso's
+                    // `${NEXT_PRIVATE_DIRECT_DATABASE_URL:-${NEXT_PRIVATE_DATABASE_URL}}`), as
+                    // Compose reads it; before, the default kept the text `${NEXT_PRIVATE_...`
+                    let mut depth = 0usize;
+                    let mut end = None;
+                    let mut j = i + 2;
+                    while j < cs.len() {
+                        if cs[j] == '$' && cs.get(j + 1) == Some(&'{') {
+                            depth += 1;
+                            j += 2;
+                            continue;
+                        }
+                        if cs[j] == '}' {
+                            if depth == 0 {
+                                end = Some(j);
+                                break;
+                            }
+                            depth -= 1;
+                        }
+                        j += 1;
+                    }
+                    let end = end.unwrap_or_else(|| {
+                        i + 2 + cs[i + 2..].iter().position(|&c| c == '}').unwrap()
+                    });
                     let body: String = cs[i + 2..end].iter().collect();
                     out.push_str(&self.one(&body, wh, w)?);
                     i = end + 1;
@@ -235,7 +348,13 @@ impl Interp {
                 "{wh}: invalid interpolation ${{{body}}}"
             )));
         };
-        let v = self.get(&k, w);
+        // a required variable that got a test value earlier keeps it (Milestone 499)
+        let v = self.get(&k, w).or_else(|| {
+            self.filled
+                .iter()
+                .find(|(x, v)| *x == k && !v.is_empty())
+                .map(|(_, v)| v.clone())
+        });
         if op.is_empty() {
             return Ok(match v {
                 None if secret_name(&k) => {
@@ -291,10 +410,7 @@ impl Interp {
             }
             Some('?') => {
                 if unset {
-                    Err(ComposeError(format!(
-                        "{wh}: required variable {k} is not set: {}",
-                        if arg.is_empty() { "missing" } else { &arg }
-                    )))
+                    self.fill_required(&k, wh, w)
                 } else {
                     Ok(v.unwrap_or_default())
                 }
@@ -788,7 +904,22 @@ mod tests {
             )
             .unwrap();
         assert_eq!(got, hex);
-        assert!(i.sub("${DB_HOST:?need}", "w", &mut w).is_err());
+        // Milestone 499 (tentative number): a required variable that is no secret gets a test
+        // value by its name, and a database URL the URL of the Compose file's database
+        assert_eq!(i.sub("${DB_HOST:?need}", "w", &mut w).unwrap(), "localhost");
+        i.database = Some(DbHint {
+            scheme: "postgresql",
+            service: "database".into(),
+            port: 5432,
+            user: "${POSTGRES_USER:?err}".into(),
+            password: "${POSTGRES_PASSWORD:?err}".into(),
+            db: "${POSTGRES_DB:?err}".into(),
+        });
+        assert_eq!(
+            i.sub("${APP_DATABASE_URL:?err}|${DIRECT_URL:-${APP_DATABASE_URL}}|${POSTGRES_USER:?err}", "w", &mut w)
+                .unwrap(),
+            "postgresql://hydo:hydo-test-password@database:5432/hydo|postgresql://hydo:hydo-test-password@database:5432/hydo|hydo"
+        );
     }
 
     #[test]
@@ -806,10 +937,7 @@ mod tests {
         );
         assert_eq!(s("${A").unwrap(), "${A");
         assert_eq!(s("$ 1").unwrap(), "$ 1");
-        assert!(s("${B:?need}")
-            .unwrap_err()
-            .0
-            .contains("required variable B is not set: need"));
+        assert_eq!(s("${B:?need}").unwrap(), "hydo");
         assert!(s("${1x}").is_err());
     }
 }

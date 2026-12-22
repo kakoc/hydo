@@ -2091,7 +2091,7 @@
  "unit-envfiles-envfile": {
   "files": {},
   "rc": 1,
-  "stderr": "hydo-compose: compose.services.app.environment.DB_URL: required variable DB_PASS is not set: set DB_PASS\n",
+  "stderr": "hydo-compose: image postgres: the tag is empty (an unset variable in the Compose file?); give the image a tag\n",
   "stdlib_same": true,
   "stdout": ""
  },
@@ -2130,7 +2130,7 @@
  "unit-envfiles-nodotenv": {
   "files": {},
   "rc": 1,
-  "stderr": "hydo-compose: compose.services.app.environment.DB_URL: required variable DB_PASS is not set: set DB_PASS\n",
+  "stderr": "hydo-compose: image postgres: the tag is empty (an unset variable in the Compose file?); give the image a tag\n",
   "stdlib_same": true,
   "stdout": ""
  },
