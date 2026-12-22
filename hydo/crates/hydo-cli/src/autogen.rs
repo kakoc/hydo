@@ -3893,7 +3893,22 @@ fn from_routes(top: &Path, w: &crate::writescan::Writes) -> Option<(Vec<String>,
     // that its code validates
     let collections: Vec<&crate::writescan::Route> =
         cands.iter().filter(|r| data(r)).copied().collect();
-    if let Some(found) = collection_route(top, w, &collections) {
+    // Milestone 501 (tentative number): a create under another item's path
+    // (`POST /api/boards/{id}/cards`), whose parent a setup line makes
+    let nested: Vec<&crate::writescan::Route> = w
+        .routes
+        .iter()
+        .filter(|r| {
+            let parts: Vec<&str> = r.path.trim_end_matches('/').split('/').collect();
+            r.method == "POST"
+                && r.class == "data"
+                && r.path.starts_with('/')
+                && parts.iter().filter(|x| is_param(x)).count() == 1
+                && parts.last().is_some_and(|l| !l.is_empty() && !is_param(l))
+                && data(r)
+        })
+        .collect();
+    if let Some(found) = collection_route(top, w, &collections, &nested) {
         return Some(found);
     }
     let r = cands
@@ -3959,6 +3974,7 @@ fn collection_route(
     top: &Path,
     w: &crate::writescan::Writes,
     cands: &[&crate::writescan::Route],
+    nested: &[&crate::writescan::Route],
 ) -> Option<(Vec<String>, String)> {
     let hints = MainHints::of(top);
     let mut best: Option<(i64, u8, Vec<String>, String)> = None;
@@ -4030,7 +4046,111 @@ fn collection_route(
         }
         best = Some((score, rank, lines, why));
     }
+    // Milestone 501 (tentative number): an item made under another item's path; of the same
+    // score, a collection at the top stays first
+    for r in nested {
+        let Some((score, lines, why)) = nested_route(top, w, cands, &hints, r) else {
+            continue;
+        };
+        if best.as_ref().is_none_or(|b| score > b.0) {
+            best = Some((score, 1, lines, why));
+        }
+    }
     best.map(|(_, _, l, w)| (l, w))
+}
+
+/// Milestone 501 (tentative number): the trial write of a route of the scan that makes an item
+/// under another item's path (`POST /api/boards/{boardId}/cards`): the parent is made first by
+/// a `setup` line through its own create route (a collection of `cands` at the path before the
+/// parameter, with a body from its code that names no other item), and `keep` gives its id to
+/// the path. The item is read back under the same path (`.../cards/{id}`), else at a route of
+/// the same word without a parameter before it (`/api/cards/{id}`). It is scored as
+/// [`nested_create`] scores a description's. Returns the score, the lines and why.
+fn nested_route(
+    top: &Path,
+    w: &crate::writescan::Writes,
+    cands: &[&crate::writescan::Route],
+    hints: &MainHints,
+    r: &crate::writescan::Route,
+) -> Option<(i64, Vec<String>, String)> {
+    let path = r.path.trim_end_matches('/');
+    let parts: Vec<&str> = path.split('/').collect();
+    let pi = parts.iter().position(|x| is_param(x))?;
+    if pi < 2 {
+        return None;
+    }
+    let word = singular(parts.last()?);
+    let parent_col = parts[..pi].join("/");
+    let parent = cands
+        .iter()
+        .find(|p| collection_of(p.path.trim_end_matches('/')) == parent_col)?;
+    let pfields = crate::bodyscan::route_fields(top, parent)?;
+    if !crate::bodyscan::references(&pfields).is_empty() {
+        return None;
+    }
+    let pbody = crate::bodyscan::item_body(&pfields)?;
+    let fields = crate::bodyscan::route_fields(top, r)?;
+    if !crate::bodyscan::references(&fields).is_empty() {
+        return None;
+    }
+    let body = crate::bodyscan::item_body(&fields)?;
+    let var = kept_name(&parent_col, &[])?;
+    let token = format!("{{{var}}}");
+    let filled = |t: &str| -> String {
+        t.split('/')
+            .map(|x| if is_param(x) { token.as_str() } else { x })
+            .collect::<Vec<_>>()
+            .join("/")
+    };
+    // the read of one item, among the routes that the scan found
+    let shape = path_shape(path);
+    let all = || w.routes.iter().chain(w.reads.iter());
+    let nested_read = all().find(|x| {
+        x.path
+            .trim_end_matches('/')
+            .rsplit_once('/')
+            .is_some_and(|(c, l)| is_param(l) && path_shape(c) == shape)
+    });
+    let top_read = all().find(|x| {
+        x.path.trim_end_matches('/').rsplit_once('/').is_some_and(|(c, l)| {
+            is_param(l)
+                && !c.split('/').any(is_param)
+                && c.rsplit('/').next().is_some_and(|y| singular(y) == word)
+        })
+    });
+    let (read, routes_col) = match (nested_read, top_read) {
+        (Some(_), _) => (format!("{}/{{sid}}", filled(path)), path.to_string()),
+        (None, Some(t)) => {
+            let c = t.path.trim_end_matches('/').rsplit_once('/')?.0.to_string();
+            (format!("{c}/{{sid}}"), c)
+        }
+        _ => return None,
+    };
+    let count = |col: &str| {
+        all()
+            .filter(|x| x.path == col || x.path.starts_with(&format!("{col}/")))
+            .count()
+    };
+    let mut routes = count(path);
+    if routes_col != path {
+        routes += count(&routes_col);
+    }
+    let mut score = main_score(hints, path, routes, fields.len());
+    if hints.names(&word) {
+        score = score.max(main_score(hints, &parent_col, count(&parent_col), pfields.len()) + 1);
+    }
+    let lines = vec![
+        format!("  setup POST {} {pbody}", parent.path.trim_end_matches('/')),
+        format!("  keep {var} id"),
+        format!("  write POST {} {body}", filled(path)),
+        "  sid json id".to_string(),
+        format!("  read {read}"),
+    ];
+    let why = format!(
+        "the write route POST {path} ({}:{}) with its body from the code, read back at {read}, in {parent_col} that a setup line makes",
+        r.file, r.line
+    );
+    Some((score, lines, why))
 }
 
 /// How the API reads one item back: at `<path>/{x}`, or by a `POST` with the id in its body.
@@ -4061,7 +4181,7 @@ fn readable_create<'a>(
         x.path
             .strip_prefix(path)
             .and_then(|rest| rest.strip_prefix('/'))
-            .is_some_and(|rest| rest.starts_with('{') && rest.ends_with('}') && !rest.contains('/'))
+            .is_some_and(|rest| is_param(rest) && !rest.contains('/'))
             && (x.source != "Next.js"
                 || std::fs::read_to_string(top.join(&x.file)).is_ok_and(|t| {
                     t.contains("export async function GET")
@@ -8759,6 +8879,62 @@ mod tests {
         assert_eq!(main_score(&h, "/api/v1/albums", 0, 0), 3);
         assert_eq!(main_score(&h, "/api/v1/albums/photos", 0, 0), 0);
         assert_eq!(main_score(&h, "/api/v1/labels", 0, 0), 3 - 15);
+        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&d2);
+    }
+
+    /// Milestone 501 (tentative number): a NestJS board app whose cards are made under a
+    /// board's path and read at the top of the API: the README names cards, so the plan makes a
+    /// board first and writes cards in it. Without the README's word, boards stay the item.
+    #[test]
+    fn a_card_under_a_board_that_a_setup_line_makes() {
+        let files = |readme: &'static str| -> Vec<(&'static str, &'static str)> {
+            vec![
+                ("README.md", readme),
+                (
+                    "src/main.ts",
+                    "import { NestFactory } from '@nestjs/core';\nasync function bootstrap() {\n  const app = await NestFactory.create(AppModule);\n  app.setGlobalPrefix('api');\n}\n",
+                ),
+                (
+                    "src/board/board.controller.ts",
+                    "import { Controller, Post, Patch, Delete, Body } from '@nestjs/common';\nimport { CreateBoardDto } from './dto/create-board.dto';\nimport { CreateCardDto } from './dto/create-card.dto';\n@Controller('boards')\nexport class BoardController {\n  @Post()\n  create(@Body() dto: CreateBoardDto) {}\n  @Patch(':id')\n  update(@Body() dto: CreateBoardDto) {}\n  @Delete(':id')\n  remove() {}\n  @Post(':boardId/cards')\n  addCard(@Body() dto: CreateCardDto) {}\n}\n",
+                ),
+                (
+                    "src/board/dto/create-board.dto.ts",
+                    "export class CreateBoardDto {\n  @IsString()\n  @IsNotEmpty()\n  name: string;\n}\n",
+                ),
+                (
+                    "src/board/dto/create-card.dto.ts",
+                    "export class CreateCardDto {\n  @IsString()\n  @IsNotEmpty()\n  title: string;\n  @IsOptional()\n  @IsString()\n  description?: string;\n}\n",
+                ),
+                (
+                    "src/card/card.controller.ts",
+                    "import { Controller, Patch, Delete, Body } from '@nestjs/common';\n@Controller('cards')\nexport class CardController {\n  @Patch(':id')\n  update(@Body() dto: any) {}\n  @Delete(':id')\n  remove() {}\n}\n",
+                ),
+            ]
+        };
+        let d = tree(
+            "nested-cards",
+            &files("# Kanban\n\nMove cards across the columns of a board.\n"),
+        );
+        let w = crate::writescan::scan_writes(&d);
+        let (l, why) = from_routes(&d, &w).unwrap();
+        assert_eq!(
+            l,
+            [
+                r#"  setup POST /api/boards {"name":"{v}"}"#,
+                "  keep board id",
+                r#"  write POST /api/boards/{board}/cards {"title":"{v}","description":"{v}"}"#,
+                "  sid json id",
+                "  read /api/cards/{sid}",
+            ],
+            "{why}"
+        );
+        assert!(why.contains("in /api/boards that a setup line makes"), "{why}");
+        let d2 = tree("nested-cards-2", &files("# Kanban\n\nA tool for teams.\n"));
+        let w = crate::writescan::scan_writes(&d2);
+        let (l, why) = from_routes(&d2, &w).unwrap();
+        assert_eq!(l[0], r#"  write POST /api/boards {"name":"{v}"}"#, "{why}");
         let _ = std::fs::remove_dir_all(&d);
         let _ = std::fs::remove_dir_all(&d2);
     }
