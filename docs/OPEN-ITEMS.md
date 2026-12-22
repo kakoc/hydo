@@ -4336,3 +4336,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The change of busy threads applies to hvx, and it was not measured there: the 0.14.0
       release used the bare-metal machine at the time. The hvx pool keeps its own estimate of
       memory, which holds S0 and S1 in memory.
+    - Milestone 504 (tentative number) did the first three parts of this list. The replays run
+      side by side, the memory gate decides at S1, and the Mac counts busy threads as Linux
+      does. Most of the late workers' idle time was the wait at the gate, which now counts as
+      starting.
+    - Left: measure Milestones 500 and 504 on hvx and on the Mac once 0.14.0 is published. On
+      the Mac, run only `--workers 1` with the pool's chosen count printed (one VM at a time).

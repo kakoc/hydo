@@ -3007,8 +3007,17 @@ took:
 - 369 s and 380 s instead of 724 s and 726 s for the voting app;
 - 365 s and 376 s instead of 637 s and 639 s for the 16-service system.
 
-Each exploration gave the same fingerprints with each program. The replays after the exploration
-still run one at a time (open item 290). The details are in `docs/HISTORY.md` Milestone 500.
+Each exploration gave the same fingerprints with each program. The details are in
+`docs/HISTORY.md` Milestone 500.
+
+**Replays and the memory gate (M504, tentative number).** The replays after an exploration run
+side by side. They go as far as the exploration's workers, the free threads, and the memory allow
+(Milestone 247's replays and Milestone 258's recordings). The memory gate decides when the first
+workers hold S1, and its wait counts as starting in `stats.json`. The Mac's pool counts busy
+threads by `host_processor_info` and the load average, as Linux does. On a runner of 4 threads,
+the 16-service system's command took 432 s and 437 s instead of 503 s and 498 s, with the same
+fingerprints. Runs ahead of shrink rounds were tried and removed. hvx and the Mac are not
+measured yet (open item 290). The details are in `docs/HISTORY.md` Milestone 504.
 
 **Statistics of an exploration (M336, tentative number).** `hydo explore` and `hydo explore
 --merge` write `stats.json` beside `exploration.json` (results type `stats`, an addition). It is

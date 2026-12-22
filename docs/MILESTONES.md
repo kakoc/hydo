@@ -2105,3 +2105,8 @@ build machine, before 2026-10-13.
   memory allows. On GitHub runners of 4 threads, 40 seeds of Redis took 9.9 s instead of 18.9 s.
   The voting app took 369 s instead of 724 s, and 16 services 365 s instead of 637 s. The
   fingerprints stayed the same.
+- Milestone 504 (tentative number): the replays after `hydo explore` run side by side, and the
+  KVM memory gate decides when the first workers hold S1. The Mac's pool counts busy threads as
+  Linux does. On a GitHub runner of 4 threads, the 16-service system's command took 432 s and
+  437 s instead of 503 s and 498 s, with the same fingerprints. Most of the late workers'
+  "idle" time was the wait at the gate.
