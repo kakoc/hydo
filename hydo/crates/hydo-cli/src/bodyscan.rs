@@ -831,8 +831,150 @@ fn account_object(
     Some((o, has_pw))
 }
 
+/// Milestone 499 (tentative number): the body fields that an Express-style handler reads from
+/// `req.body`: `req.body.a`, `req.body.a.b`, `const { a, b } = req.body`, and `const x =
+/// req.body.a` followed by `x.b`. The handler is the route's inline function, or the function
+/// that the route names, and one level of the functions of the same file that it calls with
+/// `req` (Audiobookshelf's `POST /init` calls `this.initializeServer(req, res)`, which reads
+/// `req.body.newRoot.username` and `.password`: its guessed body without `newRoot` stopped the
+/// server). A field is optional, as the code says nothing of it, but an object that holds a
+/// password is required.
+pub fn express_body(top: &Path, file: &str, line: usize) -> Option<Vec<Field>> {
+    let text = read(&top.join(file))?;
+    let start: usize = text
+        .lines()
+        .take(line.saturating_sub(1))
+        .map(|l| l.len() + 1)
+        .sum::<usize>()
+        .min(text.len());
+    let open = start + text[start..].find('(')?;
+    let call = balanced(&text, open)?;
+    let args = top_level(call);
+    let last = *args.last()?;
+    let mut bodies: Vec<&str> = Vec::new();
+    if let Some(k) = last
+        .find('{')
+        .filter(|_| last.contains("=>") || last.contains("function"))
+    {
+        bodies.push(balanced(last, k)?);
+    } else {
+        let name = last
+            .trim_end_matches(".bind(this)")
+            .rsplit('.')
+            .next()?
+            .trim()
+            .to_string();
+        bodies.push(function_body(&text, &name)?);
+    }
+    let calls = Regex::new(r"(?:\bthis\.|\b\w+\.)?\b([A-Za-z_]\w*)\s*\(\s*req\b").ok()?;
+    let called: Vec<String> = calls
+        .captures_iter(bodies[0])
+        .map(|c| c[1].to_string())
+        .collect();
+    for n in called {
+        if let Some(b) = function_body(&text, &n) {
+            if !bodies.contains(&b) {
+                bodies.push(b);
+            }
+        }
+    }
+    let mut fields: Vec<Field> = Vec::new();
+    for b in bodies {
+        body_reads(b, &mut fields);
+    }
+    (!fields.is_empty()).then_some(fields)
+}
+
+/// The braces of the function `name` of a JavaScript text: a method (`async name(req, res) {`),
+/// a function (`function name(`), or an arrow function (`name = async (req, res) => {`).
+fn function_body<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+    let n = regex::escape(name);
+    let re = Regex::new(&format!(
+        r"(?m)^\s*(?:(?:export\s+)?(?:async\s+)?function\s+{n}\s*\(|(?:static\s+)?(?:async\s+)?{n}\s*\([^)]*\)\s*\{{|(?:const|let|var)?\s*{n}\s*=\s*(?:async\s*)?(?:function\s*)?\()"
+    ))
+    .ok()?;
+    let m = re.find(text)?;
+    let k = m.start() + text[m.start()..].find('{')?;
+    balanced(text, k)
+}
+
+/// The fields that a handler's text reads from `req.body`, added to `out`.
+fn body_reads(b: &str, out: &mut Vec<Field>) {
+    fn field(name: &str) -> Field {
+        let l = lower(name);
+        Field {
+            name: name.to_string(),
+            kind: if l.contains("email") {
+                Kind::Email
+            } else {
+                Kind::Str
+            },
+            required: false,
+            min_len: 0,
+        }
+    }
+    fn add(out: &mut Vec<Field>, top: &str, inner: Option<&str>) {
+        let i = match out.iter().position(|f| f.name == top) {
+            Some(i) => i,
+            None => {
+                out.push(field(top));
+                out.len() - 1
+            }
+        };
+        let Some(n) = inner else { return };
+        if !matches!(out[i].kind, Kind::Object(_)) {
+            out[i].kind = Kind::Object(Vec::new());
+        }
+        if let Kind::Object(v) = &mut out[i].kind {
+            if !v.iter().any(|f| f.name == n) {
+                v.push(field(n));
+            }
+        }
+        let pw = matches!(&out[i].kind, Kind::Object(v) if v.iter().any(|f| is_password(&f.name)));
+        out[i].required |= pw;
+    }
+    let skip = |n: &str| {
+        matches!(
+            n,
+            "length" | "toString" | "trim" | "map" | "filter" | "forEach" | "includes" | "split"
+        )
+    };
+    if let Ok(re) = Regex::new(r"\breq\.body\.([A-Za-z_]\w*)(?:\??\.([A-Za-z_]\w*))?") {
+        for c in re.captures_iter(b) {
+            let inner = c.get(2).map(|m| m.as_str()).filter(|n| !skip(n));
+            add(out, &c[1], inner);
+        }
+    }
+    if let Ok(re) = Regex::new(r"\b(?:const|let|var)\s*\{([^}]*)\}\s*=\s*req\.body\b") {
+        for c in re.captures_iter(b) {
+            for part in c[1].split(',') {
+                let n = part.split([':', '=']).next().unwrap_or("").trim();
+                if !n.is_empty() && n.chars().all(|x| x.is_ascii_alphanumeric() || x == '_') {
+                    add(out, n, None);
+                }
+            }
+        }
+    }
+    if let Ok(re) =
+        Regex::new(r"\b(?:const|let|var)\s+([A-Za-z_]\w*)\s*=\s*req\.body\.([A-Za-z_]\w*)\b")
+    {
+        for c in re.captures_iter(b) {
+            let (alias, top) = (c[1].to_string(), c[2].to_string());
+            if let Ok(r2) = Regex::new(&format!(r"\b{}\??\.([A-Za-z_]\w*)", regex::escape(&alias)))
+            {
+                for d in r2.captures_iter(b) {
+                    if !skip(&d[1]) {
+                        add(out, &top, Some(&d[1]));
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// The fields of a route's body, read from its code: NestJS's `@Body()` class, else a zod object
-/// that its handler parses.
+/// that its handler parses, else (Milestone 499, tentative number) what an Express-style handler
+/// reads from `req.body`.
 pub fn route_fields(top: &Path, r: &crate::writescan::Route) -> Option<Vec<Field>> {
     let f = match r.source.as_str() {
         "NestJS" => nest_body(top, &r.file, r.line),
@@ -844,6 +986,12 @@ pub fn route_fields(top: &Path, r: &crate::writescan::Route) -> Option<Vec<Field
             .iter()
             .any(|e| file.ends_with(e));
         ts.then(|| zod_body(top, &file, line)).flatten()
+    })
+    .or_else(|| {
+        let js = [".js", ".mjs", ".cjs", ".ts"]
+            .iter()
+            .any(|e| r.file.ends_with(e));
+        js.then(|| express_body(top, &r.file, r.line)).flatten()
     })
     .filter(|f| !f.is_empty())
 }
@@ -865,6 +1013,30 @@ mod tests {
             std::fs::write(p, t).unwrap();
         }
         d
+    }
+
+    /// Milestone 499 (tentative number): Audiobookshelf's `POST /init` (an inline handler that
+    /// calls a method of the same file with `req`), a named handler with destructuring, and a
+    /// route whose handler reads nothing from the body.
+    #[test]
+    fn an_express_handler_reads_req_body() {
+        let d = tree(&[(
+            "server/Server.js",
+            "class Server {\n  init(router) {\n    router.post('/init', (req, res) => {\n      if (Database.hasRootUser) {\n        Logger.error(`[Server] already ${x}`)\n        return res.sendStatus(500)\n      }\n      this.initializeServer(req, res)\n    })\n    router.post('/items', this.createItem.bind(this))\n    router.post('/ping', (req, res) => res.send('ok'))\n  }\n\n  async initializeServer(req, res) {\n    const newRoot = req.body.newRoot\n    const rootUsername = newRoot.username || 'root'\n    const rootPash = newRoot.password ? await hash(newRoot.password) : ''\n    res.sendStatus(200)\n  }\n\n  async createItem(req, res) {\n    const { title, description: d = '' } = req.body\n    if (!req.body.email?.length) return res.sendStatus(400)\n  }\n}\n",
+        )]);
+        let f = express_body(&d, "server/Server.js", 3).unwrap();
+        assert_eq!(f.len(), 1);
+        assert_eq!(f[0].name, "newRoot");
+        assert!(f[0].required);
+        assert_eq!(
+            account_body(&f, FIRST_USER, Some(FIRST_EMAIL), FIRST_PASSWORD).unwrap(),
+            r#"{"newRoot":{"username":"hydo-drive","password":"Hydo-drive-pass-1"}}"#
+        );
+        let g = express_body(&d, "server/Server.js", 10).unwrap();
+        let names: Vec<&str> = g.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, vec!["email", "title", "description"]);
+        assert_eq!(g[0].kind, Kind::Email);
+        assert!(express_body(&d, "server/Server.js", 11).is_none());
     }
 
     #[test]

@@ -6802,6 +6802,16 @@ mod tests {
         // too big for any fit, and another refusal
         assert!(fit_disk(&y2, &r2.replace("3300", "3700")).is_none());
         assert!(fit_disk(y, "hydo-build: something else").is_none());
+        // Milestone 499 (tentative number): the second fit, after a retry's writable layer
+        // (Linkwarden's), on the line that the first fit wrote
+        let (t1, _) = fit_disk(y, r).unwrap();
+        let r3 = "hydo-build: the disk would be about 4161 MiB (1 MiB of partition table, the root partition of 3136 MiB (1.3 times its content of about 2373 MiB: postgres: 301 MiB; linkwarden: 1852 MiB; meilisearch: 138 MiB, and hydo's own files of 83 MiB), data.size_mib 1024 and 256 MiB of the writable services' layers), more than the 4096 MiB that the hvx engine maps: it refuses the image at the boot";
+        let (t3, said) = fit_disk(&t1, r3).unwrap();
+        assert!(
+            t3.contains("data:\n  size_mib: 768   # the data disk"),
+            "{t3}"
+        );
+        assert!(said.contains("data.size_mib 1024 -> 768"), "{said}");
     }
 
     /// Milestone 432 (tentative number): the build check's folder that the image gives to the
@@ -7320,6 +7330,17 @@ mod tests {
             ..s
         };
         assert_eq!(redis_of(&s).unwrap().4, None);
+        // Milestone 499 (tentative number): a store that asks for a password keeps the import's
+        // readiness check and gets no workload (hydo-drive sends no AUTH)
+        let s = Svc {
+            cmd: vec![
+                "/bin/sh".into(),
+                "-c".into(),
+                "redis-server --requirepass \"${REDIS_PASSWORD}\"".into(),
+            ],
+            ..s
+        };
+        assert!(redis_with_password(&s) && redis_of(&s).is_none());
     }
 
     #[test]

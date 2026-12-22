@@ -295,3 +295,110 @@ fn campaign_r_placeholder_secrets() {
         "{u}"
     );
 }
+
+/// Milestone 499 (tentative number): what the guides of three apps that hydo had not seen have a
+/// person write before the first start. Wakapi's Compose secrets come from environment variables
+/// that nobody set: each becomes a file in the root with a test secret, shared by both services.
+/// Snipe-IT's guide copies `.env.docker` (not its `.env.example`) to `.env`, whose `APP_KEY` is
+/// empty under "REQUIRED. Generate an APP_KEY with ... artisan key:generate": it gets Laravel's
+/// form. A MariaDB without a root password gets MYSQL_ALLOW_EMPTY_PASSWORD. Joplin Server's
+/// every service is in a profile: the smallest profile is taken.
+#[test]
+fn milestone_499_what_a_guide_has_a_person_write() {
+    let w = import(
+        "secrets-env",
+        r#"services:
+  app:
+    image: ghcr.io/example/app:1
+    environment:
+      DB_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - source: db_password
+        target: db_password
+        uid: '1000'
+        mode: '0400'
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
+secrets:
+  db_password:
+    environment: APP_DB_PASSWORD
+"#,
+        &[],
+    );
+    let t = hydo_compose::interp::test_secret("APP_DB_PASSWORD");
+    assert!(
+        w.contains(&format!(
+            "    /etc/hydo/compose/secret/db_password: \"{t}\""
+        )),
+        "{w}"
+    );
+    for s in ["app", "db"] {
+        assert!(
+            entry(&w, s).contains(
+                "      - {src: /etc/hydo/compose/secret/db_password, dst: /run/secrets/db_password}"
+            ),
+            "{s}: {w}"
+        );
+    }
+    assert!(
+        !entry(&w, "db").contains("POSTGRES_HOST_AUTH_METHOD"),
+        "the password file is the password: {w}"
+    );
+    let s = import(
+        "envdocker",
+        r#"services:
+  app:
+    image: snipe/snipe-it:latest
+    env_file:
+      - .env
+  db:
+    image: mariadb:13.0.2
+    environment:
+      MYSQL_DATABASE: ${DB_DATABASE}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+"#,
+        &[
+            (".env.example", "APP_KEY=ChangeMe\nDB_DATABASE=null\n"),
+            (
+                ".env.docker",
+                "# REQUIRED. Generate an APP_KEY with `docker compose run --rm app php artisan key:generate --show` and paste the output here.\nAPP_KEY=\nDB_DATABASE=snipeit\n",
+            ),
+        ],
+    );
+    let a = entry(&s, "app");
+    let k =
+        hydo_compose::interp::secret_of_form("APP_KEY", hydo_compose::interp::SecretForm::Laravel);
+    assert!(k.starts_with("base64:") && k.len() == 51, "{k}");
+    assert!(a.contains(&format!("      APP_KEY: \"{k}\"")), "{a}");
+    let d = entry(&s, "db");
+    assert!(d.contains("      MYSQL_DATABASE: \"snipeit\""), "{d}");
+    assert!(
+        d.contains("      MYSQL_ALLOW_EMPTY_PASSWORD: \"yes\""),
+        "{d}"
+    );
+    let j = import(
+        "profiles",
+        r#"services:
+  db:
+    image: postgres:16
+    profiles: [full, server]
+  app:
+    image: joplin/server:latest
+    profiles: [full, server]
+  transcribe:
+    image: joplin/transcribe:latest
+    profiles: [full]
+"#,
+        &[],
+    );
+    assert!(
+        j.contains("  - name: app") && j.contains("  - name: db"),
+        "{j}"
+    );
+    assert!(!j.contains("  - name: transcribe"), "{j}");
+    assert!(j.contains("the import takes the profile server"), "{j}");
+}
