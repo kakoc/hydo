@@ -43723,8 +43723,9 @@ run again passes); `hydo-control`'s `a_spin_at_a_named_loop_runs_again_with_the_
 
 ## Milestone 517 (tentative number): one run finds every loop, the Mac's choice, and workers
 
-Status: done on 2026-12-22 on the branch `m517-loop-clock-2`, made from Milestone 514's branch
-(`m514-userloop-preempt` at `613e66ce1`). The KVM runs were on GitHub's runners, from the
+Status: done on 2026-12-23 on the branch `m517-loop-clock-2`, made from Milestone 514's branch
+(`m514-userloop-preempt` at `613e66ce1`) and rebased with it onto `origin/main` at `1e213e213`,
+which has Milestone 507. The KVM runs were on GitHub's runners, from the
 one-off branch `tmp-m517-a`, deleted after the runs. The Mac runs were on this Mac under the lock
 of Mac VMs. The tests ran on the bare-metal machine and on this Mac. Nothing recorded moves at the
 fingerprint epoch 9.
@@ -43913,7 +43914,7 @@ yet.
 - The CI workflow ran on the merged branch before the last three commits (run 51161000698):
   1,877 of 1,879 tests passed. The two others are `hydo-config`'s inventory, which the merge's
   conflict left old, and `hydo-explore`'s `identity::explorer_identity`, whose golden reads the
-  Mac's `ledger-loop` (open item 294).
+  Mac's `ledger-loop` (open item 296).
 - On this Mac: `cargo fmt --all --check`; `cargo clippy --all-targets -D warnings` on `hydo-hvm`
   and `hydo-engine-proto`; the tests of `hydo-hvm` (28 and 1).
 - `sh ci/vale.sh` on the changed pages.
