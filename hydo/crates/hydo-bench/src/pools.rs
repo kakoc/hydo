@@ -99,6 +99,7 @@ impl Engines {
             pool: self.config.pool.clone(),
             contracts: None,
             boots: Default::default(),
+            device: Some(engine.device()),
         };
         let engine = agent_engine(Arc::new(engine), &spec.image, &self.config.control);
         Pool::new(

@@ -9,7 +9,8 @@
 #                         the bundles built on the bare-metal machine go to a temporary branch,
 #                         runner.yml boots them there; the results land in $SAFETY_RESULTS.
 #                         Each debug job runs every bundle on one host, so that the bundles are
-#                         compared on one CPU model; SAFETY_REPS debug jobs (default 1)
+#                         compared on one CPU model; SAFETY_REPS debug jobs (default 1);
+#                         SAFETY_CPU=6975P-C: only hosts whose CPU model names it
 #   safety.sh push        copy the build outputs to the build machine (the other run machine)
 #   safety.sh debug [t,t] on the build machine: boot the debug kernel, run tests, report splats
 #   safety.sh smoke [MIN] on the build machine: bounded syzkaller smoke run (default 20 min)
@@ -42,8 +43,10 @@ sync_src() {	# build | run
 # workflow of the repository runs), the scripts of hv/hvx/safety, and the build outputs as one
 # zstd tar in parts of 90 MB (GitHub refuses a file above 100 MB). Each job needs an Intel host;
 # a job that gets an AMD host fails at once, and this script runs the failed jobs again (up to
-# RUNNER_TRIES attempts in all, or until RUNNER_MIN_OK jobs passed). The branch is deleted at
-# the end, also after a failure.
+# RUNNER_TRIES attempts in all, or until RUNNER_MIN_OK jobs passed). With SAFETY_CPU a job also
+# fails at once on a host whose CPU model does not name it (Milestone 502, tentative number: a
+# change of the PMU clock's tests needs the 6975P-C, whose PMU is not exact). The branch is
+# deleted at the end, also after a failure.
 # The jobs: SAFETY_REPS debug jobs (default 1), each running every bundle in turn on its host
 # (the nested VMX features differ between the runners' CPU models, so a module change is
 # compared with its baseline on the same host), and one smoke job per bundle.
@@ -83,7 +86,7 @@ runner() {
     for b in $bundles; do m="$m{step: smoke, bundle: $b, name: smoke-$b}, "; done ;;
   esac
   [ -n "$m" ] || { echo "runner: debug, smoke or both" >&2; exit 2; }
-  sed -e "s|__BRANCH__|$branch|" -e "s|__MATRIX__|[${m%, }]|" -e "s|__SMOKE_MIN__|$min|" \
+  sed -e "s|__BRANCH__|$branch|" -e "s|__MATRIX__|[${m%, }]|" -e "s|__SMOKE_MIN__|$min|" -e "s|__CPU__|${SAFETY_CPU:-}|" \
     "$HERE/runner.yml" > "$w/tree/.github/workflows/$branch.yml"
   echo "runner: $(du -sh "$w/tree/parts" | cut -f1) of bundles ($bundles), branch $branch, results in $res"
   # 3. the orphan commit, through an index of its own, pushed

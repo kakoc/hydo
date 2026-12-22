@@ -234,6 +234,11 @@ pub const RUN_OPTS_HELP: &str =
                    of q= counted exits on KVM (default 256)
   --turn-margin N  the in-kernel scheduler's turn-end margin in branches (hvx, several vCPUs)";
 
+/// `--device` of `hydo run` and `hydo explore` (Linux, Milestone 502, tentative number).
+pub const DEVICE_HELP: &str =
+    "  --device PATH    the hvx device the runs open (default /dev/hvx, or HVX_DEV): a side module's,
+                   such as /dev/hvxsb. hydo stops when an engine opened another device";
+
 impl RunOpts {
     /// Take `--vcpus N` and `--turn-margin N` from `args`; dies on a bad value. Without
     /// `--vcpus`, `HVX_EXPLORE_VCPUS` (which the engine read on its own before M205) names the
@@ -698,7 +703,7 @@ fn check_device(ctx: &Ctx, output: &str, outdir: &Path, quiet: bool) {
     let want = hvxenv::dev(&ctx.config.engine);
     if d.path != want {
         die(&format!(
-            "the engine opened {} (module {}), not the device HVX_DEV names ({want}); the run in {} \
+            "the engine opened {} (module {}), not the device HVX_DEV or --device names ({want}); the run in {} \
              measured another module and is not recorded",
             d.path,
             d.module,
@@ -1374,9 +1379,9 @@ pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
              is refused before any VM, because the guest does not fit into this machine's memory.\n  \
              `hydo guide faults` lists the schedule tokens.",
             if ctx.platform == Platform::Linux {
-                " [--backend hvx|kvm]"
+                format!(" [--backend hvx|kvm] [--device PATH]\n{DEVICE_HELP}")
             } else {
-                ""
+                String::new()
             }
         );
         return 0;

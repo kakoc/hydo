@@ -232,6 +232,14 @@ fn main() {
         libc::signal(libc::SIGPIPE, libc::SIG_DFL);
     }
     let mut argv: Vec<String> = std::env::args().collect();
+    // Milestone 502 (tentative number): `--device PATH` of hydo run and hydo explore names the
+    // hvx device on the command line, where a script's reader sees it. It sets HVX_DEV before
+    // the configuration is read, so the engine, the wrapper hvx-run and every program hydo
+    // starts get the same device.
+    let device = ctx::take_device(&mut argv);
+    if let Some(d) = &device {
+        std::env::set_var(hydo_config::registry::HVX_DEV, d);
+    }
     let mut ctx = Ctx::new(hydo_config::Config::process());
     hydo_engine::set_chan_spin(ctx.config.control.chan_spin_us);
     // Milestone 315: every copy of the skill hydo writes is recorded, so `hydo update` finds it
@@ -264,6 +272,9 @@ fn main() {
         // without --backend or HYDO_BACKEND: the engine this machine has (KVM when there is no
         // hvx device and /dev/kvm is usable; 0.3.1)
         ctx.choose_machine_engine();
+    }
+    if let Some(d) = &device {
+        ctx.device_needs_hvx(d);
     }
     // repro and inspect of a recorded run follow the engine it recorded (`hydo repro <dir>`,
     // `hydo inspect <sub> <dir>` and `hydo inspect start <dir>`), unless one was chosen; so does

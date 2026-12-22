@@ -129,6 +129,9 @@ SAFETY_TREE=hydo-safety SAFETY_BUNDLES="debug debug-orig" SAFETY_REPS=6 \
 - GitHub gives each job a random host, and many are AMD. A job on an AMD host fails at once.
   The script runs the failed jobs again, up to `RUNNER_TRIES` attempts (default 8). It stops
   earlier when `RUNNER_MIN_OK` jobs passed.
+- `SAFETY_CPU` limits the jobs to one CPU model, for example `SAFETY_CPU=6975P-C`. A job on
+  another model fails at once and runs again, as a job on an AMD host does. Use it for a change
+  whose tests behave differently on one model (Milestone 502, tentative number).
 - The results land in `$SAFETY_STAGE/results/<branch>/`, one folder per job. Each folder has
   `summary.txt` first, then each bundle's serial log and test output.
 
@@ -146,14 +149,17 @@ host and not from the module:
 | Xeon 6975P-C (`-aws`) | an exact PMU: it counted 199,999,999 of 200,000,000 guest branches | 6 tests of the PMU clock skip. `hvx_bigram_test` fails with `HVX_EXIT_STALL`: writing 3 GiB of guest RAM takes more than 10 seconds there. |
 
 On the 6975P-C every other test passes, and the three Linux boots give the same fingerprints
-with all three modules. A debug VM takes about 50 minutes on the 8573C. On the 6975P-C it takes
-about 95 minutes, because the 5 tests of the PMU clock time out after 900 seconds each.
+with all three modules. A debug VM takes about 50 minutes on the 8573C. On the 6975P-C it took
+up to 6,398 s before Milestone 502, because the 5 tests of the PMU clock timed out after 900
+seconds each. Since Milestone 502 (tentative number) the VM's init skips them there, and a
+bundle's tests take about 1,360 s.
 `run-debug.sh` names the reason of each skip:
 
 - `SKIP (needs the Monitor Trap Flag; this host's nested VMX lacks it)`: hvx printed
   `Monitor Trap Flag not supported by this CPU` while the test ran.
 - `SKIP (needs an exact PMU branch clock; ...)`: `hvx_pmu_test` read another branch count than
-  the one the guest ran.
+  the one the guest ran. The VM's init (`debug-init.sh`) reads that count once and then prints
+  this line for each later test of the PMU clock without running it.
 
 A splat before `hvx.ko` loads is printed but not counted. Milestone 465 saw a KASAN report in
 `handle_edge_irq` in 2 boots of the debug kernel. Both came during `cpu_detect`, before the
@@ -161,8 +167,9 @@ module loaded.
 
 The debug VM's limit on a runner is 6,600 s (`VM_TIMEOUT` in `runner.yml`). On the 6975P-C,
 `merge4`'s module used 6,398 s of it in Milestone 491 (tentative number). The 5 tests of the PMU
-clock take 900 s each there, and the 3 Linux boots about 435 s each. A test that adds minutes passes
-the limit, and the tests after it never run. Every exit of a guest there is slow: the guest runs
+clock took 900 s each there. Since Milestone 502 they skip there, and the tests of `main`'s module
+took 1,359 s. The 3 Linux boots take about 435 s each. A test that passes the limit stops the
+VM, and the tests after it never run. Every exit of a guest there is slow: the guest runs
 three levels deep, so a test with many exits needs a short mode for this VM. `hvx_exitwin_test
 quick` (Milestone 491) runs each kind once. The full test took 618 s there, and the quick one
 54 s. With it, Milestone 491's module used 6,300 to 6,319 s on that CPU.

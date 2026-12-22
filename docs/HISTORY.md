@@ -41819,3 +41819,120 @@ offset reads `ovH`), and dotted quads that are versions, OIDs and examples of th
 (run 51014244290) with the crates of `cargo install hydo`, `hydo-assert` on crates.io, PyPI and npm,
 and the Go tag `sdk/go/v0.14.0`; the Homebrew tap's commit `2619b1e`; the release index lines of
 0.14.0 in `hydo/dist/releases.txt`.
+
+## Milestone 502 (tentative number): the debug VM's time on an inexact PMU, and `--device`
+
+Status: done on 2026-12-22, on the branch `m502-safety-budget-device` from `main` at `921a64f50`.
+The number may change at the merge. It works on two open items: 287 (the debug VM's time limit)
+and 286 (the record of a run's hvx device). Nothing recorded moved.
+
+**1. The debug VM skips the PMU clock's tests on an inexact PMU.** The safety net's debug VM is
+a QEMU guest on a GitHub runner that boots the debug kernel, loads `hvx.ko`, and runs the module
+tests (`hv/hvx/SAFETY.md`). Its limit is 6,600 s. On a Xeon 6975P-C runner the VM has a PMU that
+counted 199,999,999 of `hvx_pmu_test`'s 200,000,000 guest branches (Milestone 493). The 6 tests
+of the PMU clock then fail or time out with every module, and 5 of them took 900 s each. So
+Milestone 491's module used up to 6,319 s of the limit.
+
+The VM's init, `hv/hvx/safety/debug-init.sh`, now reads the line `A run 0: branches=<n> (want
+<m>)` of `hvx_pmu_test`. When the two numbers differ, it prints `SAFETY PMU inexact: ...` once,
+and each later test of the PMU clock prints a SKIP line with the reason and takes no time:
+
+```text
+hvx_sched_pmu_test: SKIP (needs an exact PMU branch clock; the host's PMU counted 199999999 of 200000000 branches in hvx_pmu_test)
+```
+
+`run-debug.sh` already reports such a line as a skip with its reason. A list of tests without
+`hvx_pmu_test` (`run-debug.sh hvx_sipi_test`) runs it once first as a probe. A host with an exact
+PMU runs every test as before. A host without a PMU runs them too, because they stop at once with
+`ENODEV`. `build-debug.sh` puts the same init into every bundle, so a change and its baseline
+skip the same tests on one host, and the comparison stays fair.
+
+**The proof on GitHub's runners.** The bare-metal machine built two bundles against Milestone
+465's debug kernel in `~/hydo-m502-safety`, without a VM. Both hold `main`'s `hvx.c` at
+`921a64f50` and this branch's init: `debug` (`hvx.ko` `feda67aa7d6ca5dc`) and `debug-orig`
+(`90f3d162b7875343`, the baseline). They differ only in their build folder.
+
+- Run 51002427908 (`SAFETY_REPS=6 RUNNER_MIN_OK=2 safety.sh runner debug`) got two Xeon
+  Platinum 8573C hosts. Their VM has no PMU, so the tests of the PMU clock skipped by `ENODEV`,
+  as before. Each bundle's tests took 2,782 to 2,789 s. Both jobs printed `compare debug with
+  debug-orig on this host: no test fails that passes with the baseline`. The 3 Linux boots
+  failed with both bundles, as in Milestone 493, and `hvx_avx_test` failed with both in one job.
+- The script now takes `SAFETY_CPU`. A job on a host whose CPU model does not name it fails at
+  once, and the script runs it again, as it does for an AMD host. Run 51020248740 used
+  `SAFETY_CPU=6975P-C` and got one Xeon 6975P-C host. The other three jobs stopped at once with
+  `not a 6975P-C host ( INTEL(R) XEON(R) PLATINUM 8573C)`.
+
+On the 6975P-C, each bundle ran all 47 tests. `hvx_pmu_test` read 199,999,999 branches and
+took 196 s, and the 6 later tests of the PMU clock took 0 s each:
+
+| bundle | result | the tests' time |
+|---|---|---|
+| `debug` | 39 passed, 7 skipped (the PMU clock), `hvx_bigram_test` failed | 1,359 s |
+| `debug-orig` | the same | 1,351 s |
+
+Milestone 491's bundles took 6,272 to 6,319 s on that model. The job's debug step ran both VMs
+in 2,757 s. The job printed `compare debug with debug-orig on this host: no test fails that passes
+with the baseline`, with 0 splat lines and `KMEMLEAK objects=0` for each bundle. `hvx_bigram_test`
+fails there with every module (Milestone 493). The boots gave the fingerprints of Milestone 493:
+`7a5559028ffbf52c` for `hvx_boot_verify` and `36583d533d7c989b` for `hvx_disk_boot_verify`.
+
+**2. `--device` and the explorer's check.** A side module is a copy of the module with its own
+device, such as `/dev/hvxsb`, loaded next to the main module `/dev/hvx`. Before, only the
+variable `HVX_DEV` chose the device. Milestone 494 made `hydo run` stop when its engine opened
+another device. The explorer recorded the configured device and did not check its workers.
+
+- `hydo run` and `hydo explore` take `--device PATH`. `main` takes it out of the arguments and
+  sets `HVX_DEV` before it reads the configuration. So the engine, the wrapper `hvx-run` and
+  every program that hydo starts get the same device. A path that does not start with `/` is
+  refused. A run on the KVM or Mac engine refuses the option, because those engines do not use it.
+- The explorer's worker pool reads what each worker's engine wrote to `worker-<n>.err` while it
+  started, from the file's length before the start. The hvx engine names its device there once
+  (Milestone 494). When that device is not the one that `HVX_DEV` or `--device` names, the
+  explorer prints one line and stops with status 1, before any schedule runs:
+
+```text
+hydo explore: worker 0's engine opened /dev/hvx (module hvx), not the device HVX_DEV or --device names (~/hydo-m502/hvx-alias); the exploration would measure another module, so it stops (the engine's diagnostics: ~/hydo-m502/xp-mismatch/worker-0.err)
+```
+
+- `hydo-bench`'s worker pools, which `hydo-bench rebaseline` uses, check their workers the same
+  way. An engine older than Milestone 494 names no device and is not checked.
+- `hydo run`'s message names `--device` too.
+
+**The proof on the bare-metal machine.** It ran after the 0.14.0 release was published, in the
+tree `~/hydo-m502` with this branch's `hydo` (`45acfaab…`) and `hydo-hvx` (`42fe5c52…`), and the
+0.14.0 release tree as `HYDO_RELEASE_DIR`. Each command ran as the user under `~/bin/hvx-run`,
+one VM at a time, with `disk=none dseed=4d5cb825dfaab05b | run K=redis@11+1 C=24` on
+`~/hydo/build/m204/explore-ob-stack-fix-disk.img`. The main module was srcversion
+`0A6E3C6949244C0115815E0` and was not touched.
+
+| command | result |
+|---|---|
+| `hydo explore --device /dev/hvx --schedule ... --workers 1` | `efbde7b57264be0f` (OK), status 0; the worker's line names `/dev/hvx` (module `hvx`) |
+| the same with `--device <a link to /dev/hvx>` and a wrapper that rewrites `HVX_DEV` to `/dev/hvx` after `sudo` | the stop message of section 2, status 1, no `exploration.json` |
+| `hydo run --device /dev/hvx` | `efbde7b57264be0f` (OK), status 0; `engine.device` `/dev/hvx` |
+| `hydo run` with the link and the rewriting wrapper | stops with status 1: `the engine opened /dev/hvx (module hvx), not the device HVX_DEV or --device names (...)`; no `result.json` |
+
+`efbde7b57264be0f` is the recorded value of that image. The rewriting wrapper repeats the cause
+of Milestone 494's finding: a wrapper that does not pass the chosen device through `sudo`, so that
+the engine opens the main module.
+
+**Tests.** On this Mac, all passed: `cargo fmt --all --check`; `cargo clippy --all-targets -D
+warnings` of `hydo`, `hydo-explore` and `hydo-bench`; `cargo check --workspace --all-targets`; the
+tests of `hydo-explore`, `hydo-bench` and `hydo` (its `it` suite with
+`equivalence::cli_matches_golden` among them); `cargo test -p hydo-agents --test it`; `sh
+ci/vale.sh`. The new unit tests are these:
+
+- `device_tests` of `hydo-explore`'s pool: a mismatch, the named device, an engine without the
+  line, and only the lines of the current start.
+- `device_tests` of `hydo`'s `ctx`: the option is taken from `run` and `explore`, and other
+  commands keep it.
+
+`help`'s test checks that the Linux help of `hydo explore` names `--device PATH`. No golden
+changed.
+
+**What moves.** Nothing recorded. The init change touches only the debug VM on a runner. The
+explorer's check reads a file and changes no run. Without `--device` the configuration is the one
+of before. The proofs reproduced `efbde7b57264be0f` with this branch's programs.
+
+**What stays open.** Open item 286 keeps its parts about the scripts that are not committed.
+Open item 287 keeps its other parts.

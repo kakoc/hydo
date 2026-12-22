@@ -105,6 +105,38 @@ pub struct Host {
     pub contracts: Option<std::sync::Arc<hydo_contracts::plan::Plan>>,
     /// How many workers boot at once ([`BootGate`], Milestone 335).
     pub boots: BootGate,
+    /// hvx: the device every worker's engine must open (`HVX_DEV` or `--device`, else
+    /// `/dev/hvx`); None for the other engines. A worker whose engine names another device in
+    /// its diagnostics stops the program ([`device_mismatch`], Milestone 502, tentative number).
+    pub device: Option<String>,
+}
+
+/// Milestone 502 (tentative number): the message when a worker's engine opened another hvx
+/// device than `want`. `diag` is what the worker's engine wrote to `worker-<i>.err` while it
+/// started; the hvx engine names its device there once ([`hydo_engine::hvx::Device::note`],
+/// Milestone 494). `sudo` resets the environment, so a wrapper that does not pass `HVX_DEV` on
+/// leaves the engine on the main module `/dev/hvx` while the exploration is meant for a side
+/// module, and its results and record would name the wrong module. None when the device is the
+/// one named, or when the engine names none (an engine older than Milestone 494).
+pub fn device_mismatch(diag: &str, want: &str, worker: usize, outdir: &Path) -> Option<String> {
+    let d = hydo_engine::hvx::Device::of_output(diag)?;
+    (d.path != want).then(|| {
+        format!(
+            "hydo explore: worker {worker}'s engine opened {} (module {}), not the device HVX_DEV \
+             or --device names ({want}); the exploration would measure another module, so it \
+             stops (the engine's diagnostics: {})",
+            d.path,
+            d.module,
+            outdir.join(format!("worker-{worker}.err")).display()
+        )
+    })
+}
+
+/// What `path` holds after its first `from` bytes (the lines a worker's engine wrote while it
+/// started, in a file an earlier pool of the same folder may have written to).
+fn text_after(path: &Path, from: u64) -> String {
+    let b = std::fs::read(path).unwrap_or_default();
+    String::from_utf8_lossy(b.get(from as usize..).unwrap_or_default()).into_owned()
 }
 
 /// At most `n` workers of a pool boot at once (`BootGate::default()`: any number). A Mac engine
@@ -939,11 +971,20 @@ fn take(q: &(Mutex<Queue>, Condvar)) -> Option<Job> {
 fn start(i: usize, engine: &dyn Engine, spec: &BootSpec, h: &Host) -> Option<Box<dyn Worker>> {
     let outdir = &h.outdir;
     quiet_wait(h.pool.quiet_file.as_deref());
-    let started = h
-        .boots
-        .through(|| engine.start(spec, &outdir.join(format!("worker-{i}.err"))));
+    let err = outdir.join(format!("worker-{i}.err"));
+    let before = std::fs::metadata(&err).map(|m| m.len()).unwrap_or(0);
+    let started = h.boots.through(|| engine.start(spec, &err));
     match started {
-        Ok(w) => Some(w),
+        Ok(w) => {
+            if let Some(want) = &h.device {
+                if let Some(msg) = device_mismatch(&text_after(&err, before), want, i, outdir) {
+                    eprintln!("{msg}");
+                    drop(w);
+                    crate::exit_die_with(&msg);
+                }
+            }
+            Some(w)
+        }
         Err(e) => {
             let line = match &e {
                 EngineError::NotReady(l) => l.clone(),
@@ -1247,6 +1288,57 @@ fn deliver(reps: &Mutex<Repeats>, outdir: &Path, job: Job, res: Res) {
     let _ = job.reply.send((job.tag, job.text, res));
     for (tx, d) in more {
         let _ = tx.send(d);
+    }
+}
+
+#[cfg(test)]
+mod device_tests {
+    use super::{device_mismatch, text_after};
+    use std::path::Path;
+
+    const NOTE: &str =
+        "hydo-hvx: the device /dev/hvx (module hvx, srcversion 91D86B693F4D4035C368F9B)";
+
+    #[test]
+    fn another_device_than_the_named_one_stops() {
+        let diag = format!("hydo-hvx: booting\n{NOTE}\nREADY\n");
+        let m = device_mismatch(&diag, "/dev/hvxsb", 2, Path::new("/x/out")).expect("mismatch");
+        assert!(
+            m.contains("worker 2's engine opened /dev/hvx (module hvx)"),
+            "{m}"
+        );
+        assert!(m.contains("names (/dev/hvxsb)"), "{m}");
+        assert!(m.contains("/x/out/worker-2.err"), "{m}");
+    }
+
+    #[test]
+    fn the_named_device_or_no_line_passes() {
+        assert_eq!(device_mismatch(NOTE, "/dev/hvx", 0, Path::new("o")), None);
+        let side = "hydo-hvx: the device /dev/hvxsb (module hvxsb, srcversion unknown)";
+        assert_eq!(device_mismatch(side, "/dev/hvxsb", 0, Path::new("o")), None);
+        // an engine older than Milestone 494 names no device
+        assert_eq!(
+            device_mismatch("READY boot_secs=1\n", "/dev/hvxsb", 0, Path::new("o")),
+            None
+        );
+    }
+
+    #[test]
+    fn only_the_lines_of_this_start_count() {
+        let d = std::env::temp_dir().join(format!("hydo-devtest-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("worker-0.err");
+        // an earlier pool in the same folder ran on the main module
+        std::fs::write(&f, format!("{NOTE}\n")).unwrap();
+        let before = std::fs::metadata(&f).unwrap().len();
+        let side = "hydo-hvx: the device /dev/hvxsb (module hvxsb, srcversion 1)\n";
+        std::fs::write(&f, format!("{NOTE}\n{side}")).unwrap();
+        let t = text_after(&f, before);
+        assert_eq!(t, side);
+        assert_eq!(device_mismatch(&t, "/dev/hvxsb", 0, &d), None);
+        assert!(device_mismatch(&text_after(&f, 0), "/dev/hvxsb", 0, &d).is_some());
+        assert_eq!(text_after(&d.join("none"), 0), "");
+        let _ = std::fs::remove_dir_all(&d);
     }
 }
 
