@@ -56,6 +56,7 @@ pub mod gaps;
 pub mod hybrid;
 pub mod kernel;
 pub mod layout;
+pub mod loops;
 pub mod machine;
 pub mod mem;
 pub mod msr;

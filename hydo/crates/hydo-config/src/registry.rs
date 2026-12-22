@@ -510,6 +510,11 @@ variables! {
     /// `0`: the host does not run a SPIN of an agent image on hvm or kvm again in the rewind mode
     /// (`hydo-hvm hvm` reads it too: `1` turns the rewind mode on).
     HVM_SPIN_REWIND: Control, User, "flag: exactly `0` turns it off", "on", "hydo-control, hydo-hvm";
+    /// `1`: when the Mac or the KVM engine ends a run as a SPIN at a loop of user code and names
+    /// its address, the host runs the schedule again with the address in `loop=` (Milestone 514,
+    /// tentative number); `0`: it does not. Unset: on for an image of fingerprint epoch 10 or
+    /// later.
+    HYDO_LOOP_CLOCK: Control, User, "flag: `0` off, `1` on", "the image's epoch", "hydo-control";
     /// Not `0`: the host controller reads the guest's work counters (`/proc`: disk, network,
     /// CPU, memory per process) after each conversation's verdict and reports them as
     /// `HYDO-COST` lines; `full`: also at the workload's start and end and in a recovery boot

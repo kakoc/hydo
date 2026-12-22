@@ -4,6 +4,9 @@
  *   1 load   while (fired) ;          a pure read loop: an exact cycle (resolved in every run)
  *   5 count  while (fired) n++;       an iteration counter in a register: a counter loop, which
  *                                     only the rewind mode resolves (Milestone 161)
+ *   7 store  while (fired) count_out++; a store to memory in every pass, with a 10 ms timer: no
+ *                                     cycle and no counter loop; only the loop clock (loop=)
+ *                                     ends it (Milestone 514)
  * Built by build.sh with the pinned static gcc (docs/BUILD-PINS.md):
  *   gcc -static -nostdlib -fno-pie -no-pie -mgeneral-regs-only -fno-stack-protector -O2
  *       -DMODE=1 -DNAME='"load"' -o spin_load spinvar.c   (and MODE=5, NAME "count") */
@@ -26,7 +29,11 @@ void _start(void)
 	struct { void (*h)(int); unsigned long flags; void (*r)(void); unsigned long mask; } sa = { handler, 0x04000000, restorer, 0 };
 	sys(13, 14, (long)&sa, 0, 8);
 	/* setitimer(ITIMER_REAL, {interval 0, value 100 ms}) */
+#if MODE == 7
+	long it[4] = { 0, 0, 0, 10000 }; /* 10 ms: every pass of this loop costs the engine a stop */
+#else
 	long it[4] = { 0, 0, 0, 100000 };
+#endif
 	sys(38, 0, (long)it, 0, 0);
 	say("hydo-spin: start " NAME "\n");
 #if MODE == 1
@@ -35,6 +42,8 @@ void _start(void)
 	unsigned long n = 0;
 	while (fired) n++;
 	count_out = n;
+#elif MODE == 7
+	while (fired) count_out++;
 #endif
 	say("hydo-spin: done " NAME "\n");
 	sys(60, 0, 0, 0, 0);

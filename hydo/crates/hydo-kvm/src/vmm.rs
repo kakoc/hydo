@@ -154,6 +154,15 @@ pub struct VmOpts {
     /// calls of a stretch without an exit that make one clock event; None: off, as every
     /// recorded value was taken
     pub syscall_clock: Option<(u64, u64)>,
+    /// The loop clock ([`crate::loops`], Milestone 514, tentative number): the addresses of the
+    /// schedule's `loop=`, and the arrivals per event and the steps per event; empty: off, as
+    /// every recorded value was taken
+    pub loops: Vec<u64>,
+    pub loop_clock: (u64, u64),
+    /// The guest kernel's context switch (`__switch_to`, from its `System.map`): with the loop
+    /// clock on, a breakpoint there chooses the addresses of `loop=` that the incoming process
+    /// maps ([`crate::loops`]); None: the first addresses mapped at each exit only
+    pub loop_hook: Option<u64>,
 }
 
 /// The largest seeded amount of a clock read with `guest.clock_jitter`, in ns (Milestone 454).
@@ -282,6 +291,14 @@ pub struct Vmm {
     /// the system-call clock ([`VmOpts::syscall_clock`]): its count is 0 at every exit, so it is
     /// in no snapshot and no fingerprint
     pub sc: Option<crate::syscalls::SysClock>,
+    /// the loop clock ([`VmOpts::loops`]): its count is 0 at every exit, so it is in no
+    /// snapshot and no fingerprint
+    pub lc: Option<crate::loops::LoopClock>,
+    /// the loop that a SPIN found ([`STOP_SPIN_LOOP`])
+    pub loop_found: Option<u64>,
+    /// [`VmOpts::loop_hook`], and the addresses of `loop=` in the debug registers now
+    lc_hook: Option<u64>,
+    lc_active: Vec<u64>,
 }
 
 /// What a kick means with the branch tick on ([`Vmm::bt_kick`]).
@@ -511,6 +528,11 @@ impl Vmm {
             sc: o
                 .syscall_clock
                 .map(|(k, s)| crate::syscalls::SysClock::new(k, s)),
+            lc: (!o.loops.is_empty())
+                .then(|| crate::loops::LoopClock::new(&o.loops, o.loop_clock.0, o.loop_clock.1)),
+            loop_found: None,
+            lc_hook: o.loop_hook.filter(|_| !o.loops.is_empty()),
+            lc_active: Vec::new(),
         };
         let mut cmdline = cmdline(&o.cmdline, vm.vio.ndev());
         if ncpu > 1 {
@@ -1360,7 +1382,7 @@ impl Vmm {
             }
             let e = if synth {
                 Exit::Kick
-            } else if self.ct.is_none() && self.sc.is_none() {
+            } else if self.ct.is_none() && self.sc.is_none() && self.lc.is_none() {
                 self.cpu_mut().run()
             } else {
                 // the function contracts (Milestone 255): a breakpoint's stop is no exit of
@@ -1455,6 +1477,16 @@ impl Vmm {
                     }
                     self.trace_vcpus();
                     self.gap_end("SPIN");
+                    // Milestone 514 (tentative number): a loop of user code gets its address, so
+                    // that the host can run the schedule again with the loop clock there
+                    if let Some(at) = self.loop_find() {
+                        self.loop_found = Some(at);
+                        self.say(&format!(
+                            "hydo-kvm: SPIN: the thread loops in user code at {at:#x} without a system call; \
+                             the host can run the schedule again with loop={at:x}, which lets the guest's clock move there"
+                        ));
+                        return STOP_SPIN_LOOP;
+                    }
                     return STOP_SPIN;
                 }
                 // Milestone 452 (tentative number): a guest clock that crawls while the guest
@@ -1511,6 +1543,12 @@ impl Vmm {
                 self.look_secs += dt;
                 self.gaps.t_obs += dt;
                 self.gaps.looks += 1;
+                if self.lc.is_some() && matches!(seen, crate::spin::Outcome::Counter(Some(_))) {
+                    // the loop clock (Milestone 514, tentative number): the rewind mode's
+                    // breakpoint does not fit beside its own; a loop that never ends is named at
+                    // its SPIN and goes into loop=
+                    seen = crate::spin::Outcome::GaveUp;
+                }
                 if synth && matches!(seen, crate::spin::Outcome::Counter(_)) {
                     // a look before the vCPU ran: a counter loop is not proven to last (the
                     // kick's look after free running decides it, as before)
@@ -1884,12 +1922,16 @@ impl Vmm {
             sm.count();
         }
         // the system-call clock's event moves the clock a step per system call of its batch
-        let steps = match (e, self.sc.as_ref()) {
-            (Exit::SysClock, Some(sc)) => sc.steps,
+        let steps = match (e, self.sc.as_ref(), self.lc.as_ref()) {
+            (Exit::SysClock, Some(sc), _) => sc.steps,
+            (Exit::LoopClock, _, Some(lc)) => lc.steps,
             _ => 1,
         };
         if let Some(sc) = self.sc.as_mut() {
             sc.reset();
+        }
+        if let Some(lc) = self.lc.as_mut() {
+            lc.reset();
         }
         self.m.vtime = self.m.vtime.wrapping_add(self.step.wrapping_mul(steps));
         self.pct_at_exit();
@@ -2013,6 +2055,14 @@ impl Vmm {
                     self.ph_add(part, t_ex);
                     return None;
                 }
+                Exit::LoopClock => {
+                    // the loop clock's event (Milestone 514, tentative number): as above
+                    if let Some(lc) = self.lc.as_mut() {
+                        lc.events += 1;
+                    }
+                    self.ph_add(part, t_ex);
+                    return None;
+                }
                 Exit::Fail(msg) => {
                     let rip = self.cpu().rip();
                     fatal(
@@ -2040,8 +2090,7 @@ impl Vmm {
     /// it has set `LSTAR`, in the vCPU's debug registers; at the start of a stretch (`fresh`, not
     /// a run that goes on after a kick) whether the breakpoint is in, so that the stretch counts.
     fn sc_arm(&mut self, fresh: bool) {
-        let Some(sc) = self.sc.as_ref() else { return };
-        if sc.entry.is_none() {
+        if self.sc.as_ref().is_some_and(|s| s.entry.is_none()) {
             // the kernel sets it once at boot, long before its first process makes a call
             let lstar = self
                 .cpu()
@@ -2051,25 +2100,128 @@ impl Vmm {
                 .find(|m| m.0 == crate::msr::IA32_LSTAR)
                 .map(|m| m.1)
                 .filter(|&a| a != 0);
-            let Some(at) = lstar else { return };
-            if let Some(sc) = self.sc.as_mut() {
-                sc.entry = Some(at);
+            if let Some(at) = lstar {
+                if let Some(sc) = self.sc.as_mut() {
+                    sc.entry = Some(at);
+                }
+                let (k, st) = self.sc.as_ref().map_or((0, 0), |s| (s.k, s.steps));
+                self.say(&format!(
+                    "hydo-kvm: the system-call clock: every {k}th system call without an exit moves the clock by {st} steps (entry {at:#x})"
+                ));
             }
-            let (k, st) = self.sc.as_ref().map_or((0, 0), |s| (s.k, s.steps));
-            self.say(&format!(
-                "hydo-kvm: the system-call clock: every {k}th system call without an exit moves the clock by {st} steps (entry {at:#x})"
-            ));
         }
-        let Some(at) = self.sc.as_ref().and_then(|s| s.entry) else {
+        if fresh {
+            // the loop clock: the addresses the current process maps, chosen at every exit
+            self.lc_choose();
+        }
+        let bps = self.clock_bps();
+        if bps.is_empty() {
             return;
-        };
-        self.cpu_mut().set_contract_bps(&[at]);
+        }
+        self.cpu_mut().set_contract_bps(&bps);
         if fresh {
             let on = self.cpu().contract_bps_in();
             if let Some(sc) = self.sc.as_mut() {
-                sc.armed = on;
+                sc.armed = on && sc.entry.is_some();
+            }
+            // the loop clock (Milestone 514, tentative number): the same breakpoints' stretch
+            if let Some(lc) = self.lc.as_mut() {
+                lc.armed = on;
             }
         }
+    }
+
+    /// Milestone 514 (tentative number): where the engine ends a run as a SPIN, the address of the
+    /// loop of user code that the vCPU runs ([`crate::loops::canonical`]), or None (the vCPU is in
+    /// the guest kernel, cannot be stepped, or makes an exit). The trap-flag steps change the
+    /// guest; the run ends here, and it is not reported.
+    fn loop_find(&mut self) -> Option<u64> {
+        /// steps at most ([`crate::loops::FIND_STEPS`])
+        const STEPS: usize = crate::loops::FIND_STEPS;
+        if !crate::loops::is_user(self.cpu().rip())
+            || !self.cpu().can_single_step()
+            || self.ct.is_some()
+            || self.bt.is_some()
+        {
+            return None;
+        }
+        let t0 = Instant::now();
+        let mut steps: Vec<(u64, u64)> = Vec::with_capacity(4096);
+        let mut exited = false;
+        self.cpu_mut().single_step(true);
+        while steps.len() < STEPS && t0.elapsed().as_secs_f64() < 10.0 {
+            let r = self.cpu().regs();
+            steps.push((r.rip, r.rsp));
+            if steps.len().is_multiple_of(8192) && crate::loops::enough(&steps) {
+                break;
+            }
+            match self.run_ct() {
+                Exit::Debug | Exit::Kick => {}
+                _ => {
+                    // an exit: the stretch ends by itself, so it was no loop that waits
+                    exited = true;
+                    break;
+                }
+            }
+        }
+        self.cpu_mut().single_step(false);
+        let at = if exited {
+            None
+        } else {
+            crate::loops::canonical(&steps, &|_| true)
+        };
+        if self.trace.is_some() {
+            let ex = self.m.exits;
+            self.trace_line(&format!(
+                "LOOP-FIND at exit {ex}: {} steps in {:.2} s, outer frame {:?}, found {:?}",
+                steps.len(),
+                t0.elapsed().as_secs_f64(),
+                crate::loops::outer_frame(&steps),
+                at.map(|a| format!("{a:#x}"))
+            ));
+        }
+        at
+    }
+
+    /// The breakpoints of the system-call clock and the loop clock ([`crate::loops`]): the
+    /// kernel's system-call entry, once known, and the addresses of `loop=`.
+    pub(crate) fn clock_bps(&self) -> Vec<u64> {
+        let mut b: Vec<u64> = self.sc.as_ref().and_then(|s| s.entry).into_iter().collect();
+        if self.lc.is_some() {
+            b.extend(self.lc_hook);
+            b.extend(self.lc_active.iter().copied());
+        }
+        b
+    }
+
+    /// Whether `pc` is an address of the loop clock in the debug registers now
+    /// ([`crate::loops`]).
+    pub(crate) fn loop_at(&self, pc: u64) -> bool {
+        self.lc.is_some() && self.lc_active.contains(&pc)
+    }
+
+    /// Whether `pc` is the loop clock's context-switch breakpoint.
+    pub(crate) fn loop_hook_at(&self, pc: u64) -> bool {
+        self.lc.is_some() && self.lc_hook == Some(pc)
+    }
+
+    /// The loop clock (Milestone 514, tentative number): the addresses of `loop=` that the
+    /// current page tables map, the first [`crate::loops::ACTIVE`] in their order, go into the
+    /// debug registers. A function of the guest's state: at every exit and at every context
+    /// switch, so each process counts the arrivals at its own loops.
+    pub(crate) fn lc_choose(&mut self) {
+        let Some(lc) = self.lc.as_ref() else { return };
+        let cr3 = self.cpu().cr3();
+        let ram = self.ram.bytes();
+        let want: Vec<u64> = lc
+            .at
+            .iter()
+            .copied()
+            // without page tables (CR3 0: the scripted vCPU) every address counts
+            .filter(|&a| cr3 == 0 || translate(ram, cr3, a).is_some())
+            .take(crate::loops::ACTIVE)
+            .collect();
+        self.lc_active = want;
     }
 
     /// `HYDO_KVM_PHASES`: the host time since `t0` to the part `p` ([`crate::phases`]).
@@ -2106,6 +2258,9 @@ impl Vmm {
         self.look_secs = 0.0;
         if let Some(sc) = self.sc.as_mut() {
             sc.reset();
+        }
+        if let Some(lc) = self.lc.as_mut() {
+            lc.reset();
         }
         let cur = self.cur;
         if let Some(bt) = self.bt.as_mut() {
@@ -2538,6 +2693,12 @@ impl Vmm {
                     _ => Outcome::GaveUp,
                 };
             }
+            if self.loop_at(r.rip) || self.loop_hook_at(r.rip) {
+                // the loop clock (Milestone 514, tentative number): its breakpoints are out
+                // while the observer steps, so the arrival here is the breakpoint's when the
+                // guest goes on; such a loop moves the clock, and is no cycle
+                break Outcome::GaveUp;
+            }
             let Some((step, flow)) = self.cpu().next_step(self.ram.bytes(), cr3) else {
                 break Outcome::GaveUp;
             };
@@ -2609,6 +2770,13 @@ impl Vmm {
             self.state_gave_up += 1;
             return Outcome::GaveUp;
         }
+        if self.loop_at(r0) || self.loop_hook_at(r0) || self.clock_bps().len() >= 4 {
+            // the loop clock (Milestone 514, tentative number): as for the system-call entry;
+            // and with four of its breakpoints in, the look's own does not fit
+            self.state_why = "a kick at an address of loop= (the loop clock's)";
+            self.state_gave_up += 1;
+            return Outcome::GaveUp;
+        }
         if s0.regs.rflags & RFLAGS_RF != 0 {
             // Milestone 507 (tentative number): the vCPU stands in the middle of an instruction
             // that KVM emulates. On AMD hosts KVM resumes a `rep insl` whose count it has used up
@@ -2660,6 +2828,7 @@ impl Vmm {
         let logged = first.is_none();
         // the system calls before the proof's passes ([`crate::syscalls`])
         let sc_hits0 = self.sc.as_ref().map(|s| s.counted);
+        let lc_hits0 = self.lc.as_ref().map(|s| s.counted);
         let mut copy: std::collections::BTreeMap<u64, Vec<u8>> = Default::default();
         let mut matches = 0u32;
         let mut period: Vec<u64> = Vec::new();
@@ -2733,6 +2902,12 @@ impl Vmm {
             // the system-call clock: a pass that makes a system call moves the clock, so it is
             // no cycle; the calls' clock events end the loop at points the guest decides
             self.state_why = "a system call in the pass (the system-call clock's)";
+            out = Outcome::GaveUp;
+        }
+        if out == Outcome::Resolved && self.lc.as_ref().map(|s| s.counted) != lc_hits0 {
+            // the loop clock (Milestone 514, tentative number): the same for an arrival at an
+            // address of loop=
+            self.state_why = "an address of loop= in the pass (the loop clock's)";
             out = Outcome::GaveUp;
         }
         if out == Outcome::Resolved {

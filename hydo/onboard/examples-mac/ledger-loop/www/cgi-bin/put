@@ -1,0 +1,9 @@
+#!/bin/sh
+# The ledger CGI of ledger-spin with a busy-wait before each append: /bin/spin_store arms a 10 ms
+# interval timer and spins in user space on a flag its SIGALRM handler clears, with a store to
+# memory in every pass, no system call and no clock read. Neither the spin observer nor the rewind
+# mode ends such a loop; the loop clock (loop=, Milestone 514) does.
+id=${QUERY_STRING#id=}
+/bin/spin_store > /dev/null
+echo "$id" >> /data/ledger/entries
+printf 'Content-Type: text/plain\r\n\r\nOK %s\n' "$id"

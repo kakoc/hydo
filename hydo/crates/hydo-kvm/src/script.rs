@@ -41,6 +41,9 @@ pub enum Op {
     Inc,
     /// jump when the counter is below the value
     JmpIfCountBelow(u64, usize),
+    /// add one to r12, which nothing reads (Milestone 514, tentative number): a loop that changes
+    /// its state in every pass, which the spin observer cannot prove
+    Bump,
     RdMsr(u32),
     WrMsr(u32, u64),
     MmioRead(u64, u8),
@@ -88,6 +91,10 @@ pub struct Script {
     /// the system-call clock ([`crate::syscalls`]) arms its breakpoint there. None: no MSRs, as
     /// before.
     pub lstar: Option<u64>,
+    /// Trap-flag single steps (Milestone 514, tentative number): true makes
+    /// [`Cpu::can_single_step`] say yes, and [`Cpu::single_step`] stops after every operation,
+    /// so the loop clock's search for a loop's address runs. False: no single steps, as before.
+    pub steps: bool,
 }
 
 /// Where [`Script::host_xinuse`] writes its XSAVE image: its legacy area at the end of one page
@@ -112,6 +119,7 @@ impl Script {
             host_fpu: None,
             host_xinuse: None,
             lstar: None,
+            steps: false,
         }
     }
 }
@@ -123,6 +131,7 @@ fn cpu_of(
     host_fpu: Option<u32>,
     host_xinuse: Option<u8>,
     lstar: Option<u64>,
+    steps: bool,
 ) -> Box<dyn Cpu> {
     let mut s = CpuState::default();
     if let Some(v) = lstar {
@@ -159,6 +168,8 @@ fn cpu_of(
         ifl: false,
         ct_bps: Vec::new(),
         ct_skip: None,
+        steps,
+        tf: false,
     })
 }
 
@@ -213,6 +224,7 @@ impl Hypervisor for Script {
             self.host_fpu,
             self.host_xinuse,
             self.lstar,
+            self.steps,
         )];
         for i in 1..n {
             let p = self.aps.get(i - 1).or(self.aps.last());
@@ -226,6 +238,7 @@ impl Hypervisor for Script {
                 self.host_fpu,
                 self.host_xinuse,
                 self.lstar,
+                self.steps,
             ));
         }
         Ok(v)
@@ -240,6 +253,7 @@ impl Hypervisor for Script {
             self.host_fpu,
             self.host_xinuse,
             self.lstar,
+            self.steps,
         ))
     }
     fn describe(&self) -> String {
@@ -282,6 +296,9 @@ pub struct ScriptCpu {
     /// lets run once
     ct_bps: Vec<u64>,
     ct_skip: Option<u64>,
+    /// [`Script::steps`], and whether the steps are on
+    steps: bool,
+    tf: bool,
 }
 
 impl ScriptCpu {
@@ -313,6 +330,9 @@ impl ScriptCpu {
             }
         }
         for done in 0..100_000 {
+            if self.tf && done > 0 {
+                return Exit::Debug;
+            }
             if let Some(at) = &self.stepping {
                 if done > 0 && at.contains(&self.s.regs.rip) {
                     return Exit::Debug;
@@ -414,6 +434,10 @@ impl ScriptCpu {
                 }
                 Op::Inc => {
                     self.s.regs.rbx += 1;
+                    self.set_pc(pc + 1);
+                }
+                Op::Bump => {
+                    self.s.regs.r12 = self.s.regs.r12.wrapping_add(1);
                     self.set_pc(pc + 1);
                 }
                 Op::JmpIfCountBelow(v, t) => {
@@ -604,7 +628,17 @@ impl Cpu for ScriptCpu {
     }
 
     fn step_to(&mut self, step: Option<&crate::spin::Step>) {
+        self.tf = false;
         self.stepping = step.map(|s| s.addrs().to_vec());
+    }
+
+    fn can_single_step(&self) -> bool {
+        self.steps
+    }
+
+    fn single_step(&mut self, on: bool) {
+        self.tf = on && self.steps;
+        self.stepping = None;
     }
 
     fn set_contract_bps(&mut self, addrs: &[u64]) {

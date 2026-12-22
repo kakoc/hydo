@@ -125,6 +125,53 @@ pub fn rewind_again(
     Some(again)
 }
 
+/// Milestone 514 (tentative number): the schedule to run again with the loop clock, or None: a
+/// run on hvm or kvm whose verdict is a SPIN at a loop of user code whose address the engine
+/// named ([`hydo_engine::spin_loop_at`]), when the schedule's `loop=` does not have the
+/// address yet and has room for it ([`hydo_schedule::LOOP_MAX`]). The run again counts the
+/// arrivals at the address from the start of its conversation, so it is a pure function of the
+/// new schedule, as any run is. The engine names the same address in every run of the schedule,
+/// so the run again is the same too.
+pub fn loop_again(
+    kind: EngineKind,
+    r: &RunResult,
+    s: &Schedule,
+    enabled: bool,
+) -> Option<Schedule> {
+    if !enabled
+        || !matches!(kind, EngineKind::Hvm | EngineKind::Kvm)
+        || !r.verdict.starts_with("ERROR")
+    {
+        return None;
+    }
+    let at = hydo_engine::spin_loop_at(&r.verdict)?;
+    let mut have = loops_of(s);
+    if have.contains(&at) || have.len() >= hydo_schedule::LOOP_MAX {
+        return None;
+    }
+    have.push(at);
+    Some(with_loops(s, &have))
+}
+
+/// The addresses of `loop=` in `s` (Milestone 514, tentative number).
+pub fn loops_of(s: &Schedule) -> Vec<u64> {
+    match s.host_token("loop") {
+        Some(HostToken::Loop(l)) => l.clone(),
+        _ => Vec::new(),
+    }
+}
+
+/// `s` with `loop=` set to `at` (none: without it). The token goes before any branch point.
+pub fn with_loops(s: &Schedule, at: &[u64]) -> Schedule {
+    let mut out = s.clone();
+    out.host.retain(|t| !matches!(t, HostToken::Loop(_)));
+    if !at.is_empty() {
+        let i = out.main_host().len();
+        out.host.insert(i, HostToken::Loop(at.to_vec()));
+    }
+    out
+}
+
 /// The `guest:` section of the manifest an image carries (`guest.ram_mib`, `guest.cpu`,
 /// `guest.cpu_cache`), read as the host controller reads the manifest: with the test composer's
 /// plan meta (`/etc/hydo/compose.json`) and the image's parameter values. Every path that boots
@@ -851,6 +898,12 @@ pub struct AgentEngine {
     /// (`hydo_config::run::Control::quiet_stops`, default on; `HYDO_QUIET_STOPS=0` turns it
     /// off). The run is the same either way.
     pub quiet: bool,
+    /// Milestone 514 (tentative number): `HYDO_LOOP_CLOCK` (None: the image's epoch decides,
+    /// [`AgentEngine::loop_on`]).
+    pub loop_clock: Option<bool>,
+    /// Milestone 514 (tentative number): the loops that the boots of this engine's workers
+    /// needed, in the order found; the next worker boots with them in `loop=` at once.
+    pub boot_loops: Arc<std::sync::Mutex<Vec<u64>>>,
 }
 
 impl AgentEngine {
@@ -863,6 +916,103 @@ impl AgentEngine {
             spin_rewind: true,
             resources: true,
             quiet: true,
+            loop_clock: None,
+            boot_loops: Arc::new(std::sync::Mutex::new(Vec::new())),
+        }
+    }
+
+    /// Milestone 514 (tentative number): whether a SPIN at a loop runs again with `loop=`:
+    /// `HYDO_LOOP_CLOCK`, else the image's fingerprint epoch.
+    pub fn loop_on(&self, spec: &BootSpec) -> bool {
+        self.loop_clock
+            .unwrap_or_else(|| hydo_image::defaults(spec.epoch, "x86_64").loop_clock)
+    }
+
+    /// One boot of a worker ([`Engine::start`]), with the loop clock at `loops` (Milestone 514,
+    /// tentative number; none: without `loop=`).
+    fn start_once(
+        &self,
+        spec: &BootSpec,
+        stderr_log: &Path,
+        loops: &[u64],
+    ) -> Result<Box<dyn Worker>, EngineError> {
+        let boot_s = with_loops(
+            &Schedule {
+                host: vec![HostToken::Rb(self.cadence)],
+                guest: Vec::new(),
+            },
+            loops,
+        );
+        let mut cb = self.inner.start_controlled(spec, &boot_s, stderr_log)?;
+        // Milestone 449: a boot that the engine ends keeps the services' logs at its end
+        // (`<worker>.logs/`), read from the stop's state; the account itself is not written
+        let worker = stderr_log
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "worker".into());
+        let stacks_file = spec
+            .outdir
+            .join(crate::resources::stacks_file_name(&format!("{worker}.")));
+        let _ = std::fs::remove_file(&stacks_file);
+        let taker = self.account_setup(spec).map(|s| {
+            crate::resources::Taker::new(s, spec.outdir.join(format!("{worker}.resources.dump")))
+                .logs_only()
+                .with_stacks(stacks_file)
+                .with_engine_log(stderr_log.to_path_buf())
+        });
+        let booted = {
+            let mut ls = cb.session(None);
+            let mut link = LockstepLink::new(&mut ls)
+                .with_account(taker)
+                .with_quiet(self.quiet);
+            drive::boot(&mut link, &self.plan, &boot_s, RunOpts::default())
+        };
+        let boot_file = stderr_log.with_extension("control.boot.jsonl");
+        match booted {
+            Ok(b) => {
+                let _ = std::fs::write(&boot_file, b.boot.transcript.to_jsonl());
+                let w = cb.ready()?;
+                Ok(Box::new(AgentWorker {
+                    inner: w,
+                    kind: self.inner.kind(),
+                    resources: self.account_setup(spec),
+                    booted: b,
+                    cadence: self.cadence,
+                    outdir: spec.outdir.clone(),
+                    spin_rewind: self.spin_rewind,
+                    quiet: self.quiet,
+                    recs: std::collections::HashMap::new(),
+                    prefix: crate::prefix::Store::new(crate::prefix::keep(self.inner.kind())),
+                    errlog: stderr_log.to_path_buf(),
+                }))
+            }
+            Err(e) => {
+                if let DriveError::Boot(_, fin) = &e {
+                    let _ = std::fs::write(&boot_file, fin.transcript.to_jsonl());
+                    crate::outputs::write(&spec.outdir, &format!("{worker}."), "", &fin.outputs);
+                    crate::outputs::write_agent_events(
+                        &spec.outdir,
+                        &format!("{worker}."),
+                        &[("boot", fin)],
+                    );
+                    // Milestone 456 (tentative number): the boot's RESULT line, so that `hydo
+                    // explore --first-run` gives the failed boot's run folder without a boot of
+                    // `hydo run` ([`BOOT_RESULT`])
+                    let line = boot_result(fin)
+                        .map(|r| r.line)
+                        .unwrap_or_else(|| fin.result.clone());
+                    let _ = std::fs::write(
+                        stderr_log.with_extension(BOOT_RESULT),
+                        format!("{}\n", line.trim_end()),
+                    );
+                }
+                if let Ok(w) = cb.ready() {
+                    let _ = w.close();
+                }
+                Err(EngineError::NotReady(format!(
+                    "the agent image's boot: {e}"
+                )))
+            }
         }
     }
 
@@ -872,6 +1022,7 @@ impl AgentEngine {
         self.plan.cost = c.cost;
         self.resources = c.resources;
         self.quiet = c.quiet_stops;
+        self.loop_clock = c.loop_clock;
         self
     }
 
@@ -968,24 +1119,31 @@ impl AgentEngine {
         schedule: &Schedule,
         policy: &Policy,
     ) -> Result<OneRun, EngineError> {
-        let r = self.one_once(spec, schedule, policy)?;
-        let again = match (policy, &r.result) {
-            (Policy::Schedule, Some(res)) => {
-                rewind_again(self.inner.kind(), res, schedule, self.spin_rewind)
-            }
-            _ => None,
-        };
-        match again {
-            Some(s) => {
-                let mut r2 = self.one_once(spec, &s, policy)?;
-                r2.output = format!(
-                    "{}hydo: the run ended as SPIN; ran it again in the engine's rewind mode ({s})\n{}",
-                    r.output, r2.output
-                );
-                r2.wall += r.wall;
-                Ok(r2)
-            }
-            None => Ok(r),
+        let mut cur = schedule.clone();
+        let mut r = self.one_once(spec, &cur, policy)?;
+        let loops = self.loop_on(spec);
+        loop {
+            let res = match (policy, &r.result) {
+                (Policy::Schedule, Some(res)) => res,
+                _ => return Ok(r),
+            };
+            let kind = self.inner.kind();
+            let (s, why) = if let Some(s) = rewind_again(kind, res, &cur, self.spin_rewind) {
+                (s, "in the engine's rewind mode")
+            } else if let Some(s) = loop_again(kind, res, &cur, loops) {
+                // Milestone 514 (tentative number): with the loop clock at the loop it named
+                (s, "with the loop clock at the loop the engine named")
+            } else {
+                return Ok(r);
+            };
+            let mut r2 = self.one_once(spec, &s, policy)?;
+            r2.output = format!(
+                "{}hydo: the run ended as SPIN; ran it again {why} ({s})\n{}",
+                r.output, r2.output
+            );
+            r2.wall += r.wall;
+            r = r2;
+            cur = s;
         }
     }
 
@@ -1091,80 +1249,47 @@ impl Engine for AgentEngine {
     }
 
     fn start(&self, spec: &BootSpec, stderr_log: &Path) -> Result<Box<dyn Worker>, EngineError> {
-        let boot_s = Schedule {
-            host: vec![HostToken::Rb(self.cadence)],
-            guest: Vec::new(),
-        };
-        let mut cb = self.inner.start_controlled(spec, &boot_s, stderr_log)?;
-        // Milestone 449: a boot that the engine ends keeps the services' logs at its end
-        // (`<worker>.logs/`), read from the stop's state; the account itself is not written
-        let worker = stderr_log
-            .file_stem()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "worker".into());
-        let stacks_file = spec
-            .outdir
-            .join(crate::resources::stacks_file_name(&format!("{worker}.")));
-        let _ = std::fs::remove_file(&stacks_file);
-        let taker = self.account_setup(spec).map(|s| {
-            crate::resources::Taker::new(s, spec.outdir.join(format!("{worker}.resources.dump")))
-                .logs_only()
-                .with_stacks(stacks_file)
-                .with_engine_log(stderr_log.to_path_buf())
-        });
-        let booted = {
-            let mut ls = cb.session(None);
-            let mut link = LockstepLink::new(&mut ls)
-                .with_account(taker)
-                .with_quiet(self.quiet);
-            drive::boot(&mut link, &self.plan, &boot_s, RunOpts::default())
-        };
-        let boot_file = stderr_log.with_extension("control.boot.jsonl");
-        match booted {
-            Ok(b) => {
-                let _ = std::fs::write(&boot_file, b.boot.transcript.to_jsonl());
-                let w = cb.ready()?;
-                Ok(Box::new(AgentWorker {
-                    inner: w,
-                    kind: self.inner.kind(),
-                    resources: self.account_setup(spec),
-                    booted: b,
-                    cadence: self.cadence,
-                    outdir: spec.outdir.clone(),
-                    spin_rewind: self.spin_rewind,
-                    quiet: self.quiet,
-                    recs: std::collections::HashMap::new(),
-                    prefix: crate::prefix::Store::new(crate::prefix::keep(self.inner.kind())),
-                    errlog: stderr_log.to_path_buf(),
-                }))
-            }
-            Err(e) => {
-                if let DriveError::Boot(_, fin) = &e {
-                    let _ = std::fs::write(&boot_file, fin.transcript.to_jsonl());
-                    crate::outputs::write(&spec.outdir, &format!("{worker}."), "", &fin.outputs);
-                    crate::outputs::write_agent_events(
-                        &spec.outdir,
-                        &format!("{worker}."),
-                        &[("boot", fin)],
-                    );
-                    // Milestone 456 (tentative number): the boot's RESULT line, so that `hydo
-                    // explore --first-run` gives the failed boot's run folder without a boot of
-                    // `hydo run` ([`BOOT_RESULT`])
-                    let line = boot_result(fin)
-                        .map(|r| r.line)
-                        .unwrap_or_else(|| fin.result.clone());
-                    let _ = std::fs::write(
-                        stderr_log.with_extension(BOOT_RESULT),
-                        format!("{}\n", line.trim_end()),
-                    );
+        // Milestone 514 (tentative number): a boot that ends as a SPIN at a loop of user code
+        // boots again with the loop clock there; the next workers boot with it at once
+        let mut tries = 0;
+        loop {
+            let used = self
+                .boot_loops
+                .lock()
+                .map(|l| l.clone())
+                .unwrap_or_default();
+            let _ = std::fs::remove_file(stderr_log.with_extension(BOOT_RESULT));
+            let e = match self.start_once(spec, stderr_log, &used) {
+                Ok(w) => return Ok(w),
+                Err(e) => e,
+            };
+            let line =
+                std::fs::read_to_string(stderr_log.with_extension(BOOT_RESULT)).unwrap_or_default();
+            let at = match hydo_engine::spin_loop_at(&line) {
+                Some(a)
+                    if self.loop_on(spec)
+                        && matches!(self.inner.kind(), EngineKind::Hvm | EngineKind::Kvm)
+                        && !used.contains(&a)
+                        && tries < hydo_schedule::LOOP_MAX =>
+                {
+                    a
                 }
-                if let Ok(w) = cb.ready() {
-                    let _ = w.close();
+                _ => return Err(e),
+            };
+            if let Ok(mut l) = self.boot_loops.lock() {
+                if !l.contains(&at) {
+                    if l.len() >= hydo_schedule::LOOP_MAX {
+                        return Err(e);
+                    }
+                    l.push(at);
                 }
-                Err(EngineError::NotReady(format!(
-                    "the agent image's boot: {e}"
-                )))
             }
+            if !self.quiet || tries == 0 {
+                eprintln!(
+                    "hydo: the boot ended as SPIN at a loop of user code at {at:#x}; booting again with the loop clock there (loop=)"
+                );
+            }
+            tries += 1;
         }
     }
 
@@ -1876,6 +2001,60 @@ mod tests {
             "RESULT a fp=1 wfp=2 secs=0.5 stops=3 typed=1 inh=00aa ctl=0123456789abcdef verdict=HYDO-ORACLE: OK x"
         );
         assert_eq!(c.extra("ctl"), Some("0123456789abcdef"));
+    }
+
+    /// Milestone 514 (tentative number): a SPIN at a loop that the engine named runs again with
+    /// the address in `loop=`, added to the ones the schedule has, up to 16; nothing else does.
+    #[test]
+    fn a_spin_at_a_named_loop_runs_again_with_the_loop_clock() {
+        let s: Schedule = "disk=none | run P=front@10+2".parse().unwrap();
+        let at = |a: u64, phase: &str| {
+            RunResult::parse(&format!(
+                "RESULT one fp=0000000000000000 wfp=0000000000000000 secs=30.4 stops=7852 \
+                 verdict=ERROR {phase}: {}",
+                hydo_engine::spin_loop_words(a)
+            ))
+            .unwrap()
+        };
+        let again = loop_again(EngineKind::Kvm, &at(0x7fe7_90ba_b39c, "boot"), &s, true)
+            .expect("a SPIN at a loop on kvm");
+        assert_eq!(
+            again.to_string(),
+            "disk=none loop=7fe790bab39c | run P=front@10+2"
+        );
+        let (_, eng) = engine_schedule(&again, 64).unwrap();
+        assert_eq!(eng.to_string(), "disk=none loop=7fe790bab39c rb=64 | run");
+        // a second loop joins the first; the same loop again, or a third, does not run again
+        let two = loop_again(
+            EngineKind::Hvm,
+            &at(0x5649_cd82_185d, "workload"),
+            &again,
+            true,
+        )
+        .expect("a second loop");
+        assert_eq!(
+            two.to_string(),
+            "disk=none loop=7fe790bab39c,5649cd82185d | run P=front@10+2"
+        );
+        assert!(loop_again(EngineKind::Kvm, &at(0x7fe7_90ba_b39c, "boot"), &again, true).is_none());
+        let full = with_loops(
+            &s,
+            &(1..=hydo_schedule::LOOP_MAX as u64).collect::<Vec<_>>(),
+        );
+        assert!(loop_again(EngineKind::Kvm, &at(0x1000, "check"), &full, true).is_none());
+        // off, on hvx, a plain SPIN or another verdict: not again
+        assert!(loop_again(EngineKind::Kvm, &at(0x1000, "boot"), &s, false).is_none());
+        assert!(loop_again(EngineKind::Hvx, &at(0x1000, "boot"), &s, true).is_none());
+        for v in [
+            format!("ERROR boot: {}", hydo_engine::SPIN_WORDS),
+            format!("ERROR workload: {}", hydo_engine::SPIN_COUNTER_WORDS),
+            "HYDO-ORACLE: OK invariants=2 held".to_string(),
+        ] {
+            let r = RunResult::parse(&format!("RESULT a fp=1 wfp=2 secs=0 verdict={v}")).unwrap();
+            assert!(loop_again(EngineKind::Kvm, &r, &s, true).is_none(), "{v}");
+        }
+        // with_loops takes the token out again
+        assert_eq!(with_loops(&two, &[]).to_string(), s.to_string());
     }
 
     /// M130: on hvm a run that ended as SPIN at a counter loop is run again with `spin=rewind`

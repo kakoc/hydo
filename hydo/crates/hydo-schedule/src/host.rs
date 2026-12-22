@@ -120,6 +120,14 @@ pub enum HostToken {
     /// `spin=rewind`: run this schedule in the engine's rewind mode (hvm, serve.c; the KVM
     /// engine since Milestone 161).
     SpinRewind,
+    /// `loop=<hex>[,<hex>]` (Milestone 514, tentative number): addresses of user code where a
+    /// thread loops without a system call and without a VM exit. The Mac and KVM engines count
+    /// the arrivals there from the start of the conversation, and every 64th arrival of a stretch
+    /// without an exit moves the guest's clock, so the timer interrupt comes. The host adds it
+    /// when the engine ended a run as a SPIN at such a loop and named the address. At most
+    /// [`LOOP_MAX`] addresses, of which the engines count at most two in one process; hvx
+    /// refuses it.
+    Loop(Vec<u64>),
     /// `br=<clock>`: a branch point of the state search (docs/design/state-search.md). The
     /// timing tokens after it replace the run's timing from the first stop whose clock value is
     /// at least `<clock>`. The host controller takes it and what follows out of the engine's
@@ -152,6 +160,10 @@ pub enum HostToken {
 /// The keys of the block faults of Milestone 313 (docs/design/block-faults.md): the Mac and
 /// KVM engines apply them, hvx refuses them.
 pub const BLOCK_KEYS: [&str; 4] = ["torn", "mis", "lse", "hang"];
+
+/// The most addresses of one `loop=` (Milestone 514, tentative number). The engines put at most
+/// two of them into the debug registers at a time: those that the running process maps.
+pub const LOOP_MAX: usize = 16;
 
 /// The guest seconds a request of `hang=` without `+<ms>` may stay open before the engine ends
 /// the run (Linux's own hung-task report comes after 120 s).
@@ -210,6 +222,7 @@ impl HostToken {
             HostToken::Pctn(_) => "pctn",
             HostToken::Pctk(_) => "pctk",
             HostToken::SpinRewind => "spin",
+            HostToken::Loop(_) => "loop",
             HostToken::Br(_) => "br",
             HostToken::Torn { .. } => "torn",
             HostToken::Mis { .. } => "mis",
@@ -435,6 +448,25 @@ impl HostToken {
                 };
                 HostToken::Hang { k, ms }
             }
+            "loop" => {
+                let mut out: Vec<u64> = Vec::new();
+                for e in v.split(',') {
+                    let a = host_hex(e, "loop= address")?;
+                    if a == 0 {
+                        return Err(err("loop=: an address is not 0".to_string()));
+                    }
+                    if !out.contains(&a) {
+                        out.push(a);
+                    }
+                }
+                if out.len() > LOOP_MAX {
+                    return Err(err(format!(
+                        "loop=: {} addresses, at most {LOOP_MAX}",
+                        out.len()
+                    )));
+                }
+                HostToken::Loop(out)
+            }
             "spin" => {
                 if v != "rewind" {
                     return Err(err(format!("spin={v}: the only value is rewind")));
@@ -502,6 +534,16 @@ impl fmt::Display for HostToken {
             HostToken::Cfn => f.write_str("cfn"),
             HostToken::Qb { len, q, permille } => write!(f, "qb={len}:{q}:{permille}"),
             HostToken::SpinRewind => f.write_str("spin=rewind"),
+            HostToken::Loop(l) => {
+                f.write_str("loop=")?;
+                for (i, a) in l.iter().enumerate() {
+                    if i > 0 {
+                        f.write_str(",")?;
+                    }
+                    write!(f, "{a:x}")?;
+                }
+                Ok(())
+            }
             HostToken::Torn { pct, any } => {
                 write!(f, "torn={pct}{}", if *any { ":any" } else { "" })
             }

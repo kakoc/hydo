@@ -2192,3 +2192,9 @@ build machine, before 2026-10-13.
   service's network, and `guest.hostname_env` gives an image service `HOSTNAME`, both defaults of
   the epoch 10. Compose's `sysctls:` and `shm_size:` reach the guest. LinkAce's Caddy as
   `www-data` on port 80 passed on KVM with the key. Nothing recorded moved (open item 297)
+- Milestone 514 (tentative number): a thread that spins in user code without a system call gets
+  no tick on KVM and the Mac. The engines count arrivals at a known address instead. The
+  schedule's `loop=` names loops of user code, and 64 arrivals in a stretch without an exit move
+  the clock. An engine that ends a run as a SPIN in user code names the loop. The host then runs
+  the schedule again with it, by default from the fingerprint epoch 10. Pulsar's boot on KVM passes after eight such runs, one per Java
+  virtual machine. `ledger-loop` gave one value per schedule in 1,000 KVM runs and 60 Mac runs.

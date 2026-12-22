@@ -281,7 +281,7 @@ impl Vmm {
     /// contracts' and the system-call clock's ([`crate::syscalls`]). The engine's saves of
     /// MDSCR_EL1 leave it out.
     pub fn dbg_mde(&self) -> u64 {
-        self.ct_mde() | self.sc_mde()
+        self.ct_mde() | self.sc_mde() | self.lc_mde()
     }
 
     /// Take the breakpoints out (at every stop), so the guest's own state is what the host's
@@ -365,7 +365,7 @@ impl Vmm {
     /// CPSR) as the guest has them.
     pub fn ct_mask(&self, mdscr: u64, cpsr: u64) -> (u64, u64) {
         // the system-call clock's bit too (Milestone 507, tentative number)
-        let mdscr = mdscr & !self.sc_mde();
+        let mdscr = mdscr & !self.sc_mde() & !self.lc_mde();
         match &self.ct {
             Some(ct) if ct.armed => {
                 let mut m = mdscr & !self.ct_mde();
@@ -476,7 +476,7 @@ impl Vmm {
     }
 
     /// A stage-1 walk of the EL0 page tables (TTBR0_EL1, 4 KiB granule).
-    fn ct_pa(&self, va: u64) -> Option<u64> {
+    pub(crate) fn ct_pa(&self, va: u64) -> Option<u64> {
         let v = self.v();
         if v.sys(sr::SCTLR_EL1, 0) & 1 == 0 {
             return Some(va);

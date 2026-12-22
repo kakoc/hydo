@@ -61,3 +61,7 @@ pub const STOP_SPIN_COUNTER: i32 = 7;
 /// Milestone 462 (tentative number): a phase of a run used up its host time (`HVM_WALL_SECS`,
 /// `--run-limit SECS`; off by default). The run ends there with no end state.
 pub const STOP_HOST_TIME: i32 = 8;
+/// Milestone 514 (tentative number): a SPIN with the vCPU in a loop of user code whose address
+/// the engine found ([`crate::loops`]); the host runs the schedule again with the address in
+/// `loop=`. The address is `Vmm::loop_found`.
+pub const STOP_SPIN_LOOP: i32 = 9;

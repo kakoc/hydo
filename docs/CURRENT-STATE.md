@@ -634,6 +634,21 @@ engine's clock. On AMD hosts a full-state look at a kick where the vCPU had RF s
 of no length. The look now gives up there, and 4,800 runs of the schedule on AMD and Intel hosts
 gave one value.
 
+**Loops in user code without system calls (M514, tentative number).** A thread that spins in user
+code while it waits for another thread of the same vCPU makes neither an exit nor a system call,
+so no timer tick comes. The schedule's host token `loop=<hex>[,<hex>...]` names up to 16
+addresses of such loops. From the start of the conversation the KVM and Mac engines count the
+arrivals there with hardware breakpoints. Each arrival whose count reaches 64 in a stretch
+without an exit moves the clock by 8 steps. At most two addresses are in at a time; on KVM they
+are those that the running process maps. An engine that ends a run as a SPIN in user code names
+the loop, and the host runs the schedule again with the address added to `loop=`. That is the
+default for images of the fingerprint epoch 10 (`EpochDefaults::loop_clock`), and
+`HYDO_LOOP_CLOCK=1` turns it on for older images. Pulsar's boot on KVM passes after eight such
+runs, one per Java virtual machine. The example `rocketchat` gives its recorded findings. The
+generic example `ledger-loop` gave one value per schedule in 1,000 KVM runs on AMD and Intel
+hosts and 60 Mac runs. hvx refuses `loop=`, because its clock counts the guest's branches. The
+section "The loop clock" of `docs/design/exit-free-loops.md` has the design.
+
 **A limit of host time on every engine (M461 and M462, tentative numbers).** hvx ends a phase of
 a run (the workload, the checks, the recovery) after 900 s of host time. The KVM engine
 (`HYDO_KVM_WALL_SECS`) and the Mac engine (`HVM_WALL_SECS`) have the same limit since M462. Since
