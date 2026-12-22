@@ -4112,11 +4112,14 @@ fn nested_route(
             .is_some_and(|(c, l)| is_param(l) && path_shape(c) == shape)
     });
     let top_read = all().find(|x| {
-        x.path.trim_end_matches('/').rsplit_once('/').is_some_and(|(c, l)| {
-            is_param(l)
-                && !c.split('/').any(is_param)
-                && c.rsplit('/').next().is_some_and(|y| singular(y) == word)
-        })
+        x.path
+            .trim_end_matches('/')
+            .rsplit_once('/')
+            .is_some_and(|(c, l)| {
+                is_param(l)
+                    && !c.split('/').any(is_param)
+                    && c.rsplit('/').next().is_some_and(|y| singular(y) == word)
+            })
     });
     let (read, routes_col) = match (nested_read, top_read) {
         (Some(_), _) => (format!("{}/{{sid}}", filled(path)), path.to_string()),
@@ -8930,7 +8933,10 @@ mod tests {
             ],
             "{why}"
         );
-        assert!(why.contains("in /api/boards that a setup line makes"), "{why}");
+        assert!(
+            why.contains("in /api/boards that a setup line makes"),
+            "{why}"
+        );
         let d2 = tree("nested-cards-2", &files("# Kanban\n\nA tool for teams.\n"));
         let w = crate::writescan::scan_writes(&d2);
         let (l, why) = from_routes(&d2, &w).unwrap();
