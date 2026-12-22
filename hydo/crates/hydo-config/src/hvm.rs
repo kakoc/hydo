@@ -74,6 +74,10 @@ pub struct Options {
     /// `HVM_CRAWL_SECS`: host seconds of computing with a crawling guest clock after which a run
     /// ends as a SPIN (Milestone 469, tentative number; `0`: off).
     pub crawl_secs: Option<String>,
+    /// `HVM_SYSCALL_CLOCK`: the system-call clock (Milestone 507, tentative number): `0` off,
+    /// `k:steps` or a number, any other value on with the default; None (unset): the image's
+    /// epoch decides.
+    pub syscall_clock: Option<String>,
     /// `HVM_SPIN_OBSERVE`: `0` turns the spin observer off.
     pub spin_observe: Option<String>,
     /// `HVM_SPIN_REWIND`: `1` always the rewind mode, `0` never, `auto` (unset) on a SPIN.
@@ -164,6 +168,7 @@ impl Options {
             spin_secs: t(HVM_SPIN_SECS),
             spin_ms: t(HVM_SPIN_MS),
             crawl_secs: t(HVM_CRAWL_SECS),
+            syscall_clock: t(HVM_SYSCALL_CLOCK),
             spin_observe: t(HVM_SPIN_OBSERVE),
             spin_rewind: t(HVM_SPIN_REWIND),
             splog: t(HVM_SPLOG),

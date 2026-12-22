@@ -66,6 +66,9 @@ pub mod paths;
 pub mod serve;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 pub mod spin;
+/// The system-call clock (Milestone 507, tentative number).
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub mod syscalls;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 pub mod vmm;
 

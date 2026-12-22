@@ -359,6 +359,12 @@ pub struct EpochDefaults {
     /// with such a stretch runs another way, and its values move: from epoch 10.
     /// `HYDO_KVM_SYSCALL_CLOCK` turns it on or off for any image.
     pub kvm_syscall_clock: bool,
+    /// The Mac engine's system-call clock (`hydo_hvm::syscalls`, Milestone 507, tentative
+    /// number): the KVM engine's clock above with a breakpoint at the guest kernel's vector for
+    /// exceptions from user mode. Three RabbitMQ nodes ended as a SPIN on the Mac engine for
+    /// the same reason. A run with a stretch of 64 system calls runs another way, and its values
+    /// move: from epoch 10. `HVM_SYSCALL_CLOCK` turns it on or off for any image.
+    pub hvm_syscall_clock: bool,
 }
 
 /// The guest's host name, which the guest kernel of `arch` gives itself (`uname -n`): `hvm` on
@@ -437,6 +443,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         hosts_own_name: epoch >= 9,
         service_hostnames: epoch >= 9,
         kvm_syscall_clock: epoch >= 10,
+        hvm_syscall_clock: epoch >= 10,
     }
 }
 
@@ -1022,11 +1029,14 @@ mod tests {
         // epoch 10
         for e in 1..=9 {
             assert!(!defaults(e, "x86_64").kvm_syscall_clock, "epoch {e}");
+            // Milestone 507 (tentative number): the Mac engine's too
+            assert!(!defaults(e, "arm64").hvm_syscall_clock, "epoch {e}");
         }
         assert_eq!(
             defaults(10, "x86_64"),
             EpochDefaults {
                 kvm_syscall_clock: true,
+                hvm_syscall_clock: true,
                 ..defaults(9, "x86_64")
             }
         );

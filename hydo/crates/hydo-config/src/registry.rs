@@ -356,6 +356,14 @@ variables! {
     /// (Milestone 469, tentative number, as `HYDO_KVM_CRAWL_SECS`); the first 30 s of it give one
     /// line in the engine's log. 0: off.
     HVM_CRAWL_SECS: Hvm, Developer, "number", "300", "hydo-hvm";
+    /// The Mac engine's system-call clock (Milestone 507, tentative number;
+    /// docs/design/exit-free-loops.md): a breakpoint at the guest kernel's vector for exceptions
+    /// from user mode counts the system calls, and every `k`-th call of a stretch without a VM
+    /// exit is a clock event that moves the guest's clock by `steps` steps, so a thread that
+    /// loops through system calls while it waits for another thread (Erlang's auxiliary thread)
+    /// gets preempted. `0`: off; `k:steps`; a number: `k` with `steps` = `k`; any other value: on
+    /// with 64 and 8. Unset: the image's fingerprint epoch decides (on from 10, with 64 and 8).
+    HVM_SYSCALL_CLOCK: Hvm, Developer, "`0` off, `k:steps`, a number, other values on", "the image's epoch", "hydo-hvm";
     /// `0`: no spin observer (the bare watchdog).
     HVM_SPIN_OBSERVE: Hvm, Developer, "flag: not `0`", "on", "hydo-hvm";
     /// The spin observer's log file.

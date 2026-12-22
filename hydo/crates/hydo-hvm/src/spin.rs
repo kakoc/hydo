@@ -143,6 +143,9 @@ pub struct Spin {
     ob_prev: Sst,
     ob_prev2: Sst,
     ob_unch_prev: bool,
+    /// the system calls the clock had counted when the look armed (Milestone 507, tentative
+    /// number): a look whose passes make one proves nothing
+    ob_sc: Option<u64>,
     rp_pc: u64,
     dirty: Vec<Cow>,
     splog: Option<std::fs::File>,
@@ -183,6 +186,7 @@ impl Spin {
             ob_prev: Sst::default(),
             ob_prev2: Sst::default(),
             ob_unch_prev: false,
+            ob_sc: None,
             rp_pc: 0,
             dirty: Vec::new(),
             splog: splog.and_then(|p| std::fs::File::create(p).ok()),
@@ -459,7 +463,7 @@ impl Vmm {
     }
     pub fn ob_arm(&mut self, pc: u64) {
         if !self.sp.ob_on {
-            self.sp.ob_mdscr = self.v().sys(sr::MDSCR_EL1, self.sp.ob_mdscr) & !self.ct_mde();
+            self.sp.ob_mdscr = self.v().sys(sr::MDSCR_EL1, self.sp.ob_mdscr) & !self.dbg_mde();
             self.sp.ob_bvr = self.v().sys(sr::DBGBVR0_EL1, self.sp.ob_bvr);
             self.sp.ob_bcr = self.v().sys(sr::DBGBCR0_EL1, self.sp.ob_bcr);
             self.sp_protect(true);
@@ -470,6 +474,7 @@ impl Vmm {
             self.dirty_reset();
         }
         self.sp.ob_pc = pc;
+        self.sp.ob_sc = self.sc_counted();
         self.sp.ob_hits = 0;
         self.sp.ob_have_prev = 0;
         self.sp.ob_unch_prev = false;
@@ -504,7 +509,7 @@ impl Vmm {
         self.set_sr(
             "hv_vcpu_set_sys_reg(MDSCR_EL1)",
             sr::MDSCR_EL1,
-            self.sp.ob_mdscr | self.ct_mde(),
+            self.sp.ob_mdscr | self.dbg_mde(),
         );
         self.wr(HV_REG_CPSR, self.rd(HV_REG_CPSR) & !(1u64 << 21));
         self.sp.dirty.clear();
@@ -663,6 +668,14 @@ impl Vmm {
     }
     /// the breakpoint at ob_pc was hit (the instruction there has not executed)
     pub fn ob_hit(&mut self) -> Ob {
+        if self.sc_counted() != self.sp.ob_sc {
+            // the system-call clock (Milestone 507, tentative number): a pass made a system call,
+            // which moves the clock; the loop is no cycle of the guest's execution, and the
+            // calls' clock events end it at points the guest decides
+            self.ob_disarm();
+            self.sp.notcycle += 1;
+            return Ob::GaveUp;
+        }
         let cur = self.sst_take();
         if self.sp.ob_have_prev != 0 && cur == self.sp.ob_prev && self.dirty_unchanged() {
             // one full iteration returned to exactly this state and left memory as it was
@@ -748,7 +761,7 @@ impl Vmm {
                 self.ck_rewind();
                 self.sp.rp_pc = pstar;
                 self.sp.rp_on = true;
-                self.sp.ob_mdscr = self.v().sys(sr::MDSCR_EL1, self.sp.ob_mdscr) & !self.ct_mde();
+                self.sp.ob_mdscr = self.v().sys(sr::MDSCR_EL1, self.sp.ob_mdscr) & !self.dbg_mde();
                 self.sp.ob_bvr = self.v().sys(sr::DBGBVR0_EL1, self.sp.ob_bvr);
                 self.sp.ob_bcr = self.v().sys(sr::DBGBCR0_EL1, self.sp.ob_bcr);
                 self.v().trap_debug_reg_accesses(true);
@@ -843,7 +856,7 @@ impl Vmm {
         self.set_sr(
             "hv_vcpu_set_sys_reg(MDSCR_EL1)",
             sr::MDSCR_EL1,
-            self.sp.ob_mdscr | self.ct_mde(),
+            self.sp.ob_mdscr | self.dbg_mde(),
         );
         self.wr(HV_REG_CPSR, self.rd(HV_REG_CPSR) & !(1u64 << 21));
         self.v().trap_debug_reg_accesses(false);
@@ -893,6 +906,9 @@ impl Vmm {
                 "{tag}: spin kicks {}, looks {}, loops resolved {}, not a loop {}, look steps {}, write faults {}, debug-register accesses emulated {}",
                 s.kicks, s.checks, s.resolved, s.notcycle, s.steps, s.writes, s.dbgreg
             ));
+        }
+        if let Some(l) = self.sc_stats() {
+            v.push(format!("{tag}: {l}"));
         }
         if s.rw_on {
             v.push(format!(

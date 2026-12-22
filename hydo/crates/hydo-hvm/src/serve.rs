@@ -1194,6 +1194,10 @@ impl Engine {
             vm.m.exits,
             vm.m.vtime
         );
+        // the system-call clock's counts (Milestone 507, tentative number)
+        if let Some(l) = vm.sc_stats() {
+            let _ = writeln!(t, "{phase} {l}");
+        }
         let ram = vm.ram.bytes();
         let mut o = 0usize;
         while (o as u64) < vm.ram_size {
@@ -1856,6 +1860,8 @@ pub fn opts_from(o: &HvmOptions, hvmx: bool) -> VmOpts {
             .map(cstr::atof)
             .unwrap_or(hydo_engine_proto::crawl::DEFAULT_SECS),
         clock_jitter: o.clock_jitter,
+        // set by the image's epoch or HVM_SYSCALL_CLOCK in the engine's start (Milestone 507)
+        syscall_clock: None,
     }
 }
 
@@ -2014,6 +2020,18 @@ fn engine_main(
         Some("off") => vo.irq_starved_ticks = u64::MAX,
         Some(v) if !v.is_empty() => vo.irq_starved_ticks = cstr::strtoull0(v.as_bytes()),
         _ => {}
+    }
+    // Milestone 507 (tentative number): the system-call clock, HVM_SYSCALL_CLOCK when it is set,
+    // else the image's epoch (on from epoch 10); off with the function contracts, which use the
+    // same breakpoints
+    vo.syscall_clock =
+        hydo_engine_proto::syscall_clock::choose(o.syscall_clock.as_deref(), d.hvm_syscall_clock);
+    if vo.syscall_clock.is_some() && o.contracts.is_some() {
+        say(
+            &diag,
+            "hvm: the system-call clock is off: the function contracts use the breakpoints",
+        );
+        vo.syscall_clock = None;
     }
     let o_contracts = o.contracts.clone();
     let o_brk_protect = o.brk_protect;

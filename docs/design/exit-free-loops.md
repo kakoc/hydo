@@ -4,7 +4,8 @@ This page is the status of Milestone 274 (tentative number), 2026-11-16. The KVM
 (`guest.branch_tick`, opt-in). The Mac engine's spin observer resolves TigerBeetle's polling loop.
 The Mac engine has no answer for a loop whose memory changes in every pass. Milestone 498
 (tentative number) added the KVM engine's system-call clock for a thread that loops through
-system calls ("The system-call clock" below).
+system calls ("The system-call clock" below). Milestone 507 (tentative number) gave the Mac
+engine the same clock ("The system-call clock on the Mac engine" below).
 
 ## The problem
 
@@ -223,6 +224,13 @@ fingerprint. Three cases needed care:
   The clock events end such a loop at points that the guest decides.
 - The branch tick's landing steps with the trap flag over `SYSCALL`, and the function contracts
   use the same debug registers. The engine turns the clock off with either of them, with a line.
+- A full-state look must not start where the vCPU has `RFLAGS.RF` set (Milestone 507, tentative
+  number). On AMD hosts KVM resumes the guest's clock read, a `rep insl` whose count it has used
+  up, at the same instruction with RF set. KVM emulates that instruction, and its emulation stops
+  at the look's own breakpoint there without running it, whether RF is set or not. The vCPU then arrived in the
+  same state again and again, and the look resolved a cycle of no length at a point that the
+  kick's host time chose. One run of 62 of the Redis quickstart diverged this way. The look now
+  gives up at such a kick, and at an arrival with RF set.
 
 **What it costs and moves.** A run whose stretches all stay below 64 system calls runs as
 before. A run with a longer stretch runs another way, so its values move: all 19 recorded KVM
@@ -232,6 +240,54 @@ of 29.7 s. The 38 runs of the recorded KVM list took 285 s to 385 s instead of 1
 default for an image built at the fingerprint epoch 10 (`hydo_image::EpochDefaults::
 kvm_syscall_clock`). `HYDO_KVM_SYSCALL_CLOCK` turns it on (`64:8`, or another `k:steps`) or off (`0`)
 for any image. The code is `hydo/crates/hydo-kvm/src/syscalls.rs`.
+
+## The system-call clock on the Mac engine (Milestone 507, tentative number)
+
+**The problem.** It is the problem of the KVM engine in the preceding section. Three RabbitMQ nodes ended `ERROR
+boot: SPIN` on the Mac engine in Milestone 492, with `erts_aux_1` running in the system call
+`read`, called from `erts_check_io`. One RabbitMQ node ends the same way.
+
+**The breakpoint.** An arm64 `SVC` does not go through one entry address as `SYSCALL` does. It
+goes through the kernel's vector for synchronous exceptions from user mode, at `VBAR_EL1` plus
+`0x400`. Every page fault and every other synchronous exception from user mode goes there too.
+
+- The engine reads `VBAR_EL1` at the first exit after the kernel sets it. It puts a hardware
+  breakpoint at the vector, matched at EL1, in the breakpoint pair 1. The spin observer keeps the
+  pair 0.
+- The vector's instructions run with the guest's debug exceptions masked (`PSTATE.D`).
+  Hypervisor.framework sends the stop to EL2, a higher level, so the stop comes anyway. The engine
+  traps debug exceptions while the breakpoint is in.
+- A stop whose `ESR_EL1` says `SVC` from AArch64 (class `0x15`) is a system call and counts. Other
+  stops count nothing.
+- arm64 has no flag that lets one instruction run past its breakpoint. Linux's EL0 vectors start
+  with a branch (`b .Lskip_tramp_vectors_cleanup`), so the engine does the branch itself: it sets
+  the PC to the branch's target. A stop costs one trip to the engine and no single step. A
+  kernel whose vector starts with another instruction gets no clock, and the engine says so.
+
+**The rule** is the KVM engine's. The count starts at 0 at every exit. Each 64 system calls of a
+stretch without an exit make a clock event that moves the clock by 8 steps. At the event the vCPU
+stays at the vector, and the stop when the vCPU goes on is the first call of the next stretch.
+
+**Why it is deterministic.**
+
+- The count is 0 at every exit, where every snapshot and every checkpoint is taken.
+- The breakpoint is in the vCPU only while the guest runs. `MDSCR_EL1.MDE`, which the breakpoint
+  needs, is left out of every save of the vCPU, as the function contracts' bit is.
+- The spin observer does not look at a kick that came at the vector, because its own breakpoint
+  would take the stop.
+- A look whose passes make a system call proves nothing. Without this rule a loop with system
+  calls could be resolved after as many passes as the kick's host time allowed.
+- The function contracts use the same breakpoint pairs, so the engine turns the clock off with
+  them.
+
+**What it moves.** The default is on for an image built at the fingerprint epoch 10
+(`hydo_image::EpochDefaults::hvm_syscall_clock`). `HVM_SYSCALL_CLOCK` turns it on (`64:8`) or off
+(`0`) for any image. With it the recorded runs of the Mac quickstart's image move. The code is
+`hydo/crates/hydo-hvm/src/syscalls.rs`.
+
+**hvx does not need it.** hvx's clock counts the guest's retired branches with the PMU, so a
+thread that loops through system calls moves the clock. One RabbitMQ node and three nodes pass
+on hvx without a change (Milestone 507 in `docs/HISTORY.md`).
 
 ## Limits of the branch tick
 

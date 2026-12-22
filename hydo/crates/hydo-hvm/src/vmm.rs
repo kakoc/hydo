@@ -211,6 +211,10 @@ pub struct VmOpts {
     /// `HYDO_CLOCK_JITTER` (`guest.clock_jitter`, Milestone 481, tentative number): each read of
     /// the counter first moves it by [`crate::machine::clock_jitter_ticks`].
     pub clock_jitter: bool,
+    /// The system-call clock ([`crate::syscalls`], Milestone 507, tentative number): the system
+    /// calls of a stretch without an exit that make one clock event, and the steps it moves the
+    /// clock by; None: off, as every recorded value was taken
+    pub syscall_clock: Option<(u64, u64)>,
 }
 
 /// One VM held by this process (Hypervisor.framework allows one VM per process).
@@ -266,6 +270,9 @@ pub struct Vmm {
     stretch_t0: std::time::Instant,
     /// [`VmOpts::clock_jitter`]
     clock_jitter: bool,
+    /// The system-call clock ([`VmOpts::syscall_clock`]): its count is 0 at every exit, so it is
+    /// in no snapshot and no fingerprint
+    pub sc: Option<crate::syscalls::SysClock>,
 }
 
 /// The guest RAM view the devices use.
@@ -363,6 +370,9 @@ impl Vmm {
             ),
             stretch_t0: std::time::Instant::now(),
             clock_jitter: o.clock_jitter,
+            sc: o
+                .syscall_clock
+                .map(|(k, st)| crate::syscalls::SysClock::new(k, st)),
         };
         if VM_HELD.swap(true, Ordering::SeqCst) {
             fatal(
@@ -1149,14 +1159,14 @@ impl Vmm {
         self.m.stepping = 1;
         self.m.n_step_runs += 1;
         // without the contracts' breakpoint bit (M241): the saved value is in the fingerprint
-        self.m.mdscr_saved = self.v().sys(sr::MDSCR_EL1, self.m.mdscr_saved) & !self.ct_mde();
+        self.m.mdscr_saved = self.v().sys(sr::MDSCR_EL1, self.m.mdscr_saved) & !self.dbg_mde();
     }
     fn stop_stepping(&mut self) {
         self.m.stepping = 0;
         self.v().set_sys(
             "hv_vcpu_set_sys_reg(vcpu, HV_SYS_REG_MDSCR_EL1, M.mdscr_saved)",
             sr::MDSCR_EL1,
-            self.m.mdscr_saved | self.ct_mde(),
+            self.m.mdscr_saved | self.dbg_mde(),
         );
         self.wr(HV_REG_CPSR, self.rd(HV_REG_CPSR) & !(1u64 << 21));
     }
@@ -1165,7 +1175,8 @@ impl Vmm {
             || self.sp.ob_on
             || self.sp.ob_stepover
             || self.sp.rp_on
-            || self.ct.as_ref().is_some_and(|c| c.armed());
+            || self.ct.as_ref().is_some_and(|c| c.armed())
+            || self.sc.as_ref().is_some_and(|c| c.armed);
         let w = want as i32;
         if self.sp.trap_dbg_applied != w {
             self.v().trap_debug_exceptions(want);
@@ -1175,7 +1186,7 @@ impl Vmm {
             self.v().set_sys(
                 "hv_vcpu_set_sys_reg(vcpu, HV_SYS_REG_MDSCR_EL1, M.mdscr_saved | 1 | (1 << 13))",
                 sr::MDSCR_EL1,
-                self.m.mdscr_saved | 1 | (1 << 13) | self.ct_mde(),
+                self.m.mdscr_saved | 1 | (1 << 13) | self.dbg_mde(),
             );
             self.wr(HV_REG_CPSR, self.rd(HV_REG_CPSR) | (1u64 << 21));
         }
@@ -1364,6 +1375,9 @@ impl Vmm {
 
     /// A new exit-free stretch starts: at a real exit, or where a proven loop was resolved.
     fn new_stretch(&mut self) {
+        if let Some(sc) = self.sc.as_mut() {
+            sc.n = 0;
+        }
         if self.crawl.on() {
             if self.crawl.kicked() {
                 self.crawl
@@ -1381,7 +1395,10 @@ impl Vmm {
     ) -> i32 {
         // the contracts' breakpoints are in the vCPU only while the guest runs (M241)
         self.ct_arm();
+        // the system-call clock's breakpoint too (Milestone 507, tentative number)
+        self.sc_arm();
         let r = self.run_until_inner(marker, hook);
+        self.sc_disarm();
         self.ct_disarm();
         r
     }
@@ -1434,6 +1451,8 @@ impl Vmm {
                 }
             }
             if !resume {
+                // the system-call clock: the kernel's vector, once it is set
+                self.sc_find();
                 let up = self.irq_line();
                 let masked = self.rd(HV_REG_CPSR) & 0x80 != 0;
                 line = up && !masked;
@@ -1456,8 +1475,29 @@ impl Vmm {
             self.v().set_pending_irq(line);
             self.watch.armed.store(true, Ordering::Relaxed);
             self.v().run();
+            let mut e = self.v().exit();
+            // the system-call clock (Milestone 507, tentative number): a stop at the kernel's
+            // vector is no exit of the guest; the vCPU goes on at once, and the k-th system call
+            // of the stretch is a clock event
+            let mut sc_event = false;
+            while self.sc.as_ref().is_some_and(|s| s.armed)
+                && e.reason == hv::HV_EXIT_REASON_EXCEPTION
+                && (e.syndrome >> 26) & 0x3f == 0x30
+            {
+                let pc = self.rd(HV_REG_PC);
+                match self.sc_stop(pc) {
+                    Some(false) => {
+                        self.v().run();
+                        e = self.v().exit();
+                    }
+                    Some(true) => {
+                        sc_event = true;
+                        break;
+                    }
+                    None => break,
+                }
+            }
             self.watch.armed.store(false, Ordering::Relaxed);
-            let e = self.v().exit();
             if e.reason != hv::HV_EXIT_REASON_CANCELED {
                 self.watch.exits.fetch_add(1, Ordering::Relaxed);
             }
@@ -1492,7 +1532,8 @@ impl Vmm {
                     && (self.m.stepping != 0
                         || self.sp.ob_stepover
                         || self.sp.rp_on
-                        || self.ct_busy(pc_now))
+                        || self.ct_busy(pc_now)
+                        || self.sc_at(pc_now))
                 {
                     continue;
                 }
@@ -1520,138 +1561,157 @@ impl Vmm {
                      the guest loops without exits; this run is not deterministic from here and is invalid",
                     self.watch.spin_secs, self.m.exits
                 ));
+                if let Some(l) = self.sc_stats() {
+                    self.say(&format!("hvm: the system-call clock: {l}"));
+                }
                 self.ob_disarm();
                 return STOP_SPIN;
             }
             let e2 = (e.syndrome >> 26) & 0x3f;
             let in_ram = e.pa >= RAM_BASE && e.pa < RAM_BASE + self.ram_size;
-            if e.reason == hv::HV_EXIT_REASON_EXCEPTION && e2 == 0x3c && self.ct_brk(e.syndrome) {
-                // an error path's breakpoint instruction, or the guest's own BRK delivered to
-                // it (M306): not the guest's exit, no time passes
-                resume = true;
-                continue;
-            }
-            if e.reason == hv::HV_EXIT_REASON_EXCEPTION
-                && e2 == 0x24
-                && in_ram
-                && self.ct_page_access(e.pa)
-            {
-                // a read or a write of a page that holds the breakpoints (Milestone 394): the
-                // guest reads its program's file, as a Go program's protobuf hashes samples of
-                // its own binary. The page's instructions go back and it is mapped as before,
-                // and the guest does the access again: not the guest's exit, no time passes
-                resume = true;
-                continue;
-            }
-            if e.reason == hv::HV_EXIT_REASON_EXCEPTION && self.ct_exit(e2) {
-                // a contract's breakpoint or its step: not the guest's exit, no time passes
-                resume = true;
-                continue;
-            }
-            if e.reason == hv::HV_EXIT_REASON_EXCEPTION
-                && self.sp.rw_on
-                && self.sp.ck_valid
-                && !self.sp.protected
-                && e2 == 0x24
-                && in_ram
-            {
-                // checkpoint copy-on-write
-                let pg = e.pa & !(PG - 1);
-                self.ck_note(pg);
-                hv::vm_protect(pg, PG, hv::RWX);
-                resume = true;
-                continue;
-            }
-            if e.reason == hv::HV_EXIT_REASON_EXCEPTION && self.sp.rp_on {
-                // replaying from the checkpoint to a counter loop
-                if self.sp.ob_stepover && (e2 == 0x32 || e2 == 0x33) {
-                    self.ob_stepover_done();
+            if sc_event {
+                // the system-call clock's event: an exit of the guest, which ends a look
+                if self.sp.rp_on {
+                    fatal(3, "hvm: spin: replay from the checkpoint took the system-call clock's event before the loop -- nondeterminism, abort");
+                }
+                self.ob_disarm();
+            } else {
+                if e.reason == hv::HV_EXIT_REASON_EXCEPTION && e2 == 0x3c && self.ct_brk(e.syndrome)
+                {
+                    // an error path's breakpoint instruction, or the guest's own BRK delivered to
+                    // it (M306): not the guest's exit, no time passes
                     resume = true;
                     continue;
                 }
-                if e2 == 0x18 {
-                    self.sp.rp_on = false;
-                    self.sp.ob_on = true;
-                    let h = self.ob_debug_reg();
-                    self.sp.ob_on = false;
-                    self.sp.rp_on = true;
-                    if h {
+                if e.reason == hv::HV_EXIT_REASON_EXCEPTION
+                    && e2 == 0x24
+                    && in_ram
+                    && self.ct_page_access(e.pa)
+                {
+                    // a read or a write of a page that holds the breakpoints (Milestone 394): the
+                    // guest reads its program's file, as a Go program's protobuf hashes samples of
+                    // its own binary. The page's instructions go back and it is mapped as before,
+                    // and the guest does the access again: not the guest's exit, no time passes
+                    resume = true;
+                    continue;
+                }
+                if e.reason == hv::HV_EXIT_REASON_EXCEPTION && self.ct_exit(e2) {
+                    // a contract's breakpoint or its step: not the guest's exit, no time passes
+                    resume = true;
+                    continue;
+                }
+                if e.reason == hv::HV_EXIT_REASON_EXCEPTION
+                    && self.sp.rw_on
+                    && self.sp.ck_valid
+                    && !self.sp.protected
+                    && e2 == 0x24
+                    && in_ram
+                {
+                    // checkpoint copy-on-write
+                    let pg = e.pa & !(PG - 1);
+                    self.ck_note(pg);
+                    hv::vm_protect(pg, PG, hv::RWX);
+                    resume = true;
+                    continue;
+                }
+                if e.reason == hv::HV_EXIT_REASON_EXCEPTION && self.sp.rp_on {
+                    // replaying from the checkpoint to a counter loop
+                    if self.sp.ob_stepover && (e2 == 0x32 || e2 == 0x33) {
+                        self.ob_stepover_done();
                         resume = true;
                         continue;
                     }
-                }
-                if !self.sp.ob_stepover && (e2 == 0x30 || e2 == 0x31) {
-                    let r = self.rp_hit();
-                    if r == crate::spin::Ob::Resolved {
-                        self.watch.set_backoff(1.0);
-                        continue;
-                    }
-                    if r == crate::spin::Ob::Deadlock {
-                        let pc = self.rd(HV_REG_PC);
-                        self.say(&format!(
-                            "hvm: spin: counter loop with nothing deliverable at pc 0x{pc:x}"
-                        ));
-                        return STOP_IDLE;
-                    }
-                    resume = true;
-                    continue;
-                }
-                fatal(3, &format!("hvm: spin: replay from the checkpoint took a real exit (EC 0x{e2:x}) before the loop -- nondeterminism, abort"));
-            }
-            if e.reason == hv::HV_EXIT_REASON_EXCEPTION && (self.sp.ob_on || self.sp.ob_stepover) {
-                if e2 == 0x24 && self.sp.protected && in_ram {
-                    // our write protection
-                    self.dirty_add(e.pa & !(PG - 1));
-                    resume = true;
-                    continue;
-                }
-                if self.sp.ob_stepover && (e2 == 0x32 || e2 == 0x33) {
-                    self.ob_stepover_done();
-                    resume = true;
-                    continue;
-                }
-                if e2 == 0x18 && self.sp.ob_on && self.ob_debug_reg() {
-                    resume = true;
-                    continue;
-                }
-                if self.sp.ob_on && !self.sp.ob_stepover && (e2 == 0x30 || e2 == 0x31) {
-                    use crate::spin::Ob;
-                    match self.ob_hit() {
-                        Ob::Resolved => {
-                            self.watch.set_backoff(1.0);
-                            self.new_stretch();
-                            continue;
-                        }
-                        Ob::Rewound => {
-                            resume = false;
-                            self.watch.set_backoff(1.0);
-                            self.new_stretch();
-                            continue;
-                        }
-                        Ob::NeedRewind => {
-                            let pc = self.rd(HV_REG_PC);
-                            self.say(&format!(
-                                "hvm: SPIN: a counter loop (proven infinite) at pc 0x{pc:x}, exit {} -- only the rewind mode \
-                                 (HVM_SPIN_REWIND=1) resolves it; this run is invalid",
-                                self.m.exits
-                            ));
-                            return STOP_SPIN_COUNTER;
-                        }
-                        Ob::Deadlock => {
-                            let pc = self.rd(HV_REG_PC);
-                            self.say(&format!("hvm: spin: provable loop with nothing deliverable (deadlock) at pc 0x{pc:x}"));
-                            return STOP_IDLE;
-                        }
-                        _ => {
+                    if e2 == 0x18 {
+                        self.sp.rp_on = false;
+                        self.sp.ob_on = true;
+                        let h = self.ob_debug_reg();
+                        self.sp.ob_on = false;
+                        self.sp.rp_on = true;
+                        if h {
                             resume = true;
                             continue;
                         }
                     }
+                    if !self.sp.ob_stepover && (e2 == 0x30 || e2 == 0x31) {
+                        let r = self.rp_hit();
+                        if r == crate::spin::Ob::Resolved {
+                            self.watch.set_backoff(1.0);
+                            continue;
+                        }
+                        if r == crate::spin::Ob::Deadlock {
+                            let pc = self.rd(HV_REG_PC);
+                            self.say(&format!(
+                                "hvm: spin: counter loop with nothing deliverable at pc 0x{pc:x}"
+                            ));
+                            return STOP_IDLE;
+                        }
+                        resume = true;
+                        continue;
+                    }
+                    fatal(3, &format!("hvm: spin: replay from the checkpoint took a real exit (EC 0x{e2:x}) before the loop -- nondeterminism, abort"));
                 }
-                self.ob_disarm(); // a real exit: the guest is not spinning; handle it
+                if e.reason == hv::HV_EXIT_REASON_EXCEPTION
+                    && (self.sp.ob_on || self.sp.ob_stepover)
+                {
+                    if e2 == 0x24 && self.sp.protected && in_ram {
+                        // our write protection
+                        self.dirty_add(e.pa & !(PG - 1));
+                        resume = true;
+                        continue;
+                    }
+                    if self.sp.ob_stepover && (e2 == 0x32 || e2 == 0x33) {
+                        self.ob_stepover_done();
+                        resume = true;
+                        continue;
+                    }
+                    if e2 == 0x18 && self.sp.ob_on && self.ob_debug_reg() {
+                        resume = true;
+                        continue;
+                    }
+                    if self.sp.ob_on && !self.sp.ob_stepover && (e2 == 0x30 || e2 == 0x31) {
+                        use crate::spin::Ob;
+                        match self.ob_hit() {
+                            Ob::Resolved => {
+                                self.watch.set_backoff(1.0);
+                                self.new_stretch();
+                                continue;
+                            }
+                            Ob::Rewound => {
+                                resume = false;
+                                self.watch.set_backoff(1.0);
+                                self.new_stretch();
+                                continue;
+                            }
+                            Ob::NeedRewind => {
+                                let pc = self.rd(HV_REG_PC);
+                                self.say(&format!(
+                                    "hvm: SPIN: a counter loop (proven infinite) at pc 0x{pc:x}, exit {} -- only the rewind mode \
+                                     (HVM_SPIN_REWIND=1) resolves it; this run is invalid",
+                                    self.m.exits
+                                ));
+                                return STOP_SPIN_COUNTER;
+                            }
+                            Ob::Deadlock => {
+                                let pc = self.rd(HV_REG_PC);
+                                self.say(&format!("hvm: spin: provable loop with nothing deliverable (deadlock) at pc 0x{pc:x}"));
+                                return STOP_IDLE;
+                            }
+                            _ => {
+                                resume = true;
+                                continue;
+                            }
+                        }
+                    }
+                    self.ob_disarm(); // a real exit: the guest is not spinning; handle it
+                }
             }
             self.m.exits += 1;
-            self.m.vtime = self.m.vtime.wrapping_add(self.step);
+            // the system-call clock's event moves the clock by its steps
+            let steps = match (&self.sc, sc_event) {
+                (Some(sc), true) => sc.steps,
+                _ => 1,
+            };
+            self.m.vtime = self.m.vtime.wrapping_add(self.step.wrapping_mul(steps));
             self.new_stretch();
             self.pct_at_exit();
             self.watch.set_backoff(1.0);
@@ -1700,6 +1760,10 @@ impl Vmm {
                     if self.handle_wfi() {
                         return STOP_IDLE;
                     }
+                }
+                0x30 if sc_event => {
+                    // the system-call clock's event: the clock moved; the vCPU stays at the
+                    // kernel's vector, and the interrupt rule runs at the loop top
                 }
                 0x32 | 0x33 => {
                     self.m.n_steps += 1;

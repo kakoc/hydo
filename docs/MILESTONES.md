@@ -2152,6 +2152,12 @@ build machine, before 2026-10-13.
 - Milestone 505 (tentative number): `--auto` fixes the held-out apps' general causes. They are
   missing variables listed in a log and PostgreSQL 18's data folder. The import finds env examples
   by name, binds them as files, and fills a `.env` that a guide writes. Flask's and Fastify's
-  prefixes, 32,768 MiB disks on KVM and the Mac, and a letters-only first user complete them. The held-out set passed 7 of 12
-  against 4, with 1 own-API plan against 0. Milestone 499's set stayed at 9, and a third set of
-  12 new apps stayed at 2. Open item 294 has what stays open.
+  prefixes, 32,768 MiB disks on KVM and the Mac, and a letters-only first user complete them.
+  The held-out set passed 7 of 12 against 4, with 1 own-API plan against 0. Milestone 499's set
+  stayed at 9, and a third set of 12 new apps stayed at 2. Open item 294 has what stays open.
+- Milestone 507 (tentative number): the Mac engine's system-call clock counts each `SVC` at a
+  breakpoint on the kernel's vector for exceptions from user mode, by default from the
+  fingerprint epoch 10. One RabbitMQ node and three nodes pass on the Mac and on hvx. The KVM
+  clock's one divergent run of 62 came from a full-state look at a kick where the vCPU had RF set
+  on AMD hosts. The look now gives up there. SYN cookies for RabbitMQ's streams are planned
+  (item 295).
