@@ -158,9 +158,10 @@ reproduces it every time. Run either command again and the fingerprint
 `hydo run "disk=cut | run C=12"` ends `OK` with `acked=12 all present` (fingerprint
 `f44cba1aa5c2c958`).
 
-`hydo run` exits with status 0 whenever the run finishes, whatever its verdict. A script tells a
-pass from a failure by `verdict.kind` in the run's `result.json` (in the folder under
-`hydo-out/runs/` that the run prints): `ok`, `violation`, or `error`.
+`hydo run` exits with the status of its verdict: 0 for OK, 1 for a VIOLATION, and 2 for an
+ERROR or a run that could not start. A script tells a pass from a failure by this status, or by
+`verdict.kind` in the run's `result.json`. `hydo guide workflow` lists the statuses of every
+command.
 
 Network faults work the same way. `O=` is a fault in one direction of a service's traffic:
 `O=redis@5-10:resp:loss,100%` drops every reply (`resp`) Redis sends from step 5 up to step 10,

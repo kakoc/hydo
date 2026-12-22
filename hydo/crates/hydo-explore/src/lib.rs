@@ -59,16 +59,22 @@ pub use run::{main_with, shrink_main, Drawer, Env};
 
 /// The exit status when the explorer cannot go on (a bad option, an engine that does not start).
 /// 1 by default; `hydo ci run` sets 2, its status for a run that could not be completed, so that a
-/// CI job never reads an explorer that stopped as a run that failed by the team's policy.
+/// CI job never reads an explorer that stopped as a run that failed by the team's policy. `hydo
+/// explore` sets 2 as well (Milestone 506): status 1 means only that a system broke a property.
 pub static DIE_CODE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(1);
+
+/// Every stop exits with [`DIE_CODE`], also before the first schedule ran: no refusal with
+/// [`REFUSED`]. `hydo ci run` sets it, whose every stop is its status 2 (Milestone 506; before,
+/// a [`DIE_CODE`] other than 1 said the same).
+pub static NO_REFUSAL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// The exit status of an exploration that stopped before it ran any schedule (Milestone 328): it
 /// refused (the guest does not fit into the machine's memory, options that do not go together,
 /// an image it cannot run) or its engine did not start, so nothing was explored and no report
-/// was written. It is kept apart from 0 (an exploration that ran, with or without failures), 1
-/// (the explorer stopped after it had run schedules), 2 (a bad option), 3 and 4 (other commands'
-/// "nothing judged" and "could not check") and 100 (a check's violation). Inside `hydo ci run`
-/// ([`DIE_CODE`] 2) the status stays 2.
+/// was written. It is kept apart from 0 (an exploration that ran, with or without failures), 2 (a
+/// bad option, or since Milestone 506 the explorer stopped after it had run schedules: 1
+/// before), 3 and 4 (other commands' "nothing judged" and "could not check") and 100 (a check's
+/// violation). Inside `hydo ci run` ([`NO_REFUSAL`]) the status stays 2.
 pub const REFUSED: i32 = 5;
 
 /// The exit status of an exploration whose `--first-run` did not pass (Milestone 453, tentative
@@ -102,11 +108,11 @@ pub fn refused_line(why: &str) -> String {
 }
 
 /// The status a stop of the explorer exits with: [`REFUSED`] before the first schedule ran
-/// (unless the caller set another [`DIE_CODE`]), else [`DIE_CODE`].
+/// (unless the caller set [`NO_REFUSAL`]), else [`DIE_CODE`].
 fn stop_code() -> i32 {
     use std::sync::atomic::Ordering::Relaxed;
     let code = DIE_CODE.load(Relaxed);
-    if code == 1 && EXPLORING.load(Relaxed) && !STARTED.load(Relaxed) {
+    if !NO_REFUSAL.load(Relaxed) && EXPLORING.load(Relaxed) && !STARTED.load(Relaxed) {
         REFUSED
     } else {
         code

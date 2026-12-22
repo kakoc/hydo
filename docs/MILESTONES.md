@@ -2112,3 +2112,6 @@ build machine, before 2026-10-13.
   `hvx_pmu_test` finds a PMU that is not exact, and `SAFETY_CPU` picks a runner's CPU model.
   `hydo run` and `hydo explore` take `--device`, and the explorer stops when a worker's engine
   opened another hvx device (open items 286 and 287).
+- Milestone 506 (tentative number): `hydo run` exits with its verdict's status: 0 OK, 1 VIOLATION,
+  2 ERROR or a stop before a verdict. Stops of `hydo repro` and `hydo explore` are 2, not 1.
+  `--exit-zero` and `HYDO_RUN_EXIT_ZERO=1` keep status 0. Nothing recorded moved.

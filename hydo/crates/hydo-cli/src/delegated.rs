@@ -39,6 +39,13 @@ pub fn cmd_explore(ctx: &Ctx, argv: &[String]) -> i32 {
     if argv.iter().any(|a| a == "--configs") {
         return crate::configs::cmd(ctx, argv);
     }
+    // Milestone 506: a stop of the explorer after its first schedule, and a wrong option, exit
+    // with status 2, as every command that judges a system does when it could not finish; status
+    // 1 means only that the system broke a property (`hydo guide workflow`, "Exit statuses")
+    if !hydo_explore::NO_REFUSAL.load(std::sync::atomic::Ordering::Relaxed) {
+        crate::ctx::DIE_CODE.store(2, std::sync::atomic::Ordering::Relaxed);
+        hydo_explore::DIE_CODE.store(2, std::sync::atomic::Ordering::Relaxed);
+    }
     let json = argv.iter().any(|a| a == "--json");
     // Milestone 365: record the exploration's findings in the findings store at its end
     let record = argv.iter().any(|a| a == "--record-findings");
@@ -86,9 +93,12 @@ pub fn explore_with(ctx: &Ctx, argv: &[String], plain: bool) -> i32 {
     }
     // Milestone 328: a stop before the explorer runs a schedule (no image, no engine, the
     // machine's memory) is a refusal, exit status 5 with a JSON line for a program; inside
-    // `hydo ci run` (DIE_CODE 2) the status stays that run's
+    // `hydo ci run` ([`hydo_explore::NO_REFUSAL`]) the status stays that run's
     use std::sync::atomic::Ordering::Relaxed;
-    let refusing = crate::ctx::DIE_CODE.load(Relaxed) == 1;
+    let refusing = !hydo_explore::NO_REFUSAL.load(Relaxed);
+    // the status of a stop after the first schedule: 2 for `hydo explore` (Milestone 506), 1
+    // for each exploration of `hydo explore --configs`
+    let after_start = crate::ctx::DIE_CODE.load(Relaxed);
     if refusing {
         crate::ctx::DIE_CODE.store(hydo_explore::REFUSED, Relaxed);
         crate::ctx::REFUSAL_JSON.store(!plain, Relaxed);
@@ -195,7 +205,7 @@ pub fn explore_with(ctx: &Ctx, argv: &[String], plain: bool) -> i32 {
         crate::runs::diagnose_run(ctx, Path::new(dir), diagnose && !raise);
     }
     if refusing {
-        crate::ctx::DIE_CODE.store(1, Relaxed);
+        crate::ctx::DIE_CODE.store(after_start, Relaxed);
     }
     let i = args.iter().position(|a| a == "--out").unwrap_or(0);
     let out = args.get(i + 1).cloned().unwrap_or_default();

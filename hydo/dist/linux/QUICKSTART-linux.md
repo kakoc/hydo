@@ -222,8 +222,10 @@ hydo run "disk=cut | run C=12"
 It ends `OK` with `acked=12 all present` (`63fd0eea5f93197e`; with `--backend kvm`
 `e5c8e2e0e2a18107`).
 
-`hydo run` exits with status 0 whenever the run finishes, whatever its verdict. A script tells a
-pass from a failure by `verdict.kind` in the run's `result.json`: `ok`, `violation`, or `error`.
+`hydo run` exits with the status of its verdict: 0 for OK, 1 for a VIOLATION, and 2 for an
+ERROR or a run that could not start. A script tells a pass from a failure by this status, or by
+`verdict.kind` in the run's `result.json`. `hydo guide workflow` lists the statuses of every
+command.
 
 Run either command again: the fingerprint is the same. Each run leaves a directory under
 `hydo-out/runs/` with these files:

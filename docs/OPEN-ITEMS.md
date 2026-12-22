@@ -4336,3 +4336,12 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Ten examples set `params: arch: arm64` for their client, so a build for hvx or KVM needs
       `--set arch=amd64`; without it the readiness check stops with `Exec format error`. The
       default is the Mac's, and nothing says so but the comment.
+
+290. What Milestone 506 (tentative number) left of the exit statuses. The number may change at
+     the merge.
+    - Status 1 still means "could not finish" in other commands. `hydo explore --configs` exits 1
+      when a combination was not explored, and `hydo onboard --auto` when a step stopped. Every
+      stop of a command that keeps the default status of a stop exits 1, for example in `hydo
+      build`. These commands do not judge a system, and a later change can move them to 2.
+    - Scripts outside the repository that run the pinned reproducers and read `rc=` need the
+      change of `deploy-metal.sh`: the old pinned image's run exits with status 1 now.

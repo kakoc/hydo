@@ -10,6 +10,7 @@ mod compare;
 mod configs;
 mod docs;
 mod equivalence;
+mod exit_status;
 mod explore_first_run;
 mod explore_refusal;
 mod findings;

@@ -932,6 +932,16 @@ inspect` section 6 (open item 212). Since M421 a log shows up to six lines that 
 or N lines with `--lines N`. When a log has more, the first half come first. The rest are the
 lines that name what the other run's own lines name, for example a node.
 
+**Exit statuses (M506, tentative number).** `hydo run`, and `hydo repro` with a schedule, exit
+with the status of the run's final verdict: 0 OK, 1 VIOLATION, 2 ERROR. A stop before a verdict
+is 2, and a refusal for memory stays 5. Before, a finished run exited 0 whatever its verdict.
+`--exit-zero` and `HYDO_RUN_EXIT_ZERO=1` keep that status for a finished run. A stop of `hydo
+repro` and of `hydo explore`, also an explorer that stopped after it had run schedules, is 2, not
+1. Status 1 of these three commands means only a broken property, or for `hydo repro` of
+recorded runs, a run that did not come out as recorded. `hydo explore` still exits 0 when it ran,
+and `hydo ci run` keeps its statuses 0, 1, and 2. The reference is the section "Exit statuses" of `hydo guide
+workflow`.
+
 ## Faults
 
 **Faults on several services (M195).** A manifest's `groups:` names a set of services, with an

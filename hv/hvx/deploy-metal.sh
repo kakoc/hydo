@@ -164,11 +164,14 @@ cp ~/$TREE/target/release/hydo $P/bin/hydo
 ln -s $B/bzImage $P/guest/bzImage; ln -s $B/initramfs-kafka.cpio.gz $P/guest/initramfs-kafka.cpio.gz
 ln -s $R $P/libexec/hvx-run
 S="disk=none dseed=4d5cb825dfaab05b | run K=redis@11+1 C=24"
-for p in explore-ob-stack-old-disk.img:a76d7fe857fdb37c explore-ob-stack-fix-disk.img:efbde7b57264be0f; do
-  img=${p%%:*}; want=${p##*:}
+# Milestone 506: each image with its fingerprint and hydo run's exit status, its verdict's (1 for
+# the old image's VIOLATION, 0 for the fixed image's OK)
+for p in explore-ob-stack-old-disk.img:a76d7fe857fdb37c:1 explore-ob-stack-fix-disk.img:efbde7b57264be0f:0; do
+  img=${p%%:*}; want=${p#*:}; want=${want%%:*}; st=${p##*:}
   n=0; while [ $n -lt 1800 ] && [ "$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)" -lt 6144 ]; do sleep 30; n=$((n+30)); done
   o=/var/tmp/deploy-metal-pin-$img; rm -rf "$o"
   out=$(HYDO_HVX_RUN=$R HYDO_HVX_EXPLORE=~/$TREE/target/release/hydo-hvx timeout 1800 $P/bin/hydo run $B/m204/$img "$S" --out "$o" 2>&1); rc=$?
+  if [ "$rc" = "$st" ]; then rc=0; else rc="$rc (the verdict's status is $st)"; fi
   # Milestone 494: the run's record must name the main module's device
   dv=$(sh ~/$TREE/hv/hvx/run-device.sh "$o" /dev/hvx 2>&1) || rc=1; echo "    $dv"
   check "pinned $img" "$rc" "$(grep -a '^RESULT' <<< "$out" | grep -oE ' fp=[0-9a-f]{16}')" $want
