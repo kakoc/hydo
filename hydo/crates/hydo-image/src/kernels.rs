@@ -16,8 +16,9 @@
 //! docs/design/guest-cgroups.md). [`record_for`] names the kernels with cgroups and
 //! `/proc/<pid>/io` (Milestone 376); a manifest's `guest.proc_io: false` keeps the kernels of
 //! epoch 6 ([`record_opts`]). From the fingerprint epoch 10 the kernels have SYN cookies too
-//! (Milestone 510, tentative number, [`crate::EpochDefaults::syn_cookies`]), so an image built at
-//! the epochs 7 to 9 keeps naming the kernels without them.
+//! (Milestone 510, tentative number, [`crate::EpochDefaults::syn_cookies`]), and on arm64 48 bits
+//! of virtual address (Milestone 519, tentative number, [`crate::EpochDefaults::arm64_va48`]), so
+//! an image built at the epochs 7 to 9 keeps naming the kernels without them.
 //!
 //! A manifest may ask for a kernel variant with `guest.kernel` (Milestone 256,
 //! docs/design/k3s-in-guest.md): [`CONTAINERS`], a kernel with what containers and Kubernetes
@@ -160,32 +161,34 @@ pub const ARM64_KERNEL_CONTAINERS_IO: Known = Known {
 /// The default arm64 guest kernel of images built at the fingerprint epoch 10 and later
 /// (Milestone 510, tentative number): `Image-explore-io`'s list with the line of
 /// `hv/hvm/explore/hvm-syncookies.config` (`build-guest-cg.sh` `NETNS=0 PROCIO=1 SYNCOOKIES=1`),
-/// so a listener with a backlog of 0 gets its connections through SYN cookies.
+/// so a listener with a backlog of 0 gets its connections through SYN cookies, and the line of
+/// `hv/hvm/explore/hvm-va48.config` (Milestone 519, tentative number), so a program has 48 bits of
+/// virtual address, as TCMalloc (MongoDB 8.0) needs.
 pub const ARM64_KERNEL_IO_SC: Known = Known {
     arch: "arm64",
     role: Role::Kernel,
     file: "Image-explore-io-sc",
-    sha256: "0cf43e85fa73633b1a39b5bfefdab70dd239f7b3014a6fa2692f360c5d7432d2",
+    sha256: "8670bdc58e17f512d9f51540beff91ca20e9101b77f9fe6240f160d52fb00f75",
     version: "6.6.35",
 };
 
-/// The second arm64 guest kernel with SYN cookies, from the fingerprint epoch 10 on
-/// (`build-guest-cg.sh` `NETNS=1 PROCIO=1 SYNCOOKIES=1`).
+/// The second arm64 guest kernel with SYN cookies and 48 bits of virtual address, from the
+/// fingerprint epoch 10 on (`build-guest-cg.sh` `NETNS=1 PROCIO=1 SYNCOOKIES=1`).
 pub const ARM64_NETNS_KERNEL_IO_SC: Known = Known {
     arch: "arm64",
     role: Role::Kernel,
     file: "Image-explore-netns-io-sc",
-    sha256: "9162db0e7ed4344c8f4f861a78d00a158390cb7cfd65591700b03a22a6d11ba2",
+    sha256: "7deaf0cb132ed9bb2d72663b153a477acdcb090474ffd757489d5c3ee446d27d",
     version: "6.6.35",
 };
 
-/// The arm64 guest kernel of the variant [`CONTAINERS`] from the fingerprint epoch 10 on
-/// (`build-guest-containers.sh` `PROCIO=1 SYNCOOKIES=1`).
+/// The arm64 guest kernel of the variant [`CONTAINERS`] from the fingerprint epoch 10 on, with SYN
+/// cookies and 48 bits of virtual address (`build-guest-containers.sh` `PROCIO=1 SYNCOOKIES=1`).
 pub const ARM64_KERNEL_CONTAINERS_IO_SC: Known = Known {
     arch: "arm64",
     role: Role::Kernel,
     file: "Image-explore-containers-io-sc",
-    sha256: "8f103b60bd50a053a28384f71948c85f2c2900e1fc471f9f024792f79a688f9e",
+    sha256: "7f22122b1f9fb9ff11b07665768fd6064f31769763205c85f8c529f0304454c2",
     version: "6.6.35",
 };
 
