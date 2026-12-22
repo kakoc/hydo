@@ -2169,3 +2169,9 @@ build machine, before 2026-10-13.
   and 504. The hvx pool keeps one more VM and 1 GiB free, so the four-service stack gets 3
   workers instead of 4, which had left 2,488 MiB free. `--workers N` prints the count the
   machine would give. hvx and the Mac gave the same fingerprints with 0.14.0 and the branch.
+- Milestone 514 (tentative number): a thread that spins in user code without a system call gets
+  no tick on KVM and the Mac. The engines count arrivals at a known address instead. The
+  schedule's `loop=` names loops of user code, and 64 arrivals in a stretch without an exit move
+  the clock. An engine that ends a run as a SPIN in user code names the loop. The host then runs
+  the schedule again with it, by default from the fingerprint epoch 10. Pulsar's boot on KVM passes after eight such runs, one per Java
+  virtual machine. `ledger-loop` gave one value per schedule in 1,000 KVM runs and 60 Mac runs.

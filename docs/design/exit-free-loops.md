@@ -5,7 +5,9 @@ This page is the status of Milestone 274 (tentative number), 2026-11-16. The KVM
 The Mac engine has no answer for a loop whose memory changes in every pass. Milestone 498
 (tentative number) added the KVM engine's system-call clock for a thread that loops through
 system calls ("The system-call clock" below). Milestone 507 (tentative number) gave the Mac
-engine the same clock ("The system-call clock on the Mac engine" below).
+engine the same clock ("The system-call clock on the Mac engine" below). Milestone 514
+(tentative number) added the loop clock of both engines for a thread that loops in user code
+without a system call ("The loop clock" below).
 
 ## The problem
 
@@ -288,6 +290,105 @@ stays at the vector, and the stop when the vCPU goes on is the first call of the
 **hvx does not need it.** hvx's clock counts the guest's retired branches with the PMU, so a
 thread that loops through system calls moves the clock. One RabbitMQ node and three nodes pass
 on hvx without a change (Milestone 507 in `docs/HISTORY.md`).
+
+## The loop clock (Milestone 514, tentative number)
+
+**The problem.** A thread that spins in user code makes no VM exit and no system call. When it
+waits for another thread of the same vCPU, the system-call clock does not help either. The
+guest's clock stands still, the timer tick never comes, and the guest kernel never gives the
+other thread the CPU. The spin observer ends such a loop only when its passes store nothing or
+the whole machine repeats. A loop that changes memory in every pass is neither, and the run ends
+as a SPIN. On KVM, three boots ended this way:
+
+- Pulsar: the thread `Log4j2-TF-1-AsyncLogger` of each ZooKeeper's Java virtual machine.
+- RocketMQ: the broker's thread `TimerFlushService`, in compiled Java code.
+- The example `rocketchat`: the thread `OplogWriter` of MongoDB, in
+  `mongo::BasicLockableAdapter`.
+
+In each case `hydo inspect stacks` showed other threads runnable and waiting for the vCPU.
+
+**Why no counter.** A deterministic interrupt in such a loop needs a point that the guest alone
+fixes. The watchdog's kick comes at a host time, so the point must follow from a count of the
+guest's work since its last exit. Option 1 showed that only the Intel Xeon 6975P-C runners give
+the KVM engine an exact counter. The section "The Mac" showed that the M2 Pro gives none. A look
+that starts at the kick cannot count the passes before the kick. KVM's rewind mode can go back to
+the last exit, but it still needs a counter to stop at one fixed pass many millions of passes on.
+
+**The rule: a count at a known address.** The count can start at the last exit when the engine
+knows the loop's address before the stretch starts. The schedule's host token
+`loop=<hex>[,<hex>...]` names up to 16 addresses of user code. From the start of the
+conversation, a hardware breakpoint at such an address stops the vCPU at every arrival there. The
+stop is no exit. The count starts at 0 at every exit. Each arrival whose count reaches 64 moves
+the clock by 8 steps and starts the count again, as the system-call clock does with its calls.
+The vCPU is in user mode with interrupts on, so a due timer interrupt is taken at once.
+
+- The KVM engine goes on over the instruction with `RFLAGS.RF`
+  (`hydo/crates/hydo-kvm/src/loops.rs`).
+- The Mac engine matches its breakpoints at EL0 and steps over the instruction: the breakpoint
+  off, one software step, and the breakpoint on again (`hydo/crates/hydo-hvm/src/loops.rs`).
+
+The count is a function of the guest's execution alone, and the addresses are a part of the
+schedule. So a schedule with `loop=` gives one fingerprint in every run.
+
+**Each process its own addresses.** Each Java virtual machine compiles its own copy of a
+spinning method at its own address. The engines have few breakpoints: KVM has four debug
+registers, and the system-call clock takes one. So at most two addresses are in at a time.
+
+- The KVM engine puts in the first two that the current page tables map.
+- It chooses again at every exit and at every system call. A process that `exec` replaced makes
+  system calls before it spins.
+- It also chooses at a breakpoint on the guest kernel's `__switch_to`, read from the `System.map`
+  beside the kernel. There the incoming process's page tables are loaded already.
+- The Mac engine puts in every address when two or fewer are given. Its choice by page tables is
+  open item 296.
+
+Each choice is a function of the guest's state at that point, so it is the same in every run of
+the schedule.
+
+**Where the address comes from.** When an engine is about to end a run as a SPIN with the vCPU in
+user mode, it single-steps the vCPU, up to 200,000 steps. It takes the loop's outermost frame. That
+is the highest stack pointer at which an address was reached at least four times. A function that
+the loop calls runs at a lower stack pointer and may loop in itself. In the outermost frame the
+engine picks the smallest address that was reached about as often as the frame's most frequent
+one (`hydo_engine_proto::loop_clock::canonical`). The SPIN's words then name it:
+
+```text
+SPIN (guest loops without exits; run invalid; a loop at 0x4010b8, which loop= resolves)
+```
+
+The host runs the schedule again with the address added to `loop=`
+(`hydo_control::agent::loop_again`), for `hydo run` and for a worker's boot. A worker pool keeps
+the addresses that its boots needed, and its next workers boot with them. The steps change the
+guest, but that run is not reported.
+
+**Why it is deterministic.**
+
+- A stretch that starts while KVM refuses the breakpoints counts nothing until its next exit.
+- The spin observer's steps keep the breakpoints out. A look gives up before it would step an
+  instruction at one of the addresses.
+- A full-state look gives up at a kick at one of the addresses. A look whose passes arrive at an
+  address proves nothing, because the arrivals move the clock.
+- The function contracts and the branch tick use the debug registers. The engine turns the loop
+  clock off with them.
+- On the Mac a step over an instruction that a kick interrupts goes on when the guest does.
+
+**Where it is not the same on every host.** The SPIN itself is decided after 10 s of the guest's
+own running without an exit. A stretch that ends by itself but runs longer than that on a slow
+host ends as a SPIN there, and the engine names its loop. Then two hosts run the schedule with
+different `loop=`, and their values differ. The printed schedule with `loop=` gives the same value
+on every host. Raising `HYDO_KVM_SPIN_SECS` avoids such a SPIN on a slow host.
+
+**When it applies.** The host's runs again with `loop=` are the default for an image of the
+fingerprint epoch 10 (`hydo_image::EpochDefaults::loop_clock`). `HYDO_LOOP_CLOCK=1` turns them on
+for older images. A run that ended without a SPIN never gets `loop=`, so its values do not move.
+hvx refuses `loop=`: its clock counts the guest's branches, so a loop in user code moves it.
+
+**What it costs.** Each run that names a loop takes the time to the SPIN, about 10 s to 30 s of
+host time, and then the run again from the start. A system with many processes that spin needs
+one such run per loop. Pulsar's boot on KVM needed eight, and its run took about 1,110 s of host
+time instead of a SPIN after 30 s. An arrival costs a stop of the vCPU. The `ledger-loop`
+example's runs, with about 320,000 arrivals each, took 2 s to 7 s on KVM and 1 s to 2 s on the
+Mac.
 
 ## Limits of the branch tick
 

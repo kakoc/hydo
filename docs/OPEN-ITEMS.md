@@ -4421,12 +4421,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Done in Milestone 510 (tentative number) for the epoch 10: seven KVM and Mac kernels with
       `CONFIG_SYN_COOKIES=y` boot the images of the epoch 10. A stream got its replicas there on
       both engines.
-    - A loop without system calls still ends as a SPIN on KVM and on the Mac engine. Its memory
-      changes in every pass, so neither the spin observer nor the system-call clock ends it. Items
-      13 and 265 have more of this kind. In the example `rocketchat` the thread `OplogWriter` of MongoDB loops
-      in a wait for oplog data. In the example `pulsar` the thread of Log4j2's asynchronous logger
-      loops in Pulsar's broker. In the example `rocketmq` the broker's thread `TimerFlushService`
-      loops in compiled Java code.
+    - Done in Milestone 514 (tentative number): a loop without system calls whose memory changes
+      in every pass has the loop clock of both engines (`loop=`). Item 296 has what is left.
     - The clock costs a stop of the vCPU at every system call. A RabbitMQ boot took about 35 to 40
       per cent more host time. One node took 4.2 s instead of 3.1 s, and three nodes 41.7 s
       instead of 29.7 s, each pair on one host. KVM's synchronized registers (`KVM_CAP_SYNC_REGS`) would save two
@@ -4580,3 +4576,22 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       `stream-keeps-no-leader-after-backward-clock-step` and
       `stream-loses-confirmed-messages-at-power-cut`. The pass of the epoch 10 checks whether
       their findings still show, or whether they need new schedules.
+296. What Milestone 514 (tentative number) left of the loop clock (`loop=`,
+    `docs/design/exit-free-loops.md`, "The loop clock").
+    - Each loop costs one run that ends as a SPIN before the host knows its address. A system
+      with many Java virtual machines needs one such run per loop of each of them. Pulsar's boot on KVM needed eight, about 1,110 s per run (Milestone 514).
+    - The SPIN is decided after 10 s of the guest's own running without an exit. On a slow host a
+      stretch that ends by itself can pass that limit, and the engine names its loop. Then two
+      hosts run the schedule with different `loop=` and give different values. On an Intel Xeon
+      Platinum 8370C, three runs of the example `rocketchat` named three addresses (Milestone 514, run
+      51118245498). RocketMQ's boot was a SPIN only on AMD EPYC 7763 hosts.
+    - The Mac engine puts in every address when two or fewer are given. With more, it chooses by
+      a walk of the page tables at the kernel's vector, and that walk did not find the spinning
+      process's code on the Mac's kernels. The KVM engine's breakpoint at the context switch is
+      not built on the Mac either.
+    - A worker of `hydo explore` that ends a run as a SPIN at a loop after S1 does not run it
+      again with `loop=`. The loop clock counts from the start of the conversation, and the
+      worker's boot did not have the address. `hydo run` of the schedule boots again with it.
+    - The golden `hydo/crates/hydo-explore/tests/golden/identity-quick.txt` reads the Mac
+      examples, and the new `ledger-loop` is not in it yet. It needs `HYDO_BLESS=1` in the next
+      batch of goldens.
