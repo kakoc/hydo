@@ -4345,3 +4345,16 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       build`. These commands do not judge a system, and a later change can move them to 2.
     - Scripts outside the repository that run the pinned reproducers and read `rc=` need the
       change of `deploy-metal.sh`: the old pinned image's run exits with status 1 now.
+
+291. What Milestone 500 (tentative number) left of the speed of `hydo explore` on KVM.
+    - Milestone 247 replays each problem whose runs stopped with an error after the exploration.
+      The replays run one at a time, each from a fresh boot. They took 136 s of the 16-service
+      system's command of 502 s on a runner of 4 threads. To run them side by side, they need a
+      measure of memory like the pool's, because 1 worker of that system fits the estimate.
+    - The workers past the first ones start only after the first ones end their first run. On the
+      16-service system they booted about 70 s after the first, and each waited idle about 100 s.
+    - The Mac's pool counts busy threads with the load average alone. Its workers share their
+      snapshots' RAM already (Milestone 335).
+    - The change of busy threads applies to hvx, and it was not measured there: the 0.14.0
+      release used the bare-metal machine at the time. The hvx pool keeps its own estimate of
+      memory, which holds S0 and S1 in memory.

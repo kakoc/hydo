@@ -3024,6 +3024,21 @@ whose engine never ran a schedule (every first run `ERROR worker`) as not run (`
 merged`): one job per problem, then a job that folds the shrinks in. The details are in
 `docs/HISTORY.md` Milestone 405 (open item 208).
 
+**Workers on KVM (M500, tentative number).** The pool counts as busy the smaller of the
+1-minute load average and the threads busy over 0.3 s of `/proc/stat`. So a build that just ended
+leaves the pool its threads. hvx uses the same count, and the Mac keeps the load average. A KVM
+worker counts twice its guest RAM and 256 MiB. The workers past that estimate wait for the first
+ones' first runs. They start as far as the available memory keeps twice what one of the first
+uses, and 1 GiB more. On GitHub runners of 4 threads, an exploration of 40 seeds after a build
+took:
+
+- 9.9 s instead of 18.9 s for the quickstart's Redis example;
+- 369 s and 380 s instead of 724 s and 726 s for the voting app;
+- 365 s and 376 s instead of 637 s and 639 s for the 16-service system.
+
+Each exploration gave the same fingerprints with each program. The replays after the exploration
+still run one at a time (open item 291). The details are in `docs/HISTORY.md` Milestone 500.
+
 **Statistics of an exploration (M336, tentative number).** `hydo explore` and `hydo explore
 --merge` write `stats.json` beside `exploration.json` (results type `stats`, an addition). It is
 the host's record of the runs, so no run, fingerprint, or verdict moves. It has four parts:

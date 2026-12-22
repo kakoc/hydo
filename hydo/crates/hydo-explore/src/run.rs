@@ -1303,7 +1303,7 @@ fn make_pool(cx: &Cx) -> Pool {
             Err(e) => die(&format!("hydo: {e}")),
         }
     };
-    let (n, spec, boots) = size_pool(cx, engine.as_ref(), spec);
+    let (n, spec, boots, mem) = size_pool(cx, engine.as_ref(), spec);
     let host = Host {
         outdir: cx.out.clone(),
         onboard: cx.env.root.join("hydo").join("onboard"),
@@ -1316,6 +1316,7 @@ fn make_pool(cx: &Cx) -> Pool {
         },
         boots: crate::pool::BootGate::new(boots),
         device: want_dev,
+        mem,
     };
     let (cache_image, cache_engine) = if cx.env.config.pool.cache.is_some() {
         cache_identity(cx)
@@ -1630,8 +1631,13 @@ fn program_ids(engine: Option<&Path>) -> String {
 /// The pool size and the snapshot store (docs/PERF-RUN-COST.md section 7): a worker holds its VM
 /// (guest RAM plus the image copied into kernel memory) and, in memory, S0 and S1 (twice RAM and
 /// the data partition, here estimated by the image size).
-/// The third value is how many workers may boot at once (0: any number; Milestone 335).
-fn size_pool(cx: &Cx, engine: &dyn Engine, mut spec: BootSpec) -> (usize, BootSpec, usize) {
+/// The third value is how many workers may boot at once (0: any number; Milestone 335), the
+/// fourth which of them start from the memory the first ones use ([`pool::MemGate`]).
+fn size_pool(
+    cx: &Cx,
+    engine: &dyn Engine,
+    mut spec: BootSpec,
+) -> (usize, BootSpec, usize, pool::MemGate) {
     let img_mib = std::fs::metadata(&spec.image)
         .map(|m| m.len() >> 20)
         .unwrap_or(0);
@@ -1646,11 +1652,24 @@ fn size_pool(cx: &Cx, engine: &dyn Engine, mut spec: BootSpec) -> (usize, BootSp
         None if hvx => hydo_engine::machine_workers(per_mem).min(free),
         None => engine.max_workers(&spec).min(free),
     };
+    // Milestone 500 (tentative number): on KVM the workers past the engine's estimate start when
+    // the memory the first ones use leaves room for them, up to the free hardware threads
+    let scripted = cx.env.config.pool.scripted_engine.is_some();
+    let (mem, gated) = match avail {
+        Some(av)
+            if cx.a.workers.is_none()
+                && !scripted
+                && engine.kind() == hydo_engine::EngineKind::Kvm
+                && free > n =>
+        {
+            (pool::MemGate::new(n, free - n, av), free)
+        }
+        _ => (pool::MemGate::default(), n),
+    };
     let fits = avail.is_some_and(|m| m >= n as u64 * per_mem);
     let memory = hvx && fits;
     // M179: a guest may have 8 GiB; say it before the workers fail to make their VMs. The
     // scripted engine of the tests makes no VM, so a busy CI machine does not stop its runs.
-    let scripted = cx.env.config.pool.scripted_engine.is_some();
     if let (false, Err(e)) = (scripted, hydo_engine::guest_fits(ram)) {
         match &cx.env.memory_hint {
             Some(h) => die(&format!("explore: {e}. {h}")),
@@ -1710,12 +1729,20 @@ fn size_pool(cx: &Cx, engine: &dyn Engine, mut spec: BootSpec) -> (usize, BootSp
         spec.snapshots = SnapshotStore::Memory;
     }
     eprintln!(
-        "pool: {n} worker{}{}, snapshots {}{}",
+        "pool: {n} worker{}{}{}, snapshots {}{}",
         if n == 1 { "" } else { "s" },
         if cx.a.workers.is_some() {
             ""
         } else {
             " (sized from this machine)"
+        },
+        if gated > n {
+            format!(
+                ", up to {} more when the memory of the first allows",
+                gated - n
+            )
+        } else {
+            String::new()
         },
         if memory { "in memory" } else { "in files" },
         if boots > 0 && boots < n {
@@ -1724,7 +1751,7 @@ fn size_pool(cx: &Cx, engine: &dyn Engine, mut spec: BootSpec) -> (usize, BootSp
             String::new()
         }
     );
-    (n.max(1), spec, boots)
+    (gated.max(1), spec, boots, mem)
 }
 
 /// The size of a hydo image's data partition (the second MBR entry; hydo-build puts the root at
@@ -1743,8 +1770,8 @@ fn data_partition_mib(image: &Path) -> Option<u64> {
 
 /// The hardware threads this pool may use: the performance cores on Apple Silicon (an efficiency
 /// core runs a guest at a fraction of the speed), else every hardware thread; minus what the
-/// machine is already running (the 1-minute load average: the test machines are shared by
-/// several sessions, and a pool sized past them slows every run down). At least 1.
+/// machine is already running ([`busy_threads`]: the test machines are shared by several
+/// sessions, and a pool sized past them slows every run down). At least 1.
 fn free_threads() -> usize {
     let mut threads = std::thread::available_parallelism()
         .map(|n| n.get())
@@ -1764,11 +1791,72 @@ fn free_threads() -> usize {
             threads = threads.min(p.max(1));
         }
     }
+    threads.saturating_sub(busy_threads()).max(1)
+}
+
+/// The hardware threads that other programs keep busy: the 1-minute load average, but on Linux
+/// at most the threads that were busy over the last 0.3 s ([`busy_now`]).
+///
+/// Milestone 500 (tentative number): the load average follows a build for minutes after it
+/// ends. On a CI runner of 4 threads `hydo explore` started 1 s after `cargo build` and `hydo
+/// build` saw a load of 4.2 and took 1 worker, on a machine with nothing else to run; the
+/// exploration took twice as long as with 4 workers. A program that runs now, such as another
+/// session's VM, is busy in both measures, so the pool still leaves it its threads.
+fn busy_threads() -> usize {
     let mut load = [0f64; 3];
     // SAFETY: getloadavg writes at most 3 doubles into the array it is given.
     let n = unsafe { libc::getloadavg(load.as_mut_ptr(), 3) };
-    let busy = if n >= 1 { load[0].round() as usize } else { 0 };
-    threads.saturating_sub(busy).max(1)
+    let load1 = (n >= 1).then_some(load[0]);
+    busy_of(load1, busy_now(std::time::Duration::from_millis(300)))
+}
+
+/// The busy threads from the 1-minute load average and the threads busy now: the smaller of the
+/// two that are known, rounded; 0 when neither is.
+fn busy_of(load1: Option<f64>, now: Option<f64>) -> usize {
+    let b = match (load1, now) {
+        (Some(l), Some(n)) => l.min(n),
+        (Some(x), None) | (None, Some(x)) => x,
+        (None, None) => 0.0,
+    };
+    b.max(0.0).round() as usize
+}
+
+/// The hardware threads busy over `over`, from two reads of `/proc/stat`'s first line: the
+/// share of the CPUs' time that was not idle, times the CPUs that the file counts. None where
+/// the file cannot be read (not Linux).
+fn busy_now(over: std::time::Duration) -> Option<f64> {
+    let read = || {
+        std::fs::read_to_string("/proc/stat")
+            .ok()
+            .and_then(|t| cpu_times(&t))
+    };
+    let a = read()?;
+    std::thread::sleep(over);
+    let b = read()?;
+    let total = b.1.saturating_sub(a.1);
+    (total > 0).then(|| b.0.saturating_sub(a.0) as f64 / total as f64 * b.2 as f64)
+}
+
+/// `/proc/stat`'s busy and total time of all CPUs (in its ticks), and how many CPUs it lists:
+/// busy is every column of the `cpu` line but idle and iowait. The guest columns are already in
+/// user and nice, so they are not added again.
+fn cpu_times(stat: &str) -> Option<(u64, u64, usize)> {
+    let line = stat.lines().find(|l| l.starts_with("cpu "))?;
+    let v: Vec<u64> = line
+        .split_whitespace()
+        .skip(1)
+        .map(|x| x.parse().ok())
+        .collect::<Option<_>>()?;
+    if v.len() < 4 {
+        return None;
+    }
+    let total: u64 = v.iter().take(8).sum();
+    let idle = v[3] + v.get(4).copied().unwrap_or(0);
+    let cpus = stat
+        .lines()
+        .filter(|l| l.starts_with("cpu") && l.as_bytes().get(3).is_some_and(u8::is_ascii_digit))
+        .count();
+    Some((total.saturating_sub(idle), total, cpus.max(1)))
 }
 
 fn tag_items(cx: &Cx, seeds: &[i64], points: &[S]) -> Vec<(String, String)> {
@@ -4340,6 +4428,29 @@ impl Cx {
 
 #[cfg(test)]
 mod tests {
+    /// Milestone 500 (tentative number): the busy threads are the smaller of the load average and
+    /// the threads busy now, so a build that ended does not hold back the pool.
+    #[test]
+    fn the_busy_threads_are_the_smaller_measure() {
+        use super::{busy_of, cpu_times};
+        assert_eq!(busy_of(Some(4.21), Some(0.2)), 0, "a build that just ended");
+        assert_eq!(busy_of(Some(3.0), Some(2.9)), 3, "another session's VMs");
+        assert_eq!(busy_of(Some(0.4), Some(3.6)), 0, "a moment's peak");
+        assert_eq!(
+            busy_of(Some(2.6), None),
+            3,
+            "no /proc/stat: the load average"
+        );
+        assert_eq!(busy_of(None, Some(1.6)), 2);
+        assert_eq!(busy_of(None, None), 0);
+        let stat = "cpu  100 5 50 800 20 3 2 10 7 0\ncpu0 50 2 25 400 10 1 1 5 3 0\n\
+                    cpu1 50 3 25 400 10 2 1 5 4 0\nintr 1 2 3\nctxt 99\n";
+        // total: the first 8 columns (guest time is inside user); busy: all but idle and iowait
+        assert_eq!(cpu_times(stat), Some((170, 990, 2)));
+        assert_eq!(cpu_times("intr 1\n"), None);
+        assert_eq!(cpu_times("cpu  1 2\n"), None);
+    }
+
     /// Milestone 460 (tentative number): the result cache keys a KVM run of the host's form by the
     /// CPU's vendor and model, and a run with portable fingerprints by that form, so that a result
     /// cached on an AMD host stands for an Intel host's run and back.

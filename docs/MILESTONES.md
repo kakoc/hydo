@@ -2115,3 +2115,9 @@ build machine, before 2026-10-13.
 - Milestone 506 (tentative number): `hydo run` exits with its verdict's status: 0 OK, 1 VIOLATION,
   2 ERROR or a stop before a verdict. Stops of `hydo repro` and `hydo explore` are 2, not 1.
   `--exit-zero` and `HYDO_RUN_EXIT_ZERO=1` keep status 0. Nothing recorded moved.
+- Milestone 500 (tentative number): `hydo explore` on KVM uses the runner's threads and memory.
+  The pool counts busy threads as the smaller of the load average and the threads busy now, and
+  a KVM worker counts twice its guest RAM. More workers start when the first ones' measured
+  memory allows. On GitHub runners of 4 threads, 40 seeds of Redis took 9.9 s instead of 18.9 s.
+  The voting app took 369 s instead of 724 s, and 16 services 365 s instead of 637 s. The
+  fingerprints stayed the same.

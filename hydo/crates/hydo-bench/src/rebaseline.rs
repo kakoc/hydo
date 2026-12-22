@@ -777,6 +777,7 @@ fn pool_for(o: &Opts, image: &Path, workers: usize, outdir: &Path) -> Result<Poo
         pool: cfg.pool.clone(),
         contracts: None,
         boots: Default::default(),
+        mem: Default::default(),
         device: want_dev,
     };
     Ok(Pool::new(
