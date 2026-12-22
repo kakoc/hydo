@@ -6356,13 +6356,15 @@ pub fn empty_from_logs(manifest: &str, out: &Path) -> Option<(String, String)> {
         "minlength",
         "length",
     ];
+    // the service's log keeps its last lines; the first start's output, where a program says
+    // which value it refused (Rallly's zod error), may be only in the guest's output stream
+    let stream = agent_output(out);
     for s in services(manifest).ok()? {
-        let Ok(b) = std::fs::read(out.join("logs").join(format!("{}.log", s.name))) else {
-            continue;
-        };
+        let b = std::fs::read(out.join("logs").join(format!("{}.log", s.name))).unwrap_or_default();
         let log = String::from_utf8_lossy(&b);
         let lines: Vec<&str> = log.lines().collect();
         let tail = &lines[lines.len().saturating_sub(200)..];
+        let all: Vec<&str> = stream.lines().collect();
         for (k, v) in &s.env {
             if !v.is_empty() || k.len() < 4 {
                 continue;
@@ -6371,8 +6373,12 @@ pub fn empty_from_logs(manifest: &str, out: &Path) -> Option<(String, String)> {
                 l.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
                     .any(|w| w == k)
             };
-            let Some(at) = tail.iter().rposition(|l| word(l)) else {
-                continue;
+            let (tail, at) = match tail.iter().rposition(|l| word(l)) {
+                Some(at) => (tail, at),
+                None => match all.iter().rposition(|l| word(l)) {
+                    Some(at) => (&all[..], at),
+                    None => continue,
+                },
             };
             let window = tail[at.saturating_sub(4)..(at + 5).min(tail.len())]
                 .join("\n")
@@ -6424,6 +6430,29 @@ pub fn empty_from_logs(manifest: &str, out: &Path) -> Option<(String, String)> {
         }
     }
     None
+}
+
+/// Milestone 503 (tentative number): the output of the guest's programs in a run's folder, as
+/// the agent's records of `one.log` carry it (`HYDO-AG ... {"data":"..."}`), decoded.
+fn agent_output(out: &Path) -> String {
+    let Ok(b) = std::fs::read(out.join("one.log")) else {
+        return String::new();
+    };
+    let mut t = String::new();
+    for l in String::from_utf8_lossy(&b).lines() {
+        let Some(at) = l.find('{').filter(|_| l.starts_with("HYDO-AG ")) else {
+            continue;
+        };
+        if let Ok(v) = serde_json::from_str::<Value>(&l[at..]) {
+            if let Some(d) = v.get("data").and_then(Value::as_str) {
+                t.push_str(d);
+                if !d.ends_with('\n') {
+                    t.push('\n');
+                }
+            }
+        }
+    }
+    t
 }
 
 /// Milestone 503 (tentative number): the key `k` of the `env:` of the service `svc` turned into
@@ -9323,5 +9352,194 @@ mod tests {
         assert!(t.contains("      - {src: /data/vol/x, dst: /x}\n"));
         assert!(owner_from_switch(&t, check).is_none());
         assert!(owner_from_switch(y, "hydo-build: hydo/hydo.yaml OK\n").is_none());
+    }
+
+    /// Milestone 503 (tentative number): an empty value that a program refuses at its start. A
+    /// flag that is no secret is left out, so the program takes its own default; a secret whose
+    /// refusal names a length on the next lines (a zod error) gets a test secret of that length.
+    #[test]
+    fn milestone_503_an_empty_value_that_the_program_refuses() {
+        let dir = std::env::temp_dir().join(format!("hydo-empty-log-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        let m = "format: 1\nname: x\nservices:\n  - name: app\n    image_ref: \"x:1\"\n    env:\n      FEATURE_ENABLED: \"\"\n      SMTP_HOST: \"\"\n      SECRET_PASSWORD: \"\"\n";
+        std::fs::write(
+            dir.join("logs/app.log"),
+            "starting\nError: Could not parse key \"FEATURE_ENABLED\": Invalid boolean value: \"\" (Must be one of \"true\", \"false\")\n    at parseBoolean (env.ts:315:8)\n",
+        )
+        .unwrap();
+        let (t, what) = empty_from_logs(m, &dir).unwrap();
+        assert!(t.contains("      # FEATURE_ENABLED: hydo onboard --auto: app refused the empty value at its start"), "{t}");
+        assert!(t.contains("      SMTP_HOST: \"\""), "{t}");
+        assert!(what.contains("FEATURE_ENABLED is left out"), "{what}");
+        assert_eq!(services(&t).unwrap()[0].env.len(), 2, "{t}");
+        // the service's log has only the restarts' traces; the first start's error is in the
+        // guest's output stream
+        std::fs::write(
+            dir.join("logs/app.log"),
+            "Error: An error occurred while loading instrumentation hook: Invalid environment variables\n    at <unknown> (.next/server/chunks/x.js:1:114744)\n",
+        )
+        .unwrap();
+        let rec = serde_json::json!({"data": "Invalid environment variables: [\n  {\n    origin: 'string',\n    code: 'too_small',\n    minimum: 32,\n    path: [ 'SECRET_PASSWORD' ],\n    message: 'Too small: expected string to have >=32 characters'\n  }\n]\n", "op": "read"});
+        std::fs::write(
+            dir.join("one.log"),
+            format!("boot\nHYDO-AG 340 a4610d69 {rec}\n"),
+        )
+        .unwrap();
+        let (t2, what) = empty_from_logs(&t, &dir).unwrap();
+        let v = services(&t2).unwrap()[0]
+            .env
+            .iter()
+            .find(|(k, _)| k == "SECRET_PASSWORD")
+            .map(|(_, v)| v.clone())
+            .unwrap();
+        assert!(v.len() >= 32, "{v} {what}");
+        // a log that names an empty value without a refusal changes nothing
+        std::fs::write(dir.join("logs/app.log"), "SMTP_HOST is not used\n").unwrap();
+        assert!(empty_from_logs(&t2, &dir).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Milestone 503 (tentative number): a NestJS app with URI versions whose sign-up takes no
+    /// password and answers an access token, which its sign-in takes; its accounts' controller
+    /// has an old spelling of its path, a nullable field and a currency.
+    #[test]
+    fn milestone_503_a_token_account_in_a_versioned_nest_app() {
+        let d = tree(
+            "token-account-nest",
+            &[
+                (
+                    "src/main.ts",
+                    "import { NestFactory } from '@nestjs/core';\nasync function bootstrap() {\n  const app = await NestFactory.create(AppModule);\n  app.enableVersioning({\n    defaultVersion: '1',\n    type: VersioningType.URI\n  });\n  app.setGlobalPrefix('api');\n}\n",
+                ),
+                (
+                    "src/user/user.controller.ts",
+                    "import { Controller, Post, Body } from '@nestjs/common';\nimport { CreateUserDto } from './create-user.dto';\n@Controller('user')\nexport class UserController {\n  @Post()\n  @Throttle({\n    default: {\n      limit: 5,\n      ttl: 3600\n    }\n  })\n  @UseGuards(CustomThrottlerGuard)\n  public async signupUser(@Body() data: CreateUserDto): Promise<UserItem> {\n    return 1;\n  }\n}\n",
+                ),
+                (
+                    "src/user/create-user.dto.ts",
+                    "export class CreateUserDto {\n  @IsOptional()\n  @IsString()\n  languageCode?: string;\n}\n",
+                ),
+                (
+                    "src/auth/auth.controller.ts",
+                    "import { Controller, Post, Get, Body, Version, VERSION_NEUTRAL } from '@nestjs/common';\nimport { AccessTokenLoginDto } from './access-token-login.dto';\n@Controller('auth')\nexport class AuthController {\n  @Post('anonymous')\n  @UseGuards(CustomThrottlerGuard)\n  public async accessTokenLogin(\n    @Body() body: AccessTokenLoginDto\n  ): Promise<OAuthResponse> {\n    return 1;\n  }\n\n  @Post('oidc/callback')\n  @Version(VERSION_NEUTRAL)\n  public async oidcCallback(@Body() body: CallbackDto) {}\n}\n",
+                ),
+                (
+                    "src/auth/access-token-login.dto.ts",
+                    "export class AccessTokenLoginDto {\n  @IsString()\n  accessToken: string;\n}\n",
+                ),
+                (
+                    "src/account/accounts.controller.ts",
+                    "import { Controller, Post, Get, Body, Param } from '@nestjs/common';\nimport { CreateAccountDto } from './create-account.dto';\n@Controller([\n  'accounts',\n  /** @deprecated */\n  'account'\n])\nexport class AccountsController {\n  @Get(':id')\n  public async getAccountById(@Param('id') id: string) {}\n\n  @HasPermission(permissions.createAccount)\n  @Post()\n  @UseInterceptors(RedactValuesInResponseInterceptor)\n  public async createAccount(\n    @Body() data: CreateAccountDto,\n    @Impersonation() { userId }: ImpersonationContext\n  ): Promise<AccountModel> {}\n\n  @Delete(':id')\n  public async deleteAccount(@Param('id') id: string) {}\n}\n",
+                ),
+                (
+                    "src/account/create-account.dto.ts",
+                    "export class CreateAccountDto {\n  @IsNumber()\n  @IsOptional()\n  balance?: number;\n\n  @IsCurrencyCode()\n  currency: string;\n\n  @IsString()\n  name: string;\n\n  @IsString()\n  @ValidateIf((_object, value) => value !== null)\n  platformId: string | null;\n}\n",
+                ),
+            ],
+        );
+        let w = crate::writescan::scan_writes(&d);
+        let paths: Vec<(String, String, String)> = w
+            .routes
+            .iter()
+            .map(|r| (r.method.clone(), r.path.clone(), r.handler.clone()))
+            .collect();
+        for want in [
+            ("POST", "/api/v1/user", "signupUser"),
+            ("POST", "/api/v1/auth/anonymous", "accessTokenLogin"),
+            ("POST", "/api/auth/oidc/callback", "oidcCallback"),
+            ("POST", "/api/v1/accounts", "createAccount"),
+            ("DELETE", "/api/v1/accounts/:id", "deleteAccount"),
+        ] {
+            assert!(
+                paths
+                    .iter()
+                    .any(|(m, p, h)| (m.as_str(), p.as_str(), h.as_str()) == want),
+                "{want:?} {paths:?}"
+            );
+        }
+        let (lines, how, sure) = first_user_signin(&d, None, &w).unwrap();
+        assert!(sure, "{how}");
+        assert_eq!(
+            lines[1..],
+            [
+                "  firstuser POST /api/v1/user {}",
+                "  keep accesstoken accessToken",
+                r#"  login POST /api/v1/auth/anonymous {"accessToken":"{accesstoken}"}"#,
+                "  token auto",
+            ],
+            "{how}"
+        );
+        let (l, why) = from_routes(&d, &w).unwrap();
+        assert_eq!(
+            l,
+            [
+                r#"  write POST /api/v1/accounts {"currency":"USD","name":"{v}","platformId":null}"#,
+                "  sid json id",
+                "  read /api/v1/accounts/{sid}",
+            ],
+            "{why}"
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Milestone 503 (tentative number): an OpenAPI description in the code's `@swagger`
+    /// comments, with the server's path and the security of its swagger-jsdoc definition. Its
+    /// sign-in is named by its summary, answers its token in `item`, and asks first for a step
+    /// with a pending token, whose other field a `GET` gives; its items are wrapped in `item`.
+    #[test]
+    fn milestone_503_a_description_in_swagger_comments() {
+        let d = tree(
+            "jsdoc-spec",
+            &[
+                (
+                    "server/config/swagger.js",
+                    "module.exports = {\n  definition: {\n    openapi: '3.0.0',\n    servers: [\n      {\n        url: '/api',\n      },\n    ],\n    components: { securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer' } } },\n    security: [{ bearerAuth: [] }],\n  },\n  apis: ['./api/controllers/**/*.js'],\n};\n",
+                ),
+                (
+                    "server/api/controllers/access-tokens/create.js",
+                    "/**\n * @swagger\n * /access-tokens:\n *   post:\n *     summary: User login\n *     operationId: createAccessToken\n *     requestBody:\n *       content:\n *         application/json:\n *           schema:\n *             type: object\n *             required: [emailOrUsername, password]\n *             properties:\n *               emailOrUsername:\n *                 type: string\n *               password:\n *                 type: string\n *     responses:\n *       200:\n *         content:\n *           application/json:\n *             schema:\n *               type: object\n *               properties:\n *                 item:\n *                   type: string\n *                   description: Access token for API authentication\n *     security: []\n */\nmodule.exports = {};\n",
+                ),
+                (
+                    "server/api/controllers/access-tokens/steps.js",
+                    "/**\n * @swagger\n * /access-tokens/accept-terms:\n *   post:\n *     summary: Accept terms\n *     requestBody:\n *       content:\n *         application/json:\n *           schema:\n *             type: object\n *             required: [pendingToken, signature]\n *             properties:\n *               pendingToken:\n *                 type: string\n *               signature:\n *                 type: string\n *     responses:\n *       200:\n *         description: ok\n * /access-tokens/revoke-pending-token:\n *   post:\n *     requestBody:\n *       content:\n *         application/json:\n *           schema:\n *             type: object\n *             required: [pendingToken]\n *             properties:\n *               pendingToken:\n *                 type: string\n *     responses:\n *       200:\n *         description: ok\n * /access-tokens/verify-totp:\n *   post:\n *     requestBody:\n *       content:\n *         application/json:\n *           schema:\n *             type: object\n *             required: [pendingToken, totpCode]\n *             properties:\n *               pendingToken:\n *                 type: string\n *               totpCode:\n *                 type: string\n *     responses:\n *       200:\n *         description: ok\n */\n",
+                ),
+                (
+                    "server/api/controllers/terms/show.js",
+                    "/**\n * @swagger\n * /terms:\n *   get:\n *     responses:\n *       200:\n *         content:\n *           application/json:\n *             schema:\n *               type: object\n *               properties:\n *                 item:\n *                   type: object\n *                   properties:\n *                     signature:\n *                       type: string\n */\n",
+                ),
+                (
+                    "server/api/controllers/projects/create.js",
+                    "/**\n * @swagger\n * /projects:\n *   post:\n *     requestBody:\n *       content:\n *         application/json:\n *           schema:\n *             type: object\n *             required: [name]\n *             properties:\n *               name:\n *                 type: string\n *     responses:\n *       200:\n *         content:\n *           application/json:\n *             schema:\n *               type: object\n *               properties:\n *                 item:\n *                   $ref: '#/components/schemas/Project'\n * /projects/{id}:\n *   get:\n *     parameters:\n *       - name: id\n *         in: path\n *         required: true\n *     responses:\n *       200:\n *         description: ok\n */\n",
+                ),
+                (
+                    "server/api/models/Project.js",
+                    "/**\n * @swagger\n * components:\n *   schemas:\n *     Project:\n *       type: object\n *       properties:\n *         id:\n *           type: string\n *         name:\n *           type: string\n */\n",
+                ),
+            ],
+        );
+        let spec = jsdoc_spec(&d).unwrap();
+        assert_eq!(spec["servers"][0]["url"], "/api", "{spec}");
+        assert!(spec.get("security").is_some(), "{spec}");
+        let (l, _) = from_openapi_for(&spec, &MainHints::default()).unwrap();
+        assert!(l.contains(&"  sid json item.id".to_string()), "{l:?}");
+        assert!(openapi_secured(&spec, &l), "{l:?}");
+        let (sign, how, sure) = signin_lines(Some(&spec), None, "hydo-drive", "pw-1");
+        assert!(sure, "{how}");
+        let login = r#"/api/access-tokens {"emailOrUsername":"hydo-drive","password":"pw-1"}"#;
+        assert_eq!(
+            sign,
+            [
+                format!("  firstuser POST {login}"),
+                "  keep pendingtoken pendingToken".into(),
+                "  firstuser GET /api/terms".into(),
+                "  keep signature item.signature".into(),
+                r#"  firstuser POST /api/access-tokens/accept-terms {"pendingToken":"{pendingtoken}","signature":"{signature}"}"#.into(),
+                format!("  login POST {login}"),
+                "  token json item".into(),
+            ],
+            "{how}"
+        );
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

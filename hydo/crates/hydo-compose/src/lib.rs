@@ -583,7 +583,8 @@ fn example_elsewhere(p: &str, cdir: &str) -> Option<String> {
 /// prefix names an administrator or a first user (`ADMIN`, `SUPERUSER`, `OWNER`, `INITIAL`,
 /// `FIRST`, `DEFAULT_USER`) and no other system's account (a database's, a mail server's), and the
 /// variables of the same prefix that name the user (`_EMAIL`, `_USERNAME`, `_USER`, `_NAME`,
-/// `_LOGIN`). A variable that names a file (`_FILE`) is left out.
+/// `_LOGIN`). A variable that names a file (`_FILE`) is left out. The user's name is `hydodrive`,
+/// letters only: some apps refuse a dash in a user name (Planka).
 pub fn commented_account(text: &str, service: &str) -> Vec<(String, String)> {
     const ACCOUNT: &[&str] = &[
         "ADMIN",
@@ -662,10 +663,12 @@ pub fn commented_account(text: &str, service: &str) -> Vec<(String, String)> {
         for u in USER {
             let uk = format!("{pre}{u}");
             if found.contains(&uk) && !out.iter().any(|(x, _)| *x == uk) {
+                // a user name of letters only (Planka refuses
+                // a dash)
                 let v = if u.contains("MAIL") {
                     "hydo-drive@example.com"
                 } else {
-                    "hydo-drive"
+                    "hydodrive"
                 };
                 out.push((uk, v.to_string()));
             }
@@ -3010,10 +3013,16 @@ impl<'a> Importer<'a> {
         // leaves in comments for a person to turn on (Planka's `# - DEFAULT_ADMIN_EMAIL=...` and
         // `# - DEFAULT_ADMIN_PASSWORD=...`): the app makes it at its first start, and hydo-drive
         // signs in as it; it gets hydo's test account
+        // (not for a store of the first families: PostgreSQL, MySQL, Redis, MongoDB)
+        let short = pstr(s.getn("image"));
+        let short = short.split(['@', ':']).next().unwrap_or("");
+        let short = short.rsplit('/').next().unwrap_or("");
+        let store = FAMILIES[..4].iter().any(|f| re(f.0).is_match(short));
         let commented = self
             .interp
             .docs
             .first()
+            .filter(|_| !store)
             .map(|t| commented_account(t, n))
             .unwrap_or_default();
         let mut added = Vec::new();

@@ -428,3 +428,68 @@ secrets:
     );
     assert!(!entry(&w, "db").contains("HYDO_BUGGIFY_FILE"), "{w}");
 }
+
+/// Milestone 503 (tentative number): the first administrator that a Compose file leaves in
+/// comments gets hydo's test account (its user's variables of the same prefix too, not a
+/// variable that names a file, not a database's password), and a service's missing env file in a
+/// subfolder takes the example of the same name in the Compose file's folder.
+#[test]
+fn milestone_503_a_commented_administrator_and_an_example_elsewhere() {
+    let w = import(
+        "commented-admin",
+        r#"services:
+  app:
+    image: ghcr.io/example/board:2
+    environment:
+      - BASE_URL=http://localhost:3000
+      # - DB_ADMIN_PASSWORD=dbpw
+      # Do not comment out DEFAULT_ADMIN_EMAIL if you want to keep this user
+      # - DEFAULT_ADMIN_EMAIL=demo@demo.demo
+      # - DEFAULT_ADMIN_PASSWORD=demo
+      # - DEFAULT_ADMIN_PASSWORD__FILE=/run/secrets/default_admin_password
+      # - DEFAULT_ADMIN_NAME=Demo Demo
+      # - DEFAULT_ADMIN_USERNAME=demo
+  db:
+    image: postgres:16
+    environment:
+      # ADMIN_PASSWORD: not-this-service
+      POSTGRES_PASSWORD: pw
+"#,
+        &[],
+    );
+    let a = entry(&w, "app");
+    for want in [
+        "      DEFAULT_ADMIN_PASSWORD: \"Hydo-drive-pass-1\"",
+        "      DEFAULT_ADMIN_EMAIL: \"hydo-drive@example.com\"",
+        "      DEFAULT_ADMIN_USERNAME: \"hydodrive\"",
+        "      DEFAULT_ADMIN_NAME: \"hydodrive\"",
+    ] {
+        assert!(a.contains(want), "{want}: {a}");
+    }
+    assert!(!a.contains("__FILE") && !a.contains("DB_ADMIN"), "{a}");
+    assert!(!entry(&w, "db").contains("ADMIN_PASSWORD"), "{w}");
+    let d = TmpDir::fresh(
+        std::env::temp_dir().join(format!("hydo-compose-gs-{}-elsewhere", std::process::id())),
+    );
+    std::fs::create_dir_all(d.join("apps/web")).unwrap();
+    std::fs::create_dir_all(d.join(".git")).unwrap();
+    std::fs::write(
+        d.join("docker-compose.yml"),
+        "services:\n  web:\n    image: ghcr.io/example/web:1\n    env_file:\n      - path: apps/web/.env\n        required: false\n",
+    )
+    .unwrap();
+    std::fs::write(d.join(".env.example"), "SITE_NAME=example\n").unwrap();
+    let a = vec![
+        d.join("docker-compose.yml").display().to_string(),
+        "--no-resolve".into(),
+    ];
+    assert_eq!(
+        hydo_compose::main_with_clock(&a, &mut Refuses, Some(1794096000)),
+        0
+    );
+    let m = std::fs::read_to_string(d.join("hydo.yaml")).unwrap();
+    assert!(
+        entry(&m, "web").contains("      SITE_NAME: \"example\""),
+        "{m}"
+    );
+}

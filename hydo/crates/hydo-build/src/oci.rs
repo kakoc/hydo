@@ -2984,27 +2984,37 @@ fn mount_body_of<'a>(
             // a data-disk directory over the data disk's own bind (made by the head above, so
             // `hmnt` would always say yes): once per boot, guarded by the done file
             let s = mt.src.clone().unwrap_or_default();
-            if mt.copy_up {
-                // Milestone 503 (tentative number): the image's own /data, which the head's bind
-                // of the data disk hides (an image that keeps its program in its working folder
-                // /data): a bind of the service's root without the mounts on it shows it, and its
-                // files fill the folder once, as Docker's writable layer has them
-                let v = format!("/tmp/hydo/oci-img/{svc}");
-                let f = filled_mark(&s);
-                l.push(format!("    $BB mkdir -p {s}"));
-                l.push(format!(
-                    "    if [ ! -e {f} ]; then if [ -z \"$($BB ls -A {s})\" ] && $BB mkdir -p {v} && $BB mount --bind $R {v}; then if [ -d {v}/data ]; then $BB cp -a {v}/data/. {s}/ 2>/dev/null; $BB chown $($BB stat -c %u:%g {v}/data) {s}; $BB chmod $($BB stat -c %a {v}/data) {s}; fi; $BB umount {v}; fi; : > {f}; fi"
-                ));
-            }
+            // Milestone 503 (tentative number): with copy_up, the image's own /data, which the
+            // head's bind of the data disk hides, when it holds files (an image that keeps its
+            // program in its working folder /data, as Docker's writable layer has it): a bind of
+            // the service's root without the mounts on it shows it, and its /data is bound back
+            // in place (writable when the root is, `writable: overlay`). An empty one takes the
+            // data disk's folder, as without copy_up. No copy: such a /data may hold gigabytes.
+            let v = format!("/tmp/hydo/oci-img/{svc}");
+            let mut tail = Vec::new();
             if let Some(ow) = &mt.owner {
-                l.push(format!("    $BB mkdir -p {s}"));
-                l.push(format!(
+                tail.push(format!("    $BB mkdir -p {s}"));
+                tail.push(format!(
                     "    [ -n \"$($BB ls -A {s})\" ] || $BB chown {ow} {s}"
                 ));
             }
-            l.push(format!(
+            tail.push(format!(
                 "    $BB mkdir -p {s} && $BB mount --bind {s} {d} || exit 125"
             ));
+            if mt.copy_up {
+                l.push(format!("    $BB mkdir -p {v}"));
+                l.push(format!(
+                    "    if $BB mount --bind $R {v} && [ -n \"$($BB ls -A {v}/data 2>/dev/null)\" ]; then"
+                ));
+                l.push(format!("      $BB mount --bind {v}/data {d} || exit 125"));
+                l.push(format!("      $BB umount {v}"));
+                l.push("    else".into());
+                l.push(format!("      $BB umount {v} 2>/dev/null"));
+                l.extend(tail.into_iter().map(|x| format!("  {x}")));
+                l.push("    fi".into());
+            } else {
+                l.extend(tail);
+            }
         } else {
             let s = mt.src.clone().unwrap_or_default();
             l.push(format!("    if ! hmnt {d}; then"));
@@ -5365,11 +5375,11 @@ mod tests {
         assert!(!lines.contains("hmnt $R/data"), "{lines}");
     }
 
-    /// Milestone 503 (tentative number): copy_up on /data fills the data disk's folder once from
-    /// the image's own /data, which a bind of the service's root without its mounts shows (an
-    /// image that keeps its program in its working folder /data), before the folder is mounted.
+    /// Milestone 503 (tentative number): copy_up on /data keeps the image's own /data when it
+    /// holds files, from a bind of the service's root without its mounts (an image that keeps its
+    /// program in its working folder /data); an empty one takes the data disk's folder.
     #[test]
-    fn copy_up_on_data_fills_from_the_image() {
+    fn copy_up_on_data_keeps_the_images_files() {
         let ok = mounts_of(
             Some(json!([{"src": "/data/vol/anon-app-data", "dst": "/data", "copy_up": true}])),
             "s",
@@ -5377,13 +5387,8 @@ mod tests {
         .unwrap_or_else(|e| panic!("refused: {}", e.message()));
         assert!(ok[0].copy_up);
         let lines = mount_lines_of("app", &ok);
-        let fill = "    if [ ! -e /data/vol/.anon-app-data.hydo-filled ]; then if [ -z \"$($BB ls -A /data/vol/anon-app-data)\" ] && $BB mkdir -p /tmp/hydo/oci-img/app && $BB mount --bind $R /tmp/hydo/oci-img/app; then if [ -d /tmp/hydo/oci-img/app/data ]; then $BB cp -a /tmp/hydo/oci-img/app/data/. /data/vol/anon-app-data/ 2>/dev/null;";
-        let at = lines.find(fill).unwrap_or_else(|| panic!("{lines}"));
-        let mount = lines
-            .find("$BB mount --bind /data/vol/anon-app-data $R/data || exit 125")
-            .unwrap_or_else(|| panic!("{lines}"));
-        assert!(at < mount, "{lines}");
-        assert!(lines.contains("$BB umount /tmp/hydo/oci-img/app; fi; : > /data/vol/.anon-app-data.hydo-filled; fi"), "{lines}");
+        let want = "    $BB mkdir -p /tmp/hydo/oci-img/app\n    if $BB mount --bind $R /tmp/hydo/oci-img/app && [ -n \"$($BB ls -A /tmp/hydo/oci-img/app/data 2>/dev/null)\" ]; then\n      $BB mount --bind /tmp/hydo/oci-img/app/data $R/data || exit 125\n      $BB umount /tmp/hydo/oci-img/app\n    else\n      $BB umount /tmp/hydo/oci-img/app 2>/dev/null\n      $BB mkdir -p /data/vol/anon-app-data && $BB mount --bind /data/vol/anon-app-data $R/data || exit 125\n    fi\n";
+        assert!(lines.contains(want), "{lines}");
     }
 
     /// An image service like PostgreSQL's after `hydo compose` (open item 162): a /run tmpfs
