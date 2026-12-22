@@ -812,13 +812,41 @@ pub fn services(text: &str) -> Result<Vec<Svc>, String> {
             Some(Value::String(c)) => c.split_whitespace().map(str::to_string).collect(),
             _ => Vec::new(),
         };
-        let env = match s.get("env") {
+        let mut env: Vec<(String, String)> = match s.get("env") {
             Some(Value::Object(m)) => m
                 .iter()
                 .filter_map(|(k, v)| str_of(v).map(|v| (k.clone(), v)))
                 .collect(),
             _ => Vec::new(),
         };
+        // Milestone 499 (tentative number): a variable `X_FILE` that names a mounted file of the
+        // root's texts (a Compose secret, `POSTGRES_PASSWORD_FILE: /run/secrets/db_password`)
+        // gives `X` that file's value, so that hydo-sql signs in with Wakapi's database password
+        let texts = v["root"]["text"].as_object().cloned().unwrap_or_default();
+        let mounts = s
+            .get("mounts")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let mut more = Vec::new();
+        for (k, path) in &env {
+            let Some(base) = k.strip_suffix("_FILE") else {
+                continue;
+            };
+            if env.iter().any(|(x, _)| x == base) {
+                continue;
+            }
+            let value = mounts
+                .iter()
+                .find(|m| m["dst"].as_str() == Some(path.as_str()))
+                .and_then(|m| m["src"].as_str())
+                .and_then(|src| texts.get(src))
+                .and_then(str_of);
+            if let Some(value) = value {
+                more.push((base.to_string(), value.trim_end().to_string()));
+            }
+        }
+        env.extend(more);
         let port = s.get("port").and_then(Value::as_u64).map(|p| p as u16);
         o.push(Svc {
             name,
@@ -6809,6 +6837,24 @@ mod tests {
         assert_eq!(said2, "a: writable: overlay");
         // a service that is not an image service
         assert!(add_overlay_on_full_root("services:\n  - name: a\n    cmd: x\n", "a").is_none());
+    }
+
+    /// Milestone 499 (tentative number): a password of a Compose secret, mounted from the root's
+    /// texts, is the database's password for hydo-sql (Wakapi's `POSTGRES_PASSWORD_FILE`).
+    #[test]
+    fn a_secret_file_of_the_root_gives_its_variable() {
+        let y = "name: a\nroot:\n  text:\n    /etc/hydo/compose/secret/db_password: \"pw1\"   # x\n    /etc/hosts: |\n      127.0.0.1 localhost\nservices:\n  - name: db\n    image_ref: \"postgres:17\"\n    env:\n      POSTGRES_USER: \"wakapi\"\n      POSTGRES_PASSWORD_FILE: \"/run/secrets/db_password\"\n    mounts:\n      - {src: /etc/hydo/compose/secret/db_password, dst: /run/secrets/db_password}\n";
+        let s = services(y).unwrap();
+        assert!(
+            s[0].env
+                .contains(&("POSTGRES_PASSWORD".to_string(), "pw1".to_string())),
+            "{:?}",
+            s[0].env
+        );
+        assert!(sql_of(&s[0])
+            .unwrap()
+            .1
+            .starts_with("postgres://wakapi:pw1@"));
     }
 
     /// Milestone 499 (tentative number): `guest.cpu: v3` after a SIGILL, in the guest block or
