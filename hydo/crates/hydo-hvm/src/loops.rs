@@ -163,11 +163,23 @@ impl Vmm {
             .is_some_and(|l| l.armed && l.active.contains(&pc))
     }
 
-    /// The addresses of `loop=` that the current page tables map, the first [`ACTIVE`] in their
-    /// order: a function of the guest's state, chosen when the breakpoints go in and at every
-    /// exit, so each process counts the arrivals at its own loops.
+    /// The addresses of `loop=` in the breakpoint pairs: all of them when they fit, else those
+    /// that the current page tables map, the first [`ACTIVE`] in their order: a function of the
+    /// guest's state, chosen when the breakpoints go in, at every exit
+    /// from EL0, and at every stop at the kernel's vector for exceptions from EL0 (a system call
+    /// or a page fault), so each process counts the arrivals at its own loops.
     pub(crate) fn lc_choose(&mut self) {
         let Some(lc) = self.lc.as_ref() else { return };
+        if lc.c.at.len() <= ACTIVE {
+            // they all fit: every process counts them. The walk of the page tables at the
+            // kernel's vector did not find a process's own code on the Mac engine's kernels
+            // (open item 294)
+            let all = lc.c.at.clone();
+            if let Some(lc) = self.lc.as_mut() {
+                lc.active = all;
+            }
+            return;
+        }
         let want: Vec<u64> =
             lc.c.at
                 .iter()
