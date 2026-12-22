@@ -43720,3 +43720,194 @@ run again passes); `hydo-control`'s `a_spin_at_a_named_loop_runs_again_with_the_
 - `sh ci/vale.sh` found nothing new in the changed pages.
 
 **What stays open** is in open item 296.
+
+## Milestone 517 (tentative number): one run finds every loop, the Mac's choice, and workers
+
+Status: done on 2026-12-22 on the branch `m517-loop-clock-2`, made from Milestone 514's branch
+(`m514-userloop-preempt` at `613e66ce1`). The KVM runs were on GitHub's runners, from the
+one-off branch `tmp-m517-a`, deleted after the runs. The Mac runs were on this Mac under the lock
+of Mac VMs. The tests ran on the bare-metal machine and on this Mac. Nothing recorded moves at the
+fingerprint epoch 9.
+
+**Why.** Milestone 514 left three gaps in the loop clock (open item 296):
+
+- Each loop cost one run up to its SPIN before the host knew its address. Pulsar's boot on KVM
+  needed eight such runs, one per Java virtual machine, and a run took about 1,100 s.
+- On the Mac, more than two addresses did not work. The engine had two breakpoint pairs for
+  loops and no choice among more.
+- A worker of `hydo explore` whose run spun at a loop after S1 kept the SPIN. `hydo run` of the
+  schedule ran it again with `loop=`, so the two disagreed.
+
+**One run finds every loop.** With the loop clock on, a SPIN at a loop of user code no longer
+ends the run. The engine adds the loop's address to its loop clock, which counts there from that
+point on, and the run goes on to the next SPIN (`Vmm::loop_add` in both engines).
+
+- The run is invalid. Its verdict names every loop it found, for example `ERROR workload: SPIN
+  (guest loops without exits; run invalid; loops at 0x210254 0x410254 0x610254, which loop=
+  resolves)` (`hydo_engine_proto::spin_loops_words`, `loop_clock::found_verdict`).
+- The host adds all of them to `loop=` at once (`loop_again`, `loops_with`), for `hydo run` and
+  for a worker's boot.
+- The engines keep the addresses in the order of their addresses, so the order in `loop=`
+  changes nothing. A run with `loop=610254,210254,410254` gave the value of
+  `loop=210254,410254,610254`.
+- The search is on where the host runs a SPIN at a loop again: `HYDO_LOOP_CLOCK`, else the
+  image's epoch. The engines now read `HYDO_LOOP_CLOCK` too.
+- A worker's next run from S1 counts at its own `loop=` only (`loop_restart`).
+
+**The choice of addresses.** Both engines put in at most two addresses at a time.
+
+- KVM: the addresses that the current page tables map as code of user mode: present, user and
+  not no-execute at every level (`user_code`). Before, any mapped address counted, and another
+  process's loop can be at an address that this one maps as data.
+- The Mac: with more than two addresses, the code that EL0 may run (`UXN` clear) in the tables of
+  `TTBR0_EL1`. The engine chooses at every exit from EL0, at every stop at the kernel's vector for
+  exceptions from EL0, and at the context switch. At a fault of an instruction fetch at the vector,
+  the page of `FAR_EL1` counts too.
+- The Mac's context switch: arm64 has no flag that lets an instruction run past its breakpoint.
+  So the breakpoint (the pair 4) is on the call of `cpu_switch_to` in `__switch_to`, both read
+  from the `System.map` beside the kernel, and the engine does the branch itself. On the kernel
+  `Image-explore-io` the call is at `0xffffffc080408044`. `switch_mm` comes before it, so
+  `TTBR0_EL1` holds the incoming process's tables.
+- The search makes the stop at the kernel's vector when the image's system-call clock is off.
+  The first Mac search run without it found the three loops and then a SPIN at the first again.
+  The next request's process came from `exec`, and no context switch follows an `exec`.
+
+**A worker's run that spins after S1.** The loop clock counts from the start of a conversation,
+so such a loop cannot join the worker's conversation. The worker runs the schedule again from a
+fresh boot, as `hydo run` does (`AgentWorker::fresh_run`). Its `loop=` holds the worker's boot
+loops and the new ones. The fresh run's files take the names of the worker's run
+(`move_one_as_run`), and the worker goes on with its own boot.
+
+**The proof on the Mac: three loops** (an M2 Pro, macOS 27.2.1, each run under the lock of Mac
+VMs). The Mac's `ledger-loop` CGI now runs three copies of `spin_store` per request, linked at
+`0x200000`, `0x400000` and `0x600000` (`hv/hvm/spin/build-store.sh`). Its loops are at
+`0x210254`, `0x410254` and `0x610254`, each in its own process. The image is `4eaa63ee…`, epoch
+9, on the kernel `Image-explore-io`.
+
+- `HYDO_LOOP_CLOCK=1 hydo run "disk=none | run"`, three times: the search run named the three
+  loops at exits 14,655, 15,338 and 15,874 and took 78 s. The run again with
+  `loop=210254,410254,610254` passed in 3 s with `08c18280412e15f5`. Each whole command took
+  82 s.
+- With the three addresses written out, three schedules ran 10 times each, and two runs had
+  another order of the addresses:
+
+| schedule | runs | verdict | fingerprint |
+|---|---|---|---|
+| `disk=none \| run` | 15 (3 of them from the search) | `OK` | `08c18280412e15f5` |
+| `disk=cut \| run C=6` | 10 | `VIOLATION` | `bd49eea8f8090c44` |
+| `disk=none dseed=7 \| run K=front@3+1` | 10 | `OK` | `cac284b818dda3b1` |
+
+Each run took 2 s to 4 s.
+
+**The proof on the Mac: an exploration.** `HYDO_LOOP_CLOCK=1 hydo explore --seeds 1-4 --workers
+1` of the same image took 329 s. Every worker run spun after S1, found the three loops, and ran
+again from a fresh boot with `loop=210254,410254,610254`. `hydo run` of each explored schedule
+gave the explorer's value:
+
+| schedule | `hydo explore` | `hydo run` |
+|---|---|---|
+| `disk=none dseed=0 \| run K=front@1+2` | `c7364efd02669db7` | `c7364efd02669db7` |
+| `disk=none dseed=0 \| run K=front@0+2` | `9817a639cb1eded6` | `9817a639cb1eded6` |
+| `disk=none dseed=0 \| run` | `08c18280412e15f5` | `08c18280412e15f5` (the series before) |
+| `disk=none dseed=0 \| run K=front@6+2` | `4a68490cc82bba97` | `4a68490cc82bba97` |
+
+**The proof on KVM: the generic example and an exploration.** The KVM runs were on branches
+`tmp-m517-*`, each this branch merged with `origin/main` at `f7ceac945`. KVM's `ledger-loop`
+(one loop, image `2f18d15c…`) gave Milestone 514's values:
+
+- `HYDO_LOOP_CLOCK=1 hydo run "disk=none | run"` named `0x4010b8` in one search run, and the run
+  again gave `eca4f7c754506601`, Milestone 514's value. Three runs on an AMD EPYC 7763, a 9V45
+  and a 9V74 (runs 51149498233 and 51159272044).
+- `hydo explore --seeds 1-6 --workers 2` took 87 s to 90 s. Its workers ran five schedules
+  again from a fresh boot with `loop=4010b8`; the sixth schedule did not reach the loop.
+- The explored fingerprints were the same on three AMD hosts (EPYC 9V45, 9V74 and 7763): for
+  example `70f41ac2f4c9b2cc` for `disk=none dseed=0 | run K=front@1+2` and `eca4f7c754506601`
+  for `disk=none dseed=0 | run`.
+- On the EPYC 7763, `hydo run` of each of the six explored schedules gave the explorer's value
+  (run 51161000565).
+
+**The example `rocketchat` on KVM.** Two runs on an AMD EPYC 9V45 named the one loop
+`0x5649ce3ffb5c` in one search run. The run again gave `VIOLATION [unread]` with
+`ea3ea1b0681552d1`, Milestone 514's value, with the new choice of addresses. Each took about
+555 s.
+
+**Pulsar on KVM.** Its boot starts eight Java virtual machines, and the thread
+`Log4j2-TF-1-AsyncLogger` of each spins.
+
+- With the guest's layout as it is at the epoch 9, three runs needed four search runs each and
+  then the run again: five runs instead of Milestone 514's nine. Each passed with `OK`.
+- The search runs did not name all eight loops at once. After the first loop, the search run is
+  no longer the run again (the design page, "One run finds every loop"). A Java virtual machine
+  that starts later gets its compiled code at other addresses in the run again, because its
+  memory layout follows the kernel's random numbers. Each search run named the loops of the
+  processes that had started before that point, and some addresses that the run again no longer
+  used.
+- The runs took 2,358 s and 2,424 s on an AMD EPYC 9V74, and 2,472 s on an Intel Xeon Platinum
+  8573C. Milestone 514's took 1,067 s to 1,114 s. A search run goes on to the end of the run,
+  where Milestone 514's runs ended at their SPINs.
+- The final `loop=` had 13 to 15 addresses, Milestone 514's eight and five to seven others. Two
+  sets on the AMD host gave one value, `3f7a57a5790f9e53`. Run 51167896892 ran the printed
+  schedules again on other hosts:
+
+| `loop=` | AMD EPYC 9V74 | Intel Xeon Platinum 8573C and Xeon 6975P-C |
+|---|---|---|
+| the 14 addresses of the AMD host's first run | `3f7a57a5790f9e53` | `89c06e03f80c6c63` |
+| the 13 addresses of the Intel host's run | `3f7a57a5790f9e53` | `89c06e03f80c6c63` |
+| Milestone 514's eight | `10abcaeb91f81065` (Milestone 514's) | `f0c128e8c2aad51f` |
+
+Each printed schedule gives one value on each vendor's hosts; Pulsar's KVM values differ between
+AMD and Intel hosts. The five other addresses change the run: the eight alone give another value.
+
+**Pulsar with `norandmaps`.** With the kernel's parameter `norandmaps`, a process's memory layout
+does not follow the kernel's random numbers. Run 51168416768 set it with the new developer
+setting `HYDO_KVM_CMDLINE_EXTRA=norandmaps`:
+
+| host | runs | the search run named | the run again | host time per command |
+|---|---|---|---|---|
+| AMD EPYC 7763 | 1 | `0x7ffff0a945aa`, `0x7ffff0a8e1e7` | `OK`, `9acbf73008302370` | 1,347 s |
+| Intel Xeon 6975P-C | 2 | `0x7ffff0a945aa` | `OK`, `4ded4259464ad61d` twice | 2,386 s, 2,470 s |
+
+- Every command was one search run and the run again: two runs instead of nine. The eight Java
+  virtual machines' threads spin at the same address.
+- One plain run of Pulsar takes about 1,250 s on the Xeon 6975P-C (run 51167896892), so each
+  command there cost about two runs' time.
+- The AMD host's search also named a second loop. The Intel host's runs did not reach it as a
+  SPIN, as with `rocketchat`'s second loop in Milestone 514 (open item 296).
+
+So the guest kernels of the epoch 10 boot with `norandmaps` on KVM and the Mac
+(`EpochDefaults::norandmaps`). Images of the epoch 9 and before keep their command line.
+
+**Nothing moves at the epoch 9.** Only a run that ends as a SPIN at a loop changes, and only with
+the loop clock on. The Mac quickstart's image built with this branch had its recorded bytes
+(`2b98c2771e3602d7`). Its three recorded schedules gave their recorded values
+(`82233d670b839842`, `36128498fc8e9f2a`, `f44cba1aa5c2c958`) with `HYDO_LOOP_CLOCK=0` and with
+`HYDO_LOOP_CLOCK=1`. The example `rocketchat` gave Milestone 514's value with the new choice. At
+the epoch 10 every run's values move with `norandmaps`; no value of the epoch 10 is recorded
+yet.
+
+**Tests.**
+
+- `hydo-engine-proto`: the words of several loops and their reading, `found_verdict`, the
+  addresses as a set, `search`, and the arm64 call of `cpu_switch_to` from a `System.map` and
+  instructions.
+- `hydo-kvm`'s scripted vCPU, `one_run_names_every_loop`: a guest that spins in two loops in
+  turn. Without the search the run names the first loop. With it, one run names both, and the
+  worker's second run from S1 names both again. The run with both in `loop=` passes with one
+  fingerprint, with the search on or off, and in either order.
+- `hydo-control`: several loops at once in `loop_again`, `loops_with`, `fresh_again`, and
+  `move_one_as_run`.
+- `hydo-schedule`: `loop=` takes up to 32 addresses, 16 before. A search run can add addresses
+  that the run again does not use, and Pulsar's final `loop=` had 15.
+- `hydo-image`: `norandmaps` from the epoch 10 only.
+
+**Checks.**
+
+- On the bare-metal machine: `cargo clippy --all-targets -D warnings` on `hydo-engine-proto`,
+  `hydo-kvm`, `hydo-control`, `hydo-config`, `hydo-engine` and `hydo-hvm`; the tests of
+  `hydo-engine-proto` (32), `hydo-kvm` (78 and 37), `hydo-control`'s library (60) and
+  `hydo-config` (its inventory written again for `HYDO_LOOP_CLOCK`).
+- On this Mac: `cargo fmt --all --check`; `cargo clippy --all-targets -D warnings` on `hydo-hvm`
+  and `hydo-engine-proto`; the tests of `hydo-hvm` (28 and 1).
+- `sh ci/vale.sh` on the changed pages.
+
+**What stays open** is in open items 296 and 297.

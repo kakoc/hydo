@@ -316,7 +316,7 @@ the last exit, but it still needs a counter to stop at one fixed pass many milli
 
 **The rule: a count at a known address.** The count can start at the last exit when the engine
 knows the loop's address before the stretch starts. The schedule's host token
-`loop=<hex>[,<hex>...]` names up to 16 addresses of user code. From the start of the
+`loop=<hex>[,<hex>...]` names up to 32 addresses of user code. From the start of the
 conversation, a hardware breakpoint at such an address stops the vCPU at every arrival there. The
 stop is no exit. The count starts at 0 at every exit. Each arrival whose count reaches 64 moves
 the clock by 8 steps and starts the count again, as the system-call clock does with its calls.
@@ -334,13 +334,25 @@ schedule. So a schedule with `loop=` gives one fingerprint in every run.
 spinning method at its own address. The engines have few breakpoints: KVM has four debug
 registers, and the system-call clock takes one. So at most two addresses are in at a time.
 
-- The KVM engine puts in the first two that the current page tables map.
+- The KVM engine puts in the first two, in the order of their addresses, that the current page
+  tables map as code of user mode (present, user, not no-execute). Another process's loop can be
+  at an address that this process maps as data, so a mapped address alone is not enough
+  (Milestone 517, tentative number).
 - It chooses again at every exit and at every system call. A process that `exec` replaced makes
   system calls before it spins.
 - It also chooses at a breakpoint on the guest kernel's `__switch_to`, read from the `System.map`
   beside the kernel. There the incoming process's page tables are loaded already.
-- The Mac engine puts in every address when two or fewer are given. Its choice by page tables is
-  open item 296.
+- The Mac engine puts in every address when two or fewer are given. With more, it chooses the
+  same way (Milestone 517): code that EL0 may run (`UXN` clear) in the tables of `TTBR0_EL1`.
+  - It chooses at every exit from EL0 and at every stop at the kernel's vector for exceptions
+    from EL0. At a fault of an instruction fetch there, the page of `FAR_EL1` counts too: the
+    kernel maps it before the process goes on.
+  - It also chooses at the context switch. arm64 has no flag that lets an instruction run past
+    its breakpoint. So the breakpoint is on the call of `cpu_switch_to` in `__switch_to`, both
+    from the `System.map`, and the engine does the branch itself. `switch_mm` comes before that
+    call, so `TTBR0_EL1` holds the incoming process's tables. The breakpoint takes the pair 4.
+- The order of the addresses in `loop=` changes nothing: each engine keeps them in the order of
+  their addresses.
 
 Each choice is a function of the guest's state at that point, so it is the same in every run of
 the schedule.
@@ -360,6 +372,38 @@ The host runs the schedule again with the address added to `loop=`
 (`hydo_control::agent::loop_again`), for `hydo run` and for a worker's boot. A worker pool keeps
 the addresses that its boots needed, and its next workers boot with them. The steps change the
 guest, but that run is not reported.
+
+**One run finds every loop (Milestone 517, tentative number).** Where the host runs a SPIN at a
+loop again, the engines search on in the same run. At a SPIN at a loop of user code, the engine
+adds the address to its loop clock, which counts there from that point on, and the run goes on.
+The next SPIN names the next loop, and so on.
+
+- The run is invalid: the loop clock counted at the new address from a point that the host's
+  timing chose. Its verdict names every loop it found, for example `ERROR boot: SPIN (guest loops
+  without exits; run invalid; loops at 0x210254 0x410254 0x610254, which loop= resolves)`
+  (`hydo_engine_proto::loop_clock::found_verdict`).
+- The host runs the schedule again once, with every address in `loop=`. A loop that only the
+  run again reaches makes one more round.
+- A SPIN at an address that the loop clock has already ends the run as before.
+- After the first loop the search run is not the run again. The loop clock counts there from the
+  SPIN on, where the run again counts from the start. A process that starts after that point
+  can get other addresses in the run again. Its memory layout follows the guest kernel's random
+  numbers, which the timing changes. Such a process's loop needs another search run, and its old address stays in `loop=`
+  unused. Pulsar's boot on KVM needed four search runs so.
+- From the epoch 10 the guest kernels boot with `norandmaps` (`EpochDefaults::norandmaps`), so the
+  layout no longer follows the random numbers. Pulsar's eight Java virtual machines then spin at
+  one address, and one search run names it.
+- The search is on where the host runs a SPIN at a loop again: `HYDO_LOOP_CLOCK`, else the
+  image's fingerprint epoch. The engines read the same setting.
+- A worker's next run from S1 counts at its own `loop=` only (`loop_restart`). The addresses that
+  an earlier run's search added go out, and so do the breakpoints of the clocks it made.
+
+**A worker's run that spins after S1.** The loop clock counts from the start of a conversation,
+so a loop that a worker's run finds after S1 cannot join that worker's conversation. Such a run
+goes again from a fresh boot, as `hydo run` of the schedule does
+(`AgentWorker::fresh_run`, Milestone 517). Its `loop=` holds the worker's boot loops and the new
+ones, its files take the names of the worker's run, and the worker goes on with its own boot.
+The result is the one that `hydo run` of the schedule gives.
 
 **Why it is deterministic.**
 
@@ -383,12 +427,13 @@ fingerprint epoch 10 (`hydo_image::EpochDefaults::loop_clock`). `HYDO_LOOP_CLOCK
 for older images. A run that ended without a SPIN never gets `loop=`, so its values do not move.
 hvx refuses `loop=`: its clock counts the guest's branches, so a loop in user code moves it.
 
-**What it costs.** Each run that names a loop takes the time to the SPIN, about 10 s to 30 s of
-host time, and then the run again from the start. A system with many processes that spin needs
-one such run per loop. Pulsar's boot on KVM needed eight, and its run took about 1,110 s of host
-time instead of a SPIN after 30 s. An arrival costs a stop of the vCPU. The `ledger-loop`
-example's runs, with about 320,000 arrivals each, took 2 s to 7 s on KVM and 1 s to 2 s on the
-Mac.
+**What it costs.** Each loop costs the time to its SPIN, about 10 s to 30 s of host time. Since
+Milestone 517 all of them come in one run, and then the run again from the start. A search run
+goes on to the end of the run. Pulsar's boot on KVM needed nine runs before, about 1,110 s of
+host time on an AMD EPYC 9V74. With `norandmaps` it needs two, 1,347 s on an AMD EPYC 7763. An arrival costs a stop of the
+vCPU. The `ledger-loop` example's runs, with about 320,000 arrivals each, took 2 s to 7 s on
+KVM and 1 s to 2 s on the Mac with one loop. A worker whose runs spin after S1 pays the search
+and a fresh boot for each such schedule.
 
 ## Limits of the branch tick
 

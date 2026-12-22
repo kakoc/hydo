@@ -4578,20 +4578,31 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       their findings still show, or whether they need new schedules.
 296. What Milestone 514 (tentative number) left of the loop clock (`loop=`,
     `docs/design/exit-free-loops.md`, "The loop clock").
-    - Each loop costs one run that ends as a SPIN before the host knows its address. A system
-      with many Java virtual machines needs one such run per loop of each of them. Pulsar's boot on KVM needed eight, about 1,110 s per run (Milestone 514).
+    - Each loop cost one run up to its SPIN. Since Milestone 517 (tentative number) one run
+      names every loop. With `norandmaps`, from the epoch 10, Pulsar's boot on KVM needs two
+      runs.
     - The SPIN is decided after 10 s of the guest's own running without an exit. On a slow host a
       stretch that ends by itself can pass that limit, and the engine names its loop. Then two
       hosts run the schedule with different `loop=` and give different values. On an Intel Xeon
       Platinum 8370C, three runs of the example `rocketchat` named three addresses (Milestone 514, run
       51118245498). RocketMQ's boot was a SPIN only on AMD EPYC 7763 hosts.
-    - The Mac engine puts in every address when two or fewer are given. With more, it chooses by
-      a walk of the page tables at the kernel's vector, and that walk did not find the spinning
-      process's code on the Mac's kernels. The KVM engine's breakpoint at the context switch is
-      not built on the Mac either.
-    - A worker of `hydo explore` that ends a run as a SPIN at a loop after S1 does not run it
-      again with `loop=`. The loop clock counts from the start of the conversation, and the
-      worker's boot did not have the address. `hydo run` of the schedule boots again with it.
+    - Since Milestone 517 the Mac engine chooses among more than two addresses. A worker runs a
+      schedule that spins after S1 again from a fresh boot.
     - The golden `hydo/crates/hydo-explore/tests/golden/identity-quick.txt` reads the Mac
       examples, and the new `ledger-loop` is not in it yet. It needs `HYDO_BLESS=1` in the next
       batch of goldens.
+297. What Milestone 517 (tentative number) left of the loop search (`docs/design/exit-free-loops.md`,
+    "One run finds every loop").
+    - A worker whose runs spin after S1 pays for each such schedule the search, up to its SPINs,
+      and a fresh boot with `loop=`. An exploration of the Mac's `ledger-loop`, whose every run
+      spins, took 329 s for four schedules. A worker cannot keep the loops for later schedules:
+      `hydo run` of a schedule that does not reach them would count without them.
+    - At the epoch 9 a process that starts after a search run's first loop can get other
+      addresses in the run again. Pulsar's boot on KVM needed four search runs then. Each went
+      on to the end of the run, so a command took 2,358 s to 2,472 s against Milestone 514's
+      1,067 s to 1,114 s. The epoch 10's `norandmaps` removed the cause for Pulsar. The search
+      could also end a search run at the end of its phase.
+    - Only a worker's plain runs go again from a fresh boot. A run of the state search and a
+      shrink's run from a snapshot keep their SPIN verdicts.
+    - At a SPIN at an address that the loop clock has already, the search ends the run: a
+      process whose loop the choice missed stays a SPIN. No run of the final code showed one.
