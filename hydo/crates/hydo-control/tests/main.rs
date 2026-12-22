@@ -24,6 +24,7 @@ mod lago_gaps;
 mod m123;
 mod m428;
 mod m431;
+mod m512;
 mod new_faults;
 mod perf;
 mod react;

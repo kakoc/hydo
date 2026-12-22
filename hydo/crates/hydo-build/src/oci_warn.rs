@@ -19,6 +19,71 @@ pub fn warnings(oci: &[OciService], m: &Value, epoch: u64) -> Vec<String> {
     out.extend(wal_warnings(oci, m));
     out.extend(pid1_warnings(oci));
     out.extend(ready_chpst_warnings(m, epoch));
+    out.extend(low_port_warnings(oci, m, epoch));
+    out
+}
+
+/// Whether a service's `user:` (or its image's `User`) is a user that is not root.
+fn not_root(user: &str) -> bool {
+    let u = user.split(':').next().unwrap_or("").trim();
+    !u.is_empty() && u != "root" && u != "0"
+}
+
+/// Image services that run as a user that is not root and whose `port:` is below 1024, while
+/// the guest keeps the kernel's `net.ipv4.ip_unprivileged_port_start` of 1024 (Milestone 512,
+/// tentative number): `guest.container_sysctls` is false, or absent before the fingerprint epoch
+/// 10 ([`hydo_image::EpochDefaults::container_sysctls`]), and the service's own `sysctls:` do
+/// not set it. Docker sets it to 0 in every container, so the program listens there under
+/// Docker and stops with `bind: permission denied` in the guest (LinkAce's Caddy as www-data on
+/// port 80).
+pub fn low_port_warnings(oci: &[OciService], m: &Value, epoch: u64) -> Vec<String> {
+    let on = m
+        .get("guest")
+        .and_then(|g| g.get("container_sysctls"))
+        .and_then(Value::as_bool)
+        .unwrap_or(hydo_image::defaults(epoch, "x86_64").container_sysctls);
+    if on {
+        return Vec::new();
+    }
+    let svcs = m.get("services").and_then(Value::as_array);
+    let mut out = Vec::new();
+    for o in oci
+        .iter()
+        .filter(|o| o.version.is_none() && not_root(&o.user))
+    {
+        let Some(s) = svcs.and_then(|a| {
+            a.iter()
+                .find(|s| s.get("name").and_then(Value::as_str) == Some(o.service.as_str()))
+        }) else {
+            continue;
+        };
+        let port = match s.get("port") {
+            Some(Value::Number(n)) => n.as_u64(),
+            Some(Value::String(t)) => t.trim().parse().ok(),
+            _ => None,
+        };
+        let Some(port) = port.filter(|p| *p > 0 && *p < 1024) else {
+            continue;
+        };
+        let own = s
+            .get("sysctls")
+            .and_then(|x| hydo_manifest::sysctls::parse(x).ok())
+            .is_some_and(|l| {
+                l.iter()
+                    .any(|x| x.name == "net.ipv4.ip_unprivileged_port_start")
+            });
+        if own {
+            continue;
+        }
+        out.push(format!(
+            "services: {}: it runs as the user {} and listens on port {port}, below 1024, which \
+             the guest kernel keeps for root (net.ipv4.ip_unprivileged_port_start=1024). Docker \
+             sets it to 0 in every container, so the program would stop with `bind: permission \
+             denied`. Give the system `guest: {{container_sysctls: true}}`, which sets Docker's \
+             value in every service's network (the default from the fingerprint epoch 10)",
+            o.svc, o.user
+        ));
+    }
     out
 }
 
@@ -689,6 +754,45 @@ mod tests {
 
     /// Milestone 443 (tentative number): an image service that starts s6-overlay's /init
     /// without pid_namespace: true gets a warning that names the key.
+    /// Milestone 512 (tentative number): a service of a user that is not root on a port below
+    /// 1024 warns until `guest.container_sysctls` or the epoch 10 sets Docker's value.
+    #[test]
+    fn a_low_port_of_a_user_that_is_not_root_warns() {
+        use serde_json::json;
+        let mut o = crate::oci::test_service("app", Value::Null, Value::Null, false);
+        o.user = "www-data".into();
+        let m = |port: u64, guest: Value, own: Value| json!({"guest": guest, "services": [{"name": "app", "port": port, "sysctls": own}]});
+        let none = Value::Null;
+        let w = low_port_warnings(std::slice::from_ref(&o), &m(80, json!({}), none.clone()), 9);
+        assert_eq!(w.len(), 1, "{w:?}");
+        assert!(
+            w[0].contains("runs as the user www-data and listens on port 80"),
+            "{w:?}"
+        );
+        assert!(w[0].contains("guest: {container_sysctls: true}"), "{w:?}");
+        for (port, guest, own, epoch) in [
+            (8080, json!({}), none.clone(), 9),
+            (80, json!({"container_sysctls": true}), none.clone(), 9),
+            (80, json!({}), none.clone(), 10),
+            (
+                80,
+                json!({}),
+                json!({"net.ipv4.ip_unprivileged_port_start": 0}),
+                9,
+            ),
+        ] {
+            let w = low_port_warnings(std::slice::from_ref(&o), &m(port, guest, own), epoch);
+            assert!(w.is_empty(), "{port} {epoch}: {w:?}");
+        }
+        let off = m(80, json!({"container_sysctls": false}), none.clone());
+        assert_eq!(
+            low_port_warnings(std::slice::from_ref(&o), &off, 10).len(),
+            1
+        );
+        o.user = "0:0".into();
+        assert!(low_port_warnings(&[o], &m(80, json!({}), none), 9).is_empty());
+    }
+
     #[test]
     fn s6_overlay_without_a_pid_namespace_warns() {
         use serde_json::json;

@@ -257,6 +257,15 @@ pub fn plan_of_image(image: &Path) -> Result<Plan, Unsupported> {
                 .service_hostnames,
         );
     }
+    // Milestone 512 (tentative number): without `guest.container_sysctls` the image's epoch
+    // decides (from epoch 10)
+    if plan.container_sysctls.is_none() {
+        plan.container_sysctls = Some(
+            hydo_engine::image::image_defaults(image)
+                .1
+                .container_sysctls,
+        );
+    }
     // Milestone 338: from epoch 5 a timed pause of threads finds the workload as a reaction does
     plan.pause_largest_session = hydo_engine::image::image_defaults(image)
         .1

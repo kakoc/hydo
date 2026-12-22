@@ -122,6 +122,8 @@ const HANDLED: &[&str] = &[
     "secrets",
     "platform",
     "ulimits",
+    "sysctls",
+    "shm_size",
 ];
 const IGNORED: &[&str] = &[
     "labels",
@@ -159,7 +161,6 @@ const UNSUPPORTED: &[(&str, &str)] = &[
     ("userns_mode", "user namespaces are not modelled"),
     ("cgroup", "cgroups are not modelled"),
     ("cgroup_parent", "cgroups are not modelled"),
-    ("sysctls", "set them in a service's setup: (sysctl -w ...) if the program needs them"),
     ("dns", "there is no DNS in the guest; names resolve through /etc/hosts"),
     ("dns_search", "there is no DNS in the guest"),
     ("dns_opt", "there is no DNS in the guest"),
@@ -169,7 +170,6 @@ const UNSUPPORTED: &[(&str, &str)] = &[
     ("configs", "use a bind mount of the file instead"),
     ("scale", "one instance per service; copy the service to get more"),
     ("isolation", "not modelled"),
-    ("shm_size", "every image service gets a 64 MiB /dev/shm"),
     ("group_add", "add the groups in the image's /etc/group"),
     ("runtime", "not modelled"),
     ("storage_opt", "not modelled"),
@@ -663,6 +663,46 @@ fn flow_list(xs: &[String]) -> String {
     )
 }
 
+/// A Compose value as JSON (Milestone 512, tentative number): maps, lists and scalars.
+fn y_json(x: &Y) -> serde_json::Value {
+    use serde_json::Value as J;
+    match x {
+        Y::Null => J::Null,
+        Y::Bool(b) => J::Bool(*b),
+        Y::Int(n) => serde_json::json!(*n as i64),
+        Y::Seq(v) => J::Array(v.iter().map(y_json).collect()),
+        Y::Map(m) => J::Object(m.iter().map(|(k, v)| (pstr(k), y_json(v))).collect()),
+        other => J::String(pstr(other)),
+    }
+}
+
+/// Compose's `shm_size` as a tmpfs size (Milestone 512, tentative number): a number of bytes, or
+/// a number with `b`, `k`, `m` or `g` (and an optional `b` after it: `128mb`), in any case, as
+/// Docker reads it; None when it is no size. A number of bytes becomes whole KiB, MiB or GiB
+/// where it divides, else KiB rounded up.
+fn shm_size(x: &Y) -> Option<String> {
+    let t = pstr(x).trim().to_ascii_lowercase();
+    let t = t.strip_suffix('b').map(str::to_string).unwrap_or(t);
+    let (digits, unit) = match t.chars().last()? {
+        c @ ('k' | 'm' | 'g') => (&t[..t.len() - 1], Some(c)),
+        _ => (t.as_str(), None),
+    };
+    let digits = digits.trim();
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let n: u64 = digits.parse().ok()?;
+    if n == 0 {
+        return None;
+    }
+    Some(match unit {
+        Some(u) => format!("{n}{u}"),
+        None if n.is_multiple_of(1 << 30) => format!("{}g", n >> 30),
+        None if n.is_multiple_of(1 << 20) => format!("{}m", n >> 20),
+        None => format!("{}k", n.div_ceil(1024)),
+    })
+}
+
 fn flow_map(d: &[(&str, Y)]) -> String {
     format!(
         "{{{}}}",
@@ -1129,6 +1169,8 @@ struct Svc {
     versions: Vec<SvcVersion>,
     /// Compose's `ulimits:` (Milestone 428): (limit, soft, hard), as `ulimits:` of hydo.yaml.
     ulimits: Vec<hydo_manifest::ulimits::Limit>,
+    /// Compose's `sysctls:` (Milestone 512, tentative number), as `sysctls:` of hydo.yaml.
+    sysctls: Vec<hydo_manifest::sysctls::Setting>,
     /// The image starts s6-overlay's `/init` ([`starts_s6_overlay`]): `pid_namespace: true`
     /// (Milestone 443, tentative number).
     pid_namespace: bool,
@@ -1240,6 +1282,10 @@ pub struct Importer<'a> {
     ram: i128,
     data_mib: i128,
     cpu: Option<String>,
+    /// Milestone 512 (tentative number): the first service that runs as a user that is not
+    /// root and listens on a port below 1024: (service, user, port), for
+    /// `guest.container_sysctls: true`.
+    low_port: Option<(String, String, i128)>,
     svcs: Vec<Svc>,
     /// Every service's names, image, first published port and words, for the ports of the
     /// services without `ports:` (Milestone 407, [`ports`]).
@@ -1299,6 +1345,7 @@ impl<'a> Importer<'a> {
             ram: 256,
             data_mib: 256,
             cpu: None,
+            low_port: None,
             svcs: Vec::new(),
             peers: Vec::new(),
             docker: None,
@@ -2674,6 +2721,7 @@ impl<'a> Importer<'a> {
             port_expose: false,
             versions: Vec::new(),
             ulimits: Vec::new(),
+            sysctls: Vec::new(),
             pid_namespace: false,
             hostname: None,
         };
@@ -2887,6 +2935,13 @@ impl<'a> Importer<'a> {
                 "ulimits",
                 format!("{wh}: ulimits: a mapping of limits, each a number or soft: and hard:; left out"),
             );
+        }
+        // Milestone 512 (tentative number): Compose's sysctls, written before the services start
+        if let Some(x) = s.get("sysctls").filter(|x| !x.is_none()) {
+            match hydo_manifest::sysctls::parse(&y_json(x)) {
+                Ok(l) => svc.sysctls = l,
+                Err(e) => self.w.warn("sysctls", format!("{wh}: {e}; left out")),
+            }
         }
         if let Some(u) = s.get("user").filter(|x| !x.is_none()) {
             let u = pstr(u);
@@ -3778,6 +3833,24 @@ impl<'a> Importer<'a> {
     }
 
     fn mounts(&mut self, svc: &mut Svc, s: &Y, cfg: &Y, n: &str, wh: &str) -> R<()> {
+        // Milestone 512 (tentative number): Compose's shm_size is the size of the /dev/shm tmpfs
+        // (Docker's 64 MiB without it)
+        let shm = match s.get("shm_size").filter(|x| !x.is_none()) {
+            None => "64m".to_string(),
+            Some(x) => match shm_size(x) {
+                Some(z) => z,
+                None => {
+                    self.w.warn(
+                        "shm_size",
+                        format!(
+                            "{wh}: shm_size: {} is not a size (a number of bytes, or a number with b, k, m or g); /dev/shm keeps Docker's 64 MiB",
+                            pstr(x)
+                        ),
+                    );
+                    "64m".to_string()
+                }
+            },
+        };
         let mut mts = vec![
             Mount::src("/etc/hosts", "/etc/hosts", false),
             Mount {
@@ -3786,7 +3859,7 @@ impl<'a> Importer<'a> {
                 copy_up: true,
                 ..Default::default()
             },
-            Mount::tmpfs("/dev/shm", Some("64m".into())),
+            Mount::tmpfs("/dev/shm", Some(shm)),
             // Milestone 427: Mattermost removes its old socket in /var/tmp at every start, and
             // stopped with "read-only file system"; a container's /var/tmp is writable
             Mount {
@@ -3915,6 +3988,17 @@ impl<'a> Importer<'a> {
         };
         let name = user.split(':').next().unwrap_or("").trim().to_string();
         if !name.is_empty() && name != "root" && name != "0" {
+            // Milestone 512 (tentative number): Docker lets it listen on a port below 1024
+            if let Some(&p) = svc.listen.iter().find(|p| **p > 0 && **p < 1024) {
+                if self.low_port.is_none()
+                    && !svc
+                        .sysctls
+                        .iter()
+                        .any(|x| x.name == "net.ipv4.ip_unprivileged_port_start")
+                {
+                    self.low_port = Some((n.to_string(), name.clone(), p));
+                }
+            }
             mts.insert(
                 4,
                 Mount {
@@ -4353,6 +4437,9 @@ impl<'a> Importer<'a> {
             "  clock_start: {cs}   # {} 00:00 UTC, the day of the import: the guest's clock starts here, after the images were built\n",
             hydo_manifest::utc_date(cs)
         ));
+        if let Some((sv, u, p)) = &self.low_port {
+            l.push_str(&format!("  container_sysctls: true   # {sv} runs as the user {u} and listens on port {p}, below 1024, as Docker lets it: net.ipv4.ip_unprivileged_port_start=0 in each service's network (the default from the fingerprint epoch 10)\n"));
+        }
         if self.cpu.is_some() {
             l.push_str("  cpu: v3       # an image needs AVX/AVX2 (see the service's comment)\n");
         } else {
@@ -4531,6 +4618,25 @@ impl<'a> Importer<'a> {
                     .collect();
                 l.push_str(&format!(
                     "    ulimits: {{{}}}   # Compose's ulimits, set before the service starts\n",
+                    words.join(", ")
+                ));
+            }
+            if !s.sysctls.is_empty() {
+                let words: Vec<String> = s
+                    .sysctls
+                    .iter()
+                    .map(|x| {
+                        let v =
+                            if !x.value.is_empty() && x.value.bytes().all(|b| b.is_ascii_digit()) {
+                                x.value.clone()
+                            } else {
+                                dumps_str(&x.value)
+                            };
+                        format!("{}: {v}", x.name)
+                    })
+                    .collect();
+                l.push_str(&format!(
+                    "    sysctls: {{{}}}   # Compose's sysctls, written before the services start\n",
                     words.join(", ")
                 ));
             }
