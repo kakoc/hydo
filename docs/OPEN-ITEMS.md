@@ -3971,6 +3971,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       guest's exits (`HVX_VM_EXIT_TICK`). Closed by the reload of 2026-12-21: the main module
       (srcversion `51C0F04A0EDB55BDFBAFA72`, `main` at `f7cd48be5`) has both flags, so images of
       the epoch 9 run on hvx. `deploy-metal.sh load` printed `ALL PASS (40 checks)`.
+    - Closed by the 0.14.0 release: `hydo/dist/linux/module/` holds the module of `main` at
+      `921a64f50` (srcversion `0A6E3C6949244C0115815E0`), so a user who installs 0.14.0's module
+      runs images of the epoch 9 on hvx.
 
 272. What Milestone 472 (tentative number) left of the speed of `hydo onboard --auto` on KVM.
     - The import's guess of guest RAM is too small for Twenty: 1,280 MiB for services that use
@@ -4246,9 +4249,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       user still reaches the main module through `~/bin/hvx-run`.
 
 287. What Milestone 491 (tentative number) left of the record of the guest's last exits on hvx.
-    - Only the side module `hvxew` has `HVX_VM_EXIT_WINDOW`. The main module gets it at its next
-      reload, after the merge. Until then a phase that runs out of time on the main module ends
-      as the plain `TIMEOUT <phase>`.
+    - Closed by the reload of 2026-12-22: the main module (srcversion `0A6E3C6949244C0115815E0`,
+      `main` at `921a64f50`) has `HVX_VM_EXIT_WINDOW`, and `deploy-metal.sh load` printed `ALL
+      PASS (41 checks)`. hydo 0.14.0 ships this module's source.
     - With the flag on, every exit the guest makes costs one or two more VMREADs (the guest's
       CPL, and for an I/O or EPT exit its port or address). `hvx_exitwin_test` measured no
       difference. A run of 80,002 exits took 0.03 s on the bare-metal machine with the flag and

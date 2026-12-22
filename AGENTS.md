@@ -69,21 +69,23 @@ main checkout's file. It stops with a message that names the file when the file 
   userspace sources and the Rust workspace to `~/$HVX_METAL_TREE` (default `hydo`), builds there,
   runs the module tests and the two pinned reproducers through `hvx-run`, and compares each result
   with its baseline. It runs `hvx_hugeram_test 8192` (RAM hash `b71aaf1096f96f02`, M192) and
-  `hvx_cpucache_test` (M203). Its last run printed `ALL PASS (40 checks)` (the reload of 2026-12-21).
+  `hvx_cpucache_test` (M203). Its last run printed `ALL PASS (41 checks)` (the reload of 2026-12-22).
   - It syncs `hvx.c` and `hvx_abi.h` only with `load`, which also rebuilds and reloads the main
     module. `load` refuses when `~/bin/hvx-reload` does not build in `~/$HVX_METAL_TREE/hv/hvx`.
   - `flagships` also runs every real-service verify.
-- The main module loaded now is from `main` at `f7cd48be5`. Its srcversion is
-  `51C0F04A0EDB55BDFBAFA72`. It was reloaded on 2026-12-21 with `deploy-metal.sh load`, which
-  printed `ALL PASS (40 checks)`. It adds these opt-in features to M203's module:
+- The main module loaded now is from `main` at `921a64f50`, the module that 0.14.0 ships. Its
+  srcversion is `0A6E3C6949244C0115815E0`. The lead reloaded it on 2026-12-22 with
+  `deploy-metal.sh load`, which printed `ALL PASS (41 checks)`. It adds these opt-in features to
+  M203's module:
   - M451's sparse disks (`HVX_DISK_SPARSE`) and M454's seeded clock reads (`HVX_VM_TSC_JITTER`).
   - M470's CMOS clock (`HVX_VM_CMOS_CLOCK`) and M476's ticks at the guest's exits
     (`HVX_VM_EXIT_TICK`), so images of the fingerprint epoch 9 run on it.
-  - M480's bounds on the loops with interrupts off.
+  - M480's bounds on the loops with interrupts off, and M491's exit window
+    (`HVX_VM_EXIT_WINDOW`).
 
-  It does not have M491's exit window (`HVX_VM_EXIT_WINDOW`), which needs the next reload. The
-  module before it, M478's (`50189A3BAE396F349F4F6A8`), and the earlier modules are in
-  `docs/HISTORY.md` (Milestones 140, 156, 187, 204 and 478).
+  The module before it (`51C0F04A0EDB55BDFBAFA72`, from `f7cd48be5`) is saved in
+  `~/hydo-reload-1222/prev/hvx.ko`. The earlier modules are in `docs/HISTORY.md` (Milestones 140,
+  156, 187, 204 and 478, and the 0.14.0 release).
 - Rust: run `. ~/hydo-rust/env.sh` first (rustup with Rust 1.90.0 and the musl target). Build the
   run engine in a tree with `cargo build --release -p hydo-hvx`.
 - Nix (since M140): run `. ~/hydo-nixb-work/nixenv.sh` to put Nix 2.18.9 and the pinned nixpkgs
@@ -230,25 +232,25 @@ The user decided this policy (updated 2026-10-30).
 This section gives the current values that every agent needs. `docs/CURRENT-STATE.md` gives the
 current values of every feature, one section per area (the list at the end of this section).
 
-**Releases.** hydo 0.13.1 was published on 2026-12-19 from the release commit `b2ea6bf9` (the
-branch `release-0.13.1`, merged into `main`). It is 0.13.0 with one fix. An imported service whose
-user is not root now gets ready at the fingerprint epoch 8 (Milestone 472). `hydo build --check`
-warns of a readiness check that an older import wrote with `chpst -u`. The GitHub release `v0.13.1`
-holds both tarballs, their sources archives, the Mac signatures, the skill archive and
-`SHA256SUMS`: `hydo-linux-0.13.1.tar.gz` `1286371a…`, `hydo-mac-0.13.1.tar.gz` (signed and
-notarized) `be5ec2c0…` and `hydo-skill-0.13.1.tar.gz` `c83e67c3…`. Each platform was built twice
-to the same bytes, and a KVM runner rebuilt the Linux tarball byte for byte. The tag's workflow
-(run 50444536621) published the crates of `cargo install hydo`, `hydo-assert` on crates.io, PyPI and
-npm, and the Go tag `sdk/go/v0.13.1`. The Homebrew tap names 0.13.1. The re-pin of `hydo-world`,
-`hydo-world-tls` and `hydo-grpc` moved 9 hvx and 9 Mac images and no KVM image (docs/REBASELINE.md
-section 44; section 42 on the release branch). The final files reproduce every recorded value on hvx, on KVM
-(AMD hosts) and on the Mac but its voting image, which was not built for lack of free disk. The
-record is the section "The 0.13.1 release" of `docs/HISTORY.md`.
+**Releases.** hydo 0.14.0 was published on 2026-12-22 from the release commit `f1c2651e` (the
+branch `release-0.14.0`, merged into `main`). It holds Milestones 448, 454, 456 to 458, and 460 to
+497 at the fingerprint epoch 9, and the Linux release ships the kernel module source of `main`
+(srcversion `0A6E3C6949244C0115815E0`). The GitHub release `v0.14.0` holds both tarballs, their
+sources archives, the Mac signatures, the skill archive and `SHA256SUMS`:
+`hydo-linux-0.14.0.tar.gz` `a78b30f0…`, `hydo-mac-0.14.0.tar.gz` (signed and notarized) `d15591f0…`
+and `hydo-skill-0.14.0.tar.gz` `9686176d…`. Each platform was built twice to the same bytes, and a
+KVM runner rebuilt the Linux tarball byte for byte. The tag's workflow (run 51014244290) published
+the crates of `cargo install hydo`, `hydo-assert` on crates.io, PyPI and npm, and the Go tag
+`sdk/go/v0.14.0`. The Homebrew tap names 0.14.0. The re-pin of `hydo-world`, `hydo-world-tls` and
+`hydo-grpc` moved 9 hvx and 9 Mac images and no KVM image (docs/REBASELINE.md section 46). The
+final files reproduce every recorded value on hvx, on the Mac and on KVM (AMD and Intel hosts). The
+record is the section "The 0.14.0 release" of `docs/HISTORY.md`.
 
 Each older release was published from its release commit. The files, the sha256 values, and the
 registries of each are in the section "Releases and publishing" of `docs/CURRENT-STATE.md` and in
 the release's section of `docs/HISTORY.md`:
 
+- 0.13.1, 2026-12-19, `b2ea6bf9`, which is 0.13.0 with Milestone 472's fix, at the epoch 8.
 - 0.13.0, 2026-12-18, `fc8b324b`, with Milestones 435 to 447, 449 to 453 and 459, at the epoch
   8.
 - 0.12.0, 2026-12-17, `d9daf22b`, with Milestones 423 to 434, at the epoch 7.

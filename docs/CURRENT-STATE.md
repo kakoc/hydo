@@ -12,6 +12,17 @@ Each paragraph gives the current values and where the details are.
 
 `AGENTS.md` gives the newest release. These are the releases before it.
 
+hydo 0.13.1 was published on 2026-12-19 from the release commit `b2ea6bf9` (the branch
+`release-0.13.1`, merged into `main`). It is 0.13.0 with one fix: an imported service whose user is
+not root gets ready at the fingerprint epoch 8 (Milestone 472). `hydo build --check` warns of a
+readiness check that an older import wrote with `chpst -u`. The GitHub release `v0.13.1` holds both
+tarballs, their sources archives, the Mac signatures, the skill archive and `SHA256SUMS`:
+`hydo-linux-0.13.1.tar.gz` `1286371a…`, `hydo-mac-0.13.1.tar.gz` (signed and notarized) `be5ec2c0…`
+and `hydo-skill-0.13.1.tar.gz` `c83e67c3…`. The tag's workflow (run 50444536621) published the
+crates of `cargo install hydo`, `hydo-assert` on crates.io, PyPI and npm, and the Go tag
+`sdk/go/v0.13.1`. The Linux release ships the kernel module source of 0.12.0. The record is the
+section "The 0.13.1 release" of `docs/HISTORY.md`.
+
 hydo 0.13.0 was published on 2026-12-18 from the release commit `fc8b324b` (the branch
 `release-0.13.0`, merged into `main`). The GitHub release `v0.13.0` holds both tarballs, their
 sources archives, the Mac signatures, the skill archive and `SHA256SUMS`:
@@ -347,9 +358,10 @@ take host memory at their first write. The engine asks for one for a disk larger
 `hydo build` allows such a disk when the module of `HVX_DEV` says so. A module without the
 feature, such as the one that 0.13.0 ships, maps a disk of at most 4 GiB. The main module on the
 bare-metal machine has it since M478 (tentative number), loaded on 2026-12-19 (open item 252).
-The main module loaded now is from `main` at `f7cd48be5`, srcversion `51C0F04A0EDB55BDFBAFA72`,
-loaded on 2026-12-21 with `deploy-metal.sh load` (`ALL PASS (40 checks)`). It also has M476's
-ticks at the guest's exits and M480's bounds, and not M491's exit window. Details:
+The main module loaded now is from `main` at `921a64f50`, srcversion `0A6E3C6949244C0115815E0`,
+loaded on 2026-12-22 with `deploy-metal.sh load` (`ALL PASS (41 checks)`). It also has M476's
+ticks at the guest's exits, M480's bounds and M491's exit window, and it is the module source that
+hydo 0.14.0 ships in `module/`. Details:
 `docs/HISTORY.md` Milestones 33, 66–69, 132, 137, 138, 156, 179, 451 and 478; the module's safety
 net is `hv/hvx/SAFETY.md`.
 
