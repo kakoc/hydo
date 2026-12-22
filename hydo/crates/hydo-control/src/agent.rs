@@ -1581,7 +1581,7 @@ impl AgentWorker {
             return self.run_plain(tag, schedule, policy);
         }
         let own = loops_of(schedule);
-        if !own.is_empty() && own != self.boot_loops() {
+        if !own.is_empty() && !self.boots_with(&own) {
             return Ok(match self.fresh_run(tag, schedule) {
                 Some(r) => r,
                 None => self.run_plain(tag, schedule, policy)?,
@@ -1665,7 +1665,7 @@ impl AgentWorker {
         }
         let own = loops_of(schedule);
         if !own.is_empty() {
-            return Ok(own != self.boot_loops());
+            return Ok(!self.boots_with(&own));
         }
         if fresh_ok {
             self.catch_up(tag)?;
@@ -1676,7 +1676,22 @@ impl AgentWorker {
     /// The loops of this worker's boot (`loop=` of its boot schedule; Milestone 524, tentative
     /// number).
     fn boot_loops(&self) -> Vec<u64> {
-        self.fresh.as_ref().map(|f| f.loops.clone()).unwrap_or_default()
+        self.fresh
+            .as_ref()
+            .map(|f| f.loops.clone())
+            .unwrap_or_default()
+    }
+
+    /// Whether this worker's boot counts at the loops `l` and at no others: the engines keep the
+    /// addresses as a set (Milestone 524, tentative number).
+    fn boots_with(&self, l: &[u64]) -> bool {
+        let mut a = l.to_vec();
+        a.sort_unstable();
+        a.dedup();
+        let mut b = self.boot_loops();
+        b.sort_unstable();
+        b.dedup();
+        a == b
     }
 
     /// `s` with this worker's boot loops in `loop=`, when it has none and the boot has some:
@@ -1714,14 +1729,22 @@ impl AgentWorker {
         let Some(f) = self.fresh.as_ref().filter(|f| f.search) else {
             return Ok(());
         };
-        let pool = f.engine.boot_loops.lock().map(|l| l.clone()).unwrap_or_default();
+        let pool = f
+            .engine
+            .boot_loops
+            .lock()
+            .map(|l| l.clone())
+            .unwrap_or_default();
         if pool.iter().all(|a| f.loops.contains(a)) {
             return Ok(());
         }
         eprintln!(
             "hydo: {tag}: the pool knows loops that this worker's boot did not count at; the \
              worker boots again with the loop clock at loop={} (Milestone 524)",
-            pool.iter().map(|a| format!("{a:x}")).collect::<Vec<_>>().join(",")
+            pool.iter()
+                .map(|a| format!("{a:x}"))
+                .collect::<Vec<_>>()
+                .join(",")
         );
         self.reboot()
     }
@@ -2510,7 +2533,10 @@ mod tests {
             ran_again_loops("hydo: the run ended as SPIN; ran it again in the engine's rewind mode (disk=none spin=rewind | run)\n"),
             None
         );
-        assert_eq!(ran_again_loops("RESULT one fp=1 wfp=2 secs=1 verdict=OK\n"), None);
+        assert_eq!(
+            ran_again_loops("RESULT one fp=1 wfp=2 secs=1 verdict=OK\n"),
+            None
+        );
         // the fresh run's files take the worker run's names
         let d = std::env::temp_dir().join(format!("hydo-move-fresh-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
