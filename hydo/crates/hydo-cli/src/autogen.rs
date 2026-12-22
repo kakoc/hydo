@@ -1306,10 +1306,21 @@ fn client_sets(spec: &Value, k: &str, p: &Value) -> bool {
 /// `deadline`.
 fn time_name(k: &str) -> bool {
     let low = k.to_ascii_lowercase();
-    matches!(low.as_str(), "date" | "time" | "due" | "deadline" | "timestamp")
-        || ["_at", "-at", "_date", "-date", "_time", "-time", "timestamp", "deadline"]
-            .iter()
-            .any(|s| low.ends_with(s))
+    matches!(
+        low.as_str(),
+        "date" | "time" | "due" | "deadline" | "timestamp"
+    ) || [
+        "_at",
+        "-at",
+        "_date",
+        "-date",
+        "_time",
+        "-time",
+        "timestamp",
+        "deadline",
+    ]
+    .iter()
+    .any(|s| low.ends_with(s))
         || ["At", "Date", "Time"].iter().any(|s| {
             k.strip_suffix(s)
                 .is_some_and(|x| x.ends_with(|c: char| c.is_ascii_lowercase()))
@@ -2591,9 +2602,10 @@ fn setup_route(top: &Path, w: &crate::writescan::Writes) -> Option<Account> {
             why.push_str(&format!(", with the {field} {how}"));
         }
     }
-    let user = if fields.as_deref().is_some_and(|f| {
-        !crate::bodyscan::names_a_user(f) && crate::bodyscan::takes_an_email(f)
-    }) {
+    let user = if fields
+        .as_deref()
+        .is_some_and(|f| !crate::bodyscan::names_a_user(f) && crate::bodyscan::takes_an_email(f))
+    {
         e
     } else {
         u
@@ -3153,9 +3165,8 @@ fn kept_name(col: &str, taken: &[String]) -> Option<String> {
     if word.is_empty() {
         return None;
     }
-    let free = |n: &str| {
-        !matches!(n, "id" | "v" | "sid" | "ref" | "jid") && !taken.iter().any(|t| t == n)
-    };
+    let free =
+        |n: &str| !matches!(n, "id" | "v" | "sid" | "ref" | "jid") && !taken.iter().any(|t| t == n);
     std::iter::once(word.clone())
         .chain((2..10).map(|i| format!("{word}{i}")))
         .find(|n| free(n))
@@ -3183,9 +3194,11 @@ fn create_of<'a>(
     ["post", "put"].into_iter().find_map(|verb| {
         let op = paths.get(col)?.get(verb)?;
         let body = json_body(spec, op).unwrap_or(Value::Object(Map::new()));
-        body.to_string()
-            .contains("{v}")
-            .then_some((if verb == "post" { "POST" } else { "PUT" }, op, body))
+        body.to_string().contains("{v}").then_some((
+            if verb == "post" { "POST" } else { "PUT" },
+            op,
+            body,
+        ))
     })
 }
 
@@ -3235,7 +3248,10 @@ fn body_with_refs(
         if k.eq_ignore_ascii_case("id") {
             continue;
         }
-        let var = match kept.iter().find(|x| x.trim_end_matches(char::is_numeric) == word) {
+        let var = match kept
+            .iter()
+            .find(|x| x.trim_end_matches(char::is_numeric) == word)
+        {
             Some(x) => x.clone(),
             None => {
                 let Some(col) = names.iter().find(|c| {
@@ -3383,7 +3399,10 @@ fn nested_create(
     let text = body_with_refs(spec, base, paths, &body, &mut lines, &mut kept);
     let upper = verb.to_ascii_uppercase();
     lines.push(format!("  write {upper} {base}{} {text}", filled(p, &fill)));
-    lines.push(format!("  sid json {}", created_id(spec, op, Some(read_param))));
+    lines.push(format!(
+        "  sid json {}",
+        created_id(spec, op, Some(read_param))
+    ));
     let rpath = match (nested_read, read.rsplit_once('/')) {
         // the item's own path, with its parents' kept names
         (Some(_), _) => format!("{}/{{sid}}", filled(p, &fill)),
@@ -8820,7 +8839,8 @@ mod tests {
     fn a_task_under_a_project_that_a_setup_line_makes() {
         use serde_json::json;
         let op = |summary: &str, body: Option<&str>, answer: &str| {
-            let mut params = vec![json!({"name": "id", "in": "path", "required": true, "type": "integer"})];
+            let mut params =
+                vec![json!({"name": "id", "in": "path", "required": true, "type": "integer"})];
             if let Some(b) = body {
                 params.push(json!({"name": "x", "in": "body", "required": true, "schema": {"$ref": format!("#/definitions/{b}")}}));
             }
@@ -8893,7 +8913,10 @@ mod tests {
             ],
             "{why}"
         );
-        assert!(why.contains("PUT /projects/{id}/tasks and GET /tasks/{id}"), "{why}");
+        assert!(
+            why.contains("PUT /projects/{id}/tasks and GET /tasks/{id}"),
+            "{why}"
+        );
         hydo_drive_parses(&format!(
             "resource r0 http a:1\n  login POST /api/v1/login {{\"username\":\"a\",\"password\":\"b\"}}\n  token auto\n{}\n",
             lines.join("\n")
