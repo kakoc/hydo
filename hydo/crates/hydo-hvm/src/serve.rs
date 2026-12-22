@@ -2079,6 +2079,11 @@ fn engine_main(
         );
         vo.loops.clear();
     }
+    if !vo.loops.is_empty() && vo.syscall_clock.is_none() {
+        // the loop clock chooses its addresses at every entry from user mode too (a process that
+        // `exec` replaced spins before any exit): the system-call breakpoint without its events
+        vo.syscall_clock = Some((u64::MAX, 1));
+    }
     if !vo.loops.is_empty() {
         let at: Vec<String> = vo.loops.iter().map(|a| format!("0x{a:x}")).collect();
         say(

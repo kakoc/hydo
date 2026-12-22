@@ -1949,6 +1949,11 @@ fn engine_main(
         );
         vm.lc = None;
     }
+    if vm.lc.is_some() && vm.sc.is_none() {
+        // the loop clock chooses its addresses at every system call too (a process that `exec`
+        // replaced spins before any exit): the system-call breakpoint without its events
+        vm.sc = Some(crate::syscalls::SysClock::new(u64::MAX, 1));
+    }
     if let Some(lc) = vm.lc.as_ref() {
         let at: Vec<String> = lc.at.iter().map(|a| format!("{a:#x}")).collect();
         say(
