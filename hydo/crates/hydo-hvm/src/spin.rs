@@ -127,6 +127,8 @@ pub struct Spin {
     pub rp_on: bool,
     /// host-side, re-applied after a vCPU is (re)created
     pub trap_dbg_applied: i32,
+    /// the loop clock's arrivals when the look began (Milestone 514, tentative number)
+    pub ob_lc: Option<u64>,
     pub protected: bool,
     pub ck_valid: bool,
     ckp: Vec<Cow>,
@@ -171,6 +173,7 @@ impl Spin {
             ob_stepover: false,
             rp_on: false,
             trap_dbg_applied: -1,
+            ob_lc: None,
             protected: false,
             ck_valid: false,
             ckp: Vec::new(),
@@ -475,6 +478,7 @@ impl Vmm {
         }
         self.sp.ob_pc = pc;
         self.sp.ob_sc = self.sc_counted();
+        self.sp.ob_lc = self.lc_counted();
         self.sp.ob_hits = 0;
         self.sp.ob_have_prev = 0;
         self.sp.ob_unch_prev = false;
@@ -668,7 +672,7 @@ impl Vmm {
     }
     /// the breakpoint at ob_pc was hit (the instruction there has not executed)
     pub fn ob_hit(&mut self) -> Ob {
-        if self.sc_counted() != self.sp.ob_sc {
+        if self.sc_counted() != self.sp.ob_sc || self.lc_counted() != self.sp.ob_lc {
             // the system-call clock (Milestone 507, tentative number): a pass made a system call,
             // which moves the clock; the loop is no cycle of the guest's execution, and the
             // calls' clock events end it at points the guest decides

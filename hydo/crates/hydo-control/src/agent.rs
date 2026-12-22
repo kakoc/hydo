@@ -1978,6 +1978,56 @@ mod tests {
         assert_eq!(c.extra("ctl"), Some("0123456789abcdef"));
     }
 
+    /// Milestone 514 (tentative number): a SPIN at a loop that the engine named runs again with
+    /// the address in `loop=`, added to the ones the schedule has, up to two; nothing else does.
+    #[test]
+    fn a_spin_at_a_named_loop_runs_again_with_the_loop_clock() {
+        let s: Schedule = "disk=none | run P=front@10+2".parse().unwrap();
+        let at = |a: u64, phase: &str| {
+            RunResult::parse(&format!(
+                "RESULT one fp=0000000000000000 wfp=0000000000000000 secs=30.4 stops=7852 \
+                 verdict=ERROR {phase}: {}",
+                hydo_engine::spin_loop_words(a)
+            ))
+            .unwrap()
+        };
+        let again = loop_again(EngineKind::Kvm, &at(0x7fe7_90ba_b39c, "boot"), &s, true)
+            .expect("a SPIN at a loop on kvm");
+        assert_eq!(
+            again.to_string(),
+            "disk=none loop=7fe790bab39c | run P=front@10+2"
+        );
+        let (_, eng) = engine_schedule(&again, 64).unwrap();
+        assert_eq!(eng.to_string(), "disk=none loop=7fe790bab39c rb=64 | run");
+        // a second loop joins the first; the same loop again, or a third, does not run again
+        let two = loop_again(
+            EngineKind::Hvm,
+            &at(0x5649_cd82_185d, "workload"),
+            &again,
+            true,
+        )
+        .expect("a second loop");
+        assert_eq!(
+            two.to_string(),
+            "disk=none loop=7fe790bab39c,5649cd82185d | run P=front@10+2"
+        );
+        assert!(loop_again(EngineKind::Kvm, &at(0x7fe7_90ba_b39c, "boot"), &again, true).is_none());
+        assert!(loop_again(EngineKind::Kvm, &at(0x1000, "check"), &two, true).is_none());
+        // off, on hvx, a plain SPIN or another verdict: not again
+        assert!(loop_again(EngineKind::Kvm, &at(0x1000, "boot"), &s, false).is_none());
+        assert!(loop_again(EngineKind::Hvx, &at(0x1000, "boot"), &s, true).is_none());
+        for v in [
+            format!("ERROR boot: {}", hydo_engine::SPIN_WORDS),
+            format!("ERROR workload: {}", hydo_engine::SPIN_COUNTER_WORDS),
+            "HYDO-ORACLE: OK invariants=2 held".to_string(),
+        ] {
+            let r = RunResult::parse(&format!("RESULT a fp=1 wfp=2 secs=0 verdict={v}")).unwrap();
+            assert!(loop_again(EngineKind::Kvm, &r, &s, true).is_none(), "{v}");
+        }
+        // with_loops takes the token out again
+        assert_eq!(with_loops(&two, &[]).to_string(), s.to_string());
+    }
+
     /// M130: on hvm a run that ended as SPIN at a counter loop is run again with `spin=rewind`
     /// (hvmx cannot re-run a controlled run itself); nothing else is: another engine, another
     /// verdict, a schedule already in the rewind mode, and (Milestone 449) a SPIN at which the

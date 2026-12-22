@@ -57,6 +57,9 @@ pub mod contracts;
 pub mod hv;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 pub mod hvm_main;
+/// The loop clock (Milestone 514, tentative number).
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub mod loops;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 pub mod mem;
 /// Error paths: one-shot breakpoint instructions (Milestone 306).

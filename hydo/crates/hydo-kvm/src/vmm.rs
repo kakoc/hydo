@@ -2120,7 +2120,7 @@ impl Vmm {
         /// steps at most, and passes of the loop's most frequent address that are enough
         const STEPS: usize = 200_000;
         const PASSES: u64 = 512;
-        if self.cpu().rip() >= crate::loops::USER_TOP
+        if !crate::loops::is_user(self.cpu().rip())
             || !self.cpu().can_single_step()
             || self.ct.is_some()
             || self.bt.is_some()
@@ -2135,7 +2135,7 @@ impl Vmm {
         while steps.len() < STEPS && t0.elapsed().as_secs_f64() < 10.0 {
             let r = self.cpu().regs();
             steps.push((r.rip, r.rsp));
-            if r.rip < crate::loops::USER_TOP {
+            if crate::loops::is_user(r.rip) {
                 let n = seen.entry(r.rip).or_insert(0);
                 *n += 1;
                 if *n >= PASSES {
