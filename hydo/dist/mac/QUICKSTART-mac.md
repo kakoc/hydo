@@ -35,7 +35,7 @@ Words this page uses:
   so each `hydo run` prints `hydo: an agent image: the host controller drives the run
   (/etc/hydo/control)`.
 - Fingerprint epoch: the generation of hydo's fingerprints. `hydo build` prints it, for example
-  `fingerprint epoch 8`. Runs of one epoch give the same fingerprints.
+  `fingerprint epoch 9`. Runs of one epoch give the same fingerprints.
 - `hydo inspect`: opens a finished run's last state to read its logs, files, and thread stacks.
   A failing run and `hydo report` name it; `hydo guide inspect` explains it.
 
@@ -375,9 +375,10 @@ repository's example `hydo/onboard/examples-mac/redis-bridge` (https://github.co
 uses `network: bridge`, `addr:` and `proxies:`:
 - `network: bridge`, `addr:` and `faults: [freeze]`. With them each service runs in its own
   network namespace, which is its own network stack and address. Faults then hit the links
-  between services, and a freeze stops a service at the n-th packet it sends or receives. Such an image is built
-  for the guest kernel with network namespaces (`Image-explore-netns-io`). The build says so and records it
-  in the image, and `hydo run` and `hydo explore` boot that kernel by themselves;
+  between services, and a freeze stops a service at the n-th packet it sends or receives. Each
+  service also has its own host name. Such an image is built for the guest kernel for containers
+  (`Image-explore-containers-io`). The build says so and records it in the image, and `hydo run`
+  and `hydo explore` boot that kernel by themselves;
 - `fakes:` and `proxies:`: fake outside services, and protocol faults (wrong, late, or missing
   answers of those services);
 - the ready-made store readers for invariants and checks: `hydo-read` reads a database's
