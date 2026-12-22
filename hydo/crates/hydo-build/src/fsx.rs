@@ -206,10 +206,59 @@ pub fn copytree(src: &Path, dst: &Path) -> Result<(), Fail> {
     copystat(src, dst, true)
 }
 
+/// Milestone 505 (tentative number): a folder of a `root.files` source that is hydo's own: the
+/// build's staging tree `.hydo`, the runs' `hydo-out`, and the image files of `hydo/images`. A
+/// bind of the repository's top (Shiori's `./:/src/shiori`) copied the staging tree into itself
+/// until the path was too long, and would carry the image files into the root.
+fn hydos_own(dir: &Path) -> bool {
+    let name = dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    let parent = dir
+        .parent()
+        .and_then(|p| p.file_name())
+        .and_then(|n| n.to_str())
+        .unwrap_or("");
+    name == ".hydo" || name == "hydo-out" || (name == "images" && parent == "hydo")
+}
+
+/// [`copytree`] without hydo's own folders ([`hydos_own`]) and without a folder that holds
+/// `dst` itself.
+fn copytree_project(src: &Path, dst: &Path, top: &Path) -> Result<(), Fail> {
+    makedirs(dst)?;
+    let mut ents: Vec<_> = fs::read_dir(src)
+        .map_err(|e| io_fail("cannot list", src, e))?
+        .filter_map(Result::ok)
+        .collect();
+    ents.sort_by_key(|e| e.file_name());
+    for e in ents {
+        let s = e.path();
+        let d = dst.join(e.file_name());
+        let ft = e
+            .file_type()
+            .map_err(|err| io_fail("cannot stat", &s, err))?;
+        if ft.is_symlink() {
+            let t = fs::read_link(&s).map_err(|err| io_fail("cannot read link", &s, err))?;
+            std::os::unix::fs::symlink(&t, &d)
+                .map_err(|err| io_fail("cannot create link", &d, err))?;
+            copystat(&s, &d, false)?;
+        } else if ft.is_dir() {
+            let holds_dst = fs::canonicalize(&s).is_ok_and(|c| top.starts_with(&c));
+            if hydos_own(&s) || holds_dst {
+                continue;
+            }
+            copytree_project(&s, &d, top)?;
+        } else {
+            copy2_nofollow(&s, &d)?;
+        }
+    }
+    copystat(src, dst, true)
+}
+
 /// hydo-build's `copy_into(src, dst)`.
 pub fn copy_into(src: &Path, dst: &Path) -> Result<(), Fail> {
     if src.is_dir() && !is_link(src) {
-        return copytree(src, dst);
+        makedirs(dst)?;
+        let top = fs::canonicalize(dst).unwrap_or_else(|_| dst.to_path_buf());
+        return copytree_project(src, dst, &top);
     }
     if let Some(p) = dst.parent() {
         makedirs(p)?;
@@ -401,6 +450,37 @@ mod tests {
             .map(|e| e.path())
             .collect();
         assert!(left.is_empty(), "{left:?}");
+        let _ = fs::remove_dir_all(&d);
+    }
+}
+
+#[cfg(test)]
+mod copy_tests {
+    use super::*;
+
+    /// Milestone 505 (tentative number): a bind of the repository's top, with the build's tree
+    /// inside it, copies the project without hydo's own folders and without itself.
+    #[test]
+    fn a_copy_of_the_repository_leaves_out_hydos_own_folders() {
+        let d = std::env::temp_dir().join(format!("hydo-copy-own-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        for f in [
+            "src/main.go",
+            "hydo/hydo.yaml",
+            "hydo/images/a.tar",
+            "hydo-out/x/r.json",
+        ] {
+            let p = d.join(f);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, "x").unwrap();
+        }
+        let dst = d.join(".hydo/root/etc/hydo/compose/bind/0-app");
+        copy_into(&d, &dst).unwrap();
+        assert!(dst.join("src/main.go").is_file());
+        assert!(dst.join("hydo/hydo.yaml").is_file());
+        assert!(!dst.join("hydo/images").exists());
+        assert!(!dst.join("hydo-out").exists());
+        assert!(!dst.join(".hydo").exists());
         let _ = fs::remove_dir_all(&d);
     }
 }
