@@ -351,6 +351,17 @@ pub struct EpochDefaults {
     /// `guest.service_hostnames: true` turns it on. A system with `network: loopback` keeps the
     /// guest's one host name.
     pub service_hostnames: bool,
+    /// The Mac and KVM engines boot the image with a guest kernel that has SYN cookies
+    /// (`CONFIG_SYN_COOKIES`, Milestone 510, tentative number): `Image-explore-io-sc`,
+    /// `Image-explore-netns-io-sc`, `Image-explore-containers-io-sc`, `bzImage-kvm-io-sc`,
+    /// `bzImage-kvm-smp-io-sc`, `bzImage-kvm-containers-io-sc` and
+    /// `bzImage-kvm-smp-containers-io-sc`. A listener with a backlog of 0 gets its connections
+    /// only through SYN cookies, and RabbitMQ's stream replicas listen so: before, those kernels
+    /// dropped every connection to them, and a stream never got its replicas (Milestone 498). A
+    /// new kernel moves every fingerprint of the engine: from epoch 10. An image whose manifest
+    /// says `guest.proc_io: false` keeps the kernels of epoch 6. hvx's guest kernel has always
+    /// had SYN cookies.
+    pub syn_cookies: bool,
 }
 
 /// The guest's host name, which the guest kernel of `arch` gives itself (`uname -n`): `hvm` on
@@ -428,6 +439,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         hvx_exit_tick: epoch >= 9,
         hosts_own_name: epoch >= 9,
         service_hostnames: epoch >= 9,
+        syn_cookies: epoch >= 10,
     }
 }
 
@@ -1009,6 +1021,14 @@ mod tests {
         );
         assert!(defaults(9, "arm64").hosts_own_name);
         assert!(defaults(9, "arm64").service_hostnames);
+        // Milestone 510 (tentative number): the guest kernels with SYN cookies wait for the
+        // epoch 10, on both architectures
+        for arch in ["x86_64", "arm64"] {
+            for e in 0..=9 {
+                assert!(!defaults(e, arch).syn_cookies, "epoch {e} {arch}");
+            }
+            assert!(defaults(10, arch).syn_cookies, "{arch}");
+        }
     }
 
     /// Milestone 482 (tentative number): the guest's host name of each architecture, and the

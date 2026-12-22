@@ -81,8 +81,8 @@ pub struct KvmBoot {
 /// initramfs by sha256 (M155; an image without one: the x86_64 defaults); the initramfs is looked
 /// up by sha256 in `dirs`, and the kernel is the KVM build paired with the recorded kernel
 /// (`hydo_kvm::kernel::twin_for`) for the image's fingerprint epoch (the build with cgroups from
-/// epoch 3 on, M234, and with `/proc/<pid>/io` from epoch 7 on, M376, unless the record says
-/// `proc_io: false`) and kernel variant (`guest.kernel: containers`, M256), looked up by its own
+/// epoch 3 on, M234, with `/proc/<pid>/io` from epoch 7 on, M376, unless the record says
+/// `proc_io: false`, and with SYN cookies from epoch 10 on, Milestone 510) and kernel variant (`guest.kernel: containers`, M256), looked up by its own
 /// sha256 in `dirs`, unless `given` names one.
 pub fn boot_files(image: &Path, dirs: &[PathBuf], given: Option<&Path>) -> Result<KvmBoot, String> {
     boot_files_n(image, dirs, given, 1)
@@ -473,8 +473,9 @@ mod tests {
     fn the_twin_is_of_the_recorded_x86_kernel() {
         use hydo_kvm::kernel::{
             twin_for, twin_of, CURRENT, CURRENT_SMP, KERNEL, KERNEL_CG, KERNEL_CONTAINERS,
-            KERNEL_CONTAINERS_IO, KERNEL_IO, KERNEL_SMP, KERNEL_SMP_CG, KERNEL_SMP_CONTAINERS,
-            KERNEL_SMP_CONTAINERS_IO, KERNEL_SMP_IO,
+            KERNEL_CONTAINERS_IO, KERNEL_CONTAINERS_IO_SC, KERNEL_IO, KERNEL_IO_SC, KERNEL_SMP,
+            KERNEL_SMP_CG, KERNEL_SMP_CONTAINERS, KERNEL_SMP_CONTAINERS_IO,
+            KERNEL_SMP_CONTAINERS_IO_SC, KERNEL_SMP_IO, KERNEL_SMP_IO_SC,
         };
         let x = X86_KERNEL.sha256;
         assert_eq!(KERNEL.of, x);
@@ -498,13 +499,30 @@ mod tests {
             // a record of epoch 6 never asks for the new builds, but none would be found
             assert_eq!(twin_for(x, 1, e, None, true), None);
         }
-        for e in [7, hydo_image::EPOCH] {
+        for e in [7, 9] {
             assert_eq!(twin_for(x, 1, e, None, io(e)), Some(KERNEL_IO));
             assert_eq!(twin_for(x, 4, e, None, io(e)), Some(KERNEL_SMP_IO));
             assert_eq!(twin_of(x, e), Some(KERNEL_IO));
             assert_eq!(twin_for(x, 1, e, None, false), Some(KERNEL_CG));
             assert_eq!(twin_for(x, 2, e, None, false), Some(KERNEL_SMP_CG));
         }
+        // from epoch 10 (Milestone 510, tentative number): the builds with SYN cookies, unless the
+        // record says proc_io: false
+        for e in [10, 11] {
+            assert_eq!(twin_for(x, 1, e, None, io(e)), Some(KERNEL_IO_SC));
+            assert_eq!(twin_for(x, 4, e, None, io(e)), Some(KERNEL_SMP_IO_SC));
+            assert_eq!(twin_of(x, e), Some(KERNEL_IO_SC));
+            assert_eq!(twin_for(x, 1, e, None, false), Some(KERNEL_CG));
+            assert_eq!(twin_for(x, 2, e, None, false), Some(KERNEL_SMP_CG));
+        }
+        // the builds of this hydo's own epoch
+        assert_eq!(
+            (Some(CURRENT), Some(CURRENT_SMP)),
+            (
+                twin_of(x, hydo_image::EPOCH),
+                twin_for(x, 2, hydo_image::EPOCH, None, true)
+            )
+        );
         assert_eq!((CURRENT, CURRENT_SMP), (KERNEL_IO, KERNEL_SMP_IO));
         assert_eq!(
             (KERNEL_CG.file, KERNEL_SMP_CG.file),
@@ -523,11 +541,19 @@ mod tests {
             assert_eq!(twin_for(x, 2, e, c, io(e)), Some(KERNEL_SMP_CONTAINERS));
             assert_eq!(twin_for(x, 1, e, Some("other"), io(e)), None);
         }
-        for e in [7, hydo_image::EPOCH] {
+        for e in [7, 9] {
             assert_eq!(twin_for(x, 1, e, c, io(e)), Some(KERNEL_CONTAINERS_IO));
             assert_eq!(twin_for(x, 2, e, c, io(e)), Some(KERNEL_SMP_CONTAINERS_IO));
             assert_eq!(twin_for(x, 1, e, c, false), Some(KERNEL_CONTAINERS));
             assert_eq!(twin_for(x, 1, e, Some("other"), io(e)), None);
+        }
+        for e in [10, 11] {
+            assert_eq!(twin_for(x, 1, e, c, io(e)), Some(KERNEL_CONTAINERS_IO_SC));
+            assert_eq!(
+                twin_for(x, 2, e, c, io(e)),
+                Some(KERNEL_SMP_CONTAINERS_IO_SC)
+            );
+            assert_eq!(twin_for(x, 1, e, c, false), Some(KERNEL_CONTAINERS));
         }
         assert_eq!(twin_for(x, 1, 2, c, false), None);
         assert_eq!(
@@ -538,7 +564,33 @@ mod tests {
             (KERNEL_CONTAINERS_IO.file, KERNEL_SMP_CONTAINERS_IO.file),
             ("bzImage-kvm-containers-io", "bzImage-kvm-smp-containers-io")
         );
-        assert_eq!(hydo_kvm::kernel::all().count(), 10);
+        assert_eq!(
+            (KERNEL_IO_SC.file, KERNEL_SMP_IO_SC.file),
+            ("bzImage-kvm-io-sc", "bzImage-kvm-smp-io-sc")
+        );
+        assert_eq!(
+            (
+                KERNEL_CONTAINERS_IO_SC.file,
+                KERNEL_SMP_CONTAINERS_IO_SC.file
+            ),
+            (
+                "bzImage-kvm-containers-io-sc",
+                "bzImage-kvm-smp-containers-io-sc"
+            )
+        );
+        assert_eq!(hydo_kvm::kernel::all().count(), 14);
+        // each epoch's build has SYN cookies exactly when the epoch's defaults say so
+        for e in 7..=11 {
+            for (v, n) in [(None, 1), (None, 2), (c, 1), (c, 2)] {
+                let t = twin_for(x, n, e, v, true).expect("a build");
+                assert_eq!(
+                    t.syn_cookies,
+                    hydo_image::defaults(e, "x86_64").syn_cookies,
+                    "epoch {e} {}",
+                    t.file
+                );
+            }
+        }
         // the command that builds each, as the refusal names it
         assert_eq!(KERNEL.build_vars(), "");
         assert_eq!(KERNEL_SMP_CG.build_vars(), "CGROUPS=1 SMP=1 ");
@@ -547,6 +599,11 @@ mod tests {
         assert_eq!(
             KERNEL_SMP_CONTAINERS_IO.build_vars(),
             "CONTAINERS=1 PROCIO=1 SMP=1 "
+        );
+        assert_eq!(KERNEL_IO_SC.build_vars(), "PROCIO=1 SYNCOOKIES=1 ");
+        assert_eq!(
+            KERNEL_SMP_CONTAINERS_IO_SC.build_vars(),
+            "CONTAINERS=1 PROCIO=1 SYNCOOKIES=1 SMP=1 "
         );
     }
 

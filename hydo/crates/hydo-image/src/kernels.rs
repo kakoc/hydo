@@ -5,8 +5,9 @@
 //! and `guest/initramfs-kafka.cpio.gz`; `hydo/dist/mac/assets.sha256`: `Image-explore`,
 //! `Image-explore-netns`, since the fingerprint epoch 3 `Image-explore-cg` and
 //! `Image-explore-netns-cg`, the variant `Image-explore-containers`, and since the fingerprint
-//! epoch 7 `Image-explore-io`, `Image-explore-netns-io` and `Image-explore-containers-io`;
-//! docs/BUILD-PINS.md). `tests/kernels.rs` checks this table against those pin files and the
+//! epoch 7 `Image-explore-io`, `Image-explore-netns-io` and `Image-explore-containers-io`, and
+//! for the fingerprint epoch 10 `Image-explore-io-sc`, `Image-explore-netns-io-sc` and
+//! `Image-explore-containers-io-sc`; docs/BUILD-PINS.md). `tests/kernels.rs` checks this table against those pin files and the
 //! command lines against the engines'.
 //!
 //! An image records the kernel it was built for, so an image built at epoch 2 or before keeps
@@ -14,7 +15,9 @@
 //! at epochs 3 to 6 keeps naming the kernels with cgroups (Milestone 234,
 //! docs/design/guest-cgroups.md). [`record_for`] names the kernels with cgroups and
 //! `/proc/<pid>/io` (Milestone 376); a manifest's `guest.proc_io: false` keeps the kernels of
-//! epoch 6 ([`record_opts`]).
+//! epoch 6 ([`record_opts`]). From the fingerprint epoch 10 the kernels have SYN cookies too
+//! (Milestone 510, tentative number, [`crate::EpochDefaults::syn_cookies`]), so an image built at
+//! the epochs 7 to 9 keeps naming the kernels without them.
 //!
 //! A manifest may ask for a kernel variant with `guest.kernel` (Milestone 256,
 //! docs/design/k3s-in-guest.md): [`CONTAINERS`], a kernel with what containers and Kubernetes
@@ -30,7 +33,7 @@
 //! refused with a message that names the kernel, the hydo that built the image and why the
 //! source could not provide it.
 
-use crate::{read_sidecar, FileRef, ImageRecord, Kernel, EPOCH};
+use crate::{defaults, read_sidecar, FileRef, ImageRecord, Kernel, EPOCH};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::io::Read;
@@ -154,8 +157,40 @@ pub const ARM64_KERNEL_CONTAINERS_IO: Known = Known {
     version: "6.6.35",
 };
 
+/// The default arm64 guest kernel of images built at the fingerprint epoch 10 and later
+/// (Milestone 510, tentative number): `Image-explore-io`'s list with the line of
+/// `hv/hvm/explore/hvm-syncookies.config` (`build-guest-cg.sh` `NETNS=0 PROCIO=1 SYNCOOKIES=1`),
+/// so a listener with a backlog of 0 gets its connections through SYN cookies.
+pub const ARM64_KERNEL_IO_SC: Known = Known {
+    arch: "arm64",
+    role: Role::Kernel,
+    file: "Image-explore-io-sc",
+    sha256: "0cf43e85fa73633b1a39b5bfefdab70dd239f7b3014a6fa2692f360c5d7432d2",
+    version: "6.6.35",
+};
+
+/// The second arm64 guest kernel with SYN cookies, from the fingerprint epoch 10 on
+/// (`build-guest-cg.sh` `NETNS=1 PROCIO=1 SYNCOOKIES=1`).
+pub const ARM64_NETNS_KERNEL_IO_SC: Known = Known {
+    arch: "arm64",
+    role: Role::Kernel,
+    file: "Image-explore-netns-io-sc",
+    sha256: "9162db0e7ed4344c8f4f861a78d00a158390cb7cfd65591700b03a22a6d11ba2",
+    version: "6.6.35",
+};
+
+/// The arm64 guest kernel of the variant [`CONTAINERS`] from the fingerprint epoch 10 on
+/// (`build-guest-containers.sh` `PROCIO=1 SYNCOOKIES=1`).
+pub const ARM64_KERNEL_CONTAINERS_IO_SC: Known = Known {
+    arch: "arm64",
+    role: Role::Kernel,
+    file: "Image-explore-containers-io-sc",
+    sha256: "8f103b60bd50a053a28384f71948c85f2c2900e1fc471f9f024792f79a688f9e",
+    version: "6.6.35",
+};
+
 /// Every file of the table.
-pub const KNOWN: [Known; 10] = [
+pub const KNOWN: [Known; 13] = [
     X86_KERNEL,
     X86_INITRD,
     ARM64_KERNEL,
@@ -166,13 +201,17 @@ pub const KNOWN: [Known; 10] = [
     ARM64_KERNEL_IO,
     ARM64_NETNS_KERNEL_IO,
     ARM64_KERNEL_CONTAINERS_IO,
+    ARM64_KERNEL_IO_SC,
+    ARM64_NETNS_KERNEL_IO_SC,
+    ARM64_KERNEL_CONTAINERS_IO_SC,
 ];
 
 /// The guest kernel variant for containers (`guest.kernel: containers`, Milestone 256): the
 /// namespaces, seccomp, the memory, pids and BPF device controllers of cgroup v2, overlayfs,
 /// connection tracking, NAT, iptables and nftables, and ipsets, all built in. The Mac engine boots
-/// [`ARM64_KERNEL_CONTAINERS_IO`] (an image built before the fingerprint epoch 7, or with
-/// `guest.proc_io: false`: [`ARM64_KERNEL_CONTAINERS`]), the KVM engine its own builds
+/// [`ARM64_KERNEL_CONTAINERS_IO_SC`] (an image built at the fingerprint epochs 7 to 9:
+/// [`ARM64_KERNEL_CONTAINERS_IO`]; before the epoch 7, or with `guest.proc_io: false`:
+/// [`ARM64_KERNEL_CONTAINERS`]), the KVM engine its own builds
 /// (`hydo_kvm::kernel`). hvx boots its
 /// one kernel, which has all of it, the network parts as modules that the image loads itself.
 pub const CONTAINERS: &str = "containers";
@@ -201,8 +240,9 @@ fn kernel_of(k: &Known, cmdline: &str) -> Kernel {
 }
 
 /// The arm64 kernel `hydo build` gives an image of this epoch (`netns`: an image that needs the
-/// second kernel): the kernels with cgroups since epoch 3 (Milestone 234), and with
-/// `/proc/<pid>/io` since epoch 7 (Milestone 376).
+/// second kernel): the kernels with cgroups since epoch 3 (Milestone 234), with
+/// `/proc/<pid>/io` since epoch 7 (Milestone 376), and with SYN cookies since epoch 10 (Milestone
+/// 510, tentative number).
 pub fn arm64_kernel(netns: bool) -> &'static Known {
     arm64_kernel_of(netns, true)
 }
@@ -210,11 +250,33 @@ pub fn arm64_kernel(netns: bool) -> &'static Known {
 /// [`arm64_kernel`] with `proc_io` false for a manifest that says `guest.proc_io: false`: the
 /// kernels with cgroups of epochs 3 to 6.
 pub fn arm64_kernel_of(netns: bool, proc_io: bool) -> &'static Known {
-    match (netns, proc_io) {
-        (true, true) => &ARM64_NETNS_KERNEL_IO,
-        (false, true) => &ARM64_KERNEL_IO,
-        (true, false) => &ARM64_NETNS_KERNEL_CG,
-        (false, false) => &ARM64_KERNEL_CG,
+    arm64_kernel_at(EPOCH, netns, proc_io)
+}
+
+/// [`arm64_kernel_of`] for an image of the fingerprint epoch `epoch` (7 or later): with
+/// `proc_io`, the kernels with SYN cookies from the epoch 10
+/// ([`crate::EpochDefaults::syn_cookies`]), else the kernels of the epochs 7 to 9.
+pub fn arm64_kernel_at(epoch: u64, netns: bool, proc_io: bool) -> &'static Known {
+    let sc = defaults(epoch, "arm64").syn_cookies;
+    match (netns, proc_io, sc) {
+        (true, true, true) => &ARM64_NETNS_KERNEL_IO_SC,
+        (false, true, true) => &ARM64_KERNEL_IO_SC,
+        (true, true, false) => &ARM64_NETNS_KERNEL_IO,
+        (false, true, false) => &ARM64_KERNEL_IO,
+        (true, false, _) => &ARM64_NETNS_KERNEL_CG,
+        (false, false, _) => &ARM64_KERNEL_CG,
+    }
+}
+
+/// The arm64 kernel of the variant [`CONTAINERS`] for an image of the fingerprint epoch `epoch`
+/// (7 or later): as [`arm64_kernel_at`].
+pub fn arm64_containers_kernel_at(epoch: u64, proc_io: bool) -> &'static Known {
+    if !proc_io {
+        &ARM64_KERNEL_CONTAINERS
+    } else if defaults(epoch, "arm64").syn_cookies {
+        &ARM64_KERNEL_CONTAINERS_IO_SC
+    } else {
+        &ARM64_KERNEL_CONTAINERS_IO
     }
 }
 
@@ -235,14 +297,23 @@ pub fn record_with(arch: &str, netns: bool, variant: Option<&str>) -> ImageRecor
 /// Milestone 376): the record then says `"proc_io": false`, and on arm64 names the kernel of
 /// epoch 6. With `proc_io` true the record is [`record_with`]'s, without the field.
 pub fn record_opts(arch: &str, netns: bool, variant: Option<&str>, proc_io: bool) -> ImageRecord {
-    let mut rec = record_plain(arch, netns, proc_io);
+    record_at(EPOCH, arch, netns, variant, proc_io)
+}
+
+/// [`record_opts`] for an image of the fingerprint epoch `epoch` instead of this hydo's [`EPOCH`]
+/// (tests, and the proofs of the next epoch's kernels): the record says `epoch`, and on arm64
+/// names the kernel of that epoch.
+pub fn record_at(
+    epoch: u64,
+    arch: &str,
+    netns: bool,
+    variant: Option<&str>,
+    proc_io: bool,
+) -> ImageRecord {
+    let mut rec = record_plain(epoch, arch, netns, proc_io);
     if let Some(v) = variant {
         if arch == "arm64" && v == CONTAINERS {
-            let k = if proc_io {
-                &ARM64_KERNEL_CONTAINERS_IO
-            } else {
-                &ARM64_KERNEL_CONTAINERS
-            };
+            let k = arm64_containers_kernel_at(epoch, proc_io);
             rec.kernel = kernel_of(k, ARM64_CMDLINE);
         }
         rec.kernel_variant = Some(v.to_string());
@@ -253,19 +324,19 @@ pub fn record_opts(arch: &str, netns: bool, variant: Option<&str>, proc_io: bool
     rec
 }
 
-fn record_plain(arch: &str, netns: bool, proc_io: bool) -> ImageRecord {
+fn record_plain(epoch: u64, arch: &str, netns: bool, proc_io: bool) -> ImageRecord {
     if arch == "arm64" {
         ImageRecord {
             arch: "arm64".into(),
-            epoch: EPOCH,
-            kernel: kernel_of(arm64_kernel_of(netns, proc_io), ARM64_CMDLINE),
+            epoch,
+            kernel: kernel_of(arm64_kernel_at(epoch, netns, proc_io), ARM64_CMDLINE),
             initrd: None,
             ..ImageRecord::default()
         }
     } else {
         ImageRecord {
             arch: "x86_64".into(),
-            epoch: EPOCH,
+            epoch,
             kernel: kernel_of(&X86_KERNEL, X86_CMDLINE),
             initrd: Some(FileRef {
                 file: X86_INITRD.file.into(),
