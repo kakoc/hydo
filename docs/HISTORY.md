@@ -42033,3 +42033,200 @@ in the changed pages.
 
 **What stays open** is in open items 290 and 291. They name the SYN cookies, the loops without
 system calls, and the host time that the clock costs.
+
+## Milestone 514 (tentative number): the loop clock, for threads that spin in user code
+
+Status: done on 2026-12-22 on the branch `m514-userloop-preempt`, made from Milestone 507's branch
+(`m507-syscall-clock-2` at `ae80790a6`). The KVM runs were on GitHub's runners, from one-off
+branches named `tmp-m514-*`, deleted after the runs. The Mac runs were on this Mac under the lock
+of Mac VMs. The tests ran on the bare-metal machine. Nothing recorded moves at the fingerprint
+epoch 9.
+
+**Why.** On KVM and on the Mac engine the guest's clock moves only at VM exits and, since
+Milestones 498 and 507, at the system-call clock's events. A guest thread that spins in user
+code, with no system call and no exit, never lets the clock move. The timer tick never comes, the
+guest kernel never gives the CPU to the thread it waits for, and the run ends as a SPIN.
+Milestone 498 named three such boots on KVM (open item 290). `hydo inspect stacks` of each showed
+other threads runnable and waiting for the vCPU:
+
+| example | the thread that spins | waiting for the vCPU |
+|---|---|---|
+| `pulsar` | `Log4j2-TF-1-AsyncLogger` of a ZooKeeper's Java virtual machine | ZooKeeper's threads, a compiler thread |
+| `rocketmq` | the broker's `TimerFlushService`, in compiled Java code | the broker's other threads |
+| `rocketchat` | MongoDB's `OplogWriter`, in `mongo::BasicLockableAdapter` | `BackgroundSync`, `ReplBatcher` |
+
+hvx does not have the problem: its clock counts the guest's retired branches.
+
+**Why no counter.** The interrupt must come at a point that the guest alone fixes, so the engine
+must count something of the guest's work from the last exit. Milestone 274 measured the options
+(`docs/design/exit-free-loops.md`). Only the Intel Xeon 6975P-C runners give the KVM engine an
+exact counter of the guest's branches. The other runners and the M2 Pro give none. A look that
+starts at the watchdog's kick cannot know how many passes ran before it. KVM's rewind mode can go
+back to the last exit, but it still needs a counter to stop at one fixed pass millions of passes
+on.
+
+**The loop clock.** The count can start at the last exit when the engine knows the loop's address
+before the stretch starts. The address is the one thing that a SPIN can tell, so the host runs the
+schedule again with it.
+
+- The schedule's new host token `loop=<hex>[,<hex>...]` (up to 16 addresses) names addresses of
+  user code. From the start of the conversation, the engine puts a hardware breakpoint at such an
+  address. A stop there is no exit: the engine counts it and goes on. The count starts at 0 at
+  every exit. Each arrival whose count reaches 64 in a stretch without an exit moves the clock by
+  8 steps, the system-call clock's numbers. The vCPU is in user mode with interrupts on, so a due timer
+  interrupt is taken at once.
+- The KVM engine goes on over the instruction with `RFLAGS.RF` (`hydo/crates/hydo-kvm/src/
+  loops.rs`). The Mac engine matches the breakpoints at EL0 and steps over the instruction
+  (`hydo/crates/hydo-hvm/src/loops.rs`). The count and the choice of an address are shared
+  (`hydo_engine_proto::loop_clock`).
+- At most two addresses are in at a time: the first two that the running process's page tables
+  map. The engines choose them at every exit and at every system-call stop, and the KVM engine
+  also at a breakpoint on the guest kernel's `__switch_to`, read from the `System.map` beside the
+  kernel. Each Java virtual machine compiles its own copy of a spinning method, so a system of
+  several needs several addresses, but each process only its own.
+- Where an engine is about to end a run as a SPIN with the vCPU in user mode, it single-steps
+  the loop and picks an address of its outermost frame. The SPIN's words name it, for example
+  `SPIN (guest loops without exits; run invalid; a loop at 0x4010b8, which loop= resolves)`.
+- The host runs the schedule again with the address added to `loop=` (`hydo_control::agent::
+  loop_again`), for `hydo run` and for a worker's boot. A worker pool keeps the addresses that
+  its boots needed, and its next workers boot with them.
+- It is the default for an image of the fingerprint epoch 10 (`EpochDefaults::loop_clock`), and
+  `HYDO_LOOP_CLOCK=1` turns it on for older images. A schedule that names `loop=` itself runs
+  with the loop clock on any image. hvx refuses `loop=`.
+
+The count is a function of the guest's execution alone, and the addresses are a part of the
+schedule, so a schedule with `loop=` gives one fingerprint per run. The section "The loop clock"
+of the design page has the details of each case that needed care.
+
+**A generic example.** `hv/kvm/spin/spinvar.c` and `hv/hvm/spin/spinvar.c` got a seventh loop,
+`while (fired) count_out++;`, which stores to memory in every pass and waits for a 10 ms timer
+signal. Neither the spin observer nor the rewind mode ends it. `ledger-loop` is the ledger of
+`ledger-spin` whose CGI runs that loop before each append: `hv/kvm/spin/ledger-loop` for KVM and
+`hydo/onboard/examples-mac/ledger-loop` for the Mac (built on the Mac with clang and the Rust
+toolchain's lld, `hv/hvm/spin/build-store.sh`).
+
+**The proof on KVM: the generic example.** Each job of run 51121899336 and two jobs of run
+51127181975 built `ledger-loop` with the runner's gcc (image `2f18d15c…`). Each ran `disk=none |
+run` once with `HYDO_LOOP_CLOCK=1`: the run ended as a SPIN, the engine named `0x4010b8`, the loop's
+head, on every host, and the run again with `loop=4010b8` passed. Then each job ran four schedules
+with `loop=4010b8` written out, 50 or 25 times each, and once each without the loop clock:
+
+| schedule | without the loop clock | with `loop=4010b8` (1,000 runs) |
+|---|---|---|
+| `disk=none \| run` | `ERROR workload: SPIN` | `OK`, `eca4f7c754506601` |
+| `disk=cut \| run C=6` | `ERROR workload: SPIN` | `VIOLATION`, `4e4e15d0f38e8d03` |
+| `disk=none dseed=7 \| run K=front@3+1` | `ERROR workload: SPIN` | `OK`, `94e6859044913a99` |
+| `disk=none \| run P=front@2+2` | `ERROR workload: SPIN` | `VIOLATION`, `29a5fe9ac8c41b17` |
+
+- The hosts were AMD EPYC 7763 (twice), 9V74 (twice) and 9V45, and an Intel Xeon 6975P-C. Every
+  run gave its schedule's value, on AMD and Intel alike, as the portable fingerprints of the
+  epoch 9 promise.
+- The two jobs of the second run had the per-process choice and the breakpoint at
+  `__switch_to`, and gave the same values as the first.
+- The two violations are the example's own: the CGI is not idempotent, so a retry after a
+  power cut or a pause stores an entry twice.
+- A run with the loop clock took 2.2 s to 6.9 s of host time, most of it the 10 requests' spins
+  of 10 ms of guest time each (about 32,000 arrivals each). The run without it took 8 s to 10 s
+  to its SPIN with `HYDO_KVM_SPIN_SECS=3`.
+
+**The proof on the Mac** (an M2 Pro, macOS 27.2.1, each run under the lock of Mac VMs). The
+Mac's `ledger-loop` (image `b7d52f63…`, epoch 9) ran `disk=none | run` three times with
+`HYDO_LOOP_CLOCK=1`: each time the engine named `0x210254`, the loop's head, and the run again
+passed with `68baca6f7aef4f9c`. With `loop=210254` written out, three schedules ran 20 times
+each with one value each: `68baca6f7aef4f9c` (`OK`), `c956116de21ee2aa` (`disk=cut | run C=6`,
+`VIOLATION`) and `624a5d03b5c47172` (`K=front@3+1`, `OK`). An earlier series of 30 runs with the
+first version gave the same three values. A run took 1 s to 2 s; the run that names the loop
+took about 28 s, most of it the time to the SPIN. Without the loop clock each schedule ended as a
+SPIN.
+
+The first Mac version chose the two addresses by a walk of the page tables at each stop at the
+kernel's vector. The walk never found the spinning process's code, so the run with `loop=210254`
+still ended as a SPIN at that loop. The Mac engine now puts every address in when they fit (two
+or fewer), and the walk is open (item 294).
+
+**The example `rocketchat` on KVM.** Run 51118245498 ran the example's base run with
+`HYDO_LOOP_CLOCK=1` and `HYDO_KVM_SYSCALL_CLOCK=64:8`. Every boot ended as a SPIN at exit 163,338, in `OplogWriter`'s
+loop, as in Milestone 498. On an AMD EPYC 9V74 the engine named `0x5649d3694490` three times, and
+the run again gave `VIOLATION [counters]`, the example's recorded finding 3, three times with
+`9b832d2423fa6927`. On an Intel Xeon Platinum 8370C it named three different addresses in three
+runs, and the verdicts differed. The kick had come once in a helper that the loop calls, and
+the first choice of an address took that helper's frame. The choice now takes the loop's
+outermost frame. In run 51127181975 the first loop was `0x5649ce3ffb5c` in all four runs (AMD EPYC
+9V74). A second loop, in another process, came at exit 1,340,965 in each run, and its passes
+were long: three runs named `0x564676c8df00` and one `0x564676c85d00`. The three gave
+`VIOLATION [unread]`, the recorded finding 2, with one fingerprint, `3a7baac61c4ece67`, on two
+hosts. The fourth gave finding 3. Four passes of the outermost frame are now enough for the
+choice.
+
+Run 51134151684 ran the final code, on `origin/main` at `f7ceac945` with Milestone 507's code:
+
+| host | runs | `loop=` the host added | verdict, fingerprint |
+|---|---|---|---|
+| AMD EPYC 9V45 | 2 | `5649ce3ffb5c` | `VIOLATION [unread]`, `ea3ea1b0681552d1` |
+| Intel Xeon Platinum 8573C | 1 | `5649ce3ffb5c` | `VIOLATION [unread]`, `ea3ea1b0681552d1` |
+| Intel Xeon Platinum 8573C | 1 | `5649ce3ffb5c,564676c8df00` | `VIOLATION [unread]`, `3a7baac61c4ece67` |
+| Intel Xeon 6975P-C | 2 | `5649ce3ffb5c` | `VIOLATION [unread]`, `ea3ea1b0681552d1` |
+
+- Each set of addresses gave one value on AMD and Intel hosts. The second set gave the value of
+  run 51127181975 too.
+- The second loop is not a loop that never ends. Its stretch ended by itself in five of six
+  runs here, and passed the SPIN's limit of 10 s of the guest's own running in the other one. So
+  which `loop=` the host adds depends on the host's speed there (open item 294). The printed
+  schedule gives its value on every host.
+
+**Pulsar on KVM.** In run 51118245498, without the per-process choice, the example's boot needed
+a third address after its first two and ended as a SPIN: `loop=` held two then. Pulsar's boot
+starts eight Java virtual machines, and the thread `Log4j2-TF-1-AsyncLogger` of each spins in
+its own copy of one compiled method. In run 51127181975, with the per-process choice and 16
+addresses, each boot on an AMD EPYC 9V74 named eight loops in turn, one per Java virtual
+machine, each at the offset `0x5aa` of its code. The run with all eight then passed twice with
+one fingerprint:
+
+```text
+hydo: the run ended as SPIN; ran it again with the loop clock at the loop the engine named (disk=none loop=7fe79099b5aa,7fc25a4785aa,7f564784e5aa,7f981dd325aa,7ffa5e2d55aa,7f06253685aa,7fcada2f45aa,7fd4bdb155aa | run)
+RESULT one fp=10abcaeb91f81065 wfp=90cd5956f3c75947 secs=265.3 stops=198736 typed=657 inh=d1b87aa748725689 ctl=c81f8970e311db7a verdict=HYDO-ORACLE: OK invariants=2 held (compose.commands: started=78 ok=67 failed=11 timeout=0 violation=0 killed=0 skipped=0)
+```
+
+The host's checks held too (`pulsar.no-phantom`: 115 messages judged). Each run took about
+1,110 s of host time: nine boots, eight of them up to a SPIN. Run 51134151684 ran the final code on an AMD EPYC 9V45: the
+same eight addresses in the same order, and the same fingerprint `10abcaeb91f81065` in 1,067 s.
+
+**RocketMQ on KVM.** Its example ended as a SPIN before S1 only on AMD EPYC 7763 runners. Item 1
+of the section "What hydo lacked" of its RESULTS.md says so. Run 51118245498 got two AMD EPYC 9V45 runners: with the
+system-call clock alone, its base run passed six times with `40eee9f9c77c6701`, and no loop was
+named. On those hosts the stretch that the EPYC 7763 hosts took for a SPIN ends by itself. No run
+got an EPYC 7763 host, so RocketMQ's case was not tried with the loop clock.
+
+**Nothing moves at the epoch 9.** No recorded run ends as a SPIN, and only a SPIN's words and
+`loop=` change anything. The Mac quickstart's image built with this branch had its recorded
+bytes (`2b98c2771e3602d7`), and its three recorded schedules gave their recorded values
+(`82233d670b839842`, `36128498fc8e9f2a`, `f44cba1aa5c2c958`). At the epoch 10 a run that ended as
+a SPIN in user code runs again with `loop=`, and its verdict replaces the SPIN.
+
+**Tests.** `loop_clock::tests` in `hydo-engine-proto` (the count, the choice of an address from
+steps, the context switch from a `System.map`); in `hydo-kvm`'s scripted vCPU, a guest that spins
+with a store in every pass until its timer ticks three times
+(`the_loop_clock_ends_a_loop_in_user_code`: a SPIN without `loop=`, one fingerprint per address
+with it, an address the guest never runs changes nothing) and
+`a_spin_in_user_code_names_the_loop` (the engine names the loop's first instruction, and the
+run again passes); `hydo-control`'s `a_spin_at_a_named_loop_runs_again_with_the_loop_clock`;
+`hydo-schedule`'s `loop_addresses` and round trips; and `hydo_image`'s epoch defaults.
+
+**Checks.**
+
+- On this Mac before its disk ran short: `cargo fmt --all --check`; `cargo clippy -D warnings`
+  on `hydo-kvm`, `hydo-hvm`, `hydo-engine-proto`, `hydo-control`, `hydo-schedule`,
+  `hydo-config`, `hydo-image` and `hydo-hvx`, and on `hydo-kvm` for
+  `x86_64-unknown-linux-musl`; the tests of `hydo-kvm` (83 and 36), `hydo-schedule`,
+  `hydo-engine-proto`, `hydo-image`, `hydo-hvx`, `hydo-config` (its inventory written again for
+  `HYDO_LOOP_CLOCK`) and `hydo-control`'s new test. Later only `hydo-hvm` (28 and 1) and
+  `hydo-engine-proto`, in a target folder deleted after each check.
+- The CI workflow ran on the branch `tmp-m514-r3` (run 51134151577). That branch was
+  `origin/main` at `f7ceac945` with Milestone 507's code and this milestone's commits. `cargo fmt
+  --check` and `cargo clippy` passed on Linux and macOS, and 1,866 of 1,868 tests passed. The two others need the next batch
+  of goldens. `hydo-config`'s inventory came from merging two branches' lines by hand.
+  `hydo-explore`'s `identity::explorer_identity` reads the Mac examples, and `ledger-loop` is
+  new among them (open item 294).
+- `sh ci/vale.sh` found nothing new in the changed pages.
+
+**What stays open** is in open item 294.

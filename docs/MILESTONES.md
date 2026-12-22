@@ -2112,3 +2112,9 @@ build machine, before 2026-10-13.
   clock's one divergent run of 62 came from a full-state look at a kick where the vCPU had RF set
   on AMD hosts. The look now gives up there. SYN cookies for RabbitMQ's streams are planned
   (item 291).
+- Milestone 514 (tentative number): a thread that spins in user code without a system call gets
+  no tick on KVM and the Mac. The engines count arrivals at a known address instead. The
+  schedule's `loop=` names loops of user code, and 64 arrivals in a stretch without an exit move
+  the clock. An engine that ends a run as a SPIN in user code names the loop. The host then runs
+  the schedule again with it, by default from the fingerprint epoch 10. Pulsar's boot on KVM passes after eight such runs, one per Java
+  virtual machine. `ledger-loop` gave one value per schedule in 1,000 KVM runs and 60 Mac runs.
