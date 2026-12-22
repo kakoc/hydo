@@ -2108,3 +2108,9 @@ build machine, before 2026-10-13.
   verified on hvx, the Mac and KVM, where a runner rebuilt the Linux tarball byte for byte. The
   tag's workflow published the crates, `hydo-assert` and the Go tag, and the Homebrew tap names
   0.14.0.
+- Milestone 509 (tentative number): a coding agent with the onboarding skill and hydo 0.14.0
+  onboarded third-set apps. Five sessions ended by themselves, and each passed the run without
+  faults with writes through the app's own API, in 160 s to 510 s of active time. `--auto` had passed on one of
+  them. `hydo guide TOPIC --outline` and `hydo guide TOPIC <heading words>` print one section of a
+  long topic. Failed setup and provisioning commands are quoted from their own output. Partly
+  done: the disk stopped the measurement after 8 of 36 apps (open item 293).

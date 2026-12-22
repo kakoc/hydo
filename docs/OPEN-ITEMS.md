@@ -4327,3 +4327,21 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Ten examples set `params: arch: arm64` for their client, so a build for hvx or KVM needs
       `--set arch=amd64`; without it the readiness check stops with `Exec format error`. The
       default is the Mac's, and nothing says so but the comment.
+
+293. What Milestone 509 (tentative number) left of the skill route's measurement.
+    - The measurement ran 8 of its 36 apps. The Mac's disk fell to between 0 and 6 GB free while
+      other sessions used it. So the harness stopped GrowthBook, Fider, and Flowise, and it did
+      not start the other 28. The harness is ready to run them again, one at a time: it waits for
+      15 GB free and stops a session under 5 GB. A session needs 1 GB to 10 GB for its images.
+    - No session ran with the branch's hydo, so the time that the changes save is estimated from
+      the transcripts, not measured.
+    - The stalls name five gaps of `--auto`'s plan:
+      - a resource on a one-shot migration job instead of the server (Flagsmith);
+      - a token header with a prefix, such as `Token `;
+      - a route group's prefix that the scan left out (Answer's `/answer/api/v1`);
+      - an install step that an app needs before its API answers (Answer's `AUTO_INSTALL`);
+      - a retry with `writable: overlay` after a log that named its cause (DocuSeal's Caddy,
+        `--to is required`, from an empty `${HOST}`).
+    - MongoDB 8 (`mongo:latest`) aborts in the arm64 guest of the Mac engine at its allocator's
+      first mapping (`MmapAligned() failed - unable to allocate with tag`). The cause in the
+      guest was not looked into; `mongo:7.0` was the agent's way around it.
