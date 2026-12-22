@@ -146,6 +146,11 @@ pub struct PlanService {
     /// The service's own host name with [`Plan::service_hostnames`] (Milestone 488, tentative
     /// number): its `hostname:`, else its name.
     pub hostname: String,
+    /// `depends_on:` as written (Milestone 513, tentative number); None when the key is absent.
+    /// A restart waits for its readiness check until no service it needs is paused
+    /// (`schedule.rs` `needs`): these services, or without the key every service before it in
+    /// the start order.
+    pub depends_on: Option<Vec<String>>,
 }
 
 /// Another version of a service (`services[].versions`, Milestone 238), its commands resolved.
@@ -684,6 +689,11 @@ impl Plan {
                 // Milestone 492 (tentative number): else the name at its address in the
                 // manifest's own /etc/hosts, else its name
                 hostname: hydo_manifest::service_hostname(d, s),
+                depends_on: get(s, "depends_on").map(|v| match v {
+                    Value::Array(v) => v.iter().map(py::str_of).collect(),
+                    Value::Object(m) => m.keys().cloned().collect(),
+                    v => vec![py::str_of(v)],
+                }),
                 ulimits: match get(s, "ulimits") {
                     Some(u) => hydo_manifest::ulimits::shell(
                         &hydo_manifest::ulimits::parse(u)

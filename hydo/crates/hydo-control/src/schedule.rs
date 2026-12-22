@@ -2138,6 +2138,208 @@ fn start_together(
     Ok(out)
 }
 
+/// Milestone 513 (tentative number): the services that `s` needs before its readiness check can
+/// pass, in the start order: its `depends_on:` (without the key, every service before it in the
+/// start order, as the boot starts it after them), and the services those need in turn.
+fn needs(plan: &Plan, s: &str) -> Vec<String> {
+    let direct = |n: &str| -> Vec<String> {
+        match plan.service(n).and_then(|sv| sv.depends_on.clone()) {
+            Some(d) => d,
+            None => plan
+                .services
+                .iter()
+                .take_while(|x| x.name != n)
+                .map(|x| x.name.clone())
+                .collect(),
+        }
+    };
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    let mut todo = direct(s);
+    while let Some(n) = todo.pop() {
+        if n != s && seen.insert(n.clone()) {
+            todo.extend(direct(&n));
+        }
+    }
+    plan.services
+        .iter()
+        .filter(|x| seen.contains(&x.name))
+        .map(|x| x.name.clone())
+        .collect()
+}
+
+/// Milestone 513: the services of `paused` (the services a `P=<target>@<at>+<n>` keeps stopped
+/// now) that `s` needs; none while nothing is paused.
+fn paused_needs(plan: &Plan, s: &str, paused: &[String]) -> Vec<String> {
+    if paused.is_empty() {
+        return Vec::new();
+    }
+    needs(plan, s)
+        .into_iter()
+        .filter(|n| paused.contains(n))
+        .collect()
+}
+
+/// Milestone 513: a restart before a step (`K=`, `L=`, `G=`) while a service it needs is paused.
+/// Its setup and its process start at the restart's step, as always; its readiness check waits
+/// until the pause ends ([`end_waits`]). Before, the check ran at once, so a service that cannot
+/// be ready while its database is stopped failed its check and the run ended in `ERROR <svc>
+/// restart failed` before the step that ends the pause.
+struct Waiting {
+    svc: String,
+    /// The started process's spawn and the environment of its commands; None when its setup
+    /// failed or its spawn was refused.
+    spawn: Option<(u64, Vec<String>)>,
+    /// The restart's step.
+    at: i64,
+    /// A storage fault's reason, for its verdict; None for `K=`.
+    why: Option<String>,
+    /// The paused services it needs.
+    on: Vec<String>,
+    mark: faultlog::Mark,
+}
+
+/// [`Waiting`]'s start: the service's setup and process, without its readiness check.
+fn restart_waiting(
+    fx: &mut F<'_>,
+    ctx: &Ctx,
+    s: &str,
+    at: i64,
+    why: Option<&str>,
+    on: Vec<String>,
+) -> Step<Waiting> {
+    let mark = faultlog::mark(fx)?;
+    log(
+        fx,
+        format!(
+            "restarting {s} before step {at}; its readiness check waits until {} {} paused \
+             (services it needs)",
+            on.join(" "),
+            if on.len() == 1 {
+                "is no longer"
+            } else {
+                "are no longer"
+            }
+        ),
+    );
+    fx.until(|h, _| !h.starting.contains(s))?;
+    fx.effect(|h, _| {
+        h.starting.insert(s.to_string());
+        Memo::Unit
+    });
+    let spawn = match launch_svc(fx, ctx, s)? {
+        Some(e) => match fx.effect(|h, _| Memo::Id(h.services[s].spawn)) {
+            Memo::Id(id) => Some((id, e)),
+            m => unreachable!("memo out of step: {m:?}"),
+        },
+        None => None,
+    };
+    fx.effect(|h, _| {
+        h.starting.remove(s);
+        Memo::Unit
+    });
+    Ok(Waiting {
+        svc: s.to_string(),
+        spawn,
+        at,
+        why: why.map(str::to_string),
+        on,
+        mark,
+    })
+}
+
+/// The readiness check of a [`Waiting`] restart, once the pause has ended: true when the service
+/// came up. A process that ended while the pause lasted (or a setup that failed then) is started
+/// once more, with its readiness check; a process that another fault or the service's restart
+/// policy replaced meanwhile is no longer this restart's, and the heal's restart pass looks at
+/// the service as at any other.
+fn await_waiting(fx: &mut F<'_>, ctx: &Ctx, w: &Waiting, when: &str) -> Step<bool> {
+    let s = w.svc.as_str();
+    let on = w.on.join(" ");
+    fx.until(|h, _| !h.starting.contains(s))?;
+    if let Some((id, e)) = &w.spawn {
+        let id = *id;
+        let same = fx.effect_bool(|h, _| {
+            h.services
+                .get(s)
+                .is_some_and(|x| x.spawn == id && !x.killed)
+        });
+        if !same {
+            log(
+                fx,
+                format!("{s} was killed or started again while {on} was paused; its restart has no readiness check {when}"),
+            );
+            return Ok(true);
+        }
+        if fx.effect_bool(|h, f| running(h, f, s)) {
+            log(
+                fx,
+                format!("{s}: the readiness check of its restart {when}, after the pause of {on}"),
+            );
+            fx.effect(|h, _| {
+                h.starting.insert(s.to_string());
+                Memo::Unit
+            });
+            let up = after_fault(fx, ctx, s, e.clone())?;
+            fx.effect(|h, _| {
+                h.starting.remove(s);
+                Memo::Unit
+            });
+            return Ok(up);
+        }
+        log(
+            fx,
+            format!("{s} exited while {on} was paused; starting it again {when}"),
+        );
+    } else {
+        log(
+            fx,
+            format!("{s} did not start while {on} was paused; starting it again {when}"),
+        );
+    }
+    start_svc_with(fx, ctx, s, Policy::AfterFault)
+}
+
+/// The readiness checks of the [`Waiting`] restarts, in their order, once no service they need
+/// is paused. A check that fails is a failed restart, as at the restart's step: a group's members
+/// that are down come back together first (Milestone 420), and a restart at the last step of a
+/// service with `restart_may_fail` is left to the heal (M136).
+fn end_waits(fx: &mut F<'_>, ctx: &Ctx, waits: &mut Vec<Waiting>, when: &str) -> Step<()> {
+    let steps = ctx.plan.steps;
+    for w in std::mem::take(waits) {
+        let mut up = await_waiting(fx, ctx, &w, when)?;
+        if !up && w.why.is_none() {
+            if let Some(st) = group_retry(fx, ctx, &w.svc, when)? {
+                up = st.iter().any(|(s, u)| *s == w.svc && *u);
+            }
+        }
+        if up {
+            faultlog::record(fx, w.mark, "restart", &w.svc, &faultlog::step(w.at))?;
+            continue;
+        }
+        let after_faults =
+            w.at == steps && ctx.plan.service(&w.svc).is_some_and(|s| s.restart_may_fail);
+        if !after_faults {
+            let why = w
+                .why
+                .as_ref()
+                .map(|y| format!(" ({y})"))
+                .unwrap_or_default();
+            return die_oracle(
+                fx,
+                format!("HYDO-ORACLE: ERROR {} restart failed{why}", w.svc),
+            );
+        }
+        log(
+            fx,
+            format!(
+                "{} restart failed after the last step (restart_may_fail): left to the heal",
+                w.svc
+            ),
+        );
+    }
+    Ok(())
+}
+
 /// A service's setup and its process (the first half of `start_svc`): Some(the environment of
 /// its commands) when the process was started, None when setup failed or the spawn was refused.
 fn launch_svc(fx: &mut F<'_>, ctx: &Ctx, s: &str) -> Step<Option<Vec<String>>> {
@@ -3879,6 +4081,8 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
     let mut utimers: Vec<usize> = Vec::new();
     // Milestone 372: each own clock's offset (ms) and drift (ppm) so far in this boot
     let mut own_clocks: BTreeMap<String, (i64, i64)> = BTreeMap::new();
+    // Milestone 513: the restarts whose readiness checks wait for the end of the pause
+    let mut waiting: Vec<Waiting> = Vec::new();
     for &p in &pts {
         if let Some(a) = prev {
             if a < p {
@@ -3901,7 +4105,27 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
         // SEAM(NetFaults): `p == nto && netup`: net_off, "network healed before step p".
         net.heal_n_at(fx, ctx, p)?;
         if p == kup {
-            let down = std::mem::take(&mut kdown);
+            let mut down = std::mem::take(&mut kdown);
+            // Milestone 513: a service that needs a paused service starts now, and its readiness
+            // check waits until the pause ends (a group with `restart: together` waits whole)
+            let pnow: &[String] = if paused { &psvcs } else { &[] };
+            let waits_for = |s: &String| paused_needs(plan, s, pnow);
+            if down.iter().any(|s| !waits_for(s).is_empty()) {
+                let whole = restart_together(ctx, &down);
+                let mut now = Vec::new();
+                for s in std::mem::take(&mut down) {
+                    let mut on = waits_for(&s);
+                    if on.is_empty() && whole {
+                        on = pnow.to_vec();
+                    }
+                    if on.is_empty() {
+                        now.push(s);
+                    } else {
+                        waiting.push(restart_waiting(fx, ctx, &s, p, None, on)?);
+                    }
+                }
+                down = now;
+            }
             // Milestone 374: a group with `restart: together` starts its killed members at once
             let together = restart_together(ctx, &down);
             let kmark = faultlog::mark(fx)?;
@@ -4027,6 +4251,13 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
                 );
                 continue;
             }
+            // Milestone 513: its readiness check waits until no service it needs is paused
+            let on = paused_needs(plan, svc, if paused { &psvcs } else { &[] });
+            if !on.is_empty() {
+                kdown.retain(|k| k != svc);
+                waiting.push(restart_waiting(fx, ctx, svc, p, Some(why), on)?);
+                continue;
+            }
             log(fx, format!("restarting {svc} before step {p}"));
             // K= on the same service would wait for this process to end before its restart
             kdown.retain(|k| k != svc);
@@ -4103,6 +4334,8 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
                 faultlog::record(fx, m, "resume", psvc, &faultlog::step(p))?;
             }
             paused = false;
+            // Milestone 513: the restarts that waited for the end of the pause
+            end_waits(fx, ctx, &mut waiting, &format!("before step {p}"))?;
         }
         if let (true, Some(t)) = (p == pat, &ptarget) {
             psvcs = targets::resolve(fx, ctx, 'P', t)?;
@@ -4363,6 +4596,8 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
             faultlog::record(fx, m, "resume", psvc, &faultlog::place("at the end"))?;
         }
     }
+    // Milestone 513: the restarts that waited for a pause that lasted to the end
+    end_waits(fx, ctx, &mut waiting, "at the end")?;
     if let Some(t) = xtimer {
         fx.join(t)?;
     }
@@ -4530,6 +4765,32 @@ pub const STOPPED_WITHOUT_FAULTS: &str =
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Milestone 513 (tentative number): what a restart's readiness check waits for while a
+    /// service is paused: `depends_on:` and the services those need; without the key, every
+    /// service before it in the start order.
+    #[test]
+    fn a_restart_needs_its_dependencies_and_theirs() {
+        let text = "name: p\nservices:\n  - name: cache\n    cmd: c\n    ready: r\n\
+                    \x20 - name: db\n    cmd: d\n    ready: r\n    depends_on: []\n\
+                    \x20 - name: app\n    cmd: a\n    ready: r\n    depends_on: [db]\n\
+                    \x20 - name: worker\n    cmd: w\n    ready: r\n    depends_on: [app]\n\
+                    \x20 - name: side\n    cmd: s\n    ready: r\n\
+                    workload:\n  steps: 2\n  run: echo x\ninvariants:\n  - id: i\n    cmd: /bin/true\n";
+        let plan = crate::agent::plan_of_embedded(text, None).unwrap();
+        assert_eq!(needs(&plan, "cache"), Vec::<String>::new());
+        assert_eq!(
+            needs(&plan, "db"),
+            Vec::<String>::new(),
+            "depends_on: [] needs nothing"
+        );
+        assert_eq!(needs(&plan, "app"), ["db"]);
+        assert_eq!(needs(&plan, "worker"), ["db", "app"]);
+        assert_eq!(needs(&plan, "side"), ["cache", "db", "app", "worker"]);
+        assert_eq!(paused_needs(&plan, "worker", &["db".into()]), ["db"]);
+        assert!(paused_needs(&plan, "worker", &["cache".into()]).is_empty());
+        assert!(paused_needs(&plan, "worker", &[]).is_empty());
+    }
 
     /// Milestone 328: the kernel's line that it could not unpack the initramfs ends the boot at
     /// once with its own ERROR, which names the sizes and what to change.

@@ -30,6 +30,7 @@ mod react;
 mod regressions_beside;
 mod restart;
 mod restart_may_fail;
+mod restart_pause;
 mod screens;
 mod search;
 mod silent;
