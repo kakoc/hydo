@@ -914,7 +914,8 @@ pub fn is_refused(verdict: &str) -> bool {
 }
 
 pub use hydo_engine_proto::{
-    budget, is_host_error, is_host_time, HOST_OOM, HOST_TIME, SPIN_COUNTER_WORDS, SPIN_WORDS,
+    budget, is_host_error, is_host_time, spin_loop_at, spin_loop_words, HOST_OOM, HOST_TIME,
+    SPIN_COUNTER_WORDS, SPIN_LOOP_WORDS, SPIN_WORDS,
 };
 
 /// Milestone 462 (tentative number): the engine setting of `--run-limit SECS`, the host time each

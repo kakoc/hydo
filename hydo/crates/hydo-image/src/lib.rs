@@ -376,6 +376,14 @@ pub struct EpochDefaults {
     /// says `guest.proc_io: false` keeps the kernels of epoch 6. hvx's guest kernel has always
     /// had SYN cookies.
     pub syn_cookies: bool,
+    /// The loop clock of the Mac and KVM engines (Milestone 514, tentative number): when an
+    /// engine ends a run as a SPIN with a thread that loops in user code without a system call,
+    /// and names the loop's address, the host runs the schedule again with the address in
+    /// `loop=`, and every 64th arrival there of a stretch without a VM exit moves the guest's
+    /// clock. Log4j2's asynchronous logger, RocketMQ's `TimerFlushService` and MongoDB's
+    /// `OplogWriter` loop like this while the threads they wait for need the CPU. Only runs that
+    /// ended as a SPIN change: from epoch 10. `HYDO_LOOP_CLOCK` turns it on or off for any image.
+    pub loop_clock: bool,
 }
 
 /// The guest's host name, which the guest kernel of `arch` gives itself (`uname -n`): `hvm` on
@@ -456,6 +464,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         kvm_syscall_clock: epoch >= 10,
         hvm_syscall_clock: epoch >= 10,
         syn_cookies: epoch >= 10,
+        loop_clock: epoch >= 10,
     }
 }
 
@@ -1043,6 +1052,9 @@ mod tests {
             assert!(!defaults(e, "x86_64").kvm_syscall_clock, "epoch {e}");
             // Milestone 507 (tentative number): the Mac engine's too
             assert!(!defaults(e, "arm64").hvm_syscall_clock, "epoch {e}");
+            // Milestone 514 (tentative number): the host's runs again with loop= too
+            assert!(!defaults(e, "x86_64").loop_clock, "epoch {e}");
+            assert!(!defaults(e, "arm64").loop_clock, "epoch {e}");
         }
         assert_eq!(
             defaults(10, "x86_64"),
@@ -1050,6 +1062,7 @@ mod tests {
                 kvm_syscall_clock: true,
                 hvm_syscall_clock: true,
                 syn_cookies: true,
+                loop_clock: true,
                 ..defaults(9, "x86_64")
             }
         );

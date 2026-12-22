@@ -102,6 +102,10 @@ pub struct Control {
     /// process and its host looks for the next value before its thread sleeps (Milestone 472,
     /// tentative number). None: the engine crate's default.
     pub chan_spin_us: Option<u64>,
+    /// `HYDO_LOOP_CLOCK`: whether a SPIN at a loop of user code runs again with the loop's
+    /// address in `loop=` (Milestone 514, tentative number). None: the image's fingerprint epoch
+    /// decides (`hydo_image::EpochDefaults::loop_clock`).
+    pub loop_clock: Option<bool>,
 }
 
 impl Default for Control {
@@ -121,6 +125,10 @@ impl Control {
             },
             resources: !e.is(HYDO_RESOURCES, "0"),
             quiet_stops: !e.is(HYDO_QUIET_STOPS, "0"),
+            loop_clock: e
+                .text(HYDO_LOOP_CLOCK)
+                .filter(|v| !v.is_empty())
+                .map(|v| v != "0"),
             chan_spin_us: e
                 .text(HYDO_CHAN_SPIN_US)
                 .and_then(|v| v.trim().parse().ok()),

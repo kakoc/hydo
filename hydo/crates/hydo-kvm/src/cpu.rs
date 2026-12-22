@@ -62,6 +62,11 @@ pub enum Exit {
     /// `k`-th system call of a stretch without an exit. The vCPU stands at the kernel's
     /// system-call entry. The engine counts it as an exit that moves the clock by its steps.
     SysClock,
+    /// The loop clock's event (Milestone 514, tentative number, [`crate::loops`]): the `k`-th
+    /// arrival of a stretch without an exit at an address of the schedule's `loop=`. The vCPU
+    /// stands before the instruction there. The engine counts it as an exit that moves the clock
+    /// by its steps.
+    LoopClock,
     /// Anything else (an internal error, a failed entry): the message.
     Fail(String),
 }
