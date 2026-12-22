@@ -655,8 +655,8 @@ x86_64, `2cc357b3…` for aarch64) was never released. Milestone 496's build is 
 Milestone 503 (tentative number) puts the kept names into a `login` request's path and body, and
 keeps a field of a `4xx` answer of a `firstuser` request when a `keep` line names it. Both
 programs changed again. This Mac built both (`build.sh all`), and a GitHub runner built the x86_64
-program to the same bytes (run 51006636831). The next release pins the values below in
-`guest-programs.sha256`:
+program to the same bytes (run 51006636831). `guest-programs.sha256` keeps 0.14.0's values until
+the 0.15.0 release commit, which ships this build and pins the values below:
 
 | target | built on | size | sha256 |
 |---|---|---|---|
