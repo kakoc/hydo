@@ -1,0 +1,205 @@
+{
+ "generated_by": "hydo compose",
+ "images": {
+  "mariadb:10": {
+   "index_digest": "sha256:c337adf7a93246ddfda55015e45c8c7a0c7cb04674e4fcde7f8c471dd4f1cf71",
+   "name": "mariadb",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "mariadbd"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "GOSU_VERSION=1.20",
+       "LANG=C.UTF-8",
+       "MARIADB_VERSION=1:10.11.20+maria~ubu2204"
+      ],
+      "ExposedPorts": {
+       "3306/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/var/lib/mysql": {}
+      },
+      "WorkingDir": null
+     },
+     "digest": "sha256:db58a052f4740723862050c7593098a2948c798e65d61d7be224211659f05779",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "mariadbd"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "GOSU_VERSION=1.20",
+       "LANG=C.UTF-8",
+       "MARIADB_VERSION=1:10.11.20+maria~ubu2204"
+      ],
+      "ExposedPorts": {
+       "3306/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/var/lib/mysql": {}
+      },
+      "WorkingDir": null
+     },
+     "digest": "sha256:24fa98c1c35a2ee2fb8256d17c42d0cc8292f8b88ab4a599c66d986872344b87",
+     "variant": "v8",
+     "variants": [
+      "v8"
+     ]
+    }
+   },
+   "ref": "mariadb:10",
+   "registry": "docker.io",
+   "repo": "library/mariadb",
+   "tag": "10"
+  },
+  "production-webapp": {
+   "index_digest": null,
+   "local_build": true,
+   "name": "production-webapp",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "/init"
+      ],
+      "Entrypoint": [
+       "docker-php-serversideup-entrypoint"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "PHPIZE_DEPS=autoconf \t\tdpkg-dev dpkg \t\tfile \t\tg++ \t\tgcc \t\tlibc-dev \t\tmake \t\tpkgconf \t\tre2c",
+       "PHP_INI_DIR=/usr/local/etc/php",
+       "PHP_CFLAGS=-fstack-protector-strong -fpic -fpie -O2 -D_LARGEFILE_SOURCE -D_FILE_OFFSET_BITS=64",
+       "PHP_CPPFLAGS=-fstack-protector-strong -fpic -fpie -O2 -D_LARGEFILE_SOURCE -D_FILE_OFFSET_BITS=64",
+       "PHP_LDFLAGS=-Wl,-O1 -pie",
+       "GPG_KEYS=AFD8691FDAEDF03BDF6E460563F15A9B715376CA 9D7F99A0CB8F05C8A6958D6256A97AF7600A39A6 0616E93D95AF471243E26761770426E17EBBB3DD",
+       "PHP_VERSION=8.4.27",
+       "PHP_URL=https://www.php.net/distributions/php-8.4.27.tar.xz",
+       "PHP_ASC_URL=https://www.php.net/distributions/php-8.4.27.tar.xz.asc",
+       "PHP_SHA256=dcf93923b0e38e0d5252b25b796520b5a47761a08b3488b6d0b5d1115764d3f0",
+       "APP_BASE_DIR=/var/www/html",
+       "COMPOSER_ALLOW_SUPERUSER=1",
+       "COMPOSER_HOME=/composer",
+       "COMPOSER_MAX_PARALLEL_HTTP=24",
+       "DISABLE_DEFAULT_CONFIG=false",
+       "LOG_OUTPUT_LEVEL=warn",
+       "HEALTHCHECK_PATH=/healthcheck",
+       "NGINX_ACCESS_LOG=/dev/stdout",
+       "NGINX_ERROR_LOG=/dev/stderr",
+       "NGINX_FASTCGI_BUFFERS=8 8k",
+       "NGINX_FASTCGI_BUFFER_SIZE=8k",
+       "NGINX_HTTP_PORT=8080",
+       "NGINX_HTTPS_PORT=8443",
+       "NGINX_LISTEN_IP_PROTOCOL=all",
+       "NGINX_SERVER_TOKENS=off",
+       "NGINX_WEBROOT=/var/www/html/public",
+       "NGINX_CLIENT_MAX_BODY_SIZE=100M",
+       "PHP_DATE_TIMEZONE=UTC",
+       "PHP_DISABLE_FUNCTIONS=",
+       "PHP_DISPLAY_ERRORS=Off",
+       "PHP_DISPLAY_STARTUP_ERRORS=Off",
+       "PHP_ERROR_LOG=/dev/stderr",
+       "PHP_ERROR_REPORTING=22527",
+       "PHP_FILE_UPLOADS=On",
+       "PHP_FPM_PM_CONTROL=ondemand",
+       "PHP_FPM_PM_MAX_CHILDREN=20",
+       "PHP_FPM_PM_MAX_REQUESTS=0",
+       "PHP_FPM_PM_MAX_SPARE_SERVERS=3",
+       "PHP_FPM_PM_MIN_SPARE_SERVERS=1",
+       "PHP_FPM_PM_START_SERVERS=2",
+       "PHP_FPM_PM_STATUS_PATH=/status",
+       "PHP_FPM_POOL_NAME=www",
+       "PHP_FPM_PROCESS_CONTROL_TIMEOUT=10s",
+       "PHP_HTML_ERRORS=On",
+       "PHP_MAX_EXECUTION_TIME=99",
+       "PHP_MAX_FILE_UPLOADS=20",
+       "PHP_MAX_INPUT_TIME=-1",
+       "PHP_MAX_INPUT_VARS=1000",
+       "PHP_MEMORY_LIMIT=256M",
+       "PHP_OPCACHE_ENABLE=1",
+       "PHP_OPCACHE_ENABLE_CLI=1",
+       "PHP_OPCACHE_ENABLE_FILE_OVERRIDE=0",
+       "PHP_OPCACHE_FORCE_RESTART_TIMEOUT=180",
+       "PHP_OPCACHE_INTERNED_STRINGS_BUFFER=32",
+       "PHP_OPCACHE_JIT=off",
+       "PHP_OPCACHE_JIT_BUFFER_SIZE=0",
+       "PHP_OPCACHE_MAX_ACCELERATED_FILES=32531",
+       "PHP_OPCACHE_MEMORY_CONSUMPTION=256",
+       "PHP_OPCACHE_PRELOAD=",
+       "PHP_OPCACHE_PRELOAD_USER=",
+       "PHP_OPCACHE_REVALIDATE_FREQ=2",
+       "PHP_OPCACHE_SAVE_COMMENTS=1",
+       "PHP_OPCACHE_VALIDATE_TIMESTAMPS=1",
+       "PHP_OPEN_BASEDIR=",
+       "PHP_POST_MAX_SIZE=100M",
+       "PHP_REALPATH_CACHE_SIZE=4096K",
+       "PHP_REALPATH_CACHE_TTL=600",
+       "PHP_SESSION_COOKIE_HTTPONLY=On",
+       "PHP_SESSION_COOKIE_SECURE=false",
+       "PHP_UPLOAD_MAX_FILE_SIZE=100M",
+       "PHP_ZEND_DETECT_UNICODE=",
+       "PHP_ZEND_MULTIBYTE=Off",
+       "S6_BEHAVIOUR_IF_STAGE2_FAILS=2",
+       "S6_CMD_WAIT_FOR_SERVICES_MAXTIME=0",
+       "S6_KEEP_ENV=1",
+       "S6_VERBOSITY=1",
+       "SHOW_WELCOME_MESSAGE=true",
+       "SSL_MODE=off",
+       "SSL_CERTIFICATE_FILE=/etc/ssl/private/self-signed-web.crt",
+       "SSL_PRIVATE_KEY_FILE=/etc/ssl/private/self-signed-web.key",
+       "TRUSTED_PROXY=cloudflare",
+       "AUTORUN_ENABLED=true"
+      ],
+      "ExposedPorts": {
+       "8080/tcp": {},
+       "8443/tcp": {},
+       "9000/tcp": {}
+      },
+      "Healthcheck": {
+       "Interval": 10000000000,
+       "Retries": 3,
+       "StartInterval": 3000000000,
+       "StartPeriod": 60000000000,
+       "Test": [
+        "CMD",
+        "sh",
+        "-c",
+        "curl --insecure --silent --location --show-error --fail http://localhost:${NGINX_HTTP_PORT}${HEALTHCHECK_PATH} || exit 1"
+       ],
+       "Timeout": 3000000000
+      },
+      "User": "www-data",
+      "Volumes": null,
+      "WorkingDir": "/var/www/html"
+     },
+     "digest": "sha256:c7a9ed771360abff65241c3719e32a394af6e32d5617d3e72981825d63d43660",
+     "variant": "",
+     "variants": []
+    }
+   },
+   "ref": "production-webapp",
+   "registry": "docker.io",
+   "repo": "library/production-webapp",
+   "tag": "latest"
+  }
+ }
+}
