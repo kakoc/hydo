@@ -614,6 +614,13 @@ impl Vmm {
                         // the clock event: the vCPU stays before the entry's instruction
                         return Exit::SysClock;
                     }
+                    if self.lc.is_some() {
+                        // the loop clock (Milestone 514, tentative number): a process that
+                        // `exec` replaced makes system calls before it spins
+                        self.lc_choose();
+                        let b = self.clock_bps();
+                        self.cpu_mut().set_contract_bps(&b);
+                    }
                     self.cpu_mut().contract_resume(pc);
                 }
                 Exit::Contract(pc) if self.loop_hook_at(pc) => {

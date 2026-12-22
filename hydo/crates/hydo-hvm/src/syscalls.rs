@@ -249,6 +249,9 @@ impl Vmm {
             return Some(true);
         }
         self.wr(HV_REG_PC, target);
+        // the loop clock (Milestone 514, tentative number): a process that `exec` replaced
+        // enters the kernel before it spins
+        self.lc_rearm();
         Some(false)
     }
 
