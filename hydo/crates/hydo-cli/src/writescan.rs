@@ -3725,8 +3725,35 @@ fn js_imports(f: &Src, all: &HashSet<String>) -> Vec<(String, String, Option<Str
 
 /// The local name that a JavaScript module exports as `name` (`export { app as handlers }`,
 /// `export default router`, `module.exports = router`, `exports.handlers = app`).
+/// Milestone 505 (tentative number): the module that a JavaScript module exports again as a
+/// whole (`module.exports = require("./routes")`).
+fn js_reexport(f: &Src, all: &HashSet<String>) -> Option<String> {
+    let text = f.code.join("\n");
+    let i = text.find("module.exports")?;
+    let rest = text[i + "module.exports".len()..].trim_start();
+    let rest = rest.strip_prefix('=')?.trim_start();
+    let rest = rest.strip_prefix("require(")?.trim_start();
+    let q = rest.chars().next().filter(|q| matches!(q, '\'' | '"'))?;
+    let spec = rest[1..].split(q).next()?;
+    js_module(all, &f.rel, spec)
+}
+
 fn js_exported(f: &Src, name: &str) -> Option<String> {
     let text = f.code.join("\n");
+    // Milestone 505 (tentative number): an object of exports (`module.exports = { api:
+    // apiRouter, render: renderRouter }`, or a name alone)
+    for pre in ["module.exports = {", "module.exports={"] {
+        if let Some(i) = text.find(pre) {
+            let inner = text[i + pre.len()..].split('}').next().unwrap_or("");
+            for part in inner.split(',') {
+                let (k, v) = part.split_once(':').unwrap_or((part, part));
+                let (k, v) = (k.trim(), v.trim());
+                if k == name && !v.is_empty() && v.bytes().all(is_ident_char) {
+                    return Some(v.to_string());
+                }
+            }
+        }
+    }
     for l in text.split([';', '\n']) {
         let t = l.trim();
         if name == "default" {
@@ -3776,14 +3803,42 @@ fn express_mounts(
 ) {
     let all: HashSet<String> = files.iter().map(|f| f.rel.clone()).collect();
     let by_rel: HashMap<&str, &Src> = files.iter().map(|f| (f.rel.as_str(), f)).collect();
+    // Milestone 505 (tentative number): a router that only mounts others owns no route, and is
+    // an owner all the same (Kutt's `apiRouter.use("/auth", auth)`, which `app.use("/api/v2",
+    // routes.api)` mounts)
+    let mut owners_all: HashSet<String> = owners.clone();
+    for f in files.iter().filter(|f| f.lang == Lang::Js) {
+        for c in &f.flat.calls {
+            if c.name == "use" && c.dot && c.args.len() >= 2 && !c.recv.is_empty() {
+                owners_all.insert(format!("{}#{}", f.rel, c.recv));
+            }
+        }
+    }
+    let owners = &owners_all;
     // the owner of a module's routes under an exported name: the exported local, else the
     // module's one owner of routes
     let owner_in = |m: &str, name: Option<&str>| -> Option<String> {
+        // Milestone 505 (tentative number): through a module that exports another one again
+        // (`module.exports = require("./routes")`), at most three times
+        let mut m = m.to_string();
+        for _ in 0..3 {
+            let f = by_rel.get(m.as_str())?;
+            match js_reexport(f, &all) {
+                Some(next) if name.and_then(|n| js_exported(f, n)).is_none() => m = next,
+                _ => break,
+            }
+        }
+        let m = m.as_str();
         let f = by_rel.get(m)?;
         if let Some(local) = name.and_then(|n| js_exported(f, n)) {
             let k = format!("{m}#{local}");
             if owners.contains(&k) {
                 return Some(k);
+            }
+            // Milestone 505 (tentative number): an export of another router of the module is
+            // not its owner of routes (Kutt's `app.use("/", routes.render)` beside `routes.api`)
+            if name != Some("default") {
+                return None;
             }
         }
         let mine: Vec<&String> = owners
@@ -8115,5 +8170,27 @@ impl RequestHandler for PreviewClusterLayoutChangesRequest {
         ]);
         has_route(&w, "POST /v1/authentication/sign-up -> <inline>");
         has_route(&w, "POST /v1/authentication/sign-in -> <inline>");
+    }
+
+    /// Milestone 505 (tentative number): an Express router that only mounts others, exported in
+    /// an object by a module that another module exports again.
+    #[test]
+    fn express_mounts_through_a_reexport() {
+        let w = scan_texts(&[
+            (
+                "server/routes/auth.routes.js",
+                "const { Router } = require(\"express\");\nconst router = Router();\nrouter.post(\"/login\", asyncHandler(auth.login));\nmodule.exports = router;\n",
+            ),
+            (
+                "server/routes/routes.js",
+                "const { Router } = require(\"express\");\nconst auth = require(\"./auth.routes\");\nconst renderRouter = Router();\nrenderRouter.use(renders);\nconst apiRouter = Router();\napiRouter.use(locals.noLayout);\napiRouter.use(\"/auth\", auth);\nmodule.exports = {\n  api: apiRouter,\n  render: renderRouter,\n};\n",
+            ),
+            ("server/routes/index.js", "module.exports = require(\"./routes\");\n"),
+            (
+                "server/server.js",
+                "const express = require(\"express\");\nconst routes = require(\"./routes\");\nconst app = express();\napp.use(\"/\", routes.render);\napp.use(\"/api/v2\", routes.api);\napp.use(\"/api\", routes.api);\n",
+            ),
+        ]);
+        has_route(&w, "POST /api/v2/auth/login -> <inline>");
     }
 }
