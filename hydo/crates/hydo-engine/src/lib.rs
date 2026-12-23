@@ -688,6 +688,14 @@ pub trait Worker {
         ))
     }
 
+    /// Milestone 536 (tentative number): a run again of a schedule that a run reported
+    /// ([`Worker::ran_as`]), as given: a schedule without `loop=` runs without the loop clock,
+    /// although this worker's boot counts at loops that its pool found after that run. Workers
+    /// without the loop clock run it as [`Worker::run`] does.
+    fn run_exact(&mut self, tag: &str, schedule: &Schedule) -> Result<RunResult, EngineError> {
+        self.run(tag, schedule)
+    }
+
     /// The guest clock that [`Worker::run_prefix`] of `schedule` would not run again on this
     /// worker (0: it would run from S1). It runs no VM.
     fn prefix_gain(&mut self, schedule: &Schedule) -> u64 {
@@ -712,6 +720,9 @@ pub struct PrefixReq {
     /// zero, so a large guest keeps fewer.
     pub keep: usize,
     pub per_run: usize,
+    /// Milestone 536 (tentative number): the schedule is one that a run reported, and runs as
+    /// given ([`Worker::run_exact`]): the run again of a failure.
+    pub exact: bool,
 }
 
 /// What a shrink's run did with snapshots besides its RESULT (Milestone 340).
