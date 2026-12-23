@@ -48269,12 +48269,14 @@ anyway. An image built before keeps its launcher.
 
 ## Milestone 522 (tentative number): the fingerprint epoch 10, and its re-recording pass
 
-Milestones 498 to 530 made defaults keyed on the fingerprint epoch 10: the KVM and Mac engines'
+Milestones 498 to 543 made defaults keyed on the fingerprint epoch 10: the KVM and Mac engines'
 system-call clocks, their guest kernels with SYN cookies (with 48 bits of virtual address on the
 Mac and `norandmaps`), the loop clock, KVM's guest debugging between breakpoints, Docker's two
 network settings in every namespace, the variable `HOSTNAME` of each image service, hvx's disks
-over 4 GiB read from the image file (Milestone 527), and `hydo explore` drawing every listed fault
-kind (Milestone 530). This milestone raises `hydo_image::EPOCH` to 10 and re-records `hydo/onboard/recorded.json` at the
+over 4 GiB read from the image file (Milestone 527), `hydo explore` drawing every listed fault
+kind (Milestone 530), the files that a test names carried across a power cut (Milestone 528), the
+KVM fingerprint's view of stale FXSAVE images (Milestone 538), and an image service's writable
+folders that start with the image's files (Milestone 543). This milestone raises `hydo_image::EPOCH` to 10 and re-records `hydo/onboard/recorded.json` at the
 epoch 10 on hvx, the Mac and KVM. docs/REBASELINE.md section 47 has every value and decision.
 
 **The raise.** `hydo_image::EPOCH` is 10, and the KVM engine's current kernels

@@ -4800,7 +4800,7 @@ twice with their recorded bytes and gave all 19 runs as recorded, twice. No KVM 
 
 ## 47. The fingerprint epoch 10, and its re-recording pass (M522, 2026-12-23)
 
-Milestones 498 to 530 made defaults that change an image's bytes or its runs. Each waited for the
+Milestones 498 to 543 made defaults that change an image's bytes or its runs. Each waited for the
 next fingerprint epoch (docs/OPEN-ITEMS.md open items 105 and 295). Milestone 522 (tentative
 number) raises `hydo_image::EPOCH` to 10 and turns them on together, and this section records the
 pass that re-records the list at the epoch 10 before the 0.15.0 release.
@@ -4834,6 +4834,16 @@ pass that re-records the list at the epoch 10 before the 0.15.0 release.
   clock jumps and one-way network faults without `--new-faults` (Milestone 530). It changes
   which schedule a seed draws, not the run of a given schedule, so no value of the list moves
   by it. The quickstarts' explorations move.
+- `files_after_cut`: a power cut carries the files of `/tmp/hydo` that the test names, and the
+  image holds their names in `/etc/hydo/carry` (Milestone 528). Four images of the list name
+  such files: `hvx/etcd-3.5.5`, `hvx/etcd-3.5.6`, `hvx/miniflux` and `hvx/miniflux-read`.
+- `kvm_stale_fxsave`: the KVM engine's portable fingerprint reads the x87 pointers of a stale
+  FXSAVE image as zeros, so that AMD and Intel hosts give one value for the voting app too
+  (Milestone 538). Every KVM value moves by it.
+- `oci_tmp_copy_up` and `oci_tmpfs_overlay`: an image service's own `/tmp` starts with the files
+  of the image's `/tmp`, and a tmpfs with `copy_up` is an overlay on the image's folder where the
+  guest kernel has overlayfs (Milestone 543). They change the launcher bytes of every image with
+  an image service.
 
 An image built at epoch 9 or before keeps the defaults of its own epoch, so it runs as it did.
 The KVM engine's current kernels are `bzImage-kvm-io-sc` and `bzImage-kvm-smp-io-sc`.
