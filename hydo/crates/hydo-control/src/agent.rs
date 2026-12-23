@@ -1260,7 +1260,7 @@ impl AgentEngine {
         let _ = std::fs::remove_file(spec.outdir.join(crate::resources::BUDGET_AT_END));
         let taker = self.account_setup(spec).map(|s| {
             crate::resources::Taker::new(s, spec.outdir.join("resources.dump"))
-                .in_engine(self.inner.kind() == EngineKind::Hvm)
+                .in_engine(crate::resources::reads_in_engine(self.inner.kind()))
                 .with_stacks(stacks_file.clone())
                 .with_engine_log(errlog.clone())
         });
@@ -1852,7 +1852,7 @@ impl AgentWorker {
             ran: None,
             account: self.resources.clone().map(|s| {
                 crate::resources::Taker::new(s, self.outdir.join(format!("{tag}.resources.dump")))
-                    .in_engine(self.kind == EngineKind::Hvm)
+                    .in_engine(crate::resources::reads_in_engine(self.kind))
                     .with_stacks(stacks_file)
                     .with_engine_log(self.errlog.clone())
             }),
