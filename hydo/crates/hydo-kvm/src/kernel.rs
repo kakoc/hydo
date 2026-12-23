@@ -288,10 +288,10 @@ pub const SMP_TWINS: [Twin; 7] = [
 
 /// The one-vCPU build that boots the images this hydo builds by default (the fingerprint epoch
 /// [`hydo_image::EPOCH`], no variant, no `guest.proc_io: false`).
-pub const CURRENT: Twin = KERNEL_IO;
+pub const CURRENT: Twin = KERNEL_IO_SC;
 
 /// The SMP build of [`CURRENT`].
-pub const CURRENT_SMP: Twin = KERNEL_SMP_IO;
+pub const CURRENT_SMP: Twin = KERNEL_SMP_IO_SC;
 
 fn pick(list: &[Twin], of: &str, epoch: u64, variant: Option<&str>, io: bool) -> Option<Twin> {
     // the builds with SYN cookies boot the images of the epochs that take them, and only those

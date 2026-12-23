@@ -1203,7 +1203,7 @@ mod epoch_nine_tests {
                 "{a}"
             );
         }
-        assert_eq!(hydo_image::EPOCH, 9, "the epoch of Milestone 497");
+        assert_eq!(hydo_image::EPOCH, 10, "the epoch of Milestone 522");
         for e in [9, 10] {
             assert_eq!(spec(e).hvx_epoch_options(), (true, true), "epoch {e}");
             assert!(spec(e).hvx_exit_tick(), "epoch {e}");
