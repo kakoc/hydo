@@ -1817,16 +1817,6 @@ impl<'a> Importer<'a> {
             }
             Vec::new()
         };
-        for f in files {
-            let (e, _) = parse_env_file(&f, true)?;
-            for (k, v) in e {
-                if let Some(x) = envf.iter_mut().find(|(a, _)| *a == k) {
-                    x.1 = v;
-                } else {
-                    envf.push((k, v));
-                }
-            }
-        }
         let shell: Vec<(String, String)> = std::env::vars_os()
             .map(|(k, v)| {
                 (
@@ -1835,6 +1825,23 @@ impl<'a> Importer<'a> {
                 )
             })
             .collect();
+        // Milestone 535 (tentative number): Compose interpolates the values of `.env` from the
+        // lines above (of this file and of the files before it) and the shell
+        // ([`Interp::expand_env_value`])
+        let mut dotenv = Interp::new(envf, shell.clone(), self.o.use_env);
+        for f in files {
+            let (e, _) = parse_env_file(&f, true)?;
+            let rel = relpath(&f, &self.cdir);
+            for (k, v, literal) in e {
+                let v = dotenv.expand_env_value(&v, literal, &format!("{rel}: {k}"), &mut self.w);
+                if let Some(x) = dotenv.env.iter_mut().find(|(a, _)| *a == k) {
+                    x.1 = v;
+                } else {
+                    dotenv.env.push((k, v));
+                }
+            }
+        }
+        let mut envf = std::mem::take(&mut dotenv.env);
         // Milestone 479 (tentative number): the texts that say how a secret is made, for the
         // test secrets of placeholders and of unset variables
         let docs = secret_docs(&self.cdir, &text);
@@ -3254,7 +3261,10 @@ impl<'a> Importer<'a> {
                         "env_file",
                         format!("{wh}: env_file {path} does not exist: its values are the variables that the project's guide has a person write into it, with test values"),
                     );
-                    (e, Vec::new())
+                    (
+                        e.into_iter().map(|(k, v)| (k, v, false)).collect(),
+                        Vec::new(),
+                    )
                 }
                 None => parse_env_file(&p, req.truthy())?,
             };
@@ -3263,8 +3273,10 @@ impl<'a> Importer<'a> {
             // `DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/...`);
             // before, the service got the text `${POSTGRES_USER}` and its database refused it
             let mut seen_here: Vec<(String, String)> = Vec::new();
-            for (k, v) in e {
-                let v = if v.contains('$') && !v.contains("$$") {
+            // Milestone 535 (tentative number): not a value in single quotes, which Compose takes
+            // as written; a value with `$$` has its other variables replaced too
+            for (k, v, literal) in e {
+                let v = if !literal && v.contains('$') {
                     let saved = self.interp.env.clone();
                     for (a, b) in &seen_here {
                         if !self.interp.env.iter().any(|(x, _)| x == a) {

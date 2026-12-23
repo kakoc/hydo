@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: within=180
+# hydo-msg: after the faults, a new trigger reaches its subscriber's inbox within 180 s
+exec /bin/nvc probe

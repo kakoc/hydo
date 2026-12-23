@@ -610,3 +610,62 @@ fn milestone_505_a_dot_env_that_the_guide_writes() {
     );
     assert!(web.contains("      CORE_SECRET: \""), "{web}");
 }
+
+/// Milestone 535 (tentative number): Compose interpolates the values of `.env` from the lines
+/// above. Novu's `.env.example` builds `MONGO_URL` from `MONGO_INITDB_ROOT_USERNAME` and
+/// `MONGO_INITDB_ROOT_PASSWORD`, and `API_ROOT_URL` from `HOST_NAME`; before, its services got the
+/// text `${MONGO_INITDB_ROOT_USERNAME}`. A value in single quotes stays as written, `$$` and `\$`
+/// in double quotes are a `$`, and a line below is not seen. A service's env file keeps a value in
+/// single quotes as written too.
+#[test]
+fn milestone_535_dot_env_values_use_the_lines_above() {
+    let m = import(
+        "dotenv-interp",
+        r#"services:
+  api:
+    image: ghcr.io/example/api:3
+    environment:
+      MONGO_URL: ${MONGO_URL}
+      API_ROOT_URL: ${API_ROOT_URL}
+      PORT_DEFAULT: ${PORT_DEFAULT}
+      LATER: ${LATER}
+      LITERAL: ${LITERAL}
+      QUOTED: ${QUOTED}
+      ESCAPED: ${ESCAPED}
+      DQ_ESC: ${DQ_ESC}
+  worker:
+    image: ghcr.io/example/worker:3
+    env_file: worker.env
+"#,
+        &[
+            (
+                ".env",
+                "MONGO_INITDB_ROOT_USERNAME=root\nMONGO_INITDB_ROOT_PASSWORD=secret\nMONGO_URL=mongodb://${MONGO_INITDB_ROOT_USERNAME}:${MONGO_INITDB_ROOT_PASSWORD}@mongodb:27017/novu-db?authSource=admin\nHOST_NAME=http://localhost\nAPI_ROOT_URL=${HOST_NAME}:3000\nPORT_DEFAULT=${API_PORT:-3000}\nLATER=${DEFINED_BELOW}\nDEFINED_BELOW=x\nLITERAL='${HOST_NAME}'\nQUOTED=\"${HOST_NAME}/q\"\nESCAPED=a$$b\nDQ_ESC=\"cost \\$5\"\n",
+            ),
+            (
+                "worker.env",
+                "W_LITERAL='a$HOST_NAME'\nW_MIXED=$$x-${HOST_NAME}\n",
+            ),
+        ],
+    );
+    let api = entry(&m, "api");
+    for want in [
+        "      MONGO_URL: \"mongodb://root:secret@mongodb:27017/novu-db?authSource=admin\"",
+        "      API_ROOT_URL: \"http://localhost:3000\"",
+        "      PORT_DEFAULT: \"3000\"",
+        "      LATER: \"\"",
+        "      LITERAL: \"${HOST_NAME}\"",
+        "      QUOTED: \"http://localhost/q\"",
+        "      ESCAPED: \"a$b\"",
+        "      DQ_ESC: \"cost $5\"",
+    ] {
+        assert!(api.contains(want), "{want}\n{api}");
+    }
+    let worker = entry(&m, "worker");
+    for want in [
+        "      W_LITERAL: \"a$HOST_NAME\"",
+        "      W_MIXED: \"$x-http://localhost\"",
+    ] {
+        assert!(worker.contains(want), "{want}\n{worker}");
+    }
+}

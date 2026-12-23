@@ -416,8 +416,11 @@ fn a_check_makes_no_folder_where_it_runs() {
             .arg("--check")
             .args(extra)
             .current_dir(cwd)
-            // the hvx limit of 4,096 MiB, whatever module this machine has loaded
+            // the hvx limit of 4,096 MiB, whatever module this machine has loaded; HYDO_BACKEND
+            // because a machine without that device and with /dev/kvm builds for KVM
+            // (Milestone 535, tentative number)
             .env("HVX_DEV", "/dev/hvx-none-a-check-test")
+            .env("HYDO_BACKEND", "hvx")
             .output()
             .unwrap();
         assert!(

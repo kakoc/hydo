@@ -129,16 +129,19 @@ impl Ctx {
     /// and a run stops with [`Ctx::require_hvx`]'s message (`hydo doctor` reports both). Before
     /// 0.3.1 a machine with only KVM fell to hvx, and the run ended at sudo's password prompt.
     pub fn choose_machine_engine(&mut self) {
+        self.kvm = self.machine_runs_kvm();
+    }
+
+    /// Whether a run here takes the KVM engine, as [`Ctx::choose_machine_engine`] chooses it.
+    /// Milestone 535 (tentative number): `hydo build` asks it too, so that an image for KVM gets
+    /// the KVM engine's disk limit on a host with `/dev/kvm` and without the hvx module, also
+    /// without `HYDO_BACKEND=kvm` (`hydo_build::image::runs_on_kvm`).
+    pub fn machine_runs_kvm(&self) -> bool {
         if self.backend_chosen || self.platform != Platform::Linux {
-            return;
+            return self.kvm;
         }
         let hvx = crate::module::host(crate::hvxenv::dev(&self.config.engine));
-        if hvx.exists() {
-            return;
-        }
-        if kvm_usable() {
-            self.kvm = true;
-        }
+        hydo_build::image::runs_on_kvm(None, hvx.exists(), kvm_usable)
     }
 
     /// Before a run on hvx: stop with what to do when its device is not there, instead of

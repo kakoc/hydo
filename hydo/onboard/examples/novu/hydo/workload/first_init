@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=660
+# the first user (its organization and environments), the Development API key, and the workflow hydo with one in-app step
+exec /bin/nvc init

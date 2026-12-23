@@ -1,0 +1,7 @@
+# The same candidate as trigger-lost-on-api-restart-during-slow-requests (RESULTS.md, "What was
+# found"), on hvx: MongoDB is killed in round 8 and starts again 3 rounds later. The API waits on
+# MongoDB, so the worker's requests to the API's bridge endpoint time out (5 s, 3 retries), and the
+# five acknowledged triggers m13, m14b0, m14b1, m14b2 and m15 never reach their inboxes. On the KVM
+# engine the API answers again within the retries and nothing is lost: replay this one on hvx.
+# expect: violation      (change to ok when the bug is fixed)
+disk=none dseed=0 | run K=mongodb@8+3

@@ -1434,6 +1434,36 @@ pub fn set_file_disk_engine(yes: bool) {
     let _ = FILE_DISK_ENGINE.set(yes);
 }
 
+/// Milestone 535 (tentative number): whether a Linux build is for the KVM engine, the engine
+/// that `hydo run` takes on this machine. `HYDO_BACKEND` decides when it is set (`backend`).
+/// Without it, `hydo run` takes hvx when the hvx device is there (`hvx_present`), else KVM when
+/// `/dev/kvm` is open to the user (`kvm_usable`, asked only then), else hvx. Before, only
+/// `HYDO_BACKEND=kvm` gave the build the KVM engine's limit. So on a KVM host without the hvx
+/// module, where `hydo run` takes KVM, the build refused a disk over 4 GiB with hvx's limit
+/// (Novu's image in bug campaign U). A build for hvx keeps the limit of its module
+/// ([`disk_max_bytes`]).
+pub fn runs_on_kvm(
+    backend: Option<&str>,
+    hvx_present: bool,
+    kvm_usable: impl FnOnce() -> bool,
+) -> bool {
+    match backend {
+        Some(b) => b == "kvm",
+        None => !hvx_present && kvm_usable(),
+    }
+}
+
+/// [`runs_on_kvm`] for this machine: the hvx device `hvx_dev` and `/dev/kvm` as they are here.
+pub fn machine_runs_on_kvm(backend: Option<&str>, hvx_dev: &str) -> bool {
+    runs_on_kvm(backend, Path::new(hvx_dev).exists(), || {
+        fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open("/dev/kvm")
+            .is_ok()
+    })
+}
+
 /// The engine whose limit [`disk_max_bytes`] is, for the build's words.
 pub fn disk_engine() -> &'static str {
     if FIXED_DISK_MAX.get().is_none() && FILE_DISK_ENGINE.get().copied().unwrap_or(false) {
@@ -1675,6 +1705,19 @@ mod tests {
         assert_eq!(engine_disk_max(true, DISK_MAX_BYTES), 32 << 30);
         assert_eq!(engine_disk_max(false, DISK_MAX_BYTES), DISK_MAX_BYTES);
         assert_eq!(engine_disk_max(true, 64 << 30), 64 << 30);
+    }
+
+    /// Milestone 535 (tentative number): a Linux build is for the engine that `hydo run` takes
+    /// there: HYDO_BACKEND when set, else hvx where its device is, else KVM where /dev/kvm is
+    /// open, else hvx.
+    #[test]
+    fn the_build_is_for_the_engine_that_runs_here() {
+        let never = || -> bool { panic!("/dev/kvm asked") };
+        assert!(runs_on_kvm(Some("kvm"), true, never));
+        assert!(!runs_on_kvm(Some("hvx"), false, never));
+        assert!(!runs_on_kvm(None, true, never));
+        assert!(runs_on_kvm(None, false, || true));
+        assert!(!runs_on_kvm(None, false, || false));
     }
 
     /// Milestone 450 (tentative number): the disk made by the sparse copy has the bytes of the

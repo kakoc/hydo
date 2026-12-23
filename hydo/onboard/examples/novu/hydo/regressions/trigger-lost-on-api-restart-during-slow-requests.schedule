@@ -1,0 +1,8 @@
+# A candidate in Novu 3.21.0 (RESULTS.md, "What was found"). Requests to the API are slowed by
+# 2.3 s from round 3 to round 9, so the worker's in-app steps are in flight when the API is killed
+# in round 8 and starts again a round later. The step's request to the API's bridge endpoint fails
+# after its retries, the job is set failed at once, and nothing runs it again: the acknowledged
+# trigger m7 never reaches s2's inbox. Found on the KVM engine; RESULTS.md has the fingerprints.
+# commands: first_init parallel_driver_bulk parallel_driver_trigger
+# expect: violation      (change to ok when the bug is fixed)
+disk=none dseed=0 | run K=api@8+1 O=api-*@3-9:req:delay,2295ms W=07554c0c,p3,q3,r1000
