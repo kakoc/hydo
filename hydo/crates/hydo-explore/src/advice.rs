@@ -8,12 +8,12 @@
 //!
 //! | class | what failed | attention |
 //! |---|---|---|
-//! | `lying-disk` | anything | expected: no system keeps data its disk throws away |
+//! | `lying-disk` | anything | expected under a failing disk: no system keeps data its disk throws away |
 //! | `unsafe-knob` | anything | expected for this setting: a setting that trades safety for speed |
 //! | `refused` | anything | expected: hydo cannot run the faults on this machine |
-//! | `io-errors` | anything | worth a look: decide whether the system must survive a failing disk |
-//! | `damaged-disk` | anything | worth a look: decide whether the system must detect or survive a disk that tears or misplaces writes, has bad sectors, or stops answering (Milestone 313) |
-//! | `corrupted-files` | anything | worth a look: decide whether the system must detect damaged files |
+//! | `io-errors` | anything | expected under a failing disk: a bug only when the system must survive a failing disk |
+//! | `damaged-disk` | anything | expected under a failing disk: a bug only when the system must detect or survive a disk that tears or misplaces writes, has bad sectors, or stops answering (Milestone 313) |
+//! | `corrupted-files` | anything | expected under a failing disk: a bug only when the system must detect damaged files |
 //! | `test-failed` | the test program | worth a look |
 //! | `durable-defaults` and the rest | the user's own check | worth a look: hydo says that the user's rule failed and quotes it, and does not guess whether the rule must hold |
 //! | `durable-defaults` and the rest | a value property (`// hydo: keep`, Milestone 291) | worth a look: the value's history names the first call where it changed |
@@ -21,6 +21,13 @@
 //!
 //! The words name the user's system and its parts between backquotes (`` `redis` ``), as
 //! [`hydo_schedule::describe`] does, and never hydo's own machinery.
+//!
+//! Milestone 531 (tentative number): the four classes of a failing disk ([`failing_disk`]) break
+//! what a system may assume of its machine: that its disk answers, keeps what it confirmed, and
+//! returns what was written. Most systems fail under them by construction, so their problems get
+//! the label "Expected under a failing disk" and come after the problems under faults that a
+//! system has to survive (kills, power cuts on an honest disk, network faults, pauses, clock
+//! steps). `hydo explore --fail-on` leaves them out unless it is given `--fail-on-failing-disk`.
 
 use hydo_schedule::describe::{self, KnobInfo, Part};
 use hydo_schedule::{Disk, GuestToken, ReactAction, Schedule};
@@ -33,6 +40,10 @@ pub enum Attention {
     Look,
     /// The failure follows from a setting that trades safety for speed.
     ExpectedForSetting,
+    /// The failure happened only while the disk failed: it returned errors, threw away writes it
+    /// had confirmed, tore or misplaced writes, or held damaged files (Milestone 531, tentative
+    /// number; [`failing_disk`]).
+    FailingDisk,
     /// No system survives this fault (a disk that throws data away), or hydo could not run it.
     Expected,
 }
@@ -43,6 +54,7 @@ impl Attention {
         match self {
             Attention::Look => "Worth a look",
             Attention::ExpectedForSetting => "Expected for this setting",
+            Attention::FailingDisk => "Expected under a failing disk",
             Attention::Expected => "Expected",
         }
     }
@@ -58,6 +70,12 @@ impl Attention {
                 "It follows from a setting that trades safety for speed. In CI, a new finding of \
                  this kind fails the check until you accept it or change the setting."
             }
+            Attention::FailingDisk => {
+                "The disk failed or lost data, which breaks what almost every system assumes of \
+                 its machine. In CI, hydo explore --fail-on does not fail on it unless you add \
+                 --fail-on-failing-disk; hydo ci run fails on it when the base commit did not \
+                 have it."
+            }
             Attention::Expected => {
                 "No system survives this fault. In CI, a new finding of this kind fails the \
                  check until you accept it."
@@ -70,9 +88,29 @@ impl Attention {
         match self {
             Attention::Look => "look",
             Attention::ExpectedForSetting => "setting",
+            Attention::FailingDisk => "disk",
             Attention::Expected => "expected",
         }
     }
+}
+
+/// The classes of a failing disk (Milestone 531, tentative number): `lying-disk` (`disk=lying`,
+/// the disk throws away writes it confirmed), `io-errors` (`disk=ioerr`, reads and writes fail),
+/// `damaged-disk` (`torn=`, `mis=`, `lse=`, `hang=`, `G=...:bad|rot`) and `corrupted-files`
+/// (`G=`). Each breaks what a system may assume of its machine, so a failure in them is expected
+/// unless the system promises to survive such a disk. Power cuts on an honest disk (`disk=cut`,
+/// `C=`, `L=`), kills, pauses, network faults and clock steps are not among them.
+pub const FAILING_DISK: [&str; 4] = ["lying-disk", "io-errors", "damaged-disk", "corrupted-files"];
+
+/// Whether a class is one of a failing disk ([`FAILING_DISK`]).
+pub fn failing_disk(class: &str) -> bool {
+    FAILING_DISK.contains(&class)
+}
+
+/// Whether a finding happened only under a failing disk: it has classes, and each is one of
+/// [`FAILING_DISK`]. A finding seen also under faults that a system has to survive is not.
+pub fn only_failing_disk<S: AsRef<str>>(classes: &[S]) -> bool {
+    !classes.is_empty() && classes.iter().all(|c| failing_disk(c.as_ref()))
 }
 
 /// What failed in a run, as the advice needs it.
@@ -500,7 +538,7 @@ pub fn problem(
                 .to_string(),
         ),
         ("lying-disk", _) => (
-            Attention::Expected,
+            Attention::FailingDisk,
             "hydo made the disk faulty: it threw away writes that it had already confirmed, as \
              a broken or misconfigured disk can. No system keeps data that its disk throws away."
                 .to_string(),
@@ -561,14 +599,16 @@ pub fn problem(
             "Nothing.".to_string(),
         ),
         ("io-errors", _) => (
-            Attention::Look,
-            "hydo made the disk return read and write errors.".to_string(),
+            Attention::FailingDisk,
+            "hydo made the disk return read and write errors. Most systems stop when their disk \
+             fails."
+                .to_string(),
             "Decide whether your system must survive a failing disk. If it must, look at the \
              service's log in the run; if not, accept this finding."
                 .to_string(),
         ),
         ("damaged-disk", _) => (
-            Attention::Look,
+            Attention::FailingDisk,
             "hydo made the disk fail as real disks can: a write torn at a power cut, a write \
              that went to the wrong place, sectors that cannot be read, or a request that got no \
              answer."
@@ -578,7 +618,7 @@ pub fn problem(
                 .to_string(),
         ),
         ("corrupted-files", _) => (
-            Attention::Look,
+            Attention::FailingDisk,
             "hydo damaged one of the system's files on purpose, and the system read the damaged \
              data."
                 .to_string(),
@@ -893,23 +933,31 @@ mod tests {
     fn every_class_has_advice() {
         let k = knobs();
         let cases: Vec<(&str, &str, Attention)> = vec![
-            ("lying-disk", "disk=lying:3 | run C=20", Attention::Expected),
+            (
+                "lying-disk",
+                "disk=lying:3 | run C=20",
+                Attention::FailingDisk,
+            ),
             (
                 "unsafe-knob",
                 "disk=cut | run C=9 R=no",
                 Attention::ExpectedForSetting,
             ),
-            ("io-errors", "disk=ioerr:5 | run", Attention::Look),
-            ("damaged-disk", "disk=none mis=7 | run", Attention::Look),
+            ("io-errors", "disk=ioerr:5 | run", Attention::FailingDisk),
+            (
+                "damaged-disk",
+                "disk=none mis=7 | run",
+                Attention::FailingDisk,
+            ),
             (
                 "damaged-disk",
                 "disk=none | run G=redis@3:bad",
-                Attention::Look,
+                Attention::FailingDisk,
             ),
             (
                 "corrupted-files",
                 "disk=none | run G=redis@3:flip",
-                Attention::Look,
+                Attention::FailingDisk,
             ),
             ("test-failed", "disk=none | run", Attention::Look),
             (
@@ -1068,9 +1116,48 @@ mod tests {
         for a in [
             Attention::Look,
             Attention::ExpectedForSetting,
+            Attention::FailingDisk,
             Attention::Expected,
         ] {
             assert!(a.meaning().contains("In CI"));
         }
+    }
+
+    /// Milestone 531 (tentative number): the classes of a failing disk, decided by the fault and
+    /// not by the system, and their problems after those under faults a system has to survive.
+    #[test]
+    fn a_failing_disk_is_expected_and_comes_last() {
+        let k = knobs();
+        for (sched, disk) in [
+            ("disk=lying:3 | run C=20", true),
+            ("disk=ioerr:5 | run K=redis@3+2", true),
+            ("disk=none mis=7 | run", true),
+            ("disk=cut torn=50 | run C=4", true),
+            ("disk=none | run G=redis@3:flip", true),
+            ("disk=none | run G=redis@3:bad", true),
+            ("disk=cut | run C=12", false),
+            ("disk=none | run L=redis@3+1", false),
+            ("disk=none | run K=redis@3+2", false),
+            (
+                "disk=none | run P=redis@8+5 N=redis@1-4:loss,61% T=19:-86400",
+                false,
+            ),
+            ("disk=cut | run C=9 R=no", false),
+            ("disk=none | run", false),
+        ] {
+            let c = class_of(&s(sched), &k, false);
+            assert_eq!(failing_disk(&c), disk, "{sched}: {c}");
+        }
+        assert!(only_failing_disk(&["io-errors", "lying-disk"]));
+        assert!(!only_failing_disk(&["io-errors", "durable-defaults"]));
+        assert!(!only_failing_disk::<&str>(&[]));
+        assert!(Attention::Look < Attention::FailingDisk);
+        assert!(Attention::ExpectedForSetting < Attention::FailingDisk);
+        assert_eq!(
+            problem("io-errors", &redis_check(), "Redis", None, &k)
+                .attention
+                .words(),
+            "Expected under a failing disk"
+        );
     }
 }

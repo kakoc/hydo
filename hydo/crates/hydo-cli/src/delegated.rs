@@ -94,8 +94,18 @@ pub fn cmd_explore(ctx: &Ctx, argv: &[String]) -> i32 {
 }
 
 /// Take `--fail-on STATES` out of the explorer's options (Milestone 520): None without it.
-pub fn take_fail_on(args: &mut Vec<String>) -> Result<Option<Vec<String>>, String> {
+/// Milestone 531 (tentative number): also `--fail-on-failing-disk`, which makes a finding seen
+/// only with a failing disk fail too; it goes with `--fail-on`.
+pub fn take_fail_on(args: &mut Vec<String>) -> Result<Option<crate::findings::FailOnArgs>, String> {
+    let disk = args.iter().any(|a| a == "--fail-on-failing-disk");
+    args.retain(|a| a != "--fail-on-failing-disk");
     let Some(i) = args.iter().position(|a| a == "--fail-on") else {
+        if disk {
+            return Err(format!(
+                "--fail-on-failing-disk goes with --fail-on {}",
+                crate::findings::FAIL_ON_STATES.join(",")
+            ));
+        }
         return Ok(None);
     };
     let Some(v) = args.get(i + 1).filter(|v| !v.starts_with("--")).cloned() else {
@@ -105,13 +115,18 @@ pub fn take_fail_on(args: &mut Vec<String>) -> Result<Option<Vec<String>>, Strin
         ));
     };
     args.drain(i..i + 2);
-    crate::findings::parse_fail_on(&v).map(Some)
+    crate::findings::parse_fail_on(&v).map(|states| {
+        Some(crate::findings::FailOnArgs {
+            states,
+            failing_disk: disk,
+        })
+    })
 }
 
 /// The status of an exploration in `out` that ran, by `--fail-on states` (Milestone 520): 1 when
 /// it found a problem in one of the states, else 0, and the stop status when its findings could
 /// not be read. Its lines go to stderr, so a program still reads the summary line last on stdout.
-pub fn judge_fail_on(ctx: &Ctx, out: &Path, states: &[String]) -> i32 {
+pub fn judge_fail_on(ctx: &Ctx, out: &Path, states: &crate::findings::FailOnArgs) -> i32 {
     let store = crate::findings::store_of(ctx, None);
     match crate::findings::fail_on(&store, out, states, None) {
         Ok(d) => {

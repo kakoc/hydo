@@ -3502,15 +3502,21 @@ fn repeated(rec: &Rec, rep: &HashMap<String, Res>, sd: i64, nrep: i64) -> bool {
 
 /// Milestone 450 (tentative number): the line that an exploration prints when a first run
 /// fails with a finding that no earlier run of it had, at once, before the other schedules and
-/// the report.
-pub fn new_finding_line(secs: u64, seed: i64, verdict: &str, by_hand: &str) -> String {
+/// the report. `disk`: the run's class is one of a failing disk (Milestone 531, tentative
+/// number: [`crate::advice::failing_disk`]), and the line says that it is expected there.
+pub fn new_finding_line(secs: u64, seed: i64, verdict: &str, by_hand: &str, disk: bool) -> String {
     let took = match (secs / 3600, secs / 60 % 60, secs % 60) {
         (0, 0, s) => format!("{s} s"),
         (0, m, s) => format!("{m} min {s} s"),
         (h, m, _) => format!("{h} h {m} min"),
     };
     format!(
-        "hydo explore: {took} in: a new problem in seed {seed}: {}; see it again: {}",
+        "hydo explore: {took} in: a new problem in seed {seed}{}: {}; see it again: {}",
+        if disk {
+            ", expected under a failing disk"
+        } else {
+            ""
+        },
         head(verdict, 200),
         by_hand.trim_matches('`')
     )
@@ -3573,7 +3579,10 @@ fn explore(cx: &Cx, pool: Pool, t0: Instant, inp: Inputs) -> i32 {
     // power cut's `key k:# lost`): each class gets a re-run of its own (release 0.13.0's docs
     // review). The line of a new finding is printed once per finding key.
     let mut rerun_of_key: HashMap<(String, String), i64> = HashMap::new();
-    let mut found_keys: std::collections::HashSet<String> = Default::default();
+    // Milestone 531 (tentative number): by the finding key and whether its class is one of a
+    // failing disk, so that a finding first seen with a failing disk is said again when a run
+    // with an honest disk shows it
+    let mut found_keys: std::collections::HashSet<(bool, String)> = Default::default();
     let mut same: BTreeMap<i64, i64> = BTreeMap::new();
     let (done, errors, res_all, failures, sha) = std::thread::scope(|sc| {
         let pool = &pool;
@@ -3644,14 +3653,16 @@ fn explore(cx: &Cx, pool: Pool, t0: Instant, inp: Inputs) -> i32 {
                         .unwrap_or_else(|| sig_key(&v));
                     let rkey = (py_str(&rec["class"]), fkey.clone());
                     let earlier = rerun_of_key.get(&rkey).copied();
-                    if found_keys.insert(fkey) {
+                    let disk = crate::advice::failing_disk(&py_str(&rec["class"]));
+                    if found_keys.insert((disk, fkey)) {
                         eprintln!(
                             "{}",
                             new_finding_line(
                                 t0.elapsed().as_secs(),
                                 sd,
                                 &v,
-                                &cx.by_hand(&py_str(&rec["schedule"]))
+                                &cx.by_hand(&py_str(&rec["schedule"])),
+                                disk
                             )
                         );
                     }

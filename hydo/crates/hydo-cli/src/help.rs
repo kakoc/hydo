@@ -49,7 +49,8 @@ pub fn of(cmd: &str, linux: bool) -> Option<String> {
   Mac engine: default 7200).
   Without --out the results go to hydo-out/explore; without --seeds, --schedule or --sweep the
   seeds are 1-20; without --workers the pool is sized from the machine and the image.
-  In a terminal it ends with how many runs failed and in how many ways. When its output is not a
+  In a terminal it ends with how many runs failed and in how many ways, those with a working
+  disk first and those only with a failing disk after them. When its output is not a
   terminal, or with --json, it ends with the summary as one JSON line and the report's path
   instead. `hydo report` prints the problems it found, `hydo repro hydo-out/explore` runs every failure again, and
   `hydo save hydo-out/explore` keeps the minimal schedules as regressions.
@@ -62,8 +63,10 @@ pub fn of(cmd: &str, linux: bool) -> Option<String> {
   --fail-on new[,reappeared,present] fails the exploration (exit status 1) when it found a
   problem in one of these states against the project's known findings: new is in neither
   hydo/known-findings.yaml nor the findings store, present is open in the store, reappeared was
-  recorded fixed there. An accepted finding never fails. It is decided before --record-findings
-  records this exploration. With --schedule it is refused: `hydo run` judges one schedule.
+  recorded fixed there. An accepted finding never fails. A finding seen only with a failing disk
+  (disk errors, a disk that throws away writes, damaged disk blocks or files) does not fail it
+  unless --fail-on-failing-disk is given too. It is decided before --record-findings records this
+  exploration. With --schedule it is refused: `hydo run` judges one schedule.
   The exit status is 0 when the exploration ran, whatever it found, 1 when --fail-on found a
   problem, 2 for a wrong option or when the explorer stopped after it had run schedules, 5 when
   it refused before any schedule, and 6 when the run of --first-run did not pass.

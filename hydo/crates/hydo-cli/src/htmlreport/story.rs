@@ -1154,7 +1154,7 @@ pub fn attention_pill(a: advice::Attention) -> String {
     let class = match a {
         advice::Attention::Look => "bad",
         advice::Attention::ExpectedForSetting => "warn",
-        advice::Attention::Expected => "ok",
+        advice::Attention::FailingDisk | advice::Attention::Expected => "ok",
     };
     super::page::pill(class, a.words())
 }

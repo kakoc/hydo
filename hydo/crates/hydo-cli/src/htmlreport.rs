@@ -653,7 +653,11 @@ fn card(c: &Card) -> String {
         let pct = ((k as f64 / of as f64) * 100.0).round().clamp(1.0, 100.0);
         s.push_str(&format!(
             "<div class=\"bar {}\"><span style=\"width:{pct}%\"></span></div>\n",
-            p.attention.id()
+            // a failing disk's bar has the colour of the expected
+            match p.attention {
+                advice::Attention::FailingDisk => advice::Attention::Expected.id(),
+                a => a.id(),
+            }
         ));
     }
     if !c.happens.is_empty() {
@@ -2756,7 +2760,32 @@ pub fn exploration_story<'a>(
         .as_ref()
         .map(|k| k.kinds.iter().filter(|x| x.new).collect())
         .unwrap_or_default();
-    let n_problems = probs.len() + usize::from(!new_kinds.is_empty());
+    // Milestone 531 (tentative number): the error kinds new only in runs with a failing disk are
+    // a problem of their own, after the problems with a working disk
+    let kind_classes = error_kind_classes(events);
+    let (disk_kinds, honest_kinds): (Vec<&hydo_results::ErrorKind>, Vec<&hydo_results::ErrorKind>) =
+        new_kinds.iter().partition(|k| {
+            kind_classes
+                .get(&k.signature)
+                .is_some_and(|c| advice::only_failing_disk(&c.iter().collect::<Vec<_>>()))
+        });
+    // the problems with a working disk, and those only with a failing disk, with their runs
+    let disk_prob = |p: &Prob| p.problem.attention == advice::Attention::FailingDisk;
+    let n_disk =
+        probs.iter().filter(|p| disk_prob(p)).count() + usize::from(!disk_kinds.is_empty());
+    let n_honest =
+        probs.iter().filter(|p| !disk_prob(p)).count() + usize::from(!honest_kinds.is_empty());
+    let n_problems = n_honest + n_disk;
+    let disk_runs: usize = probs
+        .iter()
+        .filter(|p| disk_prob(p))
+        .map(|p| p.failures.len())
+        .sum();
+    let honest_runs: usize = probs
+        .iter()
+        .filter(|p| !disk_prob(p))
+        .map(|p| p.failures.len())
+        .sum();
     let total = s_.schedules;
     // the top
     let setup = if pr.named {
@@ -2764,13 +2793,20 @@ pub fn exploration_story<'a>(
     } else {
         "your system".to_string()
     };
-    let title = match n_problems {
-        0 if !known.is_empty() => {
+    let title = match (n_problems, n_honest, n_disk) {
+        (0, ..) if !known.is_empty() => {
             format!("hydo found only known findings in {total} runs of {setup}")
         }
-        0 => format!("hydo found no problem in {total} runs of {setup}"),
-        1 => format!("hydo found 1 problem in {setup}"),
-        n => format!("hydo found {n} problems in {setup}"),
+        (0, ..) => format!("hydo found no problem in {total} runs of {setup}"),
+        (1, _, 0) => format!("hydo found 1 problem in {setup}"),
+        (n, _, 0) => format!("hydo found {n} problems in {setup}"),
+        // Milestone 531 (tentative number): the problems of a failing disk apart
+        (1, 0, _) => format!("hydo found 1 problem in {setup}, only with a failing disk"),
+        (n, 0, _) => format!("hydo found {n} problems in {setup}, each only with a failing disk"),
+        (_, h, d) => format!(
+            "hydo found {h} problem{} in {setup}, and {d} more only with a failing disk",
+            if h == 1 { "" } else { "s" }
+        ),
     };
     let kinds = if first.is_empty() {
         story::fault_kinds(doc.failures.iter().map(|f| f.run.schedule.as_str()), &pr)
@@ -2798,6 +2834,18 @@ pub fn exploration_story<'a>(
             s_.failures,
             if s_.failures == 1 { "" } else { "s" },
         ));
+        // Milestone 531 (tentative number): how many of them had a failing disk
+        if disk_runs > 0 && honest_runs == 0 {
+            lead.push_str(&format!(
+                " {} had a failing disk, which most systems do not survive.",
+                if disk_runs == 1 { "It" } else { "Each of them" }
+            ));
+        } else if disk_runs > 0 {
+            lead.push_str(&format!(
+                " {disk_runs} of them had a failing disk, which most systems do not survive: \
+                 their problems come last."
+            ));
+        }
         let r = text::replay_sentence(doc, "the details at the bottom");
         if !r.is_empty() {
             lead.push(' ');
@@ -2955,70 +3003,49 @@ pub fn exploration_story<'a>(
             not_shrunk_yet,
         });
     }
-    if !new_kinds.is_empty() {
-        let k0 = new_kinds[0];
-        let one = advice::problem(
-            "",
-            &What::ErrorLine {
-                service: k0.service.clone(),
-                line: k0.template.clone(),
-            },
-            &pr.system,
-            None,
-            &pr.knobs,
-        );
-        let p = advice::Problem {
-            title: if new_kinds.len() == 1 {
-                one.title.clone()
-            } else {
-                format!(
-                    "Your services wrote {} kinds of error line that your list of known errors \
-                     does not have",
-                    new_kinds.len()
-                )
-            },
-            why: if new_kinds.len() == 1 {
-                one.why.clone()
-            } else {
-                "Your project's list of known errors (`errors:` in `hydo.yaml`) does not have \
-                 these lines."
-                    .into()
-            },
-            what: if new_kinds.len() == 1 {
-                one.what.clone()
-            } else {
-                String::new()
-            },
-            ..one
+    let mut error_items: Vec<Item> = Vec::new();
+    for (kinds, disk) in [(&honest_kinds, false), (&disk_kinds, true)] {
+        if kinds.is_empty() {
+            continue;
+        }
+        // the runs: the summary's count when no kind went to the other problem, else the first
+        // runs that had one of these kinds new
+        let runs = if disk_kinds.is_empty() {
+            s_.runs_with_new_error_kinds.unwrap_or(0) as usize
+        } else {
+            runs_with_kinds(events, kinds)
         };
-        let runs = s_.runs_with_new_error_kinds.unwrap_or(0) as usize;
-        items.push(Item {
-            happens: format!("{} {}", p.what, p.why).trim().to_string(),
-            problem: p,
-            runs: (runs > 0).then_some((runs, total)),
-            steps: Vec::new(),
-            whole_run: None,
-            seen: Vec::new(),
-            lines: new_kinds
-                .iter()
-                .take(5)
-                .map(|k| (k.service.clone(), k.template.clone(), k.new_runs))
-                .collect(),
-            more_lines: new_kinds.len().saturating_sub(5),
-            command: format!("hydo errors {}", quote(shown)),
-            schedule: String::new(),
-            tag: None,
-            run_dir: None,
-            run_command: None,
-            accept: Vec::new(),
-            accept_note: String::new(),
-            replay: None,
-            link: "errors".into(),
-            recording: None,
-            seeds: Vec::new(),
-            not_shrunk_yet: false,
-        });
+        error_items.push(error_lines_item(kinds, disk, runs, total, &pr, shown));
     }
+    // the problems with a working disk and their error lines, then the problems of a failing
+    // disk and theirs, then the rest (`from`: the place in `order` of a problem of failing runs)
+    let mut placed: Vec<(Option<usize>, Item)> = items
+        .into_iter()
+        .enumerate()
+        .map(|(n, it)| (Some(n), it))
+        .collect();
+    for e in error_items {
+        let disk = e.problem.attention == advice::Attention::FailingDisk;
+        let at = placed
+            .iter()
+            .position(|(_, it)| {
+                let a = it.problem.attention;
+                if disk {
+                    a > advice::Attention::FailingDisk
+                } else {
+                    a >= advice::Attention::FailingDisk
+                }
+            })
+            .unwrap_or(placed.len());
+        placed.insert(at, (None, e));
+    }
+    let mut item_of_order: Vec<usize> = vec![0; order.len()];
+    for (at, (from, _)) in placed.iter().enumerate() {
+        if let Some(n) = from {
+            item_of_order[*n] = at;
+        }
+    }
+    let mut items: Vec<Item> = placed.into_iter().map(|(_, it)| it).collect();
     accept_notes(&mut items);
     let held = held_of(&pr, &first, total);
     let explore_more = explore_more(&pr, &doc.image.path, doc.config.seeds.as_deref());
@@ -3026,7 +3053,7 @@ pub fn exploration_story<'a>(
     let mut problem_of: Vec<usize> = vec![0; groups.len()];
     for (n, &i) in order.iter().enumerate() {
         for &gi in &probs[i].groups {
-            problem_of[gi] = n + 1;
+            problem_of[gi] = item_of_order[n] + 1;
         }
     }
     ExStory {
@@ -3047,6 +3074,134 @@ pub fn exploration_story<'a>(
     }
 }
 
+/// Milestone 531 (tentative number): the classes of the first runs in which each error kind (by
+/// its signature) was new. A kind whose runs all had a failing disk came only from that disk.
+pub(crate) fn error_kind_classes(
+    events: Option<&Stream>,
+) -> BTreeMap<String, std::collections::BTreeSet<String>> {
+    let mut m: BTreeMap<String, std::collections::BTreeSet<String>> = BTreeMap::new();
+    let Some(ev) = events else {
+        return m;
+    };
+    for r in ev.runs().filter(|r| {
+        r.role
+            .as_deref()
+            .is_none_or(|x| x == hydo_results::role::FIRST)
+    }) {
+        for f in r.findings.iter().filter(|f| {
+            f.kind == hydo_results::kind::ERROR_LOG && f.status == hydo_results::status::NEW
+        }) {
+            m.entry(f.id.clone())
+                .or_default()
+                .insert(r.class.clone().unwrap_or_default());
+        }
+    }
+    m
+}
+
+/// The first runs that had one of `kinds` new.
+fn runs_with_kinds(events: Option<&Stream>, kinds: &[&hydo_results::ErrorKind]) -> usize {
+    let Some(ev) = events else {
+        return 0;
+    };
+    ev.runs()
+        .filter(|r| {
+            r.role
+                .as_deref()
+                .is_none_or(|x| x == hydo_results::role::FIRST)
+        })
+        .filter(|r| {
+            r.findings.iter().any(|f| {
+                f.kind == hydo_results::kind::ERROR_LOG
+                    && f.status == hydo_results::status::NEW
+                    && kinds.iter().any(|k| k.signature == f.id)
+            })
+        })
+        .count()
+}
+
+/// The problem of the services' new error lines: `kinds`, seen in `runs` of `total` runs; `disk`:
+/// each came only from runs with a failing disk (Milestone 531, tentative number).
+fn error_lines_item(
+    kinds: &[&hydo_results::ErrorKind],
+    disk: bool,
+    runs: usize,
+    total: u64,
+    pr: &story::Project,
+    shown: &str,
+) -> Item {
+    let k0 = kinds[0];
+    let one = advice::problem(
+        "",
+        &What::ErrorLine {
+            service: k0.service.clone(),
+            line: k0.template.clone(),
+        },
+        &pr.system,
+        None,
+        &pr.knobs,
+    );
+    let mut p = advice::Problem {
+        title: if kinds.len() == 1 {
+            one.title.clone()
+        } else {
+            format!(
+                "Your services wrote {} kinds of error line that your list of known errors \
+                 does not have",
+                kinds.len()
+            )
+        },
+        why: if kinds.len() == 1 {
+            one.why.clone()
+        } else {
+            "Your project's list of known errors (`errors:` in `hydo.yaml`) does not have \
+             these lines."
+                .into()
+        },
+        what: if kinds.len() == 1 {
+            one.what.clone()
+        } else {
+            String::new()
+        },
+        ..one
+    };
+    if disk {
+        p.attention = advice::Attention::FailingDisk;
+        p.title.push_str(", only with a failing disk");
+        p.why.push_str(if kinds.len() == 1 {
+            " It came only from runs in which hydo made the disk fail."
+        } else {
+            " They came only from runs in which hydo made the disk fail."
+        });
+    }
+    Item {
+        happens: format!("{} {}", p.what, p.why).trim().to_string(),
+        problem: p,
+        runs: (runs > 0).then_some((runs, total)),
+        steps: Vec::new(),
+        whole_run: None,
+        seen: Vec::new(),
+        lines: kinds
+            .iter()
+            .take(5)
+            .map(|k| (k.service.clone(), k.template.clone(), k.new_runs))
+            .collect(),
+        more_lines: kinds.len().saturating_sub(5),
+        command: format!("hydo errors {}", quote(shown)),
+        schedule: String::new(),
+        tag: None,
+        run_dir: None,
+        run_command: None,
+        accept: Vec::new(),
+        accept_note: String::new(),
+        replay: None,
+        link: "errors".into(),
+        recording: None,
+        seeds: Vec::new(),
+        not_shrunk_yet: false,
+    }
+}
+
 /// Milestone 400: the known findings of an exploration in words, one line each: its key, its
 /// signature, its runs and why it is known.
 pub fn known_lines(st: &ExStory) -> Vec<String> {
@@ -3063,6 +3218,21 @@ pub fn known_lines(st: &ExStory) -> Vec<String> {
             )
         })
         .collect()
+}
+
+/// Milestone 531 (tentative number): the heading of the problems of a failing disk, and the
+/// sentence under it, on the page and in `hydo report`.
+pub const DISK_HEAD: &str = "Expected under a failing disk";
+pub const DISK_LEAD: &str = "In these runs hydo made the disk fail: it returned errors, threw \
+     away writes it had confirmed, or damaged data. Most systems stop or lose data then, so each \
+     is a bug only if your system must survive such a disk.";
+
+/// Whether an item is the first of the problems of a failing disk in `items`.
+pub fn first_of_disk(items: &[Item], n: usize) -> bool {
+    items[n].problem.attention == advice::Attention::FailingDisk
+        && items[..n]
+            .iter()
+            .all(|it| it.problem.attention != advice::Attention::FailingDisk)
 }
 
 /// The sentence before [`known_lines`].
@@ -3093,11 +3263,20 @@ fn exploration_page(
         &esc(&st.title),
         &esc(&st.lead),
     );
-    // the problems
-    if !st.items.is_empty() {
+    // the problems; Milestone 531 (tentative number): those of a failing disk under a heading
+    // of their own
+    if st
+        .items
+        .first()
+        .is_some_and(|it| it.problem.attention != advice::Attention::FailingDisk)
+    {
         body.push_str(&h2("start", "Start here"));
     }
     for (n, it) in st.items.iter().enumerate() {
+        if first_of_disk(&st.items, n) {
+            body.push_str(&h2("disk", DISK_HEAD));
+            body.push_str(&format!("<p class=\"muted\">{}</p>\n", esc(DISK_LEAD)));
+        }
         body.push_str(&item_card(n + 1, it, it.runs, "", Some(it.link.clone())));
     }
     // Milestone 400: the known findings, apart from the problems

@@ -57,6 +57,7 @@ pub const HELP: &str = r#"hydo explore --configs -- explore each combination of 
 
   `hydo report DIR` prints the table again, and `hydo report --html DIR` writes it as a page.
   --fail-on STATES      as for hydo explore: judged for each combination's exploration
+  --fail-on-failing-disk  with --fail-on: a finding seen only with a failing disk fails too
   The exit status is 0 when every combination was explored, whatever it found, 1 when --fail-on
   found a problem in a combination, and 2 when a combination was not explored (its image did not
   build, or its exploration stopped).
