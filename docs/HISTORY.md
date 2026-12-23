@@ -43653,12 +43653,16 @@ answered with another redirect (`be034b088`, test `a_redirect_elsewhere_reads_th
   --all-targets -- -D warnings`;
 - `cargo test -p hydo --bin hydo` (377), `cargo test -p hydo-build` (every test), `cargo test
   -p hydo-control --lib` (59), and `cargo test -p hydo-agents --test it` (16);
+- `cargo test -p hydo-control --test it`: 139 tests passed, among them the error-log
+  transcripts of `m123::the_m123_features_recorded_transcripts`. The corpus test
+  `corpus::the_core_controllers_transcripts_on_the_identity_corpus` did not end within 25
+  minutes of a debug build, and it is left to the lead's batch;
 - in `hydo/crates/hydo-drive`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`
   and `cargo test` (every test, 4 in `tests/refusals.rs`).
 
 `cargo test -p hydo --test it equivalence::cli_matches_golden` differs in two cases only, `guide
 manifest` on Linux and on the Mac, because MANIFEST.md has the new text. The golden needs a new
-record at the merge.
+record at the merge. `hydo guide error-logs` has one more item, on lines in color.
 
 **Recorded values.** Nothing moves, and the fingerprint epoch stays 9. No engine, guest kernel,
 agent or default of a run changed. `hydo-drive`'s bytes changed (x86_64 `619ce513…` at `be034b088`;
