@@ -1380,6 +1380,7 @@ input	hydo/onboard/examples/zulip/hydo/workload/parallel_driver_hook	8aae0006fa6
 input	hydo/onboard/examples/zulip/hydo/workload/parallel_driver_move	1a5c90b2183b45539f67b39472cb7f5812d041da95b032963b43b93bf68c5d06
 input	hydo/onboard/examples/zulip/hydo/workload/parallel_driver_read	6417edb1e5dc93e83dc1245330e711eada0b38751f519c339f4c388f1e54fcb6
 input	hydo/onboard/examples/zulip/hydo/workload/parallel_driver_send	ea688d11725c6d682e840a0f233b787a19d2ab75250af4a474cda590f1975021
+input	hydo/onboard/examples-mac/ledger-loop/hydo.yaml	ad59e1d2bc9aa1a5e6ba1aceda4c767c8bc8e2f5c788ca5c9ba6cac472fe0b30
 input	hydo/onboard/examples-mac/ledger-spin/hydo.yaml	d96e52346aea16c51169e2b16307646a341f2143faabd1b9cb2d4db29c3ef65c
 input	hydo/onboard/examples-mac/ledger/hydo.yaml	01cf6c04e2c7c83d49bbca58d5c8ff4efb95539bbb472a7a2d7f649995765184
 input	hydo/onboard/examples-mac/mysql-copyup/hydo.yaml	c18f8b5d12c731a7d5daae15a15d480731c0b8110317b42e0e5e1557868a8ee4
@@ -1601,15 +1602,15 @@ chunk	hydo/onboard/examples/zulip/hydo/hydo.yaml/hvm/TrueTrue	0	256	3f8ec31c8712
 chunk	hydo/onboard/examples/zulip/hydo/hydo.yaml/hvm/TrueTrue	1	180	831466e4c6585f9e410658d1989f3edc6e11c7187c4695a22977caa7e057ca0e
 chunk	hydo/onboard/examples/zulip/hydo/hydo.yaml/hvm/FalseFalse	0	256	644ed79cedb67a67222ee849ab75be03e6d366e8ab13f4e0944910b1ceaaaa1a
 chunk	hydo/onboard/examples/zulip/hydo/hydo.yaml/hvm/FalseFalse	1	177	6c7d3f094abc2563f63fc4abe7820095cf5e271c257e6b75d3609661ce8cda6e
-chunk	hydo/onboard/examples-mac/mysql-copyup/hydo.yaml/hvx	0	256	2aafd663bd7983b46c9d56e424003c18af4489716dc82d96cd21754bbd4bf1a1
-chunk	hydo/onboard/examples-mac/mysql-copyup/hydo.yaml/hvx	1	77	d54b4b3ce44bbfa901e687c0c17d56736457b2e4ba5ad502cca9c4ba23e871f2
-chunk	hydo/onboard/examples-mac/redis-ram/hydo.yaml/hvm/TrueTrue	0	256	afa58f336ca213b9310bb8fe420f06aebc735e85e0176103e94fa901cda6c198
-chunk	hydo/onboard/examples-mac/redis-ram/hydo.yaml/hvm/TrueTrue	1	154	b8ea7b9fab53a086176dc291cfc5676ff8d187a1e0fe76052ca4d225ea672606
-chunk	hydo/onboard/examples-mac/redis-ram/hydo.yaml/hvm/FalseFalse	0	256	08fec5d7ee3407a3e9e876800b7e8f701f57869c899bffc8a06336fbd248046e
-chunk	hydo/onboard/examples-mac/redis-ram/hydo.yaml/hvm/FalseFalse	1	159	7c03930d4fa490ba7fd015f9ee54dcfc91b2956e6f26bd0c51e11c3e4684dbb1
-chunk	hydo/onboard/examples-mac/redis/hydo-read.yaml/hvx	0	256	0d48000a84060cae58c5f817a50cd63e43dfe7b9efe5567d08b1638380074de7
-chunk	hydo/onboard/examples-mac/redis/hydo-read.yaml/hvx	1	157	7e292b3b51c0ecacfafa8f0e12a1696c2eef2c1dcb94ac03e7e447cfdbd7b6fa
-chunk	hydo/onboard/examples-mac/times-loop/hydo.yaml/hvm/TrueTrue	0	256	f0d219d98dd1534e25181b895e491125ff33dc36bb04a812db83cced1cb5bc0f
-chunk	hydo/onboard/examples-mac/times-loop/hydo.yaml/hvm/TrueTrue	1	61	6bf7f1a3d25cfc566d4bd5de06fef078582624c01dadac367e8820d9228f5cde
-chunk	hydo/onboard/examples-mac/times-loop/hydo.yaml/hvm/FalseFalse	0	256	c9683125a02088b6ec24d90cc4fdd57ecf583744e9a111a0105978d6e8882a21
-chunk	hydo/onboard/examples-mac/times-loop/hydo.yaml/hvm/FalseFalse	1	63	a5fa33c02fa19cf1a3852792f91541952836213efec7c08d2369a7576192c624
+chunk	hydo/onboard/examples-mac/ledger/hydo.yaml/hvx	0	256	b956ca26c20693477c05b960250ab39b4990fa35d1ca861cf8b63a611530c034
+chunk	hydo/onboard/examples-mac/ledger/hydo.yaml/hvx	1	151	5164ed5350f297033490f0ddcc4817790ab1ca1f2369d37aa567ec38f42bf597
+chunk	hydo/onboard/examples-mac/redis-bridge/hydo.yaml/hvm/TrueTrue	0	256	62a910e66011c8d34095cbd59c0e97fdb166f8a4f1f00303d1e48e02938a1a28
+chunk	hydo/onboard/examples-mac/redis-bridge/hydo.yaml/hvm/TrueTrue	1	182	d04e40322ed0a2b4841974bf9ec5dba92c3988b43ebbd4709c6edbad0a701a67
+chunk	hydo/onboard/examples-mac/redis-bridge/hydo.yaml/hvm/FalseFalse	0	256	f0d3d81ff7b5db264277666e512765a634d8329f6e32a3d35f6a114d9465b9ae
+chunk	hydo/onboard/examples-mac/redis-bridge/hydo.yaml/hvm/FalseFalse	1	183	81b1edd829804fa95ba8b93b23e8a70998b2ee0826ee3f01265df55522f95d21
+chunk	hydo/onboard/examples-mac/redis/hydo-hist.yaml/hvx	0	256	2fa4ac42d1325ced269a3eb1cbbc6c6ccf102d9ff2c00b5557a35574baa66564
+chunk	hydo/onboard/examples-mac/redis/hydo-hist.yaml/hvx	1	160	dd854971edd0501d683dced460117eeec5211ab0daa84336a1e8e31b91d4eb81
+chunk	hydo/onboard/examples-mac/redis/hydo.yaml/hvm/TrueTrue	0	256	5db04c7e509ee8fd5693821971bc58a0b96bf8ec691ee8ae036ac2ada782ca21
+chunk	hydo/onboard/examples-mac/redis/hydo.yaml/hvm/TrueTrue	1	159	5703024771273aba75fd7c73e61ba298144629420242c6d66f1a14935697b1d0
+chunk	hydo/onboard/examples-mac/redis/hydo.yaml/hvm/FalseFalse	0	256	9af59d35789efbdddde80b35ad7f33b35e1789a37f5b0a5b93f9718edaeffd2a
+chunk	hydo/onboard/examples-mac/redis/hydo.yaml/hvm/FalseFalse	1	157	f20bbbb0600952ee3fa01e94523495c7e6dca699d27a15ed2a7d9edf44a03c2a

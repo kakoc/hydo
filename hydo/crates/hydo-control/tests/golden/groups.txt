@@ -13,4 +13,4 @@ loopback	disk=none | run N=nodes.ring@1-4:loss,100%	3d0c393ad0f34de6ae45819b874c
 loopback	disk=none | run N=nodes.primary@2-5:delay,300ms	386218107da5350cd026b3edcbc08d44e0144c4e426a109d624f76bff253b0d3
 loopback	disk=none | run N=n1-n2@1-4:loss,100% N=n1-n3@1-4:loss,100%	78ebd74b50540c7cbbaec53c43ad1a4e1f22bf813de1733b1c5be2af9b78f52c
 bridge	disk=none | run N=nodes.bridge.1@1-3:loss,100%	a39128e6e9b879fe8a0372ac930ff961c4349ce9b06ddf96acdfb8f67ba56872
-bridge	disk=none | run N=n1,n2/n3@0-8:loss,100% K=n3@2+2	a548023b69dea9356418d1ac0045d2eab6ba3ff4e61a6f340ca3749614589ca7
+bridge	disk=none | run N=n1,n2/n3@0-8:loss,100% K=n3@2+2	e9734169ff179b27e250a8780ad6d783406513cc2386e630967b62d426aada96
