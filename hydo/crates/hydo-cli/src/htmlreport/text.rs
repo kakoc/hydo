@@ -26,6 +26,11 @@ fn wrap(text: &str, indent: &str) -> String {
     hang(indent, text, indent)
 }
 
+/// `text` without backquotes, wrapped to [`WIDTH`] (for the merged report).
+pub(super) fn wrapped(text: &str) -> String {
+    wrap(text, "")
+}
+
 /// `text` without backquotes, wrapped to [`WIDTH`]: `first` before the first line and `indent`
 /// before the others.
 fn hang(first: &str, text: &str, indent: &str) -> String {
@@ -131,8 +136,9 @@ fn render(
     if s.failures > 0 {
         head.push_str(&format!(" ({} of {} runs failed)", s.failures, st.total));
     }
-    o.push_str(&head);
-    o.push('\n');
+    // Milestone 531 (tentative number): a headline that counts a failing disk's problems too
+    // can be wider than a terminal
+    o.push_str(&wrap(&head, ""));
     let mut lead = String::new();
     if !st.kinds.is_empty() {
         lead.push_str(&format!(
@@ -149,8 +155,15 @@ fn render(
         lead.push_str(&r);
     }
     o.push_str(&wrap(&lead, ""));
-    // the problems
+    // the problems; Milestone 531 (tentative number): those of a failing disk after a line of
+    // their own
     for (n, it) in st.items.iter().enumerate() {
+        if super::first_of_disk(&st.items, n) {
+            o.push('\n');
+            o.push_str(super::DISK_HEAD);
+            o.push('\n');
+            o.push_str(&wrap(super::DISK_LEAD, ""));
+        }
         let mut label = it.problem.attention.words().to_string();
         if let Some((k, of)) = it.runs {
             label.push_str(&format!(
@@ -437,8 +450,54 @@ pub fn explore_end(dir: &Path, shown: &str) -> Option<String> {
         st.total,
         if st.total == 1 { "" } else { "s" }
     );
+    // Milestone 531 (tentative number): the failed runs with a working disk first, then those
+    // only with a failing disk
+    let (mut honest, mut disk) = ((0usize, 0usize), (0usize, 0usize));
+    for it in st.items.iter().filter(|it| it.link != "errors") {
+        let runs = it.runs.map_or(0, |r| r.0);
+        let g = if it.problem.attention == advice::Attention::FailingDisk {
+            &mut disk
+        } else {
+            &mut honest
+        };
+        g.0 += runs;
+        g.1 += 1;
+    }
+    let ways = |n: usize| {
+        if n == 1 {
+            "1 way".to_string()
+        } else {
+            format!("{n} ways")
+        }
+    };
     let mut first = if s.failures == 0 {
         format!("{runs}: every run passed your checks.")
+    } else if disk.1 > 0 && honest.1 > 0 {
+        format!(
+            "{runs}: {} failed. {} of them failed in {} with a working disk: look at these \
+             first. {} failed in {} only with a failing disk, which most systems do not survive.",
+            s.failures,
+            honest.0,
+            ways(honest.1),
+            disk.0,
+            ways(disk.1)
+        )
+    } else if disk.1 > 0 {
+        format!(
+            "{runs}: {} failed{}, each only with a failing disk, which most systems do not \
+             survive.{}",
+            s.failures,
+            if disk.1 == 1 {
+                String::new()
+            } else {
+                format!(" in {}", ways(disk.1))
+            },
+            if disk.0 as u64 == s.failures {
+                " No run with a working disk failed."
+            } else {
+                ""
+            }
+        )
     } else {
         format!(
             "{runs}: {} failed{}.",

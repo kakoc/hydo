@@ -487,6 +487,19 @@ these states:
 | `reappeared` | The store has it only as fixed: a run of its schedule passed after it was found. |
 | `accepted` | `hydo/known-findings.yaml` accepts it. It never fails the exploration. |
 
+A problem that the exploration saw only with a failing disk does not fail it. In such a run
+hydo made the disk return errors (`disk=ioerr`) or throw away writes it had confirmed
+(`disk=lying`). Or the disk tore or misplaced writes, could not read sectors, or did not answer
+(`torn=`, `mis=`, `lse=`, `hang=`), or hydo damaged a file (`G=`). Most systems stop or lose data then, so such a
+problem is a bug only when your system must survive such a disk. The last line counts these
+problems: `not failed on: 3 new only with a failing disk`. A problem that also failed a run with
+a working disk, for example after a power cut with `disk=cut`, fails the exploration as before.
+Add `--fail-on-failing-disk` when your system must survive a failing disk:
+
+```sh
+hydo explore --seeds 1-2000 --fail-on new --fail-on-failing-disk
+```
+
 `--fail-on` takes one state or several, for example `--fail-on new,reappeared`. It needs an
 exploration of seeds: with `--schedule` it is refused, because `hydo run` judges one schedule. It prints one
 line on stderr for each problem that fails the exploration. The line names the problem's key and
@@ -604,7 +617,11 @@ again as each shrink ends.
   schedule does; it only has more faults.
 - When a first run fails with a finding that no earlier first run had, `hydo explore` prints
   one line at once: `hydo explore: <time> in: a new problem in seed <N>: <verdict>; see it
-  again: hydo run ...`. You can stop the exploration there and replay the run.
+  again: hydo run ...`. You can stop the exploration there and replay the run. When the run had
+  a failing disk, the line says `a new problem in seed <N>, expected under a failing disk`.
+- The summary, `hydo report` and the web page list the problems with a working disk first. The
+  problems that happened only with a failing disk come after them, under the heading "Expected
+  under a failing disk" (section "Fail a CI job on a new problem").
 - In a terminal, `hydo explore` prints the number of failed runs and problems at the first
   report. `hydo report <explore dir>` shows them while the shrinks run.
 - `exploration.json`, `report.md` and `stats.json` are replaced as a whole at each write, so you

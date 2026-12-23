@@ -393,10 +393,13 @@ For one run, the page shows these parts, in this order. Every line is a fact of 
    starts at 0, as on the engine's lines and in a walk's `repro.spec.ts`. `C=12` is a power cut
    after 12 steps, before step 12. `H=api.get_order@3-4` acts during step 3.
 3. "Is this a bug?": a label, why, and what to do. The label comes from the failure's class:
-   - "Expected" for a faulty disk that throws away writes it already confirmed.
+   - "Expected under a failing disk" when hydo made the disk fail. It gave errors, threw away
+     writes it had confirmed, tore or misplaced writes, or had bad sectors, or a file was
+     damaged. Most systems stop or lose data then.
    - "Expected for this setting" for a setting that trades safety for speed.
-   - "Worth a look" for disk errors, damaged files, a failed test program, a new error line, and
-     a check you wrote. For a check you wrote, the page does not guess whether it must hold.
+   - "Worth a look" for a failed test program, a new error line, and a check you wrote, under
+     kills, pauses, network faults, clock jumps and power cuts on a working disk. For a check you
+     wrote, the page does not guess whether it must hold.
 4. "What hydo saw": what the system confirmed (named as the check's output names the items,
    such as `k:0 … k:11`), the faults as they happened, the restart, and what the check found.
 5. "See it again": the `hydo run` command for the project's folder, the words of its schedule

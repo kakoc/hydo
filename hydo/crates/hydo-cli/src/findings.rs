@@ -48,8 +48,9 @@ pub const HELP: &str = r#"hydo findings -- the findings of your runs, kept in on
     hydo findings list [--store DIR] [--project NAME] [--branch NAME] [--state open|fixed|accepted|all]
                        [--kind KIND] [--class CLASS] [--since DATE] [--json]
         the findings of the store, one per branch: the open ones by default, with when each was
-        first and last seen, how often, and its minimal schedule. --since 2026-11-26 keeps those
-        last seen on that day or later.
+        first and last seen, how often, and its minimal schedule. Findings seen only with a
+        failing disk come last on each branch, under a line of their own. --since 2026-11-26
+        keeps those last seen on that day or later.
 
     hydo findings show KEY [--store DIR] [--project NAME] [--json]
         one finding (KEY or a unique part of it): its verdict, schedules, the replay line, and on
@@ -294,14 +295,35 @@ pub fn local_run(
                 dir.display()
             ));
         }
-        hydo_results::Results::Exploration { doc: Some(doc), .. } => {
+        hydo_results::Results::Exploration {
+            doc: Some(doc),
+            events,
+            ..
+        } => {
             let image = file_name(&doc.image.path);
             let (fs, nondet, _) = cirun::findings_of(&doc);
             found = fs;
+            // Milestone 531 (tentative number): an error kind's classes are those of the runs in
+            // which it was new, so that a kind seen only with a failing disk says so
+            let kinds = crate::htmlreport::error_kind_classes(events.as_ref());
             for f in &mut found {
                 f.verdict = verdict_of(&doc, &f.minimal);
                 f.repro = Some(repro_line(Some(&image), &f.minimal));
                 f.source = Some("explored".into());
+                if f.kind == hydo_results::kind::ERROR_LOG && f.classes.is_empty() {
+                    let sig = doc.error_kinds.as_ref().and_then(|ek| {
+                        ek.kinds
+                            .iter()
+                            .find(|k| {
+                                key::key(hydo_results::kind::ERROR_LOG, &k.signature) == f.key
+                            })
+                            .map(|k| k.signature.clone())
+                    });
+                    // a run without a class leaves them unknown
+                    if let Some(c) = sig.and_then(|s| kinds.get(&s)).filter(|c| !c.contains("")) {
+                        f.classes = c.iter().cloned().collect();
+                    }
+                }
             }
             let (coverage, runs) = cirun::coverage(&doc, dir);
             r.coverage = coverage;
@@ -703,22 +725,35 @@ fn state_in_project(key: &str, ledger: &CiLedger) -> &'static str {
     }
 }
 
+/// What `hydo explore --fail-on` was told: the states that fail, and whether a finding seen only
+/// with a failing disk fails too (`--fail-on-failing-disk`, Milestone 531, tentative number).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FailOnArgs {
+    pub states: Vec<String>,
+    pub failing_disk: bool,
+}
+
 /// What `hydo explore --fail-on` decided: the findings it fails on, and the others it found.
 pub struct FailOn {
     pub failing: Vec<CiFinding>,
     pub known: Vec<CiFinding>,
+    /// Milestone 531 (tentative number): findings in one of the states that were seen only with
+    /// a failing disk, which fail only with `--fail-on-failing-disk`.
+    pub disk: Vec<CiFinding>,
 }
 
 /// The findings of a run or exploration directory, each with its state against the project's
 /// known findings: the accepted ones of `known` (default `hydo/known-findings.yaml`) and the
-/// findings that the store recorded for the project on any branch. Those in one of `states` fail.
-/// The store is only read.
+/// findings that the store recorded for the project on any branch. Those in one of `a.states`
+/// fail, but a finding seen only with a failing disk fails only with `a.failing_disk`
+/// ([`hydo_explore::advice::only_failing_disk`]). The store is only read.
 pub fn fail_on(
     store: &Path,
     dir: &Path,
-    states: &[String],
+    a: &FailOnArgs,
     known: Option<&Path>,
 ) -> Result<FailOn, String> {
+    let states = &a.states;
     let project = project_of(dir, None)?;
     let known = read_known(known)?;
     let ledger = history::read_ledger(store, &project)?;
@@ -727,6 +762,7 @@ pub fn fail_on(
     let mut out = FailOn {
         failing: Vec::new(),
         known: Vec::new(),
+        disk: Vec::new(),
     };
     for mut f in run.findings {
         if !history::seen_failing(&f) {
@@ -735,17 +771,20 @@ pub fn fail_on(
         if f.state != ci_state::ACCEPTED {
             f.state = state_in_project(&f.key, &ledger).into();
         }
-        if states.contains(&f.state) {
-            out.failing.push(f);
-        } else {
+        if !states.contains(&f.state) {
             out.known.push(f);
+        } else if !a.failing_disk && hydo_explore::advice::only_failing_disk(&f.classes) {
+            out.disk.push(f);
+        } else {
+            out.failing.push(f);
         }
     }
     Ok(out)
 }
 
 /// The lines `hydo explore --fail-on` prints: one per finding it fails on, and one that sums up.
-pub fn fail_on_lines(d: &FailOn, states: &[String], store: &Path, dir: &Path) -> Vec<String> {
+pub fn fail_on_lines(d: &FailOn, a: &FailOnArgs, store: &Path, dir: &Path) -> Vec<String> {
+    let states = &a.states;
     let what = states.join(",");
     let mut lines: Vec<String> = d
         .failing
@@ -767,16 +806,20 @@ pub fn fail_on_lines(d: &FailOn, states: &[String], store: &Path, dir: &Path) ->
     for f in &d.known {
         *by.entry(f.state.as_str()).or_default() += 1;
     }
-    let others = if by.is_empty() {
-        String::new()
+    let mut not: Vec<String> = by.iter().map(|(s, n)| format!("{n} {s}")).collect();
+    // Milestone 531 (tentative number): the findings seen only with a failing disk
+    if !d.disk.is_empty() {
+        not.push(format!(
+            "{} {} only with a failing disk (--fail-on-failing-disk fails on {})",
+            d.disk.len(),
+            states.join(" or "),
+            if d.disk.len() == 1 { "it" } else { "them" }
+        ));
+    }
+    let others = if !not.is_empty() {
+        format!("; not failed on: {}", not.join(", "))
     } else {
-        format!(
-            "; not failed on: {}",
-            by.iter()
-                .map(|(s, n)| format!("{n} {s}"))
-                .collect::<Vec<_>>()
-                .join(", ")
-        )
+        String::new()
     };
     let n = d.failing.len();
     lines.push(if n == 0 {
@@ -1159,12 +1202,36 @@ pub fn text(d: &FindingsDoc) -> String {
             String::new()
         }
     ));
+    // Milestone 531 (tentative number): on each branch line, the findings seen with a working
+    // disk first, then those seen only with a failing disk under a line of their own
+    let heads: Vec<String> = d
+        .findings
+        .iter()
+        .map(|f| format!("{} on {}", f.project, f.branch))
+        .collect();
+    let mut order: Vec<usize> = (0..d.findings.len()).collect();
+    order.sort_by_key(|&i| {
+        (
+            heads.iter().position(|h| *h == heads[i]),
+            hydo_explore::advice::only_failing_disk(&d.findings[i].classes),
+            i,
+        )
+    });
     let mut last_head = String::new();
-    for f in &d.findings {
+    let mut disk_said = false;
+    for f in order.iter().map(|&i| &d.findings[i]) {
         let head = format!("{} on {}", f.project, f.branch);
         if head != last_head {
             s.push_str(&format!("\n{head}\n"));
             last_head = head;
+            disk_said = false;
+        }
+        let disk = hydo_explore::advice::only_failing_disk(&f.classes);
+        if disk && !disk_said {
+            s.push_str(
+                "  Expected under a failing disk (seen only while hydo made the disk fail):\n",
+            );
+            disk_said = true;
         }
         s.push_str(&format!("  {}  {}\n", f.key, f.title));
         s.push_str(&format!(

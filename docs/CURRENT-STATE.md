@@ -1084,7 +1084,10 @@ step stopped. `HYDO_STOP_STATUS=1` gives every stop the status 1 of hydo 0.14. `
 --fail-on new[,reappeared,present]` exits 1 when the exploration found a problem that the project
 does not know: `hydo/known-findings.yaml` does not accept it. The findings store never recorded
 it for the project on any branch either (`findings::fail_on`). It decides before `--record-findings` records
-the exploration, and `hydo explore --configs` takes it for each combination.
+the exploration, and `hydo explore --configs` takes it for each combination. Since M531
+(tentative number) a finding seen only with a failing disk fails it only with
+`--fail-on-failing-disk`; the last line counts it (`not failed on: 3 new only with a failing
+disk`).
 
 ## Faults
 
@@ -3480,6 +3483,21 @@ compare A B` says each change in words. It exits 1 when the work grew by more th
 +0.871 % in every run. A changed source with the same work moved a step by at most 0.086 %.
 Guest time did not track the work. The reference is `hydo guide workflow`, "Performance tests";
 the details are in `docs/HISTORY.md` Milestone 237.
+
+**Problems of a failing disk apart (M531, tentative number).** Four fault classes break what a
+system may assume of its machine: `io-errors` (`disk=ioerr`), `lying-disk` (`disk=lying`),
+`damaged-disk` (`torn=`, `mis=`, `lse=`, `hang=`, `G=...:bad|rot`), and `corrupted-files` (`G=`)
+(`hydo_explore::advice::FAILING_DISK`). Their problems have the label `Expected under a failing
+disk` (`advice::Attention::FailingDisk`). The decision reads the fault, never the app. The
+summary at the end of `hydo explore`, `hydo report`, the web page, and `hydo findings list` show
+the problems with a working disk first. Those are the problems under kills, pauses, network
+faults, clock jumps, and power cuts on a working disk. The page and `hydo report` put the others
+under a heading of their own, and the title counts them apart: `hydo found 1 problem in your
+Hydo setup, and 4 more only with a failing disk`. New error lines that came only from runs with a
+failing disk are a problem of their own after that heading. A route of a finding takes the class
+of its minimal schedule (`min_class`). `hydo findings record` gives an error kind the classes of
+the runs in which it was new. The verdicts, the fingerprints, `exploration.json`, and `report.md`
+are unchanged. The details are in `docs/HISTORY.md` Milestone 531.
 
 ## Continuous integration
 

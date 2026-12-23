@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="hydo report --html">
-<title>hydo found 3 problems in your system (hydo report)</title>
+<title>hydo found 1 problem in your system, and 3 more only with a failing disk (hydo report)</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjAgMTIwIj48c3R5bGU+QG1lZGlhIChwcmVmZXJzLWNvbG9yLXNjaGVtZTpkYXJrKXtbc3Ryb2tlPSIjMWIyMjMwIl17c3Ryb2tlOiNkZmU1ZWV9W2ZpbGw9IiMxYjIyMzAiXXtmaWxsOiNkZmU1ZWV9fTwvc3R5bGU+PGcgc3Ryb2tlPSIjMWIyMjMwIiBzdHJva2Utd2lkdGg9IjgiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgZmlsbD0ibm9uZSI+PHBhdGggZD0iTTIyIDYwIEMgNDYgNjAsIDQ0IDMwLCA3MCAzMCBMIDk4IDMwIi8+PHBhdGggZD0iTTIyIDYwIEwgOTggNjAiLz48cGF0aCBkPSJNMjIgNjAgQyA0NiA2MCwgNDQgOTAsIDcwIDkwIEwgODYgOTAiLz48L2c+PGNpcmNsZSBjeD0iMjIiIGN5PSI2MCIgcj0iMTEiIGZpbGw9IiMxYjIyMzAiLz48cmVjdCB4PSI2My41IiB5PSI1My41IiB3aWR0aD0iMTMiIGhlaWdodD0iMTMiIHJ4PSIxLjUiIGZpbGw9IiNmZjlhM2MiLz48Y2lyY2xlIGN4PSI5NCIgY3k9IjkwIiByPSIxMSIgZmlsbD0iI2ZmNGQ1ZSIvPjwvc3ZnPg==">
 <style>
 :root{--bg:#fbfbfa;--fg:#1d1d1f;--muted:#5f5f66;--card:#fff;--line:#e5e5e2;--code:#f3f3f1;
@@ -87,14 +87,45 @@ a{color:var(--note)}
 <main>
 <header>
 <p class="eyebrow"><svg class="hydo-icon" viewBox="0 0 120 120" aria-hidden="true" focusable="false"><g stroke="currentColor" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M22 60 C 46 60, 44 30, 70 30 L 98 30"/><path d="M22 60 L 98 60"/><path d="M22 60 C 46 60, 44 90, 70 90 L 86 90"/></g><circle cx="22" cy="60" r="11" fill="currentColor"/><rect x="63.5" y="53.5" width="13" height="13" rx="1.5" fill="#ff9a3c"/><circle cx="94" cy="90" r="11" fill="#ff4d5e"/></svg>hydo report · exploration of 12 runs</p>
-<h1>hydo found 3 problems in your system</h1>
-<p class="lead">hydo ran your system 12 times with different faults: disk errors, crashes, network faults, a faulty disk and power cuts. 4 runs failed. Each failing run failed again the same way when hydo replayed it. Your services also wrote error lines that your list of known errors does not have.</p>
+<h1>hydo found 1 problem in your system, and 3 more only with a failing disk</h1>
+<p class="lead">hydo ran your system 12 times with different faults: disk errors, crashes, network faults, a faulty disk and power cuts. 4 runs failed. Each of them had a failing disk, which most systems do not survive. Each failing run failed again the same way when hydo replayed it. Your services also wrote error lines that your list of known errors does not have.</p>
 </header>
 <h2 id="start">Start here</h2>
 <div class="card problem" id="p1"><div class="num">1</div><div>
+<h3>Your services wrote 3 kinds of error line that your list of known errors does not have</h3>
+<p><span class="pill bad">Worth a look</span><span class="muted">12 of 12 runs</span></p>
+<div class="bar look"><span style="width:100%"></span></div>
+<p>Your project&#39;s list of known errors (<code>errors:</code> in <code>hydo.yaml</code>) does not have these lines.</p>
+<ul>
+<li><code>app</code> <code>config reloaded</code> <span class="muted">(12 runs)</span></li>
+<li><code>mysql</code> <code>connection to mysql lost &lt;n&gt;</code> <span class="muted">(6 runs)</span></li>
+<li><code>kafka</code> <code>connection to kafka lost &lt;n&gt;</code> <span class="muted">(2 runs)</span></li>
+</ul>
+<p><b>Is it a bug?</b> If the line is harmless, add it to the list of known errors. If not, look at what led to it in the run.</p>
+<div class="cmdrow"><pre class="cmd">hydo errors hydo-out/explore</pre><button type="button" class="copy" data-copy="hydo errors hydo-out/explore" aria-label="Copy to the clipboard">Copy</button></div>
+<p class="small"><a href="#errors">Open this failure →</a></p>
+</div></div>
+<h2 id="disk">Expected under a failing disk</h2>
+<p class="muted">In these runs hydo made the disk fail: it returned errors, threw away writes it had confirmed, or damaged data. Most systems stop or lose data then, so each is a bug only if your system must survive such a disk.</p>
+<div class="card problem" id="p2"><div class="num">2</div><div>
+<h3>Your system failed your check with a faulty disk</h3>
+<p><span class="pill ok">Expected under a failing disk</span><span class="muted">2 of 12 runs</span></p>
+<div class="bar expected"><span style="width:17%"></span></div>
+<p class="when"><b>When it happens</b></p>
+<ol class="steps">
+<li>The disk is faulty: it throws away some writes that it had already confirmed, even ones flushed to disk.</li>
+<li>The power goes out after 11 steps.</li>
+<li>After the restart, your check finds <code>lost acknowledged write</code>.</li>
+</ol>
+<p><b>Is it a bug?</b> No, not in your system: it lost what the disk threw away.</p>
+<div class="cmdrow"><pre class="cmd">hydo run --image scripted-disk.img &quot;disk=lying:1 dseed=63cbe1e459320dd7 | run C=11&quot;</pre><button type="button" class="copy" data-copy="hydo run --image scripted-disk.img &quot;disk=lying:1 dseed=63cbe1e459320dd7 | run C=11&quot;" aria-label="Copy to the clipboard">Copy</button></div>
+<p class="small">If it is expected: <code>hydo ci accept f1:invariant:b85cf53e33 --reason &quot;…&quot;</code><br>This line is for <code>hydo ci run</code> (<code>hydo guide ci</code>).</p>
+<p class="small"><a href="#f1">Open this failure →</a></p>
+</div></div>
+<div class="card problem" id="p3"><div class="num">3</div><div>
 <h3>The run stopped early after disk errors</h3>
-<p><span class="pill bad">Worth a look</span><span class="muted">2 of 12 runs</span></p>
-<div class="bar look"><span style="width:17%"></span></div>
+<p><span class="pill ok">Expected under a failing disk</span><span class="muted">2 of 12 runs</span></p>
+<div class="bar expected"><span style="width:17%"></span></div>
 <p class="when"><b>When it happens</b> <span class="muted">(the whole failing run)</span></p>
 <ol class="steps">
 <li>The disk fails some reads and writes with an error.</li>
@@ -110,31 +141,13 @@ a{color:var(--note)}
 <p class="small">If it is expected: <code>hydo ci accept f1:run-error:b90a956980 --reason &quot;…&quot;</code><br>This line is for <code>hydo ci run</code> (<code>hydo guide ci</code>).</p>
 <p class="small"><a href="#f2">Open this failure →</a></p>
 </div></div>
-<div class="card problem" id="p2"><div class="num">2</div><div>
-<h3>Your system failed your check with a faulty disk</h3>
-<p><span class="pill ok">Expected</span><span class="muted">2 of 12 runs</span></p>
-<div class="bar expected"><span style="width:17%"></span></div>
-<p class="when"><b>When it happens</b></p>
-<ol class="steps">
-<li>The disk is faulty: it throws away some writes that it had already confirmed, even ones flushed to disk.</li>
-<li>The power goes out after 11 steps.</li>
-<li>After the restart, your check finds <code>lost acknowledged write</code>.</li>
-</ol>
-<p><b>Is it a bug?</b> No, not in your system: it lost what the disk threw away.</p>
-<div class="cmdrow"><pre class="cmd">hydo run --image scripted-disk.img &quot;disk=lying:1 dseed=63cbe1e459320dd7 | run C=11&quot;</pre><button type="button" class="copy" data-copy="hydo run --image scripted-disk.img &quot;disk=lying:1 dseed=63cbe1e459320dd7 | run C=11&quot;" aria-label="Copy to the clipboard">Copy</button></div>
-<p class="small">If it is expected: <code>hydo ci accept f1:invariant:b85cf53e33 --reason &quot;…&quot;</code><br>This line is for <code>hydo ci run</code> (<code>hydo guide ci</code>).</p>
-<p class="small"><a href="#f1">Open this failure →</a></p>
-</div></div>
-<div class="card problem" id="p3"><div class="num">3</div><div>
-<h3>Your services wrote 4 kinds of error line that your list of known errors does not have</h3>
-<p><span class="pill bad">Worth a look</span><span class="muted">12 of 12 runs</span></p>
-<div class="bar look"><span style="width:100%"></span></div>
-<p>Your project&#39;s list of known errors (<code>errors:</code> in <code>hydo.yaml</code>) does not have these lines.</p>
+<div class="card problem" id="p4"><div class="num">4</div><div>
+<h3><code>redis</code> wrote an error line that your list of known errors does not have, only with a failing disk</h3>
+<p><span class="pill ok">Expected under a failing disk</span><span class="muted">1 of 12 runs</span></p>
+<div class="bar expected"><span style="width:8%"></span></div>
+<p><code>redis</code> wrote <code>connection to redis lost &lt;n&gt;</code>. Your project&#39;s list of known errors (<code>errors:</code> in <code>hydo.yaml</code>) does not have this line. It came only from runs in which hydo made the disk fail.</p>
 <ul>
 <li><code>redis</code> <code>connection to redis lost &lt;n&gt;</code> <span class="muted">(1 run)</span></li>
-<li><code>app</code> <code>config reloaded</code> <span class="muted">(12 runs)</span></li>
-<li><code>mysql</code> <code>connection to mysql lost &lt;n&gt;</code> <span class="muted">(6 runs)</span></li>
-<li><code>kafka</code> <code>connection to kafka lost &lt;n&gt;</code> <span class="muted">(2 runs)</span></li>
 </ul>
 <p><b>Is it a bug?</b> If the line is harmless, add it to the list of known errors. If not, look at what led to it in the run.</p>
 <div class="cmdrow"><pre class="cmd">hydo errors hydo-out/explore</pre><button type="button" class="copy" data-copy="hydo errors hydo-out/explore" aria-label="Copy to the clipboard">Copy</button></div>
@@ -161,7 +174,7 @@ a{color:var(--note)}
 <thead><tr><th></th><th>Shown as</th><th>Class</th><th>Signature</th><th>Runs</th><th>Reproduced</th><th>Minimal schedule</th></tr></thead>
 <tbody>
 <tr><td><a href="#f1">1</a></td><td><a href="#p2">problem 2</a></td><td>lying-disk</td><td><span class="t">VIOLATION lost acknowledged write</span></td><td>2</td><td>2/2</td><td><span class="t">disk=lying:1 dseed=63cbe1e459320dd7 | run C=11</span></td></tr>
-<tr><td><a href="#f2">2</a></td><td><a href="#p1">problem 1</a></td><td>io-errors</td><td><span class="t">ERROR harness: guest did not finish (I/O error)</span></td><td>2</td><td>2/2</td><td><span class="t">not shrunk</span></td></tr>
+<tr><td><a href="#f2">2</a></td><td><a href="#p3">problem 3</a></td><td>io-errors</td><td><span class="t">ERROR harness: guest did not finish (I/O error)</span></td><td>2</td><td>2/2</td><td><span class="t">not shrunk</span></td></tr>
 </tbody></table></div>
 <p class="muted">The class names the kind of fault that led to it; the signature is the verdict with its numbers left out, so failures with the same cause fall together.</p>
 <div class="card" id="f1">

@@ -1132,8 +1132,9 @@ Find where to look (no VM; instant):
                                                  reads logs, dmesg and processes in the guest)
   hydo inspect diagnose <explore dir> [--problem N] [--run]
                                                  why problem N of `hydo report` failed (default
-                                                 1), from its run directory, the explorer's
-                                                 replay or the exploration's own files; with none,
+                                                 the first with a failing run), from its run
+                                                 directory, the explorer's replay or the
+                                                 exploration's own files; with none,
                                                  it names the `hydo run ... --out` that makes one,
                                                  and --run makes it (one run)
   hydo inspect events <run dir> [--kind K,...] [--grep TEXT] [--conversation C]

@@ -91,13 +91,25 @@ fn an_exploration_is_diagnosed_by_its_problems() {
     let one = "hydo run --backend hvx --image scripted-disk.img \"disk=ioerr:2 \
                dseed=9e5651b0ef953636 | run K=kafka@13+3 N=redis@23-27:delay,79ms\" --out \
                explore/runs/seed-8";
-    // no run directory and no transcripts: the command that makes one, and --run
+    // Milestone 531 (tentative number): problem 1 is the services' error lines of the runs with
+    // a working disk, and without --problem the diagnosis takes the first problem with a failing
+    // run, problem 2
     let (rc, v) = t.diagnose(&["explore"]);
+    assert_eq!(rc, 2, "{v}");
+    assert!(
+        v["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("explore keeps no run directory of problem 2 (Your system failed"),
+        "{v}"
+    );
+    // no run directory and no transcripts: the command that makes one, and --run
+    let (rc, v) = t.diagnose(&["explore", "--problem", "3"]);
     assert_eq!(rc, 2, "{v}");
     assert_eq!(v["code"], "no-run", "{v}");
     let msg = v["message"].as_str().unwrap();
     assert!(
-        msg.starts_with("explore keeps no run directory of problem 1 (The run stopped early"),
+        msg.starts_with("explore keeps no run directory of problem 3 (The run stopped early"),
         "{msg}"
     );
     assert!(
@@ -107,22 +119,24 @@ fn an_exploration_is_diagnosed_by_its_problems() {
     assert_eq!(v["try"][0], one, "{v}");
     assert_eq!(
         v["try"][1],
-        "hydo inspect diagnose explore --problem 1 --run"
+        "hydo inspect diagnose explore --problem 3 --run"
     );
-    // problem 3 is the services' error lines, and there is no problem 4
-    let (rc, v) = t.diagnose(&["explore", "--problem", "3"]);
-    assert_eq!((rc, v["code"].as_str()), (2, Some("usage")), "{v}");
-    assert!(v["message"]
-        .as_str()
-        .unwrap()
-        .contains("problem 3 has no failing run"));
-    assert_eq!(v["try"][0], "hydo errors explore");
-    let (rc, v) = t.diagnose(&["explore", "--problem", "4"]);
+    // problems 1 and 4 are the services' error lines, and there is no problem 5
+    for n in ["1", "4"] {
+        let (rc, v) = t.diagnose(&["explore", "--problem", n]);
+        assert_eq!((rc, v["code"].as_str()), (2, Some("usage")), "{v}");
+        assert!(v["message"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("problem {n} has no failing run")));
+        assert_eq!(v["try"][0], "hydo errors explore");
+    }
+    let (rc, v) = t.diagnose(&["explore", "--problem", "5"]);
     assert_eq!(rc, 2, "{v}");
     assert!(v["message"]
         .as_str()
         .unwrap()
-        .contains("the exploration has 3 problems"));
+        .contains("the exploration has 4 problems"));
     // the exploration's own transcripts of the minimal schedule's confirmation
     let cut = fixtures().join("redis/hydo-out/run-cut");
     for (from, to) in [
@@ -148,11 +162,11 @@ fn an_exploration_is_diagnosed_by_its_problems() {
     );
     assert!(!n.iter().any(|x| x.starts_with("hydo inspect")), "{n:?}");
     // --run makes the run directory (here the scripted engine's) and reads it
-    let (rc, v) = t.diagnose(&["explore", "--run"]);
+    let (rc, v) = t.diagnose(&["explore", "--problem", "3", "--run"]);
     assert_eq!(rc, 0, "{v}");
     assert_eq!(v["run_dir"], "explore/runs/seed-8");
     assert!(next(&v)[0].starts_with(
-        "problem 1 (The run stopped early after disk errors): ran hydo run --backend hvx"
+        "problem 3 (The run stopped early after disk errors): ran hydo run --backend hvx"
     ));
     let log = std::fs::read_to_string(t.dir.join("engine.log")).unwrap();
     assert_eq!(
@@ -160,9 +174,9 @@ fn an_exploration_is_diagnosed_by_its_problems() {
         "disk=ioerr:2 dseed=9e5651b0ef953636 | run K=kafka@13+3 N=redis@23-27:delay,79ms\n"
     );
     // once made, the run directory is read without another run
-    let (rc, v) = t.diagnose(&["explore"]);
+    let (rc, v) = t.diagnose(&["explore", "--problem", "3"]);
     assert_eq!(rc, 0, "{v}");
-    assert_eq!(next(&v)[0], "problem 1 (The run stopped early after disk errors): its run directory explore/runs/seed-8");
+    assert_eq!(next(&v)[0], "problem 3 (The run stopped early after disk errors): its run directory explore/runs/seed-8");
     assert_eq!(
         std::fs::read_to_string(t.dir.join("engine.log")).unwrap(),
         log

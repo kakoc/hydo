@@ -25,7 +25,8 @@ Its exit status is 0 when the run passed and 1 when it failed by the project's p
 A job without a base commit, for example a long nightly exploration, can run `hydo explore
 --fail-on new` instead. It exits with status 1 when the exploration found a problem that neither
 `hydo/known-findings.yaml` nor the findings store knows (`hydo guide workflow`, "Fail a CI job on
-a new problem").
+a new problem"). A problem seen only with a failing disk fails it only with
+`--fail-on-failing-disk`.
 
 ## 1. Try it on your machine
 

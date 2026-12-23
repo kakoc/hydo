@@ -521,6 +521,14 @@ pub(crate) fn findings_of(
             .map(|f| f.run.findings.clone())
             .unwrap_or_default();
         if let Some((kind, title, k)) = key::of_verdict(&verdict, &fails) {
+            // Milestone 531 (tentative number): the class of the minimal schedule, the route, when
+            // the shrink names it: a failure found with a failing disk whose minimal schedule has
+            // a working disk is not the disk's
+            let class = s
+                .min_class
+                .as_deref()
+                .filter(|c| !c.is_empty())
+                .unwrap_or(&s.class);
             add(
                 &mut by,
                 &mut order,
@@ -529,7 +537,7 @@ pub(crate) fn findings_of(
                 k,
                 &s.minimal,
                 fp.first().cloned(),
-                &s.class,
+                class,
                 s.repro_command.clone(),
                 false,
             );

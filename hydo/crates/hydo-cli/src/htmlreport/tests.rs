@@ -240,7 +240,8 @@ fn a_scripted_exploration() {
     plain_words(&html);
     no_machine_paths_and_links_resolve(&html);
     for want in [
-        "<h1>hydo found 3 problems in your system</h1>",
+        "<h1>hydo found 1 problem in your system, and 3 more only with a failing disk</h1>",
+        "4 runs failed. Each of them had a failing disk, which most systems do not survive.",
         "4 runs failed.",
         "Start here",
         "The run stopped early after disk errors",
@@ -254,7 +255,9 @@ fn a_scripted_exploration() {
         // each problem's own accept command, under it
         "If it is expected: <code>hydo ci accept f1:run-error:",
         "<a href=\"#f2\">Open this failure →</a>",
-        "<a href=\"#p1\">problem 1</a>",
+        "<a href=\"#p3\">problem 3</a>",
+        // Milestone 531 (tentative number): the problems of a failing disk under their heading
+        "<h2 id=\"disk\">Expected under a failing disk</h2>",
         "What held",
         "With a working disk and your safe settings, none of the 7 runs failed",
         "hydo explore --image scripted-disk.img --seeds 13-112",
@@ -278,10 +281,15 @@ fn a_scripted_exploration() {
     ] {
         assert!(!plain.contains(gone), "the cards still say {gone:?}");
     }
-    // the problems in order of attention: worth a look before expected
-    let look = html.find("The run stopped early").unwrap();
+    // the problems in order of attention: worth a look before expected, and since Milestone 531
+    // (tentative number) the problems of a failing disk after a heading of their own
+    let look = html
+        .find("Your services wrote 3 kinds of error line")
+        .unwrap();
+    let disk = html.find("<h2 id=\"disk\">").unwrap();
+    let stopped = html.find("The run stopped early").unwrap();
     let expected = html.find("failed your check with a faulty disk").unwrap();
-    assert!(look < expected);
+    assert!(look < disk && disk < stopped && disk < expected);
     // "Next" has only the general lines; the accept commands stand under their problems
     let next = &plain[plain.find("id=\"next\"").unwrap()..];
     assert!(!next.contains("hydo ci accept"), "{next}");
@@ -661,7 +669,9 @@ fn the_terminal_says_what_the_page_says() {
     };
     let text = text::exploration(&dir, &doc, events.as_ref(), "hydo-out/explore");
     let st = exploration_story(&dir, &doc, events.as_ref(), "hydo-out/explore");
-    assert!(text.starts_with(&format!("{} (4 of 12 runs failed)\n", st.title)));
+    assert!(text
+        .replace('\n', " ")
+        .starts_with(&format!("{} (4 of 12 runs failed) ", st.title)));
     assert!(html.contains(&format!("<h1>{}</h1>", esc(&st.title))));
     let mut at = 0;
     for (n, it) in st.items.iter().enumerate() {
@@ -691,7 +701,7 @@ fn the_terminal_says_what_the_page_says() {
         "   ✘ The run stopped with harness: guest did not finish (I/O error)\n",
         "   If it is expected: hydo ci accept f1:invariant:",
         // Milestone 324: how to diagnose a problem, and the run directory that it needs
-        "   Why it failed: hydo inspect diagnose hydo-out/explore --problem 1 --text\n",
+        "   Why it failed: hydo inspect diagnose hydo-out/explore --problem 3 --text\n",
         "   A run directory of it: hydo run --backend hvx --image scripted-disk.img \"disk=ioerr:2 \
          dseed=9e5651b0ef953636 | run K=kafka@13+3 N=redis@23-27:delay,79ms\" --out \
          hydo-out/explore/runs/seed-8\n",
@@ -720,9 +730,10 @@ fn the_terminal_says_what_the_page_says() {
     let end = text::explore_end(&dir, "hydo-out/explore").expect("an exploration");
     assert_eq!(
         end,
-        "hydo ran your system 12 times: 4 failed, in 2 different ways. Each failing run\n\
-         failed again the same way when hydo replayed it. Your services also wrote error\n\
-         lines that your list of known errors does not have.\n\
+        "hydo ran your system 12 times: 4 failed in 2 ways, each only with a failing\n\
+         disk, which most systems do not survive. No run with a working disk failed. Each\n\
+         failing run failed again the same way when hydo replayed it. Your services also\n\
+         wrote error lines that your list of known errors does not have.\n\
          See them: hydo report   (as one web page: hydo report --html)\n"
     );
     golden("exploration.txt", &text);
@@ -954,6 +965,168 @@ fn one_problem_under_two_signatures() {
     assert_eq!(details.matches("<a href=\"#p1\">problem 1</a>").count(), 2);
     plain_words(&html);
     no_machine_paths_and_links_resolve(&html);
+}
+
+/// Milestone 531 (tentative number): a failure with a working disk comes before the failures only
+/// with a failing disk, which have their own label and heading, however many runs they have; the
+/// title, the lead and the end of `hydo explore` count the two apart.
+#[test]
+fn a_working_disk_s_problems_come_before_a_failing_disk() {
+    let d = std::env::temp_dir().join(format!("hydo-htmlreport-disk-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let _rm = Rm(d.clone());
+    let mut fs = vec![
+        failure(
+            "seed-1",
+            "disk=ioerr:1 dseed=910a2dec89025cc1 | run",
+            "ERROR restart after the faults (php)",
+        ),
+        failure(
+            "seed-8",
+            "disk=ioerr:1 dseed=9e5651b0ef953636 | run K=php@8+1",
+            "ERROR restart after the faults (php)",
+        ),
+        failure(
+            "seed-9",
+            "disk=ioerr:2 dseed=281cc34161f446f4 | run",
+            "ERROR restart after the faults (php)",
+        ),
+        failure(
+            "seed-24",
+            "disk=lying:3 dseed=aac8c00000a81e44 | run C=4",
+            "VIOLATION data disk unmountable",
+        ),
+        failure(
+            "seed-11",
+            "disk=cut dseed=0 | run C=9",
+            "VIOLATION [acked_entries] lost # of # acknowledged writes",
+        ),
+    ];
+    fs[3].run.class = Some("lying-disk".into());
+    fs[3].run.verdict.kind = "violation".into();
+    fs[4].run.class = Some("durable-defaults".into());
+    fs[4].run.verdict.kind = "violation".into();
+    fs[4].run.verdict.text =
+        "HYDO-ORACLE: VIOLATION [acked_entries] lost 1 of 9 acknowledged writes".into();
+    let doc = Exploration {
+        image: Image {
+            path: "/x/explore-ob-app-disk.img".into(),
+            ..Default::default()
+        },
+        summary: hydo_results::Summary {
+            schedules: 40,
+            failures: 5,
+            reproduced: Some(5),
+            ..Default::default()
+        },
+        failures: fs,
+        ..Default::default()
+    };
+    hydo_results::write_document(&d.join(hydo_results::EXPLORATION_DOC), &doc).unwrap();
+    let st = exploration_story(&d, &doc, None, "hydo-out/explore");
+    type Row<'a> = (&'a str, advice::Attention, Option<(usize, u64)>);
+    let got: Vec<Row> = st
+        .items
+        .iter()
+        .map(|it| (it.problem.title.as_str(), it.problem.attention, it.runs))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (
+                "App failed your check after a power cut",
+                advice::Attention::Look,
+                Some((1, 40))
+            ),
+            (
+                "`php` did not start again after disk errors",
+                advice::Attention::FailingDisk,
+                Some((3, 40))
+            ),
+            (
+                "App failed your check with a faulty disk",
+                advice::Attention::FailingDisk,
+                Some((1, 40))
+            ),
+        ]
+    );
+    assert_eq!(
+        st.title,
+        "hydo found 1 problem in your App setup, and 2 more only with a failing disk"
+    );
+    assert!(
+        st.lead.contains(
+            "5 runs failed. 4 of them had a failing disk, which most systems do not survive: \
+             their problems come last."
+        ),
+        "{}",
+        st.lead
+    );
+    // the page: the power cut under "Start here", the disk's problems under their own heading
+    let html = page_of(&d, "hydo-out/explore", None);
+    let start = html.find("id=\"start\"").unwrap();
+    let cut = html.find("after a power cut</h3>").unwrap();
+    let head = html.find(&format!("id=\"disk\">{DISK_HEAD}</h2>")).unwrap();
+    let php = html
+        .find("did not start again after disk errors</h3>")
+        .unwrap();
+    assert!(start < cut && cut < head && head < php, "{html}");
+    assert!(html.contains(">Expected under a failing disk</span>"));
+    plain_words(&html);
+    no_machine_paths_and_links_resolve(&html);
+    // the terminal
+    let text = text::exploration(&d, &doc, None, "hydo-out/explore");
+    let t_cut = text
+        .find("1. App failed your check after a power cut")
+        .unwrap();
+    let t_head = text
+        .find("\nExpected under a failing disk\nIn these runs")
+        .unwrap();
+    let t_php = text
+        .find("2. `php` did not start again")
+        .unwrap_or_else(|| {
+            text.find("2. php did not start again")
+                .unwrap_or_else(|| panic!("{text}"))
+        });
+    assert!(t_cut < t_head && t_head < t_php, "{text}");
+    assert!(
+        text.contains("   Expected under a failing disk, 3 of 40 runs.\n"),
+        "{text}"
+    );
+    let end = text::explore_end(&d, "hydo-out/explore").expect("an exploration");
+    assert!(
+        end.starts_with(
+            "hydo ran your system 40 times: 5 failed. 1 of them failed in 1 way with a\n\
+             working disk: look at these first. 4 failed in 2 ways only with a failing disk,\n\
+             which most systems do not survive."
+        ),
+        "{end}"
+    );
+    // only a failing disk
+    let mut only = doc.clone();
+    only.failures.pop();
+    only.summary.failures = 4;
+    hydo_results::write_document(&d.join(hydo_results::EXPLORATION_DOC), &only).unwrap();
+    let st = exploration_story(&d, &only, None, "hydo-out/explore");
+    assert_eq!(
+        st.title,
+        "hydo found 2 problems in your App setup, each only with a failing disk"
+    );
+    assert!(!html_of_start(&page_of(&d, "hydo-out/explore", None)));
+    let end = text::explore_end(&d, "hydo-out/explore").expect("an exploration");
+    assert!(
+        end.starts_with(
+            "hydo ran your system 40 times: 4 failed in 2 ways, each only with a failing\n\
+             disk, which most systems do not survive. No run with a working disk failed."
+        ),
+        "{end}"
+    );
+}
+
+/// Whether a page has the heading "Start here".
+fn html_of_start(html: &str) -> bool {
+    html.contains("id=\"start\"")
 }
 
 /// A problem of the class `process` (Milestone 328) shows its minimal schedule as its command and

@@ -2257,3 +2257,9 @@ build machine, before 2026-10-13.
 - Milestone 530 (tentative number): from the fingerprint epoch 10, `hydo explore` with `random`
   and `swarm` draws pauses, clock jumps and one-way network faults without `--new-faults`;
   `--no-new-faults` draws as before. Images of the epoch 9 and older keep every seed's schedule.
+- Milestone 531 (tentative number): the failures that happened only with a failing disk have the
+  label `Expected under a failing disk`. Such a disk returned errors, threw away confirmed writes,
+  or had damaged blocks or files. The summary of `hydo explore`, `hydo report`, the web page, and
+  `hydo findings list` show the problems with a working disk first, and the others after a
+  heading of their own. `hydo explore --fail-on` does not fail on them without
+  `--fail-on-failing-disk`. Nothing recorded moved (open item 306).

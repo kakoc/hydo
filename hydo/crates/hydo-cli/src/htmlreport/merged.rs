@@ -14,6 +14,7 @@
 
 use super::page::{code, esc};
 use super::{exploration_story, h2, item_card, top, ExStory, Item};
+use hydo_explore::advice;
 use hydo_results::{Exploration, Stream};
 use std::path::{Path, PathBuf};
 
@@ -310,9 +311,19 @@ pub fn text(rounds: &[Round]) -> String {
     for l in round_lines(rounds) {
         o.push_str(&format!("   {l}\n"));
     }
+    let mut disk_said = false;
     for (k, m) in merged.iter().enumerate() {
         let st = &stories[m.home];
         let it = &without_notes(&st.items[m.item]);
+        // Milestone 531 (tentative number): the problems of a failing disk after a line of their
+        // own
+        if it.problem.attention == advice::Attention::FailingDisk && !disk_said {
+            o.push('\n');
+            o.push_str(super::DISK_HEAD);
+            o.push('\n');
+            o.push_str(&super::text::wrapped(super::DISK_LEAD));
+            disk_said = true;
+        }
         let label = format!(
             "{}, {}",
             it.problem.attention.words(),
@@ -391,11 +402,24 @@ pub fn page(rounds: &[Round]) -> String {
         body.push_str(&format!("<li>{}</li>\n", esc(l)));
     }
     body.push_str("</ol></div>\n");
-    if n > 0 {
+    let disk = |m: &Merged| {
+        stories[m.home].items[m.item].problem.attention == advice::Attention::FailingDisk
+    };
+    if n > 0 && !merged.first().is_some_and(disk) {
         body.push_str(&h2("start", "Start here"));
     }
+    let mut disk_said = false;
     for (k, m) in merged.iter().enumerate() {
         let it = &without_notes(&stories[m.home].items[m.item]);
+        // Milestone 531 (tentative number): the problems of a failing disk under their heading
+        if disk(m) && !disk_said {
+            body.push_str(&h2("disk", super::DISK_HEAD));
+            body.push_str(&format!(
+                "<p class=\"muted\">{}</p>\n",
+                esc(super::DISK_LEAD)
+            ));
+            disk_said = true;
+        }
         let first = format!(
             "<p class=\"small\">Seen {}. Its own report: {}</p>\n",
             esc(&seen_words(m, rounds.len())),

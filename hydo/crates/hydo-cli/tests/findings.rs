@@ -5,7 +5,9 @@
 //! record of the same folder changes nothing, a second exploration of a changed image does not
 //! find it (it stays open), a run of its minimal schedule that passes proves it fixed, and a run
 //! that fails brings it back. `hydo findings list`, `show` and `history` read the line, `hydo ci
-//! page` shows it, and the store holds no path of this machine. No VM runs.
+//! page` shows it, and the store holds no path of this machine. With `MODE=disk` only a schedule
+//! with a failing disk (`disk=lying`, `disk=ioerr`) fails (Milestone 531, tentative number). No VM
+//! runs.
 
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -17,6 +19,8 @@ answer() {   # answer <tag> <schedule>
   verdict="HYDO-ORACLE: OK invariants=1 held"
   case "$MODE:$2" in
     safe:*) ;;
+    disk:*disk=lying*|disk:*disk=ioerr*) verdict="HYDO-ORACLE: VIOLATION [db.acked_writes_survive] lost=2 of 5 acknowledged writes" ;;
+    disk:*) ;;
     *C=*) verdict="HYDO-ORACLE: VIOLATION [db.acked_writes_survive] lost=2 of 5 acknowledged writes" ;;
   esac
   fp=$(printf '%s %s' "$MODE" "$2" | cksum | cut -d' ' -f1)
@@ -488,5 +492,105 @@ fn fail_on_new_fails_only_on_what_the_project_does_not_know() {
     assert!(
         err.contains("hydo explore --fail-on new: no new problem"),
         "{err}"
+    );
+}
+
+/// Milestone 531 (tentative number): a finding seen only with a failing disk does not fail
+/// `hydo explore --fail-on new` unless `--fail-on-failing-disk` is given, the line says so, and
+/// `hydo findings list` puts it under a line of its own. The decision reads the fault, not the
+/// system: the same check failing after a power cut on a working disk fails the exploration.
+#[test]
+fn fail_on_leaves_out_a_failing_disk_unless_asked() {
+    let t = T::new("faildisk");
+    std::fs::write(
+        t.dir.join("proj/hydo/disk.yaml"),
+        MANIFEST.replace("faults: [cut]", "faults: [cut, disk]"),
+    )
+    .unwrap();
+    let explore = |mode: &str, out: &str, more: &[&str]| -> (i32, String, String) {
+        let mut a = vec![
+            "explore",
+            "--image",
+            "db-arm64.cpio.gz",
+            "--manifest",
+            "hydo/disk.yaml",
+            "--seeds",
+            "1-20",
+            "--workers",
+            "1",
+            "--out",
+            out,
+            "--no-diagnose",
+            "--json",
+        ];
+        a.extend_from_slice(more);
+        t.hydo(mode, &a)
+    };
+    // only a failing disk loses writes: no failure of --fail-on new
+    let (rc, out, err) = explore("disk", "d1", &["--fail-on", "new"]);
+    assert_eq!(rc, 0, "{out}{err}");
+    assert!(
+        err.contains(
+            "hydo explore --fail-on new: no new problem; not failed on: 1 new only with \
+             a failing disk (--fail-on-failing-disk fails on it)"
+        ),
+        "{err}"
+    );
+    // asked for: it fails
+    let (rc, out, err) = explore(
+        "disk",
+        "d2",
+        &["--fail-on", "new", "--fail-on-failing-disk"],
+    );
+    assert_eq!(rc, 1, "{out}{err}");
+    assert!(err.contains("hydo explore --fail-on new: new f1:"), "{err}");
+    // the switch goes with --fail-on
+    let (rc, out, err) = explore("disk", "d3", &["--fail-on-failing-disk"]);
+    assert_eq!(rc, 2, "{out}{err}");
+    assert!(
+        err.contains("--fail-on-failing-disk goes with --fail-on"),
+        "{err}"
+    );
+    // the same check failing after a power cut on a working disk fails the exploration
+    let (rc, out, err) = explore("lazy", "d4", &["--fail-on", "new", "--record-findings"]);
+    assert_eq!(rc, 1, "{out}{err}");
+    // the store: the finding seen also with a working disk is not under the failing disk's line
+    let (rc, out, _) = t.hydo("safe", &["findings", "list"]);
+    assert_eq!(rc, 0);
+    assert!(!out.contains("Expected under a failing disk"), "{out}");
+    // a store that saw it only with a failing disk lists it under its own line
+    let other = T::new("faildisk2");
+    std::fs::write(
+        other.dir.join("proj/hydo/disk.yaml"),
+        MANIFEST.replace("faults: [cut]", "faults: [cut, disk]"),
+    )
+    .unwrap();
+    let (rc, out, err) = other.hydo(
+        "disk",
+        &[
+            "explore",
+            "--image",
+            "db-arm64.cpio.gz",
+            "--manifest",
+            "hydo/disk.yaml",
+            "--seeds",
+            "1-20",
+            "--workers",
+            "1",
+            "--out",
+            "d5",
+            "--no-diagnose",
+            "--json",
+            "--record-findings",
+        ],
+    );
+    assert_eq!(rc, 0, "{out}{err}");
+    let (rc, out, _) = other.hydo("safe", &["findings", "list"]);
+    assert_eq!(rc, 0);
+    assert!(
+        out.contains(
+            "  Expected under a failing disk (seen only while hydo made the disk fail):\n"
+        ),
+        "{out}"
     );
 }
