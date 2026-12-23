@@ -45041,3 +45041,137 @@ yet.
 - `sh ci/vale.sh` on the changed pages.
 
 **What stays open** is in open items 298 and 301.
+
+## Milestone 524 (tentative number): the loop search ends at its phase's end, and workers keep the loops
+
+Status: done on 2026-12-23 on the branch `m524-loop-clock-3`, made from Milestone 517's branch
+(`m517-loop-clock-2` at `fb63be8d9`). The KVM runs were on GitHub's runners, from the one-off
+branches `tmp-m524-a` and `tmp-m524-b`, deleted after the runs. Each KVM job built both versions
+on one runner: before is `fb63be8d9`, after is this branch. The Mac runs were on this Mac under
+the lock of Mac VMs. The tests ran on the bare-metal machine and on this Mac. Nothing recorded
+moves at the fingerprint epoch 9.
+
+**Why.** Milestone 517 left four costs and gaps (open item 301):
+
+- A search run went on to the end of the run, also after it had found its loops. Pulsar's
+  commands on KVM took 2,358 s to 2,472 s.
+- A run of the state search or of a shrink that spun after S1 kept its SPIN verdict.
+- A worker whose runs spun after S1 paid a search and a fresh boot for each such schedule.
+- The explorer reported each schedule without its `loop=`, and `hydo run` recorded the schedule
+  as given. A replay on another host searched again and could name other loops.
+
+**The search run ends at its phase's end.** Once the loop search has found loops, the run is
+invalid. The KVM and Mac engines now end it at the end of the phase in which it found them: at S1
+for a loop of the boot, else at the end of the workload (`search_ends` in both engines'
+`serve.rs`). The engine's log says so:
+
+```text
+hydo-kvm: the loop search found loops at 0x7fd4bdb155aa by the end of the boot (exit 2929728); the search run ends here, and the host runs the schedule again with them in loop= (Milestone 524)
+```
+
+A loop that only a later phase reaches makes one more round.
+
+**The pool keeps the loops.** `AgentEngine::boot_loops` now holds every loop that the pool's runs
+found, after S1 too (`hydo_control::agent`).
+
+- A worker's run that spins at a loop that its boot lacks adds the loop to the pool's. The worker
+  boots again with the pool's loops (`AgentWorker::reboot`) and runs the schedule again from S1.
+- A worker whose boot lacks some of the pool's loops boots again before its next schedule
+  (`catch_up`). Each worker pays one boot per new loop, not a search and a fresh boot per schedule.
+- A run of the state search or of a shrink that spins at a new loop runs again the same way. The
+  snapshots that such a state-search run took go.
+- A schedule whose own `loop=` is not the boot's runs from a fresh boot, as `hydo run` of it does.
+  Before, a worker counted at its boot's loops and not at the schedule's.
+- When `loop=` has no room for a new loop, the SPIN stands.
+
+**Every reported schedule carries its `loop=`.** A schedule that passes a loop without a SPIN
+gives another value with the loop in `loop=` than without it. So the worker reports the schedule
+it ran, with its boot's loops (`Worker::ran_as`). The explorer records that schedule in
+`events.jsonl` and in a failure's record (`hydo_explore::pool::RAN_AS`). `hydo run` records the
+schedule of its run again in `result.json` and says so:
+
+```text
+hydo: the run is recorded with the loops it counted at: disk=none loop=4010b8 | run
+```
+
+What stays host-dependent is the search itself. A wait without an exit that ends by itself after
+more than 10 s of host time is a SPIN on a slow host and not on a fast one. Two hosts that run a
+schedule without `loop=` can name different loops. The guide topic `hazards` says so, and says to
+replay the recorded schedule.
+
+**The proof on KVM: Pulsar** (run 51202627229, both jobs on an Intel Xeon 6975P-C, image
+`9d59c137…`, `HYDO_LOOP_CLOCK=1 HYDO_KVM_SYSCALL_CLOCK=64:8 hydo run "disk=none | run"`):
+
+| Layout | Before | After | After, the before version's printed schedule |
+|---|---|---|---|
+| `norandmaps` (`HYDO_KVM_CMDLINE_EXTRA`) | 2,482 s, `OK`, `1fde906248d7f10d` | 1,625 s, `OK`, `1fde906248d7f10d` | 1,255 s, `OK`, `1fde906248d7f10d` |
+| the epoch 9's | stopped at 6,000 s without a result | 3,404 s, `OK`, `f0c128e8c2aad51f` | not run |
+
+- With `norandmaps` both versions named the one loop `0x7ffff0a945aa` in one search run. The after
+  version's search run ended at S1. The run with `loop=7ffff0a945aa` written out took 1,255 s, so
+  the search cost 370 s after, against 1,227 s before.
+- With the epoch 9's layout the after version made five search rounds, each up to S1, and a final
+  run of 859 s with 13 addresses. Milestone 517's version took 2,472 s on an Intel Xeon Platinum
+  8573C; on the slower 6975P-C it did not end in 6,000 s.
+- The before version recorded `disk=none | run` in `result.json`, the after version `disk=none
+  loop=7ffff0a945aa | run`.
+
+**The proof on KVM: `ledger-loop`** (image `2f18d15c…`, `HYDO_LOOP_CLOCK=1`, two workers). Run
+51202627229 had an AMD EPYC 9V45, run 51207293325 an Intel Xeon Platinum 8573C:
+
+| Command | Before (AMD, Intel) | After (AMD, Intel) | Values |
+|---|---|---|---|
+| `hydo explore --seeds 1-6` | 81 s, 94 s | 33 s, 41 s | the same in each run, 6 of 6 |
+| `hydo explore --seeds 1-40` (AMD only) | 204 s | 49 s | the same in each run, 40 of 40 |
+| `hydo explore --search state --seeds 1-16` | 469 s, 519 s | 71 s, 85 s | before: 18 runs `ERROR workload: SPIN`; after: 16 runs `OK` |
+| `hydo explore --schedule "disk=cut dseed=0 \| run C=6"` (Intel) | 33 s | 27 s | `VIOLATION`, `4e4e15d0f38e8d03` both |
+| `hydo run "disk=none \| run"` twice (Intel) | 31 s, 34 s | 31 s, 33 s | `eca4f7c754506601` all |
+
+- The values are Milestone 514's and 517's, for example `70f41ac2f4c9b2cc` for `disk=none dseed=0
+  | run K=front@1+2` and `eca4f7c754506601` for `disk=none dseed=0 | run`, on both vendors.
+- Before, the six-seed exploration ran five schedules again from a fresh boot. After, each worker
+  booted again once, and every record has `loop=4010b8`.
+- `hydo run` of each of the 12 schedules that the after version's explorations recorded on the
+  Intel host gave the explorer's value.
+- `hydo run` took the same time: the example's loop comes in the workload, and its checks are
+  short.
+
+**The proof on the Mac** (an M2 Pro, `ledger-loop`'s image `4eaa63ee…`, Milestone 517's,
+`HYDO_LOOP_CLOCK=1`). Milestone 517's numbers on this Mac are the before:
+
+- `hydo run "disk=none | run"` three times: 82 s, 81 s and 82 s (Milestone 517: 82 s to 108 s),
+  each `OK` with `08c18280412e15f5`. The search run ended at the end of the workload, and
+  `result.json` has `disk=none loop=210254,410254,610254 | run`.
+- The three schedules with the loops written out gave Milestone 517's values: `08c18280412e15f5`,
+  `bd49eea8f8090c44` and `cac284b818dda3b1`.
+- `hydo explore --seeds 1-4 --workers 1` took 92 s (Milestone 517: 329 s). The worker booted again
+  once. The values were Milestone 517's (`c7364efd02669db7`, `9817a639cb1eded6`,
+  `08c18280412e15f5`, `4a68490cc82bba97`), and `hydo run` of each recorded schedule gave them.
+- `hydo explore --sweep pause --workers 2` took 100 s. Three seeds failed, and their `repro-`
+  runs gave their values. The shrink ended at `disk=none dseed=0 loop=210254,410254,610254 | run
+  P=front@0+1`, `VIOLATION` with `23150aa9b61d6cfe` in both confirmations and in `hydo run` of
+  it. No shrink run ended as a SPIN.
+
+**Nothing moves at the epoch 9.** Every change acts only with the loop clock on or with a schedule
+that names `loop=`. The Mac quickstart's image built with this branch had its recorded bytes
+(`2b98c2771e3602d7`), and its three recorded schedules gave their recorded values
+(`82233d670b839842`, `36128498fc8e9f2a`, `f44cba1aa5c2c958`) with `HYDO_LOOP_CLOCK=0` and `=1`.
+Nothing of the epoch 10 is recorded yet.
+
+**Tests.** `hydo-control`: `a_workers_spin_at_a_new_loop_names_the_new_loops` (the new loops of a
+verdict, the schedule with the boot's loops, and the `loop=` that `hydo run` records). The KVM
+engine's `one_run_names_every_loop` passes with the early end.
+
+**Checks.**
+
+- On the bare-metal machine: `cargo fmt --all --check`; `cargo clippy --all-targets -D warnings`
+  on `hydo-control`, `hydo-kvm`, `hydo-hvm`, `hydo-explore`, `hydo-engine-proto`, `hydo-engine`
+  and `hydo`; the tests of `hydo-kvm` (78 and 37), `hydo-engine-proto` (32), `hydo-engine` (28, 3
+  and 1), `hydo-control` (60) and `hydo-explore` (84).
+- On this Mac: `cargo clippy --all-targets -D warnings` on `hydo-hvm` and `hydo-engine-proto`; the
+  tests of `hydo-hvm` (28 and 1).
+- The CI workflow on `tmp-m524-a` (run 51202627213): 1,888 of 1,889 tests passed. The other one is
+  `hydo-explore`'s `identity::explorer_identity`, whose golden needed `ledger-loop`. Batch 9's goldens, now on `main`, have it (open item 298).
+- `sh ci/vale.sh` on the changed pages, and the CLI golden of the guide.
+
+**What stays open** is in open items 298 and 301.

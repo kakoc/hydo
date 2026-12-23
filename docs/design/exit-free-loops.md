@@ -385,8 +385,9 @@ The next SPIN names the next loop, and so on.
 - The host runs the schedule again once, with every address in `loop=`. A loop that only the
   run again reaches makes one more round.
 - Since Milestone 524 (tentative number) a search run that found a loop ends at the end of the
-  phase in which it found it: at S1 for a loop of the boot, else at the end of the workload. The
-  rest of the run cannot make it valid, and a loop of a later phase makes one more round. The
+  phase in which it found it. A loop of the boot ends it at S1, else it ends at the end of the
+  workload. The rest of the run cannot make it valid. A loop of a later phase makes one more
+  round. The
   engine's log says `the search run ends here` with the addresses.
 - A SPIN at an address that the loop clock has already ends the run as before.
 - After the first loop the search run is not the run again. The loop clock counts there from the
@@ -419,12 +420,12 @@ Milestone 524 (tentative number) the pool keeps the loops that any of its runs f
   explorer's value.
 - A schedule whose own `loop=` is not the boot's runs from a fresh boot, as `hydo run` of it does
   (`fresh_run`, Milestone 517). Its result is reported with the schedule it ran.
-- A run of the state search or of a shrink that spins at a new loop goes the same way. The
-  snapshots of such a run go, because their states come from a run without the loop clock at
-  that loop, and the run counts as a plain run from S1.
+- A run of the state search or of a shrink that spins at a new loop goes the same way, as a
+  plain run from S1. The snapshots of such a run go. Their states come from a run without the
+  loop clock at that loop.
 
 Milestone 517 ran such a run from a fresh boot and reported the given schedule. A schedule that
-passes a loop without a SPIN gives another value with the loop in `loop=` than without it, so the
+passes a loop without a SPIN gives another value with the loop in `loop=` than without it. So the
 pool's loops can join the worker's runs only because the reported schedule names them.
 
 **Why it is deterministic.**
@@ -457,12 +458,20 @@ for older images. A run that ended without a SPIN never gets `loop=`, so its val
 hvx refuses `loop=`: its clock counts the guest's branches, so a loop in user code moves it.
 
 **What it costs.** Each loop costs the time to its SPIN, about 10 s to 30 s of host time. Since
-Milestone 517 all of them come in one run, and then the run again from the start. A search run
-goes on to the end of the run. Pulsar's boot on KVM needed nine runs before, about 1,110 s of
-host time on an AMD EPYC 9V74. With `norandmaps` it needs two, 1,347 s on an AMD EPYC 7763. An arrival costs a stop of the
-vCPU. The `ledger-loop` example's runs, with about 320,000 arrivals each, took 2 s to 7 s on
-KVM and 1 s to 2 s on the Mac with one loop. A worker whose runs spin after S1 pays the search
-and a fresh boot for each such schedule.
+Milestone 517 all of them come in one run, and then the run again from the start. Since
+Milestone 524 (tentative number) a search run ends at the end of the phase in which it found its
+loops. So a loop of the boot costs a boot, not a whole run. An arrival costs a stop of the vCPU.
+
+| Case | Before Milestone 524 | After | Fingerprint |
+|---|---|---|---|
+| Pulsar on KVM, `norandmaps`, Intel Xeon 6975P-C | 2,482 s | 1,625 s | `1fde906248d7f10d` both |
+| Pulsar on KVM, the epoch 9's layout, the same host | more than 6,000 s (stopped) | 3,404 s | `f0c128e8c2aad51f` after |
+| `ledger-loop` exploration of 6 seeds on KVM | 81 s, 94 s | 33 s, 41 s | the same per run |
+| `ledger-loop` exploration of 4 seeds on the Mac | 329 s (Milestone 517) | 92 s | the same per run |
+
+The `ledger-loop` example's runs, with about 320,000 arrivals each, took 2 s to 7 s on KVM and
+1 s to 4 s on the Mac. Its `hydo run` with the search took the same time before and after: 31 s
+to 34 s on KVM, and 82 s on the Mac. Its loops come in the workload, and its checks are short.
 
 ## Limits of the branch tick
 

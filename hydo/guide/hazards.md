@@ -154,13 +154,13 @@ Check each item and report what you found.
   memory reclaim, and the engine's line names the crawl before it.
 - **Threads that spin in user code.** A thread that waits for another thread in a loop without a
   system call gives the Mac and KVM engines no point where the guest's clock moves. Such a run
-  ends as a SPIN in user code, and the engine names the loop's address. With the loop clock
-  (`HYDO_LOOP_CLOCK=1`, the default from the fingerprint epoch 10), hydo runs the schedule again
-  with the address in the schedule's `loop=`, and an exploration runs every later schedule with
-  it. The schedule that `hydo run` records and that `hydo explore` reports carries that `loop=`,
+  ends as a SPIN in user code, and the engine names the loop's address. The loop clock is on with
+  `HYDO_LOOP_CLOCK=1`, and by default from the fingerprint epoch 10. Then hydo runs the schedule
+  again with the address in the schedule's `loop=`. An exploration runs every later schedule with
+  it too. The schedule that `hydo run` records and that `hydo explore` reports carries that `loop=`,
   so a replay on any host counts at the same addresses. Which loops a run names still depends on
-  the host: a wait without an exit that ends by itself after more than 10 s of host time is a SPIN
-  on a slow host and not on a fast one. So a schedule without `loop=` can get another `loop=`, and
+  the host. A wait without an exit that ends by itself after 10 s of host time is a SPIN on a slow
+  host, and not on a fast one. So a schedule without `loop=` can get another `loop=`, and
   another value, on another host. Replay the recorded schedule, or set `HYDO_KVM_SPIN_SECS`
   (KVM) or `HVM_SPIN_SECS` (the Mac) higher on a slow host. Pulsar's values on KVM also differ
   between AMD and Intel hosts. hvx counts the guest's branches and needs no `loop=`.

@@ -667,6 +667,15 @@ for the next run. From the fingerprint epoch 10 the engine keeps KVM's guest deb
 the whole run (`EpochDefaults::kvm_guest_debug`, `HYDO_KVM_GUEST_DEBUG`). The design is in
 the section "The guest's debug registers" of `docs/design/kvm-engine.md`.
 
+**The search's cost and the reported `loop=` (M524, tentative number).** A search run ends at the
+end of the phase in which it found its loops. With `norandmaps`, the command for Pulsar's base
+run on KVM took 1,625 s instead of 2,482 s, with the same fingerprint. An exploration's pool keeps
+the loops that any run found. Each worker boots again once with them. Runs of the state search
+and of shrinks that spin at a new loop run again the same way. An exploration of `ledger-loop`
+took 33 s to 41 s instead of 81 s to 94 s on KVM. On the Mac it took 92 s instead of 329 s. The
+values stayed the same. Every reported schedule carries its `loop=`: `hydo explore`'s records, and `result.json`
+of `hydo run`. `hydo run` of each recorded schedule gave the explorer's value.
+
 **A limit of host time on every engine (M461 and M462, tentative numbers).** hvx ends a phase of
 a run (the workload, the checks, the recovery) after 900 s of host time. The KVM engine
 (`HYDO_KVM_WALL_SECS`) and the Mac engine (`HVM_WALL_SECS`) have the same limit since M462. Since

@@ -4693,6 +4693,12 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       1,067 s to 1,114 s. The epoch 10's `norandmaps` removed the cause for Pulsar. Since
       Milestone 524 a search run ends at the end of the phase in which it found its loops.
     - Since Milestone 524 a run of the state search and a shrink's run that spin at a new loop
-      run again as a worker's plain run does.
+      run again as a worker's plain run does. The state search's case ran on KVM. No real shrink
+      run met a new loop: the workers had the pool's loops before the shrinks started.
+    - With the epoch 9's layout Pulsar's command still made five search rounds, 3,404 s on an
+      Intel Xeon 6975P-C (Milestone 524).
+    - Two hosts that run a schedule without `loop=` can still name different loops and give
+      different values. Since Milestone 524 every recorded schedule carries its `loop=`, so its
+      replay counts at the same addresses.
     - At a SPIN at an address that the loop clock has already, the search ends the run: a
       process whose loop the choice missed stays a SPIN. No run of the final code showed one.
