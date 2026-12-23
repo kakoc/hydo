@@ -106,9 +106,9 @@ build and run after each of these fixes:
   comments, after a line that quotes the app's answer. The run goes on with the plan's other
   resources, or without hydo-drive's commands when none is left.
 
-A plan without a resource does not stop `--auto`. Then the runs have no workload of their own:
-they check that the services start, stay ready, come back after each fault and log no errors,
-and no acknowledged write is read back. The last line says so, and names the `resource` to add
+A plan without a resource does not stop `--auto`. Then the runs have no workload of their own.
+They check that the services start, stay ready, come back after each fault and log no errors.
+No acknowledged write is read back. The last line says so, and names the `resource` to add
 for the system's writes. `--auto` prints each step with its time. A step that needs a person
 stops with one line that names what to add. Run `hydo onboard --auto` again after the fix: it
 keeps the folder and goes on from the images. `--seeds` and `--workers` set
