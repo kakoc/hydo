@@ -1760,13 +1760,21 @@ impl Tree {
 
     fn remove(&mut self, rel: &str) -> R<()> {
         let p = self.abs(rel);
-        if p.is_dir() && !is_link(&p) {
+        let dir = p.is_dir() && !is_link(&p);
+        if dir {
             fs::remove_dir_all(&p).map_err(|e| e.to_string())?;
         } else if lexists(&p) {
             fs::remove_file(&p).map_err(|e| e.to_string())?;
         }
-        let pre = format!("{rel}/");
-        self.meta.retain(|k, _| !(k == rel || k.starts_with(&pre)));
+        // Milestone 527 (tentative number): only a folder has entries below it. Before, every
+        // removal looked at every entry of the tree, and a layer that writes each file of the
+        // layers below it again (a `chown -R` of Flowise's 4,273 MiB tree) took hours
+        if dir {
+            let pre = format!("{rel}/");
+            self.meta.retain(|k, _| !(k == rel || k.starts_with(&pre)));
+        } else {
+            self.meta.remove(rel);
+        }
         Ok(())
     }
 
@@ -5299,6 +5307,45 @@ mod tests {
             cpu_cache_warnings_in(&paths, &json!({})).is_empty(),
             "v2 copies work"
         );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Milestone 527 (tentative number): a later layer that writes a file again, or puts a file
+    /// where a folder was, leaves the tree's entries as before; only a folder's removal drops
+    /// the entries below it.
+    #[test]
+    fn a_layer_that_writes_the_files_again_keeps_the_entries() {
+        let root = std::env::temp_dir().join(format!("hydo-rewrite-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let mut t = Tree::new(root.join("tree")).unwrap();
+        let tarp = root.join("empty.tar");
+        fs::write(&tarp, b"").unwrap();
+        let mut tarf = File::open(&tarp).unwrap();
+        let m = |name: &str, kind: u8, uid: i64| Member {
+            name: name.into(),
+            kind,
+            mode: 0o644,
+            uid,
+            gid: 0,
+            size: 0,
+            linkname: String::new(),
+            offset_data: 0,
+        };
+        for n in ["app/a", "app/b", "app/d/x", "appx"] {
+            t.add(Some(&mut tarf), &m(n, b'0', 0), Blob::None).unwrap();
+        }
+        // the second layer: `chown -R 1000 app` writes app/a again, and app/d becomes a file
+        t.add(Some(&mut tarf), &m("app/a", b'0', 1000), Blob::None)
+            .unwrap();
+        t.add(Some(&mut tarf), &m("app/d", b'0', 1000), Blob::None)
+            .unwrap();
+        let mut keys: Vec<_> = t.meta.keys().cloned().collect();
+        keys.sort();
+        // "" is the root, which Tree::new names
+        assert_eq!(keys, ["", "app", "app/a", "app/b", "app/d", "appx"]);
+        assert_eq!(t.meta["app/a"].2, 1000);
+        assert_eq!(t.meta["app/d"], (S_IFREG, 0o644, 1000, 0));
+        assert_eq!(t.meta["app/b"].2, 0);
         let _ = fs::remove_dir_all(&root);
     }
 

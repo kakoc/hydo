@@ -472,6 +472,8 @@ pub struct Core {
     /// (HVX_SET_DISK_BASE), so a VM holds memory for its RAM and the pages the guest touched,
     /// about its data partition, not for the whole disk.
     based: bool,
+    /// Milestone 527: the first base-file VM's memory was printed.
+    based_noted: bool,
     boot_line: Option<String>,
     ph: [f64; 21],
     ph_t0: f64,
@@ -746,7 +748,21 @@ impl Core {
     }
 
     fn teardown(&mut self, b: &mut Boot) {
-        self.based |= b.vm.as_ref().is_some_and(|v| v.based);
+        if let Some(v) = b.vm.as_ref().filter(|v| v.based) {
+            // Milestone 527 (tentative number): what the first VM's disk held, once per engine
+            if !self.based_noted {
+                self.based_noted = true;
+                if let Ok((_, held)) = v.disk_map() {
+                    diag!(
+                        self,
+                        "hydo-hvx: the disk of the first VM held {} MiB of memory; the image file gave the rest of its {} MiB",
+                        (held * 4096) >> 20,
+                        self.e.disk_len >> 20
+                    );
+                }
+            }
+            self.based = true;
+        }
         b.ubuf = Vec::new();
         b.pbuf = Vec::new();
         b.pbuf_full = false;
@@ -4704,6 +4720,7 @@ pub fn run(
         prep: None,
         prep_on: false,
         based: false,
+        based_noted: false,
         ph: [0.0; 21],
         ph_t0: 0.0,
         ph_calls: 0,

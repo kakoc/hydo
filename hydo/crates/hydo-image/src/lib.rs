@@ -431,7 +431,8 @@ pub struct EpochDefaults {
     /// instruction, so no fingerprint should move, and a VM costs host memory only for the pages
     /// the guest reads or writes. It needs a module with Milestone 527 (else the engine copies
     /// as before). Keyed to the epoch 10, so that the main module's reload and the epoch's
-    /// re-recording prove it on every recorded value at once. x86_64 only, hvx's architecture.
+    /// re-recording prove it on every recorded value at once. On x86_64 only, hvx's
+    /// architecture.
     pub hvx_disk_base: bool,
 }
 

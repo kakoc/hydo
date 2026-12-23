@@ -2,7 +2,7 @@
 
 Generated from `hydo/crates/hydo-config/src/registry.rs` by `hydo_config::registry::inventory_markdown` (M144); `cargo test -p hydo-config` fails when this file differs, and `HYDO_BLESS=1` rewrites it. How to add an option: `hydo/crates/hydo-config/src/lib.rs`.
 
-85 user-facing and 110 developer-only variables are read from hydo's environment, only by `hydo_config::Env::process` at a program's start; 47 test switches are read by test code; 38 names are the guest interface, 4 are variables of an image's manifest.sh and 10 are set for programs hydo starts. 8 variables were removed (M144, M145). Shell scripts (`hv/`, `hydo/dist/`, build scripts) and the C programs have their own variables, not listed here.
+85 user-facing and 111 developer-only variables are read from hydo's environment, only by `hydo_config::Env::process` at a program's start; 47 test switches are read by test code; 38 names are the guest interface, 4 are variables of an image's manifest.sh and 10 are set for programs hydo starts. 8 variables were removed (M144, M145). Shell scripts (`hv/`, `hydo/dist/`, build scripts) and the C programs have their own variables, not listed here.
 
 ## Engine (`hydo_config::engine::Engine`)
 
@@ -27,6 +27,7 @@ Generated from `hydo/crates/hydo-config/src/registry.rs` by `hydo_config::regist
 | `HYDO_HVX_HOSTCALL` | user | flag: not `0` | on | hydo-hvx | `0` turns the host-call port off (M138; on by default since M140). |
 | `HYDO_HVX_REUSE` | user | flag: set and not `0` | off | hydo-hvx | `1` (not `0`): keep a used VM and reset it in place for the next run (M138). |
 | `HYDO_HVX_SPARSE` | developer | flag: set and not `0` | off | hydo-hvx | Set and not `0`: give every VM a sparse disk, whose pages take memory when they are first written (`HVX_DISK_SPARSE`, Milestone 451). A disk above 4 GiB is sparse anyway. |
+| `HYDO_HVX_DISK_BASE` | developer | flag: `0` off, any other value on | the image's epoch: on from 10 for a disk above 4 GiB | hydo-hvx | Any value but `0`: every VM's disk reads the image file as the guest touches it, so a VM costs host memory only for the pages the guest reads or writes (`HVX_SET_DISK_BASE`, Milestone 527, tentative number). `0`: never. Unset, the image's fingerprint epoch decides: from the epoch 10, for a disk above 4 GiB. The guest sees the same bytes, so no fingerprint moves. |
 | `HYDO_WORK_RECORD` | user | flag: set and not `0` | off | hydo-hvx, hydo-cli | Set and not `0`: write `<tag>.work.jsonl` into the run's directory, one record per stop with the guest's retired conditional branches (the PMU counter), its virtual TSC and the instruction clock there; `hydo run` sets it for an image with `perf:` (Milestone 237). Counters are only read: no fingerprint moves. |
 | `HYDO_HVX_CHECK_RESET` | developer | flag: set and not `0` | off | hydo-hvx | Not `0`: after every in-place reset, compare RAM and disk with a fresh VM's. |
 | `HYDO_HVX_CHECK_ZERO` | developer | flag: set and not `0` | off | hydo-hvx | Not `0`: check that a fresh VM's RAM and disk are zero before a restore. |
