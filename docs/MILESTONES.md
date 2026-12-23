@@ -2173,3 +2173,8 @@ build machine, before 2026-10-13.
   that gives more workers, instead of one each. The four-service stack gets 4 workers instead of
   3 and took 16 % less time, with the same fingerprints. The voting app and Redis keep their
   pools. `HVX_EXPLORE_PHASES=1` now shows the wait for a run's VM and its restore.
+- Milestone 525 (tentative number): hvx workers reset their VMs in place by default
+  (`HYDO_HVX_REUSE`, off with `0`), keeping one VM each. Explorations of 40 seeds took 23 % less
+  time on Redis, 29 % less on the four-service stack, and 24 % less on the voting app, with the
+  same runs. The memory gate now works on hvx from the snapshot memory that each engine reports.
+  The voting app gets 3 or 4 workers and took 39 % to 43 % less time than with its 2 before.

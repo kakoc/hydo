@@ -4406,15 +4406,13 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
         estimate more workers would fit; whether they run faster than the VMs made ahead was not
         measured. Milestone 516 (tentative number) measured it. With one VM made ahead between
         the workers and one more worker, the voting app took 15 % less time, and the stack 16 %
-        less. The pool now does that where it gives more workers. Left:
-        - The voting app keeps 2 workers. Its estimate counts S0 and S1 as one guest RAM and data
-          partition (3,328 MiB), and a worker held about 1,500 MiB beside its VM. A measure of
-          the snapshots' size at S1 would give it the 3 workers that were 15 % faster. Four
-          workers were slower than 3 (393 s against 229 s to 287 s).
-        - The next host cost of a run on hvx is making VMs. With one VM ahead for 4 workers of
-          the stack, the runs waited 15 % of the engine's time for VMs made in line. In-place
-          reuse (`HYDO_HVX_REUSE=1`, Milestone 138) makes none; it is off by default. The
-          fingerprints of guest RAM and the disk come next (6 %).
+        less. The pool now does that where it gives more workers.
+        - Done in Milestone 525 (tentative number): in-place reuse is the default, so no run
+          waits for a new VM, and explorations took 23 % to 29 % less time. The memory gate starts
+          more hvx workers from the snapshot memory that each engine reports, and the voting app
+          gets 3 or 4 workers. Left: the waits for VMs fell to 1 % of the stack's engine time.
+          The next cost is the guest's recovery boot after a power cut: 33 of 84 runs had one,
+          10.7 s each, 45 % of the engine's time. On the host the fingerprints come next (3 %).
 
 292. What Milestone 498 (tentative number) left of loops through system calls. It also has what
     it left of RabbitMQ on the Mac and KVM engines.
