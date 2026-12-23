@@ -826,6 +826,13 @@ impl Core {
             }
         }
         let b = self.vm_fresh()?;
+        if self.reuse_on && !b.vm().dl {
+            // Milestone 525 (tentative number): a CPU without EPT dirty flags makes its VMs
+            // without the log, and such a VM is never kept: make the next VMs ahead again
+            self.reuse_on = false;
+            self.prep_on = self.o.prepare;
+            self.start_prep();
+        }
         if self.reuse_on && self.fresh_tpl.is_none() {
             self.fresh_tpl = Some(Pages::store(b.vm().mem()));
         }
@@ -2730,6 +2737,22 @@ impl Core {
     }
 
     /// The S0 a power cut's recovery restores: the host's, lent out of its slot.
+    /// Milestone 525 (tentative number): the bytes that the kept snapshots hold in this
+    /// process: their RAM's and data partition's non-zero pages and their consoles.
+    fn held_bytes(&self) -> u64 {
+        self.snaps
+            .iter()
+            .flatten()
+            .map(|cs| {
+                let sn = &cs.sn;
+                ((sn.ram.nonzero_blocks() + sn.rw.nonzero_blocks()) * crate::pages::BLOCK
+                    + sn.con.len()
+                    + sn.pcon.len()
+                    + sn.unsync.len()) as u64
+            })
+            .sum()
+    }
+
     fn take_s0(&mut self) -> Option<(Box<Snap>, usize)> {
         let i = self.ctl_find("S0")?;
         let mut cs = self.snaps[i].take()?;
@@ -3357,9 +3380,13 @@ impl Core {
     }
 }
 
-/// M138: at most this many VMs wait in the reuse pool (a power-cut run uses two: the workload's,
-/// restored from S1, and the recovery's, from S0).
-const SPARE_MAX: usize = 2;
+/// M138: at most this many VMs wait in the reuse pool. Milestone 525 (tentative number): one,
+/// down from two. A power-cut run's recovery then resets the workload's VM from S0 in place, and
+/// the next run resets it back to S1, rewriting the pages of both snapshots. With one worker
+/// exploring the four-service stack (seeds 1-10, 40 runs), that cost 1.0 s of restores against
+/// 0.3 s with two VMs and one VM made in line (0.9 s), while two VMs hold a whole VM more of the
+/// host's memory for each worker.
+const SPARE_MAX: usize = 1;
 
 /// Set bit `i` of a page bitmap.
 fn bit_set(m: &mut [u64], i: usize) {
@@ -4673,7 +4700,15 @@ pub fn run(
     let (r, mut b) = core.agent_boot(&bsc, "boot");
     core.agent_boot_result(&mut b, "boot", r, t_start);
     core.teardown(&mut b);
-    core.emit(EngineMsg::Ready(Ready::new(now() - t_start)));
+    // Milestone 525 (tentative number): the memory this engine holds beside its VMs, so that a
+    // pool sizes its other workers by what this one really holds
+    let held = core.held_bytes() >> 20;
+    if core.o.phases {
+        // what the process holds in anonymous memory then, beside the count of its snapshots
+        let anon = rss_kb("RssAnon:") >> 10;
+        diag!(core, "PHASES held held_mib={held} rss_anon_mib={anon}");
+    }
+    core.emit(EngineMsg::Ready(Ready::holding(now() - t_start, held)));
     core.prep_on = core.o.prepare;
     core.reuse_on = core.o.reuse
         && core.o.vcpus == 1
@@ -4681,11 +4716,11 @@ pub fn run(
         && !core.o.pt_trace_vm
         && core.e.p2_off.is_multiple_of(4096)
         && core.e.p2_len.is_multiple_of(4096);
+    core.start_prep();
     if core.reuse_on {
-        // the pool replaces the prepared VM
+        // the pool replaces the prepared VM after the first run's, which is made ahead now
         core.prep_on = false;
     }
-    core.start_prep();
     core.serve_loop();
     0
 }

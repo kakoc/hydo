@@ -1,5 +1,6 @@
 //! The engine's switches from the environment (Milestone 140: the host-call port is on by
-//! default and `HYDO_HVX_HOSTCALL=0` turns it off; in-place reuse stays opt-in).
+//! default and `HYDO_HVX_HOSTCALL=0` turns it off; Milestone 525, tentative number: in-place
+//! reuse is on by default too, and `HYDO_HVX_REUSE=0` turns it off).
 #![cfg(target_os = "linux")]
 
 use hydo_hvx::engine::Options;
@@ -16,9 +17,10 @@ fn the_host_call_port_is_on_by_default() {
 }
 
 #[test]
-fn reuse_stays_opt_in() {
-    assert!(!opts(&[]).reuse);
+fn reuse_is_on_by_default() {
+    assert!(opts(&[]).reuse);
     assert!(opts(&[("HYDO_HVX_REUSE", "1")]).reuse);
+    assert!(!opts(&[("HYDO_HVX_REUSE", "0")]).reuse);
     assert!(!opts(&[]).check_reset);
 }
 

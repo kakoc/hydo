@@ -207,6 +207,13 @@ pub struct MemGate {
 
 struct MemState {
     safe: usize,
+    /// Milestone 525 (tentative number): an hvx pool's VM size in MiB (guest RAM and image),
+    /// which its engine allocates in full when it makes the VM; None for a pool whose guests
+    /// take their memory as they touch it.
+    vm: Option<u64>,
+    /// The most that one of the first workers' engines said it holds beside its VMs (the READY
+    /// line's `held_mib=`).
+    held: Option<u64>,
     /// The workers past the first ones that the pool has.
     most: usize,
     avail0: u64,
@@ -227,9 +234,27 @@ impl MemGate {
 
     /// [`MemGate::new`] with another reader of the available memory (the tests).
     fn reading(safe: usize, most: usize, avail0: u64, avail: fn() -> Option<u64>) -> MemGate {
+        MemGate::reading_vm(safe, most, avail0, avail, None)
+    }
+
+    /// Milestone 525 (tentative number): a gate for an hvx pool whose engines keep one VM of
+    /// `vm` MiB each ([`hvx_extras`]).
+    pub fn hvx(safe: usize, most: usize, avail0: u64, vm: u64) -> MemGate {
+        MemGate::reading_vm(safe, most, avail0, hydo_engine::available_mib, Some(vm))
+    }
+
+    fn reading_vm(
+        safe: usize,
+        most: usize,
+        avail0: u64,
+        avail: fn() -> Option<u64>,
+        vm: Option<u64>,
+    ) -> MemGate {
         MemGate {
             g: Some(Arc::new((
                 Mutex::new(MemState {
+                    vm,
+                    held: None,
                     safe: safe.max(1),
                     most,
                     avail0,
@@ -257,6 +282,24 @@ impl MemGate {
             }
             if st.reported >= st.safe {
                 let now = (st.avail)().unwrap_or(0);
+                if let (Some(vm), Some(held)) = (st.vm, st.held) {
+                    let (k, per, room) = hvx_extras(st.avail0, now, st.safe, st.most, vm, held);
+                    st.extra = Some(k);
+                    MEASURED_MIB.store(per, Ordering::SeqCst);
+                    eprintln!(
+                        "pool: {} holds {held} MiB of snapshots beside its VM of {vm} MiB, and \
+                         {room} MiB are available for more: {k} of {} more worker{} start",
+                        if st.safe == 1 {
+                            "the first worker".to_string()
+                        } else {
+                            format!("each of the first {} workers", st.safe)
+                        },
+                        st.most,
+                        if st.most == 1 { "" } else { "s" },
+                    );
+                    cv.notify_all();
+                    continue;
+                }
                 let (k, per) = extras_that_fit(st.avail0, now, st.safe, st.most);
                 st.extra = Some(k);
                 MEASURED_MIB.store(per, Ordering::SeqCst);
@@ -284,13 +327,17 @@ impl MemGate {
         }
     }
 
-    /// Worker `i` holds S1 or failed to start; only the first workers' reports count.
-    fn report(&self, i: usize) {
+    /// Worker `i` holds S1 or failed to start; only the first workers' reports count. `held`:
+    /// what its engine said it holds beside its VMs (Milestone 525, tentative number).
+    fn report(&self, i: usize, held: Option<u64>) {
         if let Some(g) = &self.g {
             let (m, cv) = &**g;
             let mut st = m.lock().unwrap_or_else(|e| e.into_inner());
             if i < st.safe {
                 st.reported += 1;
+                if let Some(h) = held {
+                    st.held = Some(st.held.map_or(h, |x| x.max(h)));
+                }
                 cv.notify_all();
             }
         }
@@ -333,6 +380,36 @@ pub fn extras_that_fit(avail0: u64, now: u64, measured: usize, most: usize) -> (
     let per = (avail0.saturating_sub(now) / measured.max(1) as u64).max(256);
     let k = now.saturating_sub(MEM_RESERVE_MIB) / (2 * per);
     ((k as usize).min(most), per)
+}
+
+/// Milestone 525 (tentative number): how many more workers of an hvx pool fit after `measured`
+/// workers started, at most `most`; what one of them holds; and the memory available for more.
+///
+/// An hvx worker's engine makes its VM of `vm` MiB (guest RAM and the image) in full, and keeps
+/// one VM that it resets in place for each run. Beside it, the engine holds S0 and S1 (`held`
+/// MiB, from its READY line) and grows by the snapshots that shrinks take. So the memory for
+/// more workers is the lower of the available memory now (`now`) and what stays of `avail0`
+/// once the first workers hold their VMs and snapshots (a worker's VM for its first run may
+/// still be in the making when the gate measures). Each more worker needs its VM, 256 MiB, and
+/// twice its snapshots; one more VM (the VM that a starting worker boots in, while it makes the
+/// VM it keeps) and [`MEM_RESERVE_MIB`] stay free. Measured on the bare-metal machine, a worker
+/// of the voting app (a VM of 4,737 MiB) held about 1,500 MiB beside its VM over a whole
+/// exploration, while the old estimate counted 3,328 MiB (twice the guest RAM and the data
+/// partition) and left the pool at 2 workers.
+pub fn hvx_extras(
+    avail0: u64,
+    now: u64,
+    measured: usize,
+    most: usize,
+    vm: u64,
+    held: u64,
+) -> (usize, u64, u64) {
+    let holds = vm + 256 + held;
+    let steady = avail0.saturating_sub(measured as u64 * holds);
+    let room = now.min(steady);
+    let per = vm + 256 + 2 * held;
+    let k = room.saturating_sub(MEM_RESERVE_MIB + vm) / per;
+    ((k as usize).min(most), holds, room)
 }
 
 /// One worker's time (Milestone 336, the statistics of `stats.json`): measured by its thread on
@@ -1209,7 +1286,7 @@ fn worker_main(
     }
     // Milestone 504 (tentative number): the first workers report to the memory gate once they
     // hold S1, not after their first run: a worker's snapshots hold the pages of its boot then
-    h.mem.report(i);
+    h.mem.report(i, w.as_ref().and_then(|x| x.held_mib()));
     if w.is_none() {
         done(&mut tm);
         give_up(&q, &reps, &h.outdir);
@@ -1521,7 +1598,7 @@ mod device_tests {
 
 #[cfg(test)]
 mod mem_gate_tests {
-    use super::{extras_that_fit, side_by_side, MemGate};
+    use super::{extras_that_fit, hvx_extras, side_by_side, MemGate};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
 
@@ -1539,6 +1616,34 @@ mod mem_gate_tests {
         assert_eq!(extras_that_fit(6000, 1500, 1, 3).0, 0);
         assert_eq!(extras_that_fit(6000, 0, 1, 3).0, 0);
         assert_eq!(extras_that_fit(4000, 5000, 1, 3), (3, 256));
+    }
+
+    /// Milestone 525 (tentative number): an hvx pool's gate counts each more worker's VM once and
+    /// its engine's snapshots twice, from the lower of the memory available now and what stays
+    /// once the first workers hold their VMs.
+    #[test]
+    fn an_hvx_gate_counts_the_vm_once_and_the_snapshots_twice() {
+        // the voting app: VMs of 4,737 MiB, 1,300 MiB of snapshots; two workers started with
+        // 30,300 MiB available. What stays: 30,300 - 2 x 6,293 = 17,714 MiB; each more needs
+        // 7,593 MiB beside 5,761 MiB kept free: 1 more
+        assert_eq!(hvx_extras(30300, 18000, 2, 6, 4737, 1300), (1, 6293, 17714));
+        // a worker's first VM still in the making: what stays decides, not the memory now
+        assert_eq!(hvx_extras(30300, 27000, 2, 6, 4737, 1300).0, 1);
+        // another session took memory meanwhile: the memory now decides
+        assert_eq!(hvx_extras(30300, 12000, 2, 6, 4737, 1300), (0, 6293, 12000));
+        // at most `most`
+        assert_eq!(hvx_extras(60000, 60000, 1, 2, 1153, 100).0, 2);
+        // the gate takes the most that a first worker's engine said
+        let g = MemGate::reading_vm(2, 3, 30300, || Some(18000), Some(4737));
+        g.report(0, Some(1200));
+        g.report(1, Some(1300));
+        assert!(g.admit(2, || false));
+        assert!(!g.admit(3, || false));
+        assert_eq!(g.allowed(), Some(3));
+        // an engine that does not say what it holds: Milestone 500's rule
+        let g = MemGate::reading_vm(1, 3, 10000, || Some(9000), Some(4737));
+        g.report(0, None);
+        assert!(g.admit(1, || false));
     }
 
     /// Milestone 504 (tentative number): the replays from fresh boots after an exploration.
@@ -1569,8 +1674,8 @@ mod mem_gate_tests {
         };
         std::thread::sleep(std::time::Duration::from_millis(50));
         assert!(!late.is_finished(), "the third waits for the reports");
-        g.report(0);
-        g.report(1);
+        g.report(0, None);
+        g.report(1, None);
         assert!(!late.join().unwrap());
         assert_eq!(g.allowed(), Some(2));
         // a pool whose queue closed before the reports: the waiting worker does not start
@@ -1584,7 +1689,7 @@ mod mem_gate_tests {
         assert!(!late.join().unwrap());
         assert_eq!(g.allowed(), None);
         // one worker took 1,000 MiB of 10,000: 3 more fit, the fifth worker does not start
-        g.report(0);
+        g.report(0, None);
         assert!(g.admit(3, || false));
         assert!(!g.admit(4, || false));
         assert_eq!(g.allowed(), Some(4));

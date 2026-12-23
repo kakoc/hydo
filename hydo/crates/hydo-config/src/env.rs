@@ -166,9 +166,9 @@ mod tests {
         let e = e.with_words(&["HVX_DEV=/dev/b".into(), "junk".into()]);
         assert_eq!(e.text(HVX_DEV).as_deref(), Some("/dev/b"));
         assert!(e.not_0(HYDO_HVX_HOSTCALL));
-        assert!(!e.set_not_0(HYDO_HVX_REUSE));
-        let e = e.with([(HYDO_HVX_HOSTCALL, "0"), (HYDO_HVX_REUSE, "1")]);
+        assert!(e.not_0(HYDO_HVX_REUSE));
+        let e = e.with([(HYDO_HVX_HOSTCALL, "0"), (HYDO_HVX_REUSE, "0")]);
         assert!(!e.not_0(HYDO_HVX_HOSTCALL));
-        assert!(e.set_not_0(HYDO_HVX_REUSE));
+        assert!(!e.not_0(HYDO_HVX_REUSE));
     }
 }

@@ -25,7 +25,7 @@ Generated from `hydo/crates/hydo-config/src/registry.rs` by `hydo_config::regist
 | Variable | Kind | Type | Default | Readers | What it does |
 |---|---|---|---|---|---|
 | `HYDO_HVX_HOSTCALL` | user | flag: not `0` | on | hydo-hvx | `0` turns the host-call port off (M138; on by default since M140). |
-| `HYDO_HVX_REUSE` | user | flag: set and not `0` | off | hydo-hvx | `1` (not `0`): keep a used VM and reset it in place for the next run (M138). |
+| `HYDO_HVX_REUSE` | user | flag: not `0` | on | hydo-hvx | `0` makes a fresh VM for every run. By default a worker keeps its used VM and resets it in place for the next run (M138; on by default since Milestone 525, tentative number). |
 | `HYDO_HVX_SPARSE` | developer | flag: set and not `0` | off | hydo-hvx | Set and not `0`: give every VM a sparse disk, whose pages take memory when they are first written (`HVX_DISK_SPARSE`, Milestone 451). A disk above 4 GiB is sparse anyway. |
 | `HYDO_WORK_RECORD` | user | flag: set and not `0` | off | hydo-hvx, hydo-cli | Set and not `0`: write `<tag>.work.jsonl` into the run's directory, one record per stop with the guest's retired conditional branches (the PMU counter), its virtual TSC and the instruction clock there; `hydo run` sets it for an image with `perf:` (Milestone 237). Counters are only read: no fingerprint moves. |
 | `HYDO_HVX_CHECK_RESET` | developer | flag: set and not `0` | off | hydo-hvx | Not `0`: after every in-place reset, compare RAM and disk with a fresh VM's. |

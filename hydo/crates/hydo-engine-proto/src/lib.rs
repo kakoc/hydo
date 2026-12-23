@@ -836,6 +836,9 @@ fn split_word(s: &str) -> Option<(&str, &str)> {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ready {
     pub boot_secs: f64,
+    /// The memory that the engine holds beside its VMs once it is ready, in MiB: its snapshots
+    /// (`held_mib=`, Milestone 525, tentative number; the hvx engine). None: not said.
+    pub held_mib: Option<u64>,
     /// The line as printed.
     pub line: String,
 }
@@ -847,14 +850,23 @@ impl Ready {
         Ready::parse(&line).expect("a READY line")
     }
 
+    /// [`Ready::new`] that also says the memory the engine holds beside its VMs (Milestone
+    /// 525, tentative number). A reader that knows only `boot_secs=` reads the line as before.
+    pub fn holding(secs: f64, held_mib: u64) -> Ready {
+        let line = format!("READY boot_secs={secs:.1} held_mib={held_mib}");
+        Ready::parse(&line).expect("a READY line")
+    }
+
     pub fn parse(line: &str) -> Option<Ready> {
-        let v = line
-            .trim()
-            .strip_prefix("READY")?
-            .split("boot_secs=")
-            .nth(1)?;
+        let rest = line.trim().strip_prefix("READY")?;
+        let word = |k: &str| {
+            rest.split_whitespace()
+                .find_map(|w| w.strip_prefix(k))
+                .map(str::to_string)
+        };
         Some(Ready {
-            boot_secs: v.split_whitespace().next()?.parse().ok()?,
+            boot_secs: word("boot_secs=")?.parse().ok()?,
+            held_mib: word("held_mib=").and_then(|v| v.parse().ok()),
             line: line.trim_end_matches(['\n', '\r']).to_string(),
         })
     }
@@ -1146,6 +1158,11 @@ mod tests {
             Ready::parse("READY boot_secs=41.7\n").unwrap().boot_secs,
             41.7
         );
+        assert_eq!(Ready::parse("READY boot_secs=41.7").unwrap().held_mib, None);
+        // Milestone 525 (tentative number): the memory the engine holds beside its VMs
+        let r = Ready::holding(2.04, 1312);
+        assert_eq!(r.line, "READY boot_secs=2.0 held_mib=1312");
+        assert_eq!((r.boot_secs, r.held_mib), (2.0, Some(1312)));
         let ids: Vec<u64> = (1..400).collect();
         let t = retype_text(&ids);
         assert!(t.len() == 511 && t.ends_with(",..."));

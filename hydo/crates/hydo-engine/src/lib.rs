@@ -642,6 +642,12 @@ pub trait Worker {
     /// How long the boot to S1 took (the READY line).
     fn boot_secs(&self) -> f64;
 
+    /// The memory that the worker's engine holds beside its VMs once it is ready, in MiB (the
+    /// READY line's `held_mib=`, Milestone 525, tentative number); None when it does not say.
+    fn held_mib(&self) -> Option<u64> {
+        None
+    }
+
     /// Run one schedule from S1 (and, after a power cut, its recovery boot from S0). The engine
     /// resets its VM to S1 first and computes the fingerprints itself.
     fn run(&mut self, tag: &str, schedule: &Schedule) -> Result<RunResult, EngineError>;
@@ -776,6 +782,11 @@ pub struct SearchRun {
 pub trait ControlledWorker {
     /// How long the boot to S1 took (the READY line).
     fn boot_secs(&self) -> f64;
+
+    /// [`Worker::held_mib`]: what the engine holds beside its VMs once it is ready, in MiB.
+    fn held_mib(&self) -> Option<u64> {
+        None
+    }
 
     /// Start a run under lock-step control (`CTL`/`RESUME`, [`lockstep`]): the returned session
     /// reports every stop and waits for the caller's commands until the run's RESULT.

@@ -100,9 +100,9 @@ pub struct Options {
     /// the host's lines reach it there; a module without the port or an older agent stays on the
     /// serial line, unchanged.
     pub hostcall: bool,
-    /// `HYDO_HVX_REUSE=1` (M138): keep a used VM and bring it back to the next run's snapshot in
-    /// place (HVX_RESET_VM and the dirty-page log of a module that has them) instead of making
-    /// a fresh VM.
+    /// `HYDO_HVX_REUSE` (M138; on unless `0` since Milestone 525, tentative number): keep a used
+    /// VM and bring it back to the next run's snapshot in place (HVX_RESET_VM and the dirty-page
+    /// log of a module that has them) instead of making a fresh VM.
     pub reuse: bool,
     /// `HYDO_HVX_SPARSE=1` (M451): every VM's disk is sparse (HVX_DISK_SPARSE), as a disk
     /// above 4 GiB always is.
@@ -186,7 +186,7 @@ impl Options {
             prepare: e.not_0(HYDO_HVX_PREPARE),
             prepare_lock: e.nonempty(HYDO_HVX_PREPARE_LOCK),
             hostcall: e.not_0(HYDO_HVX_HOSTCALL),
-            reuse: e.set_not_0(HYDO_HVX_REUSE),
+            reuse: e.not_0(HYDO_HVX_REUSE),
             check_reset: e.set_not_0(HYDO_HVX_CHECK_RESET),
             sparse: e.set_not_0(HYDO_HVX_SPARSE),
             work_record: e.set_not_0(HYDO_WORK_RECORD),
