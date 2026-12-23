@@ -45167,9 +45167,9 @@ same 2 of 28,370 differ, and no other schedule has a note that a restart was not
   failed`; this branch judged it after the heal before step 30, where it passed, and the run went
   on to its power cut at step 38.
 
-The goldens `tests/golden/corpus-quick.txt` and `tests/golden/features-quick.txt` move with these
-two, as they move for Milestones 513 and 518, and are left for the lead's batch. So is the
-command-line golden that `MANIFEST.md` moves.
+After the rebase onto batch 9, the golden `tests/golden/corpus-quick.txt` moves at etcd's
+chunk 43 with these two schedules. `features-quick.txt` and `groups.txt` do not move. It is left
+for the lead's batch, with the command-line golden that `MANIFEST.md` moves.
 
 
 **Fingerprints.** Every change acts only where a run used to end in `ERROR <svc> restart failed`,
@@ -45199,9 +45199,9 @@ unit tests cover the wait set (`without_depends_on_a_restart_needs_what_it_names
 
 - `cargo fmt --all --check` and `cargo clippy -D warnings` of hydo-control, hydo-manifest,
   hydo-compose, hydo-explore and hydo pass.
-- hydo-control: 220 tests pass, and 3 fail only on their goldens. These are `corpus-quick.txt`,
-  `features-quick.txt` and `groups.txt`, which Milestones 513 and 518 already move.
-- hydo-manifest, hydo-compose, hydo-explore, hydo-config and `hydo-agents --test it` pass.
-- hydo: every test passes but `equivalence::cli_matches_golden`, whose only 2 differences are the
+- hydo-manifest, hydo-compose, hydo-explore and hydo-config pass.
+- After the rebase onto batch 9 (`15fe31c34`): fmt and clippy pass. hydo-control's 228 tests pass
+  but the golden `corpus-quick.txt`. `hydo-agents --test it` passes.
+- hydo: every test passes but `equivalence::cli_matches_golden`. Its only 2 differences are the
   hash of `hydo guide manifest`, which prints `MANIFEST.md`.
 
