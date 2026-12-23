@@ -1,8 +1,8 @@
 # Novu under hydo: the notification service with MongoDB and Redis
 
-Novu (github.com/novuhq/novu) is a notification service in Node.js. An application sends a
-trigger of a workflow to the API, and Novu's worker runs the workflow's steps, such as an in-app
-message in a subscriber's inbox. This example runs Novu as its Compose file for self-hosting
+Novu (github.com/novuhq/novu) is a notification service in Node.js. A program sends a trigger
+of a workflow to the API. Novu's worker then runs the workflow's steps, such as an in-app message
+in a subscriber's inbox. This example runs Novu as its Compose file for self-hosting
 deploys it, with MongoDB and Redis, in one guest, and looks for bugs that nobody reported.
 
 ## The short answers
@@ -11,8 +11,9 @@ deploys it, with MongoDB and Redis, in one guest, and looks for bugs that nobody
   subscriber's inbox when Novu's API or MongoDB restarts while the worker runs the trigger's
   in-app step (section "What was found").
 - **What held?** 31 of the 40 explored schedules passed. Besides the finding, the failures came
-  from power cuts and a Redis kill, because the Compose file runs Redis without persistence and
-  Novu's queue is in Redis. A kill of the worker lost nothing (section "The explorations").
+  from power cuts, a Redis kill, and two faults of the example itself. The Compose file runs
+  Redis without persistence, and Novu's queue is in Redis. A kill of the worker lost nothing
+  (section "The explorations").
 - **Where does the folder come from?** Bug campaign U wrote it and explored it on GitHub's KVM
   runners and on hvx. Milestone 535 (tentative number) moved it here.
 - **What did hydo lack?** `hydo compose` did not expand `${VAR}` inside `.env` values, and
@@ -23,8 +24,8 @@ deploys it, with MongoDB and Redis, in one guest, and looks for bugs that nobody
 
 Novu 3.21.0, the newest release with published images on 2026-12-23. The Compose file is
 `docker/community/docker-compose.yml` of the default branch `next` (`a513812`). It names the
-images of 3.22.0, which ghcr.io does not have yet, so the example uses 3.21.0's images of the API,
-the worker and the WebSocket service. MongoDB is `mongo:8.0.17` and Redis is `redis:alpine`.
+images of 3.22.0, which ghcr.io does not have yet. So the example uses the images of 3.21.0 for
+the API, the worker, and the WebSocket service. MongoDB is `mongo:8.0.17` and Redis is `redis:alpine`.
 `hydo/fetch-images.sh` fetches each image by its digest, and `hydo/hydo.yaml` names the digests.
 The code of the finding is the same on `next`.
 
@@ -113,6 +114,20 @@ EPYC 9V45 left out one fault at a time:
 So the API's restart loses the trigger only while the slow requests keep steps in flight. The
 clock step does not matter.
 
+**The replay of this folder.** Milestone 535 built this folder on two KVM runners, an AMD EPYC
+9V45 and an AMD EPYC 7763, without `HYDO_BACKEND`. It used the programs of its branch at the
+fingerprint epoch 10:
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=none dseed=0 \| run K=api@8+1 O=api-*@3-9:req:delay,2295ms W=07554c0c,p3,q3,r1000` | `m7` lost at 183.900 s | `e87f70235cabb944` (on both runners) |
+| `disk=none dseed=0 \| run K=api@8+1 W=07554c0c,p3,q3,r1000` | OK | `2a4b5e345986ccd5` |
+
+The image (`77fb70a3f049ffc3`, 10,385 MiB) is not campaign U's (`1e214297dd5aa5d7`). The folder
+changed since the campaign (the probe's deadline and the header of `hydo.yaml`), and the programs
+are of a later `main`. So the fingerprints differ from the campaign's, and the verdicts are the
+same.
+
 **On hvx.** The same example on hvx (the bare-metal machine, the programs of `main` at the
 fingerprint epoch 9) lost five triggers with a plain restart of the API or of MongoDB. The API
 came back 23 s after its kill on hvx, and about 3 s after it on KVM:
@@ -126,8 +141,8 @@ came back 23 s after its kill on hvx, and about 3 s after it on KVM:
 | `K=mongodb@8+3:term` | the same five lost | `43912035dd1360e8` |
 | `K=api@8+3` | the same five lost | `a7837e8923cd3890` |
 
-On KVM the same three restarts, longer outages (`+8`) and stops aimed at the 30th acknowledged
-trigger lost nothing in 13 directed runs. Each in-app step there ended before the fault.
+On KVM, 13 directed runs lost nothing: the same three restarts, longer outages (`+8`), and stops
+aimed at acknowledged trigger number 30 (`A=novu.trigger_acked#30`). Each in-app step there ended before the fault.
 
 **The cause.** The worker renders an in-app step through the API's bridge endpoint,
 `http://api:3000/v1/environments/<id>/bridge`:

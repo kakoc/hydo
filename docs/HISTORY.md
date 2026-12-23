@@ -45681,3 +45681,130 @@ layers counted 4 GiB more each. `Image::unpacked_bytes` now takes a record as wr
 is more than a thousandth below the stored size. The Linux runner's GNU tar wrote the same layers
 a little smaller than unpacked, so the test passed there. The estimate is used only by the root
 fit's warnings.
+
+## Milestone 535 (tentative number): two gaps of bug campaign U, and its Novu example
+
+Status: done on 2026-12-23 on the branch `m535-campaign-u-fixes` (from `main` at `b85d61b41`).
+Nothing recorded moved, and the fingerprint epoch stays 9.
+
+**Why.** Bug campaign U explored systems that run on KVM at the fingerprint epoch 10, Novu among
+them. Two gaps of hydo cost it time with Novu, and the Novu example stayed in the campaign's
+temporary branch.
+
+**1. `.env` values with variables (`hydo-compose`).** Novu's `docker/community/.env.example`
+builds two values from other lines:
+`MONGO_URL=mongodb://${MONGO_INITDB_ROOT_USERNAME}:${MONGO_INITDB_ROOT_PASSWORD}@mongodb:27017/...`
+and `API_ROOT_URL=${HOST_NAME}:3000`. `parse_env_file` kept each value of the project's `.env` as
+written, so the services got the text `${MONGO_INITDB_ROOT_USERNAME}`. The campaign wrote the
+values out by hand.
+
+Docker Compose interpolates such values. Its rules come from its documentation (the page on
+interpolation, its `.env` file syntax) and from the `dotenv` and `template` packages of
+compose-go:
+
+- A value without quotes or in double quotes is interpolated, with every form of `${VAR}`:
+  `${VAR:-default}`, `${VAR-default}`, `${VAR:?error}`, `${VAR?error}`, `${VAR:+other}` and
+  `${VAR+other}`. A value in single quotes is used as written.
+- `$$` is a literal `$`. In double quotes, `\$` is a literal `$` too.
+- A variable is looked up in the shell's environment first, then in the preceding lines of this
+  file and of the env files before it. A line below is not seen.
+
+hydo now follows these rules, with one difference that hydo has had since the import's start: the
+shell's variables count only with `--use-env`, because an import must not depend on who runs it.
+Without `--use-env` a variable that only the shell sets warns, as in the Compose file. The
+changes:
+
+- `parse_env_file` returns, with each value, whether it was in single quotes. Each `$` of such a
+  value becomes `$$`, hydo's form of a literal `$`, and `\$` in double quotes becomes `$$` too.
+- `Interp::expand_env_value` replaces the variables of one value from `Interp::env`, which the
+  import fills with the preceding lines. A value that Compose would refuse, such as `${:-x}`,
+  stays as written, with a warning.
+- A service's `env_file` (Milestone 499) skips values in single quotes too. It also replaces the
+  variables of a value that holds a `$$`; before, such a value was taken as written.
+
+**2. The disk limit on a KVM host (`hydo-build`, `hydo`).** Novu's image is larger than 4 GiB.
+On GitHub's KVM runners, which have `/dev/kvm` and no hvx module, `hydo build` refused it: `more
+than the 4096 MiB that the hvx engine maps`. Only `HYDO_BACKEND=kvm` gave the build the KVM
+engine's limit of 32,768 MiB (Milestone 505). But `hydo run` on such a host takes the KVM engine
+without `HYDO_BACKEND` (0.3.1).
+
+Now the build asks the same question as `hydo run`. `hydo_build::image::runs_on_kvm` takes the
+engine of `HYDO_BACKEND` when it is set. Else it takes hvx when the hvx device is there, else KVM
+when `/dev/kvm` opens for reading and writing, else hvx. `hydo build` asks it through
+`Ctx::machine_runs_kvm`, which `Ctx::choose_machine_engine` now uses too, and `hydo-build`
+through `machine_runs_on_kvm`. A build for hvx keeps the limit of its module
+(`/sys/module/<module>/parameters/disk_max_mib`, Milestone 451): 32,768 MiB with the main module
+of the bare-metal machine. Milestone 527 changes how hvx gives such a disk to a VM, not the
+limit, so the two agree. The test `hydo-build::root_fit` that counted on hvx's limit with a
+device that is not there now sets `HYDO_BACKEND=hvx`.
+
+**3. The Novu example.** `hydo/onboard/examples/novu` is campaign U's folder, from its worktree
+`tmp-campu/novu`. Its RESULTS.md has the campaign's 40 explored seeds, the replays on KVM and
+hvx, the cause in Novu's code, and the duplicate search. Two regressions save the candidate: an
+acknowledged trigger is lost when the API or MongoDB restarts while its in-app step runs.
+`eventually_probe` got `# hydo: within=180`: the probe waits 180 s by itself, and the default
+deadline of 30 s killed it in seed 28 (`70cde2d21abecd18` twice). The header of `hydo.yaml` now
+says which two values were set by hand (`API_ROOT_URL` and `FRONT_BASE_URL`).
+
+The schedule with the API's kill and the slow requests also got a `# commands:` line. Without it,
+the build warned that the seed form composes from the current list of commands.
+
+**The proof of the import.** The branch's `hydo-compose` imported the example's
+`docker-compose.yml` and `.env` with `--no-resolve`, on the bare-metal machine and on two KVM
+runners. Each gave the same values:
+
+| value | services | before | now |
+|---|---|---|---|
+| `MONGO_URL` | api, worker, ws | `mongodb://${MONGO_INITDB_ROOT_USERNAME}:${MONGO_INITDB_ROOT_PASSWORD}@mongodb:27017/...` | `mongodb://root:secret@mongodb:27017/novu-db?authSource=admin` |
+| `API_ROOT_URL` | api | `${HOST_NAME}:3000` | `http://localhost:3000` |
+| `S3_LOCAL_STACK` | api, worker | `${HOST_NAME}:4566` | `http://localhost:4566` |
+| `FRONT_BASE_URL` | api | `${HOST_NAME}:(4000\|4200)` | `http://localhost:(4000\|4200)` |
+
+The example's `hydo.yaml` keeps two values set by hand, because the guest needs other addresses:
+the API's `API_ROOT_URL` is `http://api:3000`, and `FRONT_BASE_URL` is one origin.
+
+**The proof of the build and the replay of the finding.** A temporary branch, the branch with
+`EPOCH = 10` as campaign U ran, ran its workflow on two GitHub KVM runners (run 51317015743). Each
+runner had `/dev/kvm` and no hvx module, and `HYDO_BACKEND` was unset. `hydo build hydo.yaml`
+built the image, a disk of 10,385 MiB (`77fb70a3f049ffc3`). Campaign U's build of the same folder
+had stopped at hvx's 4,096 MiB there. Then `hydo run --backend kvm` gave:
+
+| schedule | runner | verdict | fingerprint |
+|---|---|---|---|
+| `disk=none dseed=0 \| run K=api@8+1 O=api-*@3-9:req:delay,2295ms W=07554c0c,p3,q3,r1000` | AMD EPYC 9V45 | `m7 was acknowledged to process 7 at 183.900 s and never delivered in channel s2` | `e87f70235cabb944` |
+| the same | AMD EPYC 7763 | the same | `e87f70235cabb944` |
+| `disk=none dseed=0 \| run K=api@8+1 W=07554c0c,p3,q3,r1000` | AMD EPYC 9V45 | OK, 113 messages judged | `2a4b5e345986ccd5` |
+
+Campaign U's values were `05964503a46fca42` and `daf6f642446f7ac5`, from its image
+`1e214297dd5aa5d7`. The image differs: the probe's header and the header of `hydo.yaml` changed,
+and the programs are of a later `main`. The verdicts and the lost message are the same. The
+temporary branch was deleted after the run.
+
+**Tests.** The branch's tree was copied to the bare-metal machine, where these passed:
+
+- `cargo fmt --all --check`, and `cargo clippy -p hydo-compose -p hydo-build -p hydo
+  --all-targets -- -D warnings`;
+- `cargo test -p hydo-compose` (55 and 62), with the new tests
+  `guide_steps::milestone_535_dot_env_values_use_the_lines_above` and
+  `interp::tests::a_dot_env_value_takes_the_shell_only_with_use_env`;
+- `cargo test -p hydo-build` (87 and 41), with
+  `image::tests::the_build_is_for_the_engine_that_runs_here`, in a tree with a git index for
+  `equivalence::print_and_check_outputs_match_hydo_build`;
+- `cargo test -p hydo` (384 and 92), `equivalence::cli_matches_golden` among them;
+- `cargo test -p hydo-agents --test it` (16) and `cargo test -p hydo-manifest` (81 and 28);
+- `sh ci/vale.sh` on the changed pages.
+
+`cargo test -p hydo-control` passed without the full-tier corpora (63 and 160); the corpus test
+`corpus::` had not ended after 31 minutes of a debug build, and it is left to the lead's batch.
+`cargo test -p hydo-explore` without `corpus::` passed except `identity::explorer_identity`,
+which names the Novu example's ten files as new inputs (`new input:
+hydo/onboard/examples/novu/hydo/hydo.yaml` and nine more). Its golden `identity-quick.txt`, and the
+corpora that list every example, need the new inputs recorded at the merge, as the wallabag
+example's were in batch 10.
+
+**Recorded values.** Nothing moves, and the fingerprint epoch stays 9. No recorded example has a
+`.env` value with a `$`, and no example's `hydo.yaml` was imported again. The build's limit
+changes only on a host without the hvx device, where the build of a recorded image did not stop
+before either. The Novu example is new and has no recorded value.
+
+**What stays open** is in open item 304.

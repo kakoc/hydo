@@ -4740,3 +4740,21 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The plan cannot send a session token with a prefix of its own (Flagsmith's `Authorization:
       Token <key>`, the default of Django REST framework). Pingvin Share's `403` after its sign-in could be a
       token sent in the wrong form, but its run does not show that.
+
+304. What Milestone 535 (tentative number) left of bug campaign U's Novu example and its two gaps
+    of hydo. The number may change at the merge.
+    - The Novu candidate is not posted: an acknowledged trigger is lost when the API or MongoDB
+      restarts while its in-app step runs. Its draft waits for the merge of this example and for
+      the release of 0.15.0. Its fingerprints are to be recorded again with that release.
+    - The KVM values of the example come from programs with `EPOCH = 10` on a temporary branch,
+      as campaign U ran them. At the epoch 9 of `main` they are not recorded, and
+      `hydo/onboard/recorded.json` has no Novu entry. The epoch 10 pass can add them.
+    - `trigger-lost-on-mongodb-restart.schedule` loses triggers on hvx only. On KVM the API
+      answers again within the bridge request's retries, so that regression passes there.
+    - A Linux machine with neither the hvx device nor a usable `/dev/kvm`, such as a machine that
+      only builds images, takes hvx's limit of 4,096 MiB. No hvx module there says more.
+      The hvx module of 0.14.0 and later maps 32 GiB, so such a build could take 32 GiB with a
+      warning.
+    - Without `--use-env`, a `.env` value does not take a variable that only the shell sets,
+      where Compose takes it. This is hydo's rule that an import must not depend on who runs it;
+      the import warns.

@@ -2375,6 +2375,22 @@ epoch 9:
 
 The details are in `docs/HISTORY.md` Milestone 521.
 
+**Two gaps of bug campaign U (M535, tentative number).** Nothing recorded moves at the epoch 9:
+
+- `hydo compose` expands `${VAR}` and its other forms in a value of the project's `.env`, as
+  Docker Compose does. A value takes the preceding lines, and the shell's variables only with
+  `--use-env`. A value in single quotes stays as written, and `$$` and `\$` in double quotes are
+  a `$`. Novu's `.env.example` builds `MONGO_URL` from two preceding lines; before, the services
+  got the text `${MONGO_INITDB_ROOT_USERNAME}`. A service's `env_file` keeps a value in single
+  quotes as written too.
+- `hydo build` on Linux takes the disk limit of the engine that `hydo run` takes on the machine.
+  That is the engine of `HYDO_BACKEND` when it is set. Else it is hvx when its device is there,
+  else KVM when `/dev/kvm` is open to the user. So a KVM host without the hvx module builds a disk of up to 32,768 MiB without
+  `HYDO_BACKEND=kvm`. A build for hvx keeps the limit of its module (`disk_max_mib`).
+
+The Novu example (`hydo/onboard/examples/novu`) is campaign U's. The details are in
+`docs/HISTORY.md` Milestone 535.
+
 ## Rules and audits
 
 **Rules nobody wrote (M236, first version).** The skill proposes a project's business rules from

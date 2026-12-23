@@ -2238,3 +2238,9 @@ build machine, before 2026-10-13.
   not a one-shot job, and the route scan reads routers mounted in another file. `hydo-drive`
   fails a `200` answer that refuses in its body and names an install page. `--check` drops three
   false warnings, and error logs read levels in color. Nothing recorded moved (open item 303).
+- Milestone 535 (tentative number): two gaps of bug campaign U and its Novu example. `hydo
+  compose` expands `${VAR}` in the values of `.env` from the preceding lines, as Docker Compose does.
+  `hydo build` takes the disk limit of the engine that `hydo run` takes on the machine, so a KVM
+  host without the hvx module builds an image over 4 GiB without `HYDO_BACKEND=kvm`. The Novu
+  example has one candidate: an acknowledged trigger is lost when the API or MongoDB restarts
+  while its in-app step runs. Nothing recorded moved.
