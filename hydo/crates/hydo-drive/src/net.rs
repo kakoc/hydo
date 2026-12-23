@@ -174,6 +174,10 @@ pub struct Answer {
     pub status: u16,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
+    /// Milestone 545 (tentative number): the length that the answer's Content-Length
+    /// announced when the server closed the connection before it sent that many bytes (only
+    /// from [`http_whole_or_short`]).
+    pub short: Option<usize>,
 }
 
 impl Answer {
@@ -196,9 +200,11 @@ impl Answer {
     }
 }
 
-/// Parses an HTTP/1.1 answer; `None` while it is not whole. The body is read by
-/// Content-Length, by chunks, or to the end of the connection (`closed`).
-pub fn http_parse(b: &[u8], closed: bool) -> Option<Answer> {
+/// An answer's headers, in their order.
+type Headers = Vec<(String, String)>;
+
+/// The status, the headers and the offset of the body of an answer whose head is whole.
+fn http_head(b: &[u8]) -> Option<(u16, Headers, usize)> {
     let end = b.windows(4).position(|w| w == b"\r\n\r\n")?;
     let head = String::from_utf8_lossy(&b[..end]).to_string();
     let mut lines = head.split("\r\n");
@@ -208,7 +214,14 @@ pub fn http_parse(b: &[u8], closed: bool) -> Option<Answer> {
         .filter_map(|l| l.split_once(':'))
         .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
         .collect();
-    let rest = &b[end + 4..];
+    Some((status, headers, end + 4))
+}
+
+/// Parses an HTTP/1.1 answer; `None` while it is not whole. The body is read by
+/// Content-Length, by chunks, or to the end of the connection (`closed`).
+pub fn http_parse(b: &[u8], closed: bool) -> Option<Answer> {
+    let (status, headers, end) = http_head(b)?;
+    let rest = &b[end..];
     let get = |n: &str| {
         headers
             .iter()
@@ -253,6 +266,25 @@ pub fn http_parse(b: &[u8], closed: bool) -> Option<Answer> {
         status,
         headers,
         body,
+        short: None,
+    })
+}
+
+/// Milestone 545 (tentative number): an answer whose head is whole and whose body the server
+/// ended, by closing the connection, before the length that its Content-Length announced: the
+/// bytes it sent, and that length in `short`.
+pub fn http_parse_short(b: &[u8]) -> Option<Answer> {
+    let (status, headers, end) = http_head(b)?;
+    let n = headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("content-length"))
+        .and_then(|(_, v)| v.parse::<usize>().ok())?;
+    let rest = &b[end..];
+    (rest.len() < n).then(|| Answer {
+        status,
+        headers,
+        body: rest.to_vec(),
+        short: Some(n),
     })
 }
 
@@ -274,6 +306,31 @@ pub fn http_bytes(
     path: &str,
     headers: &[(String, String)],
     body: &[u8],
+) -> Net<Answer> {
+    exchange(addr, method, path, headers, body, false)
+}
+
+/// Milestone 545 (tentative number): one HTTP request for a read. An answer that the server
+/// ends before its Content-Length is an answer with the bytes that came and the announced
+/// length in [`Answer::short`] (a file server that sends a file's recorded length and then the
+/// file, which a power cut left empty), not a connection without a whole answer.
+pub fn http_whole_or_short(
+    addr: &str,
+    method: &str,
+    path: &str,
+    headers: &[(String, String)],
+    body: &str,
+) -> Net<Answer> {
+    exchange(addr, method, path, headers, body.as_bytes(), true)
+}
+
+fn exchange(
+    addr: &str,
+    method: &str,
+    path: &str,
+    headers: &[(String, String)],
+    body: &[u8],
+    short_ok: bool,
 ) -> Net<Answer> {
     let mut s = match connect(addr) {
         Ok(s) => s,
@@ -304,7 +361,10 @@ pub fn http_bytes(
             Ok(0) => {
                 return match http_parse(&buf, true) {
                     Some(a) => Net::Answer(a),
-                    None => Net::Unknown(format!("{addr}: the connection closed mid-answer")),
+                    None => match http_parse_short(&buf).filter(|_| short_ok) {
+                        Some(a) => Net::Answer(a),
+                        None => Net::Unknown(format!("{addr}: the connection closed mid-answer")),
+                    },
                 }
             }
             Ok(n) => {

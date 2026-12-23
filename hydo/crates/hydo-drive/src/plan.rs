@@ -16,7 +16,10 @@
 //!   write POST /indexes/hydo/documents [{"id":"{id}","v":"{v}"}]
 //!   sid client                    client: {id} names the item; json <field>: the answer's
 //!                                 field does; location: the Location header's last part
-//!   read /indexes/hydo/documents/{id}               GET; {id}, {sid}
+//!   read /indexes/hydo/documents/{id}               GET; {id}, {sid}; follows a redirect on
+//!                                 the same server (Milestone 545); one to another server
+//!                                 is judged by its Location (`expect`), a sign-in page is
+//!                                 no answer
 //!   expect {v}                    the read's answer holds this text (the default);
 //!                                 `expect file`: the answer is the uploaded file's bytes
 //!   guess                         the generator guessed the write: init says so plainly
