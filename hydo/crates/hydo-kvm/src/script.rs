@@ -86,6 +86,11 @@ pub struct Script {
     /// [`Script::host_fpu`]: every vCPU is a v3 vCPU (XCR0 7) whose XSAVE image has that header,
     /// and every fresh VM's RAM gets an XSAVE image with it at [`HOST_XSAVE_AT`]. None: as before.
     pub host_xinuse: Option<u8>,
+    /// A stale FXSAVE image (Milestone 538, tentative number): true, with [`Script::host_fpu`],
+    /// writes at [`HOST_STALE_AT`] what is left of an FXSAVE image after a later write covered its
+    /// MXCSR and MXCSR_MASK: the x87 control word `0x037f`, on Intel its FIP, and a pointer in
+    /// bytes 24 to 31. False: as before.
+    pub host_stale: bool,
     /// The guest kernel's system-call entry (Milestone 498, tentative number): Some(v) starts
     /// every vCPU with `LSTAR` at `v` among its KVM-owned MSRs, as a booted kernel has it, so
     /// the system-call clock ([`crate::syscalls`]) arms its breakpoint there. None: no MSRs, as
@@ -103,6 +108,8 @@ pub const HOST_XSAVE_AT: usize = 0x30_1000 - 512;
 
 /// Where [`Script::host_fpu`] writes its FXSAVE image (16-byte aligned).
 pub const HOST_FXSAVE_AT: usize = 0x10_0000;
+/// Where [`Script::host_stale`] writes its stale FXSAVE image (16-byte aligned).
+pub const HOST_STALE_AT: usize = 0x28_0000;
 /// Where [`Script::host_fpu`] writes the mask alone.
 pub const HOST_MASK_AT: usize = 0x20_0000;
 /// The FIP an Intel host's FXSAVE stores ([`Script::host_fpu`]; AMD stores 0).
@@ -118,6 +125,7 @@ impl Script {
             host_dr6: None,
             host_fpu: None,
             host_xinuse: None,
+            host_stale: false,
             lstar: None,
             steps: false,
         }
@@ -196,6 +204,15 @@ impl Script {
         img[24..28].copy_from_slice(&0x1f80u32.to_le_bytes());
         img[28..32].copy_from_slice(&mask.to_le_bytes());
         r[HOST_MASK_AT..HOST_MASK_AT + 4].copy_from_slice(&mask.to_le_bytes());
+        if self.host_stale && len >= HOST_STALE_AT + 32 {
+            let st = &mut r[HOST_STALE_AT..HOST_STALE_AT + 32];
+            st.fill(0);
+            st[0..2].copy_from_slice(&0x037fu16.to_le_bytes());
+            if mask == crate::portable::MASK_INTEL {
+                st[8..12].copy_from_slice(&(HOST_INTEL_FIP as u32).to_le_bytes());
+            }
+            st[24..32].copy_from_slice(&0x7f47_5198_3e4cu64.to_le_bytes());
+        }
         if let Some(bv) = self.host_xinuse {
             if len >= HOST_XSAVE_AT + 832 {
                 let legacy: [u8; 512] = r[HOST_FXSAVE_AT..HOST_FXSAVE_AT + 512].try_into().unwrap();

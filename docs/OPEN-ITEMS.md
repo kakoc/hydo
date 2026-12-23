@@ -358,6 +358,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     497 (docs/REBASELINE.md section 45) recorded every value of `recorded.json` at the fingerprint
     epoch 9. Those values include the ones of Milestones 470, 473, 474, 476, 482, and 488. The
     lines below stay open for the values of the examples' RESULTS.md files:
+    - M538 (tentative number): every KVM value of the fingerprint epoch 10 moves. The 19 runs of
+      Milestone 522's KVM list get a new `fp`. Their images, `ctl` values and verdicts stay.
+      The new values are in Milestone 538's section of docs/HISTORY.md. The voting app's KVM
+      values, which the list does not hold, are one list on AMD and Intel hosts at the epoch 10.
     - M413 (tentative number): no value of `hydo/onboard/recorded.json` moves, because no
       recorded image has a restart policy. Values that the examples' RESULTS.md files give can
       move where a service with `restart: always`, `unless-stopped` or `on-failure` exits during
@@ -3831,8 +3835,23 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - A stale copy of an FXSAVE image whose mask was written over, but whose x87 pointers were
       not, still reads otherwise on the two vendors. Milestone 460 found no sound rule: without
       the mask the pointers are ordinary 8-byte words. Only a guest kernel that clears them
-      before each save would remove the source, and that needs a fingerprint epoch. No run showed
-      such a copy.
+      before each save would remove the source, and that needs a fingerprint epoch.
+      Partly closed by Milestone 538 (tentative number). The voting app's .NET worker left such
+      a copy on a thread's stack. glibc's lazy-binding trampoline saves FXSAVE there. The next
+      frames covered the mask, and Intel's FIP of an earlier x87 instruction stayed. From the
+      fingerprint epoch 10 the view reads bytes 6 to 23 as zeros in every block with the shape
+      of such a copy (`portable::stale_image_at`). What stays open:
+      - Some copies still read otherwise. No run showed one:
+        - a copy whose tag byte is not 0, such as a kernel's copy of a task preempted inside x87
+          code;
+        - a copy whose control word was written over too;
+        - FIP or FDP that a program copies elsewhere.
+      - The rule cannot see a change in bytes 6 to 23 of a data block with the same shape, for
+        example the number 895 followed by two pointers. The voting app's RAM held 80 to 88 such
+        blocks in 2 GiB.
+      - An image of the epoch 9 or before keeps the old view. There a system like the voting app
+        gives one value per CPU vendor: its programs run x87 instructions and bind symbols
+        lazily. The voting app has no recorded KVM value.
     - The view's blind spots grew. A change of bits 2, 4, 6 or 7 alone in a small number with
       the shape of RFLAGS is not seen, for example 2 against 6. Neither is a change of the x87 or
       SSE bit alone in a v3 guest's XSAVE header.

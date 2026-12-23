@@ -560,7 +560,13 @@ the default since M474 (tentative number), and `HYDO_KVM_PORTABLE_FP=0` keeps th
 Since M497 (tentative number) the epoch is 9, and its pass gave the same KVM list on AMD and Intel
 runners (docs/REBASELINE.md section 45). The view also reads saved RFLAGS in a general
 register alike since M474. On GitHub's runners the 19 recorded KVM schedules and two more gave one
-portable fingerprint each on AMD EPYC and Intel Xeon CPUs, with epoch-9 copies of the images. The KVM guest
+portable fingerprint each on AMD EPYC and Intel Xeon CPUs, with epoch-9 copies of the images. The
+voting app's image gave one value per vendor at the epoch 9 (M538, tentative number). Intel's x87
+pointer stayed in what glibc's lazy binding left of an FXSAVE image on the .NET worker's stack.
+The stack's next frames had covered the image's mask. From the epoch 10 the view reads such
+blocks alike (`hydo_image::EpochDefaults::kvm_stale_fxsave`), and the voting app's exploration of
+the seeds 1 to 40 gives one list on AMD and Intel runners. The rule moves every KVM value of the
+epoch 10 (open items 105 and 261). The KVM guest
 kernel never reads the CMOS clock, so the epoch 9 does not change its boot (open item 270). Details:
 `docs/design/kvm-engine.md`, Milestones 159, 161, 175 and 189, and open item 45 in
 `docs/HISTORY.md` Milestone 187. Some guest loops make no VM exits and store to memory, for

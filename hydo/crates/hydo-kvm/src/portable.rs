@@ -31,6 +31,16 @@
 //!   tracks that way is the core design's choice ([`BV_TRACKED`]), so the same guest saves other
 //!   header bits on other CPUs (also on the two core kinds of a hybrid Intel CPU, Milestone 189).
 //!
+//! - **Stale FXSAVE images** (Milestone 538, tentative number; an image of the fingerprint epoch
+//!   10 or later, [`Rules::stale`]). glibc's lazy binding saves the FPU state with FXSAVE on the
+//!   thread's stack (`_dl_runtime_resolve_fxsave`: the guest's CPU has no XSAVE at x86-64-v2).
+//!   The stack's next frames write over the image's MXCSR and MXCSR_MASK and leave its first 24
+//!   bytes, so Intel's FIP stays in RAM where AMD wrote zeros, and no mask marks the block. A
+//!   block with the x87 control word that C libraries leave, an empty register stack, a zero
+//!   reserved byte, an 11-bit last opcode and zeros at the top of both pointers
+//!   ([`stale_image_at`]) reads with zeros at bytes 6 to 23 too. The voting app's runs gave
+//!   other fingerprints on Intel and AMD hosts by one such word.
+//!
 //! The portable fingerprint hashes the same parts as the host's form, in a view where each of
 //! these reads as one value: every 4-byte aligned word `0x0002ffff` of RAM reads as `0x0000ffff`,
 //! bytes 6 to 23 of every FXSAVE image in RAM read as zeros, the vCPU's own FIP, FDP and FOP as
@@ -44,7 +54,10 @@
 //! only in those bytes give one portable fingerprint, and two runs that differ anywhere else
 //! give two. What the view gives up: a difference confined to such a word, to those 18 bytes of a
 //! block that looks like an FXSAVE image, or to bit 4 of a small number with the shape of RFLAGS
-//! in RAM or in a general register is not seen.
+//! in RAM or in a general register is not seen. With [`Rules::stale`], neither is a difference
+//! confined to bytes 6 to 23 of a 16-byte aligned block that has the shape of [`stale_image_at`],
+//! for example the number 895 (`0x37f`) followed by two pointers. The voting app's RAM held
+//! about 85 such blocks in 2 GiB.
 
 use crate::cpu::{CpuState, DR6_HOST_BITS};
 
@@ -136,6 +149,27 @@ fn all_headers<'a>(prev: Option<&'a [u8]>, page: &'a [u8]) -> impl Iterator<Item
     })
 }
 
+/// The rules of the view that depend on the guest and on the image's fingerprint epoch.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Rules {
+    /// The guest is at x86-64-v3 and saves XSAVE images: their headers read as [`headers`] says.
+    pub xsave: bool,
+    /// Stale FXSAVE images ([`stale_image_at`]) read with zero x87 pointers, as FXSAVE images do
+    /// (an image of the fingerprint epoch 10 or later, `hydo_image::EpochDefaults::kvm_stale_fxsave`,
+    /// Milestone 538, tentative number).
+    pub stale: bool,
+}
+
+impl Rules {
+    /// The number of distinct [`Rules`] values (a RAM base keeps its portable leaves for each).
+    pub const COUNT: usize = 4;
+
+    /// This value's index below [`Rules::COUNT`].
+    pub fn index(self) -> usize {
+        self.xsave as usize | (self.stale as usize) << 1
+    }
+}
+
 /// The portable fingerprint's name, at the start of its hash (the host's form starts with
 /// `hydo-kvm-v1`), so that no portable fingerprint equals a fingerprint of the host's form.
 pub const PREFIX: &[u8] = b"hydo-kvm-p1";
@@ -161,11 +195,46 @@ pub fn image_at(b: &[u8], o: usize) -> bool {
         && rd16(b, o) & 0xe000 == 0
 }
 
+/// The x87 control word's bits that [`stale_image_at`] reads: the six exception masks (bits 0 to
+/// 5, set), bit 6 (reserved, set), bit 7 (reserved, clear), the high bit of the precision
+/// control (bit 9, set: double or extended precision) and bits 12 to 15 (clear). The rounding
+/// control (bits 10 and 11) and the low bit of the precision control (bit 8) can be anything.
+const FCW_BITS: u16 = 0xf2ff;
+
+/// The value of [`FCW_BITS`] in a control word that [`stale_image_at`] takes: `0x037f` (the value
+/// FNINIT and every C library leave), `0x027f` (double precision), and those values with
+/// another rounding control.
+const FCW_VALUE: u16 = 0x027f;
+
+/// Whether the 8 bytes at `b[o..o + 8]` can begin a stale FXSAVE image ([`stale_image_at`]): an
+/// x87 control word as [`FCW_BITS`] reads it, any status word, an empty register stack (the tag
+/// byte 0, as the calling convention leaves it at every call, where glibc's lazy binding saves
+/// the image), a zero reserved byte 5, and a last opcode of 11 bits.
+fn stale_head(b: &[u8], o: usize) -> bool {
+    o + 8 <= b.len()
+        && rd16(b, o) & FCW_BITS == FCW_VALUE
+        && b[o + 4] == 0
+        && b[o + 5] == 0
+        && rd16(b, o + 6) & 0xf800 == 0
+}
+
+/// Whether the 24 bytes at `b[o..o + 24]` are what is left of an FXSAVE image after its MXCSR and
+/// MXCSR_MASK were written over (`o` must be 16-byte aligned in guest RAM; Milestone 538,
+/// tentative number): its first 8 bytes as [`stale_head`] says, and bytes 14, 15, 22 and 23 zero.
+/// Those bytes are the top of the last-instruction and last-operand pointers, which a program's
+/// addresses below 2^47 leave zero in the 64-bit format, and reserved bytes in the 32-bit format.
+pub fn stale_image_at(b: &[u8], o: usize) -> bool {
+    o + 24 <= b.len()
+        && stale_head(b, o)
+        && b[o + 14..o + 16] == [0, 0]
+        && b[o + 22..o + 24] == [0, 0]
+}
+
 /// Whether the page can read otherwise in the view: some 4-byte aligned word of it, or of the
 /// 16 bytes before and after it, holds one of the two masks, or an 8-byte aligned word of it has
 /// the shape of RFLAGS with a flag of [`UNDEFINED`] set. The common case (no such word) costs
 /// one pass of word compares and no copy.
-fn may_change(prev: Option<&[u8]>, page: &[u8], next: Option<&[u8]>, xsave: bool) -> bool {
+fn may_change(prev: Option<&[u8]>, page: &[u8], next: Option<&[u8]>, rules: Rules) -> bool {
     let has = |b: &[u8]| {
         b.chunks_exact(4).any(|w| {
             let v = u32::from_le_bytes([w[0], w[1], w[2], w[3]]);
@@ -176,29 +245,42 @@ fn may_change(prev: Option<&[u8]>, page: &[u8], next: Option<&[u8]>, xsave: bool
         let v = u64::from_le_bytes([w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]]);
         v & UNDEFINED != 0 && flags_shape(v)
     });
+    // a block that can begin a stale image in the page, or in the 16 bytes before it, with a
+    // pointer byte in the page (its first 8 bytes decide here; the view checks the rest)
+    let stale = || {
+        (0..PAGE)
+            .step_by(16)
+            .any(|o| stale_head(page, o) && page[o + 6..(o + 24).min(PAGE)].iter().any(|&x| x != 0))
+            || prev.is_some_and(|p| {
+                let e = &p[p.len() - 16..];
+                stale_head(e, 0) && page[..8].iter().any(|&x| x != 0)
+            })
+    };
     af || has(page)
         || prev.is_some_and(|p| has(&p[p.len() - 16..]))
         || next.is_some_and(|n| has(&n[..16]))
-        || (xsave && headers(prev, page).next().is_some())
+        || (rules.xsave && headers(prev, page).next().is_some())
+        || (rules.stale && stale())
 }
 
 /// The page `page` of guest RAM as the portable fingerprint reads it, given the last 16 bytes of
 /// the page before (`prev`, None for the first page or a zero page) and the first 16 bytes of
 /// the page after (`next`): an FXSAVE image can begin 16 bytes before a page or end its first
 /// 32 bytes 16 bytes after it. `prev` is the whole page before: an XSAVE image's header can be
-/// in this page and its legacy area in that one. `xsave`: the guest is at x86-64-v3, where its
-/// XSAVE images' headers read as [`headers`] says. Returns false when the page reads as it is
-/// (`out` is then untouched), true when `out` holds the view.
+/// in this page and its legacy area in that one. `rules`: the guest's and the epoch's rules
+/// ([`Rules`]). Returns false when the page reads as it is (`out` is then untouched), true when
+/// `out` holds the view.
 pub fn view(
     prev: Option<&[u8]>,
     page: &[u8],
     next: Option<&[u8]>,
-    xsave: bool,
+    rules: Rules,
     out: &mut [u8],
 ) -> bool {
+    let xsave = rules.xsave;
     debug_assert_eq!(page.len(), PAGE);
     debug_assert_eq!(out.len(), PAGE);
-    if !may_change(prev, page, next, xsave) {
+    if !may_change(prev, page, next, rules) {
         return false;
     }
     // the window: 16 bytes before the page, the page, 16 bytes after (zeros where there is none)
@@ -212,9 +294,10 @@ pub fn view(
     }
     out.copy_from_slice(page);
     let mut changed = false;
-    // the images that begin from 16 bytes before the page to 16 bytes before its end
+    // the images that begin from 16 bytes before the page to 16 bytes before its end, and with
+    // the epoch 10's rule what is left of an image whose mask was written over
     for o in (0..=PAGE).step_by(16) {
-        if image_at(&w, o) {
+        if image_at(&w, o) || (rules.stale && stale_image_at(&w, o)) {
             for i in POINTERS {
                 let x = o + i; // in the window
                 if (16..16 + PAGE).contains(&x) && out[x - 16] != 0 {
@@ -332,8 +415,20 @@ mod tests {
     }
 
     fn read_x(prev: Option<&[u8]>, page: &[u8], next: Option<&[u8]>, xsave: bool) -> Vec<u8> {
+        read_r(
+            prev,
+            page,
+            next,
+            Rules {
+                xsave,
+                stale: false,
+            },
+        )
+    }
+
+    fn read_r(prev: Option<&[u8]>, page: &[u8], next: Option<&[u8]>, rules: Rules) -> Vec<u8> {
         let mut out = vec![0u8; PAGE];
-        if view(prev, page, next, xsave, &mut out) {
+        if view(prev, page, next, rules, &mut out) {
             out
         } else {
             page.to_vec()
@@ -377,8 +472,12 @@ mod tests {
         // a page without either mask is read as it is, with no copy
         let plain = page_with(0, &[]);
         let mut out = vec![0u8; PAGE];
-        assert!(!view(None, &plain, None, false, &mut out));
-        assert!(!view(None, &plain, None, true, &mut out));
+        for xsave in [false, true] {
+            for stale in [false, true] {
+                let rules = Rules { xsave, stale };
+                assert!(!view(None, &plain, None, rules, &mut out), "{rules:?}");
+            }
+        }
     }
 
     #[test]
@@ -511,7 +610,7 @@ mod tests {
         z[2048..2112].fill(0);
         z[2048] = 2;
         let mut out = vec![0u8; PAGE];
-        assert!(!view(None, &z, None, true, &mut out));
+        assert!(!view(None, &z, None, X, &mut out));
         // a reserved byte or XCOMP_BV that is not zero: no header
         for k in [8, 63] {
             let mut a = page_with(0, &xsave_image(MASK_AMD, 0, 2));
@@ -608,5 +707,113 @@ mod tests {
         let mut other = CpuState::default();
         other.regs.r12 = 0x1000;
         assert_ne!(other.portable().hash(0), intel.portable().hash(0));
+    }
+
+    /// What is left of an FXSAVE image after the stack's next frames wrote over its MXCSR and
+    /// MXCSR_MASK (Milestone 538, tentative number): bytes 24 to 31 hold a return address.
+    fn stale(mask: u32, fip: u64) -> [u8; 512] {
+        let mut b = image(mask, fip);
+        b[24..32].copy_from_slice(&0x7f47_5198_3e4cu64.to_le_bytes());
+        b
+    }
+
+    const STALE: Rules = Rules {
+        xsave: false,
+        stale: true,
+    };
+
+    const X: Rules = Rules {
+        xsave: true,
+        stale: false,
+    };
+
+    #[test]
+    fn a_stale_image_reads_alike_with_the_epoch_10s_rule() {
+        for at in [0, 16, 0xce0, PAGE - 512] {
+            let amd = page_with(at, &stale(MASK_AMD, 0));
+            let mut amd = amd;
+            amd[at + 6..at + 8].fill(0); // AMD writes no last opcode either
+            let intel = page_with(at, &stale(MASK_INTEL, 0x51cf_e74b));
+            // the epoch 9's view: no mask, so the pointers count
+            assert_ne!(read(None, &amd, None), read(None, &intel, None), "at {at}");
+            assert_eq!(
+                read_r(None, &amd, None, STALE),
+                read_r(None, &intel, None, STALE),
+                "at {at}"
+            );
+            // the bytes after the pointers still count
+            let mut other = intel.clone();
+            other[at + 24] ^= 1;
+            assert_ne!(
+                read_r(None, &other, None, STALE),
+                read_r(None, &intel, None, STALE)
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_block_with_an_x87_control_word_is_a_stale_image() {
+        // control words that the rule takes: precision double or extended, any rounding
+        for fcw in [0x037fu16, 0x027f, 0x0f7f, 0x0e7f] {
+            let mut i = stale(MASK_INTEL, 0x617fb2);
+            i[0..2].copy_from_slice(&fcw.to_le_bytes());
+            let mut j = i;
+            j[8..16].fill(0);
+            assert_eq!(
+                read_r(None, &page_with(0, &i), None, STALE),
+                read_r(None, &page_with(0, &j), None, STALE),
+                "{fcw:#x}"
+            );
+        }
+        // what the rule leaves: single precision, an exception unmasked, a reserved bit, a
+        // nonzero byte 5, an opcode of more than 11 bits, a block that is not 16-byte aligned, a
+        // tag byte that says a register holds a value, and the top bytes of FIP or FDP
+        let cases: [(usize, usize, u8); 9] = [
+            (0, 1, 0x00),  // FCW 0x007f
+            (0, 0, 0x7e),  // FCW 0x037e
+            (0, 1, 0x83),  // FCW 0x837f
+            (0, 5, 0x01),  // byte 5
+            (0, 7, 0x08),  // FOP 0x0859
+            (8, 0, 0x7f),  // at 8
+            (0, 4, 0x01),  // a register in the x87 stack
+            (0, 15, 0x01), // the top of FIP
+            (0, 22, 0x01), // the top of FDP
+        ];
+        for (at, k, v) in cases {
+            let mut i = stale(MASK_INTEL, 0x617fb2);
+            i[k] = v;
+            let mut j = i;
+            j[8..12].fill(0); // FIP only: the byte under test stays
+            assert_ne!(
+                read_r(None, &page_with(at, &i), None, STALE),
+                read_r(None, &page_with(at, &j), None, STALE),
+                "at {at} byte {k} {v:#x}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_stale_image_across_two_pages() {
+        // the image begins 16 bytes before the end of a page: FOP and FIP in the first page,
+        // FDP in the second
+        let mut ram_a = vec![0x11u8; 2 * PAGE];
+        let mut ram_b = ram_a.clone();
+        let mut ia = stale(MASK_AMD, 0);
+        ia[6..8].fill(0);
+        ram_a[PAGE - 16..PAGE + 496].copy_from_slice(&ia);
+        let mut ib = stale(MASK_INTEL, 0x617fb2);
+        ib[16..24].copy_from_slice(&0x1234u64.to_le_bytes());
+        ram_b[PAGE - 16..PAGE + 496].copy_from_slice(&ib);
+        let (a0, a1) = ram_a.split_at(PAGE);
+        let (b0, b1) = ram_b.split_at(PAGE);
+        assert_eq!(
+            read_r(None, a0, Some(a1), STALE),
+            read_r(None, b0, Some(b1), STALE)
+        );
+        assert_eq!(
+            read_r(Some(a0), a1, None, STALE),
+            read_r(Some(b0), b1, None, STALE)
+        );
+        assert_ne!(read_r(None, a1, None, STALE), read_r(None, b1, None, STALE));
     }
 }

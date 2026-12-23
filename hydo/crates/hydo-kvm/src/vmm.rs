@@ -126,6 +126,10 @@ pub struct VmOpts {
     /// value on AMD and Intel hosts. `HYDO_KVM_PORTABLE_FP` when it is set, else the image's epoch:
     /// on from epoch 9 (Milestone 474, tentative number), the host's form before.
     pub portable_fp: bool,
+    /// The portable fingerprint reads stale FXSAVE images' x87 pointers as zeros
+    /// ([`crate::portable::Rules::stale`], Milestone 538, tentative number): an image built at the
+    /// fingerprint epoch 10 or later.
+    pub stale_fxsave: bool,
     pub cmdline: String,
     pub virtio: virtio::Config,
     /// the vCPUs (1: the machine of every recorded value; more: [`crate::smp`])
@@ -266,6 +270,8 @@ pub struct Vmm {
     ram_tree: bool,
     /// [`VmOpts::portable_fp`]
     portable_fp: bool,
+    /// [`VmOpts::stale_fxsave`]
+    stale_fxsave: bool,
     /// full-state cycles proven and resolved (statistics)
     pub state_cycles: u64,
     /// full-state looks that proved nothing (statistics)
@@ -532,6 +538,7 @@ impl Vmm {
             host_dr6: o.host_dr6,
             ram_tree: o.ram_tree,
             portable_fp: o.portable_fp,
+            stale_fxsave: o.stale_fxsave,
             state_cycles: 0,
             state_gave_up: 0,
             state_arrivals: 0,
@@ -3536,13 +3543,17 @@ impl Vmm {
     /// All of guest RAM into the portable fingerprint ([`crate::portable::view`]): each page as
     /// the view reads it, by the tree of page hashes (an image of epoch 4 or later,
     /// [`Mem::portable_tree_hash`], whose base pages hash once per base since Milestone 474,
-    /// tentative number) or page by page, which reads every nonzero page.
+    /// tentative number) or page by page, which reads every nonzero page. `xsave`: a v3 guest.
     fn ram_hash_portable(&self, h: u64, xsave: bool) -> u64 {
         use crate::portable::view;
+        let rules = crate::portable::Rules {
+            xsave,
+            stale: self.stale_fxsave,
+        };
         if self.ram_tree {
             // the base's pages by their portable leaves, made once per base (Milestone 474,
             // tentative number)
-            return self.ram.portable_tree_hash(h, self.base.as_deref(), xsave);
+            return self.ram.portable_tree_hash(h, self.base.as_deref(), rules);
         }
         let n = self.ram.len() / PAGE;
         let mut own = vec![0u64; n.div_ceil(64)];
@@ -3564,7 +3575,7 @@ impl Vmm {
             let p = page(k)?;
             let prev = k.checked_sub(1).and_then(page);
             let mut out = [0u8; PAGE];
-            Some(if view(prev, p, page(k + 1), xsave, &mut out) {
+            Some(if view(prev, p, page(k + 1), rules, &mut out) {
                 f(&out)
             } else {
                 f(p)

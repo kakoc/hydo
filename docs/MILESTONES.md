@@ -2293,3 +2293,8 @@ build machine, before 2026-10-13.
   host without the hvx module builds an image over 4 GiB without `HYDO_BACKEND=kvm`. The Novu
   example has one candidate: an acknowledged trigger is lost when the API or MongoDB restarts
   while its in-app step runs. Nothing recorded moved.
+- Milestone 538 (tentative number): the voting app's KVM fingerprints differed between Intel and AMD
+  hosts by one word. It was Intel's x87 pointer in what glibc's lazy binding left of an FXSAVE
+  image on the .NET worker's stack. From the fingerprint epoch 10 the portable view reads such blocks alike,
+  and the voting app's exploration gives one list on both vendors. Every recorded KVM value of the
+  epoch 10 moves; no value of the epoch 9 moves (open items 105 and 261).

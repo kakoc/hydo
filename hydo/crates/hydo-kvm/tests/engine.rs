@@ -1792,6 +1792,59 @@ fn the_epoch_9_makes_the_portable_fingerprint_the_default() {
     );
 }
 
+/// Milestone 538 (tentative number): what is left of an FXSAVE image whose MXCSR and MXCSR_MASK
+/// a later write covered keeps Intel's FIP where AMD wrote zeros. An image of the fingerprint epoch
+/// 10 reads its pointers as zeros, so the portable fingerprint is one value on both hosts; an
+/// image of the epoch 9 keeps the view it was recorded with, where the two differ. A run without
+/// such a block gives the same value at both epochs' views.
+#[test]
+fn the_epoch_10_reads_a_stale_fxsave_image_alike_on_amd_and_intel_hosts() {
+    use hydo_kvm::portable::{MASK_AMD, MASK_INTEL};
+    let run = |mask: u32, dr6: u64, stale: bool, epoch: u64| {
+        let mut m = Script::new(program(5));
+        m.host_dr6 = Some(dr6);
+        m.host_fpu = Some(mask);
+        m.host_stale = stale;
+        let (mut h, _) = Host::start_epoch(
+            Mode::Serve {
+                boot: Some(sched("rb=4 | run")),
+            },
+            m,
+            1,
+            KvmOptions::default(),
+            Some(epoch),
+        );
+        boot(&mut h);
+        h.recv();
+        h.tx.send(HostMsg::Request(Request::Ctl {
+            tag: "p".into(),
+            schedule: sched("rb=4 | run"),
+        }))
+        .unwrap();
+        let r = to_the_end(&mut h);
+        h.quit();
+        (r.fp, r.wfp)
+    };
+    let (amd, intel) = ((MASK_AMD, 0xffff_0ff0u64), (MASK_INTEL, 0xfffe_07f0u64));
+    assert_ne!(
+        run(amd.0, amd.1, true, 9),
+        run(intel.0, intel.1, true, 9),
+        "the epoch 9's view"
+    );
+    let ten = run(amd.0, amd.1, true, 10);
+    assert_eq!(ten, run(intel.0, intel.1, true, 10), "the epoch 10's view");
+    assert_eq!(ten, run(intel.0, intel.1, true, 10), "twice the same");
+    // without the stale block both hosts agree at both epochs
+    assert_eq!(
+        run(amd.0, amd.1, false, 9),
+        run(intel.0, intel.1, false, 9)
+    );
+    assert_eq!(
+        run(amd.0, amd.1, false, 10),
+        run(intel.0, intel.1, false, 10)
+    );
+}
+
 /// Milestone 460 (tentative number): a v3 guest's portable fingerprint is one value on hosts whose
 /// cores track the x87 and SSE state otherwise (the XSTATE_BV that XSAVE writes, in the vCPU's
 /// XSAVE image and in an XSAVE image in RAM whose header is in the page after its legacy area),

@@ -1699,6 +1699,8 @@ pub fn vm_opts(o: &KvmOptions, disk: Option<&std::path::Path>) -> VmOpts {
         ram_tree: false,
         // the engine sets it by HYDO_KVM_PORTABLE_FP and the image's epoch
         portable_fp: false,
+        // the engine sets it by the image's epoch
+        stale_fxsave: false,
         cmdline: CMDLINE.to_string(),
         virtio: virt,
         vcpus: 1,
@@ -1916,6 +1918,8 @@ fn engine_main(
     // Milestone 457: the portable fingerprint, the same on AMD and Intel hosts; HYDO_KVM_PORTABLE_FP
     // when it is set, else the image's epoch (on from epoch 9, Milestone 474, tentative number)
     vo.portable_fp = o.portable_fp.unwrap_or(d.kvm_portable_fp);
+    // Milestone 538 (tentative number): the view reads stale FXSAVE images too, from epoch 10
+    vo.stale_fxsave = d.kvm_stale_fxsave;
     if vo.portable_fp {
         say(
             &diag,

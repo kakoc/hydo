@@ -451,6 +451,15 @@ pub struct EpochDefaults {
     /// reads at the cut are in the control transcript of every run with a power cut of such a
     /// test: from epoch 10. Before it, `guest.files_after_cut: true` turns it on.
     pub files_after_cut: bool,
+    /// The KVM engine's portable fingerprint reads the x87 pointers of a stale FXSAVE image as
+    /// zeros too (Milestone 538, tentative number; `hydo_kvm::portable::stale_image_at`): a block
+    /// that an FXSAVE wrote, whose MXCSR_MASK a later write covered, and whose x87 control word,
+    /// tag byte, reserved byte, last opcode and top pointer bytes remain. glibc's lazy binding saves an FXSAVE image on the
+    /// thread's stack, the stack's next frames cover its mask, and Intel's last-instruction
+    /// pointer stays where AMD writes zeros. The voting app's .NET worker gave other
+    /// fingerprints on Intel and AMD hosts by one such word. Data blocks of the same shape are
+    /// in every guest's RAM, so every KVM run's value moves: from epoch 10.
+    pub kvm_stale_fxsave: bool,
 }
 
 /// The guest's host name, which the guest kernel of `arch` gives itself (`uname -n`): `hvm` on
@@ -540,6 +549,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         hvx_disk_base: epoch >= 10 && arch == "x86_64",
         explore_new_faults: epoch >= 10,
         files_after_cut: epoch >= 10,
+        kvm_stale_fxsave: epoch >= 10,
     }
 }
 
@@ -1143,6 +1153,8 @@ mod tests {
             for arch in ["x86_64", "arm64"] {
                 assert!(!defaults(e, arch).explore_new_faults, "epoch {e} {arch}");
             }
+            // Milestone 538 (tentative number): the portable view of stale FXSAVE images
+            assert!(!defaults(e, "x86_64").kvm_stale_fxsave, "epoch {e}");
         }
         // Milestone 512 (tentative number): Docker's sysctls and the variable HOSTNAME wait for
         // the epoch 10
@@ -1169,6 +1181,7 @@ mod tests {
                 hvx_disk_base: true,
                 explore_new_faults: true,
                 files_after_cut: true,
+                kvm_stale_fxsave: true,
                 ..defaults(9, "x86_64")
             }
         );
@@ -1187,6 +1200,7 @@ mod tests {
                 norandmaps: true,
                 explore_new_faults: true,
                 files_after_cut: true,
+                kvm_stale_fxsave: true,
                 ..defaults(9, "arm64")
             }
         );
