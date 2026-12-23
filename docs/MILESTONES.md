@@ -2302,3 +2302,8 @@ build machine, before 2026-10-13.
   finding's fault classes. It lists the findings seen only with a failing disk after the others,
   under `Expected under a failing disk`, and its title counts them apart. Shown on the stores of
   Milestone 533's Wallos and Wallabag runs. Nothing recorded moved. This closes open item 306.
+- Milestone 540 (tentative number): `hydo onboard --auto` on the 36 apps of Milestones 499 to 505
+  passed 19 and failed 17; the first cause, a plan that the app refuses, stopped 7. Such a
+  resource now goes out of the plan as comments that quote the app's answer, and the run goes on
+  without it. A plan without a resource runs without a workload and says what it did not test. The
+  7 apps pass now. Nothing recorded moved (open item 309).

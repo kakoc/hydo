@@ -5664,11 +5664,7 @@ pub fn rewrite(
         if top == "description" && ind == 0 && l.contains("TODO") {
             // Milestone 523 (tentative number): a plan without a resource drives no API, and the
             // description says so instead of naming hydo-drive's writes (Unleash's SQL-only plan)
-            let what = if drive {
-                "every acknowledged write of hydo-drive is read back after kills, pauses, network faults, power cuts, clock steps and disk faults"
-            } else {
-                "hydo-sql's acknowledged writes to the database are read back after kills, pauses, network faults, power cuts, clock steps and disk faults; no workload writes through the application's own API yet (hydo/workload/helper_drive.conf has no resource)"
-            };
+            let what = if drive { DESC_DRIVE } else { DESC_SQL };
             out.push(l.replace("TODO: what is tested", what));
             continue;
         }
@@ -6038,6 +6034,220 @@ fn plan_lines(out: &Path) -> Vec<String> {
     let all = v.clone();
     v.retain(|a| !all.iter().any(|b| b != a && b.starts_with(a.as_str())));
     v
+}
+
+/// The description of a plan whose writes go through hydo-drive ([`rewrite`]).
+const DESC_DRIVE: &str = "every acknowledged write of hydo-drive is read back after kills, pauses, network faults, power cuts, clock steps and disk faults";
+
+/// The description of a plan that writes only through hydo-sql ([`rewrite`]).
+const DESC_SQL: &str = "hydo-sql's acknowledged writes to the database are read back after kills, pauses, network faults, power cuts, clock steps and disk faults; no workload writes through the application's own API yet (hydo/workload/helper_drive.conf has no resource)";
+
+/// Milestone 540 (tentative number): the description of a folder without a workload.
+const DESC_NONE: &str = "the services start, stay ready and log no errors through kills, pauses, network faults, power cuts, clock steps and disk faults; no workload writes to the system yet (hydo/workload/helper_drive.conf has no resource)";
+
+/// Milestone 540 (tentative number): the `workload.run` of a folder without test commands.
+const NO_WORKLOAD_RUN: &str = "  run: \"sleep $((HYDO_TO - HYDO_FROM))\"   # hydo onboard --auto: no workload writes yet; one second of the services' own work per step, the faults between the steps";
+
+/// Milestone 540 (tentative number): what `--auto` says when its first run passed without a
+/// workload of its own.
+pub const NO_WORKLOAD: &str = "no workload writes to the system: the runs check that the services start, stay ready, come back after each fault and log no errors, and no acknowledged write is read back. To test the system's writes, add a `resource` with its `write` and `read` lines to hydo/workload/helper_drive.conf (the commented lines there say what the app refused; hydo/onboard/MANIFEST.md, \"A client without code\"), then run `hydo onboard --auto` again";
+
+/// Milestone 540 (tentative number): the resources that a failed run's `hydo-drive: plan:`
+/// lines name ([`plan_lines`]), each with what the app answered: (`r0`, `the write failed: POST
+/// /api/v2/links/report: 400 {...}`). A sign-in that no login passed, a `setup` line, the trial
+/// write and its read-back all name their resource the same way.
+fn refused_resources(lines: &[String]) -> Vec<(String, String)> {
+    let mut v: Vec<(String, String)> = Vec::new();
+    for l in lines {
+        let Some(rest) = l.split("plan: resource ").nth(1) else {
+            continue;
+        };
+        let id: String = rest
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+            .collect();
+        if id.is_empty() || v.iter().any(|(x, _)| *x == id) {
+            continue;
+        }
+        let after = &rest[id.len()..];
+        // `(10.89.0.11:3000): why` or `: why`
+        let why = match after.find("): ") {
+            Some(k) if after.starts_with(" (") => &after[k + 3..],
+            _ => after.trim_start_matches(':'),
+        };
+        let mut why = why.trim().to_string();
+        for cut in [
+            " (the whole output:",
+            "; the guessed `write`",
+            "; `write`, `sid` or `read` line",
+            "; fix its `",
+        ] {
+            if let Some(k) = why.find(cut) {
+                why.truncate(k);
+            }
+        }
+        // a line read from a JSON string keeps its quotes escaped
+        let why: String = why.replace("\\\"", "\"").chars().take(240).collect();
+        v.push((id, why.trim().to_string()));
+    }
+    v
+}
+
+/// Milestone 540 (tentative number): the plan with resource `id` left out: its lines become
+/// comments, after one that says why, so a person can fix the line that the app refused and take
+/// the `#` away. `None` when the plan has no such resource.
+pub fn leave_out(plan: &str, id: &str, why: &str) -> Option<String> {
+    let head = format!("resource {id} ");
+    let lines: Vec<&str> = plan.lines().collect();
+    let start = lines.iter().position(|l| l.starts_with(&head))?;
+    let end = lines[start + 1..]
+        .iter()
+        .position(|l| !(l.starts_with(' ') || l.starts_with('\t')))
+        .map_or(lines.len(), |k| start + 1 + k);
+    let mut out: Vec<String> = lines[..start].iter().map(|l| l.to_string()).collect();
+    out.push(format!(
+        "# hydo onboard --auto left this resource out: in the run without faults the app refused it ({}). Fix the line that the answer names, take the # signs away, and run `hydo onboard --auto` again",
+        why.replace('\n', " ")
+    ));
+    for l in &lines[start..end] {
+        out.push(format!("# {l}"));
+    }
+    out.extend(lines[end..].iter().map(|l| l.to_string()));
+    let mut t = out.join("\n");
+    t.push('\n');
+    Some(t)
+}
+
+/// A workload or check file that runs hydo-drive with its plan (`hydo-drive ready`, a readiness
+/// probe, needs no plan).
+fn calls_drive_plan(text: &str) -> bool {
+    text.lines().any(|l| {
+        let l = l.trim_start();
+        !l.starts_with('#')
+            && l.split_whitespace()
+                .collect::<Vec<_>>()
+                .windows(2)
+                .any(|w| w[0] == "hydo-drive" && w[1] != "ready")
+    })
+}
+
+/// A file of `workload/` or `checks/` that runs (not a `helper_*.conf` plan).
+fn is_command(p: &str) -> bool {
+    (p.starts_with("workload/") || p.starts_with("checks/")) && !p.ends_with(".conf")
+}
+
+/// Milestone 540 (tentative number): a folder whose plan has no resource left: the files of
+/// `workload/` and `checks/` that run hydo-drive with its plan (`have`: relative path and text)
+/// are to go, and the manifest loses the check of hydo-drive's writes. When no other command is
+/// left (no hydo-sql either), it loses its `test:` block too, and the description says that the
+/// runs check the services only. Returns the new manifest, the files to remove, and whether a
+/// command is left.
+pub fn without_drive(yaml: &str, have: &[(String, String)]) -> (String, Vec<String>, bool) {
+    let gone: Vec<String> = have
+        .iter()
+        .filter(|(p, t)| is_command(p) && calls_drive_plan(t))
+        .map(|(p, _)| p.clone())
+        .collect();
+    let left = have.iter().any(|(p, _)| is_command(p) && !gone.contains(p));
+    let t = yaml.replace(DRIVE_CHECK_ITEM, "");
+    let lines: Vec<&str> = t.lines().collect();
+    let mut out: Vec<&str> = Vec::new();
+    let mut skip = false;
+    for (i, l) in lines.iter().enumerate() {
+        if skip {
+            if l.starts_with(' ') || l.trim().is_empty() {
+                continue;
+            }
+            skip = false;
+        }
+        // a `checks:` key that held only the drive's check
+        if *l == "checks:" {
+            let next = lines[i + 1..].iter().find(|x| !x.trim().is_empty());
+            if next.is_none_or(|x| !x.starts_with(' ')) {
+                continue;
+            }
+        }
+        if !left && l.starts_with("test:") {
+            skip = true;
+            continue;
+        }
+        out.push(l);
+        // without test commands the workload needs `run:`, which the import's placeholder
+        // was: one second of the services' own work per step, the faults between the steps
+        let has_run = lines[i + 1..]
+            .iter()
+            .take_while(|x| x.starts_with(' ') || x.trim().is_empty())
+            .any(|x| x.trim_start().starts_with("run:"));
+        if !left && *l == "workload:" && !has_run {
+            out.push(NO_WORKLOAD_RUN);
+        }
+    }
+    let mut t = out.join("\n");
+    t.push('\n');
+    // a build needs an invariant or a check: without a workload, each service with a port
+    // answers on it within 180 s after the faults end
+    if !left && !t.lines().any(|l| l.starts_with("invariants:")) {
+        let probes: Vec<String> = services(&t)
+            .unwrap_or_default()
+            .iter()
+            .filter(|s| !s.job)
+            .filter_map(|s| {
+                Some(format!(
+                    "/bin/busybox nc -z -w 2 {} {}",
+                    s.addr.as_ref()?,
+                    s.port?
+                ))
+            })
+            .collect();
+        if !probes.is_empty() {
+            t.push_str(&format!("invariants:   # hydo onboard --auto: no workload writes yet\n  - id: services_answer\n    msg: every service with a port answers on it after the faults end\n    type: eventually\n    cmd: \"{}\"\n    after: heal\n    within: 180\n", probes.join(" && ")));
+        }
+    }
+    let t = if left {
+        t.replace(DESC_DRIVE, DESC_SQL)
+    } else {
+        t.replace(DESC_DRIVE, DESC_NONE)
+            .replace(DESC_SQL, DESC_NONE)
+    };
+    (t, gone, left)
+}
+
+/// A folder has a command of `workload/` or `checks/` (Milestone 540, tentative number).
+fn folder_has_commands(hydo: &Path) -> bool {
+    ["workload", "checks"].iter().any(|d| {
+        std::fs::read_dir(hydo.join(d))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|e| is_command(&format!("{d}/{}", e.file_name().to_string_lossy())))
+    })
+}
+
+/// [`without_drive`] on the folder `hydo`: removes the files and writes the manifest. Returns
+/// whether a workload command or a check is left.
+fn strip_drive(hydo: &Path) -> Result<bool, String> {
+    let mut have = Vec::new();
+    for d in ["workload", "checks"] {
+        for e in std::fs::read_dir(hydo.join(d))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let rel = format!("{d}/{}", e.file_name().to_string_lossy());
+            have.push((rel, std::fs::read_to_string(e.path()).unwrap_or_default()));
+        }
+    }
+    let y = hydo.join("hydo.yaml");
+    let yaml = std::fs::read_to_string(&y).map_err(|e| format!("{}: {e}", y.display()))?;
+    let (t, gone, left) = without_drive(&yaml, &have);
+    for g in &gone {
+        let p = hydo.join(g);
+        std::fs::remove_file(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+    }
+    if t != yaml {
+        std::fs::write(&y, t).map_err(|e| format!("{}: {e}", y.display()))?;
+    }
+    Ok(left)
 }
 
 /// The text of a run's logs (its console and the services' logs, the first MiB of each).
@@ -7478,9 +7688,16 @@ pub fn run_auto(
     // 1. the client
     if had_hydo {
         println!("hydo: auto: step 1 of {of}, the client: hydo/workload/helper_drive.conf is there, kept as it is");
+        // Milestone 540 (tentative number): a folder without a resource runs as it is, without
+        // hydo-drive's commands, as the first --auto left it; before, --auto stopped here
         if !folder_has_resource(&hydo) {
-            println!("hydo: auto: {NEEDS_RESOURCE}");
-            return 1;
+            match strip_drive(&hydo) {
+                Ok(_) => println!("hydo: auto:   the plan has no resource: the run goes on without hydo-drive's workload"),
+                Err(e) => {
+                    println!("hydo: auto: {e}");
+                    return 1;
+                }
+            }
         }
         let plan =
             std::fs::read_to_string(hydo.join("workload/helper_drive.conf")).unwrap_or_default();
@@ -7540,9 +7757,16 @@ pub fn run_auto(
             return 1;
         }
         println!("hydo: auto:   wrote hydo/workload/helper_drive.conf, {} commands and checks, and hydo/hydo.yaml's workload, test:, checks: and errors:", g.files.len());
-        if let Some(line) = &g.needs {
-            println!("hydo: auto: {line}");
-            return 1;
+        // Milestone 540 (tentative number): no service has an API that hydo-drive writes to by
+        // itself (Wallos): the first run goes on without a workload, and checks that the
+        // services start and stay ready. Before, --auto stopped here, and a person had to write
+        // a resource before any run
+        if g.needs.is_some() {
+            if let Err(e) = strip_drive(&hydo) {
+                println!("hydo: auto: {e}");
+                return 1;
+            }
+            println!("hydo: auto:   no service has an API that hydo-drive can write to by itself (no Redis-compatible store, no SQL database, no NATS, S3 or Kafka, no known web app, no OpenAPI description and no write route that the scan reads): the run goes on without a workload");
         }
     }
     // 2. the images
@@ -7684,6 +7908,7 @@ pub fn run_auto(
     let mut oom_raises = 0;
     let mut disk_refits = 0;
     let mut cpu_raised = false;
+    let mut left_out = false;
     let (text, run_s, explored) = loop {
         tries += 1;
         let (ok, _) = step(
@@ -8050,7 +8275,46 @@ pub fn run_auto(
                 continue;
             }
         }
-        for l in plan_lines(&clean) {
+        let planned = plan_lines(&clean);
+        // Milestone 540 (tentative number): a resource of this run's plan that the app refused
+        // (a write route that answers 400 or 403, a sign-in that no login passes, an API key
+        // that a person makes, an install step) stopped the whole first run, though the system
+        // itself had started. Such a resource is left out of the plan, its lines kept as
+        // comments with the app's answer, and the run goes once more with the other resources,
+        // or without hydo-drive's workload when none is left, once
+        if !had_hydo && !left_out && text.contains("provision failed") {
+            let refused = refused_resources(&planned);
+            let pf = hydo.join("workload/helper_drive.conf");
+            let mut plan = std::fs::read_to_string(&pf).unwrap_or_default();
+            let mut said: Vec<String> = Vec::new();
+            for (id, why) in &refused {
+                if let Some(p) = leave_out(&plan, id, why) {
+                    plan = p;
+                    said.push(format!("{id} ({why})"));
+                }
+            }
+            if !said.is_empty() && std::fs::write(&pf, &plan).is_ok() {
+                left_out = true;
+                let rest = if plan_has_resource(&plan) {
+                    "the run goes on with the plan's other resources".to_string()
+                } else {
+                    match strip_drive(&hydo) {
+                        Ok(true) => "no resource is left, and the run goes on with the other workloads (hydo-sql)".to_string(),
+                        Ok(false) => "no resource is left, and the run goes on without a workload".to_string(),
+                        Err(e) => {
+                            println!("hydo: auto: {e}");
+                            return 1;
+                        }
+                    }
+                };
+                println!(
+                    "hydo: auto: the run without faults did not pass ({text}): the app refused the plan's resource {}; it is left out of hydo/workload/helper_drive.conf, its lines kept as comments with the app's answer; {rest}; the image and the run once more",
+                    said.join(", ")
+                );
+                continue;
+            }
+        }
+        for l in planned {
             println!("hydo: auto: {l}");
         }
         if logs.contains(crate::inspect::diagnose::ROOT_TOO_BIG) {
@@ -8084,6 +8348,10 @@ pub fn run_auto(
         _ => t0.elapsed().as_secs_f64(),
     };
     println!("hydo: auto: the run without faults passed: {text} ({run_s:.0} s; {to_clean:.0} s from the start of --auto)");
+    // Milestone 540 (tentative number): a pass without a workload says what it did not test
+    if !folder_has_commands(&hydo) {
+        println!("hydo: auto: the run passed with {NO_WORKLOAD}");
+    }
     if !explore {
         return 0;
     }
@@ -11020,5 +11288,95 @@ mod tests {
         );
         assert!(pgdata_from_logs(&t2, &dir).is_none());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Milestone 540 (tentative number): the resources that a failed run's plan lines name, with
+    /// the app's answer and without the advice for a person.
+    #[test]
+    fn a_refused_resource_is_named_with_the_apps_answer() {
+        let lines = vec![
+            "hydo-drive: plan: resource r0 (10.89.0.11:3000): the write failed: POST /api/v2/links/report: 400 {\"error\":\"Request is not allowed.\"}; the guessed `write`, `sid` or `read` line of hydo/workload/helper_drive.conf needs a person (the whole output: logs/command.first_drive_init.log in the run directory)".to_string(),
+            "hydo-drive: plan: resource r0 (10.89.0.11:3000): the write failed: POST /api/v2/links/report: 400".to_string(),
+            "hydo-drive: plan: resource r1 (10.89.0.12:3000): no sign-in worked: firstuser POST /auth/register answered 404: <!DOCTYPE html>".to_string(),
+            "hydo-drive: plan: resource r2: setup POST /api/x answered 422: {}; fix its `setup` line in hydo/workload/helper_drive.conf".to_string(),
+            "hydo-drive: something else".to_string(),
+            "hydo-drive: plan: resource r3 (10.89.0.13:80): the write failed: POST /x: 400 {\\\"error\\\":\\\"no\\\"}; the guessed `write`".to_string(),
+        ];
+        let r = refused_resources(&lines);
+        assert_eq!(
+            r,
+            vec![
+                (
+                    "r0".to_string(),
+                    "the write failed: POST /api/v2/links/report: 400 {\"error\":\"Request is not allowed.\"}".to_string()
+                ),
+                (
+                    "r1".to_string(),
+                    "no sign-in worked: firstuser POST /auth/register answered 404: <!DOCTYPE html>".to_string()
+                ),
+                ("r2".to_string(), "setup POST /api/x answered 422: {}".to_string()),
+                (
+                    "r3".to_string(),
+                    "the write failed: POST /x: 400 {\"error\":\"no\"}".to_string()
+                ),
+            ]
+        );
+    }
+
+    /// Milestone 540 (tentative number): a refused resource stays in the plan as comments after
+    /// the app's answer; the other resources stay as they are.
+    #[test]
+    fn a_refused_resource_is_left_out_as_comments() {
+        let plan = "settle 60\nresource r0 http 10.89.0.11:3000\n  service app\n  write POST /items {\"name\":\"{v}\"}\n  read /items/{sid}\n  guess\nresource r1 redis 10.89.0.12:6379\n  service cache\n";
+        let t = leave_out(plan, "r0", "the write failed: POST /items: 403").unwrap();
+        assert_eq!(
+            t,
+            "settle 60\n# hydo onboard --auto left this resource out: in the run without faults the app refused it (the write failed: POST /items: 403). Fix the line that the answer names, take the # signs away, and run `hydo onboard --auto` again\n# resource r0 http 10.89.0.11:3000\n#   service app\n#   write POST /items {\"name\":\"{v}\"}\n#   read /items/{sid}\n#   guess\nresource r1 redis 10.89.0.12:6379\n  service cache\n"
+        );
+        assert!(plan_has_resource(&t));
+        let t2 = leave_out(&t, "r1", "no answer").unwrap();
+        assert!(!plan_has_resource(&t2));
+        assert!(leave_out(&t2, "r1", "again").is_none());
+    }
+
+    /// Milestone 540 (tentative number): a folder without a resource loses hydo-drive's commands
+    /// and its check of the writes. Without hydo-sql it loses the `test:` block too, and its
+    /// description says that the runs check the services only; with hydo-sql those stay.
+    #[test]
+    fn a_folder_without_a_resource_runs_without_the_drive() {
+        let yaml = format!(
+            "format: 1\nname: x\ndescription: \"imported from compose.yml (1 services); {DESC_DRIVE}\"\nservices:\n  - name: app\n    port: 3000\n    addr: 10.89.0.11\n    ready: \"hydo-drive ready http 10.89.0.11:3000\"   # hydo-drive's probe of its protocol\nworkload:\n  steps: 20\n  timeout: 300\n\ntest:   # the commands of workload/ (hydo-drive, hydo-sql): two writers a round\n  parallel: 2\n  per_round: 2\n  round_ms: 300\n  command_timeout: 120\n  first_records: true   # kept names\nerrors: true   # the services' ERROR lines\nchecks:\n{DRIVE_CHECK_ITEM}"
+        );
+        let mut have: Vec<(String, String)> =
+            drive_files(&PlanOps::of(""), false).into_iter().collect();
+        have.push(("workload/helper_drive.conf".into(), "settle 60\n".into()));
+        let (t, gone, left) = without_drive(&yaml, &have);
+        assert!(!left);
+        assert_eq!(
+            gone,
+            vec![
+                "workload/first_drive_init".to_string(),
+                "workload/parallel_driver_drive_write".to_string(),
+                "checks/eventually_drive_serves".to_string(),
+            ]
+        );
+        assert_eq!(
+            t,
+            format!("format: 1\nname: x\ndescription: \"imported from compose.yml (1 services); {DESC_NONE}\"\nservices:\n  - name: app\n    port: 3000\n    addr: 10.89.0.11\n    ready: \"hydo-drive ready http 10.89.0.11:3000\"   # hydo-drive's probe of its protocol\nworkload:\n{NO_WORKLOAD_RUN}\n  steps: 20\n  timeout: 300\n\nerrors: true   # the services' ERROR lines\ninvariants:   # hydo onboard --auto: no workload writes yet\n  - id: services_answer\n    msg: every service with a port answers on it after the faults end\n    type: eventually\n    cmd: \"/bin/busybox nc -z -w 2 10.89.0.11 3000\"\n    after: heal\n    within: 180\n")
+        );
+        // with hydo-sql's commands the test block stays, and the description names them
+        have.push((
+            "workload/parallel_driver_sql_set_add".into(),
+            "#!/bin/sh\nexec hydo-sql set add\n".into(),
+        ));
+        let (t, gone, left) = without_drive(&yaml, &have);
+        assert!(left);
+        assert_eq!(gone.len(), 3);
+        assert!(t.contains("test:   # the commands"), "{t}");
+        assert!(t.contains(DESC_SQL), "{t}");
+        assert!(!t.contains("history: drive"), "{t}");
+        assert!(!t.contains("checks:"), "{t}");
+        assert!(!t.contains("run:"), "{t}");
+        assert!(!t.contains("invariants:"), "{t}");
     }
 }

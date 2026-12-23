@@ -99,11 +99,19 @@ build and run after each of these fixes:
 - a folder that a service's log could not write on its read-only root gets a tmpfs with the
   image's content;
 - a service that exited at its start, while its logs name no cause, gets the writable root of a
-  container (`writable: overlay`). The line quotes the end of the service's log.
+  container (`writable: overlay`). The line quotes the end of the service's log;
+- a resource of the plan that the app refuses goes out of the plan, once. Such a resource has a
+  write route that answers with an error, a sign-in that no login passes, an API key that a
+  person makes, or an install step. Its lines stay in `hydo/workload/helper_drive.conf` as
+  comments, after a line that quotes the app's answer. The run goes on with the plan's other
+  resources, or without hydo-drive's commands when none is left.
 
-`--auto` prints each step with its time. A step that needs a person stops with one line that names what to add, for
-example a `resource` of the plan for an API that it cannot read. Run `hydo onboard --auto` again
-after the fix: it keeps the folder and goes on from the images. `--seeds` and `--workers` set
+A plan without a resource does not stop `--auto`. Then the runs have no workload of their own.
+They check that the services start, stay ready, come back after each fault, and log no errors.
+No acknowledged write is read back. The last line says so, and names the `resource` to add
+for the system's writes. `--auto` prints each step with its time. A step that needs a person
+stops with one line that names what to add. Run `hydo onboard --auto` again after the fix: it
+keeps the folder and goes on from the images. `--seeds` and `--workers` set
 the exploration, and `--no-explore` stops after the clean run. `--auto` installs no skill. The plan's format is the section
 "A client without code" of MANIFEST.md.
 
