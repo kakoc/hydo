@@ -4888,17 +4888,17 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     Milestones 499 to 505. The number may change at the merge, because batch 12 adds items too.
     The sweep of Milestone 540 ran origin/main's `--auto` on each app. Each gap below showed in
     fewer than 3 apps that still fail, so the user's rule of 2026-12-22 keeps it open.
-    - A Compose variable that nothing sets stays empty and stops a service. DocuSeal's Caddy
-      gets an empty `${HOST}` in its command and stops with `--to is required`. Formbricks's
-      test value of `AUTHZED_DATABASE_PASSWORD` reaches one service only, so SpiceDB fails its
-      sign-in to PostgreSQL. Joplin Server, Rallly and Kutt showed the same cause before, and
-      the fixes of one value each took them past it.
-    - A writable folder that hydo gives a service hides files of the image. Flagsmith's own
-      `/tmp` hides the image's `/tmp/prometheus`, and its setup stops with `FileNotFoundError`.
-      Joplin Server's home is copied into a tmpfs, and the copy lacks
-      `/home/joplin/packages/server`, so its `mkdir` of the logs folder fails with `ENOENT`.
-      The tmpfs's size limit is the likely cause, not checked. Linkwarden's and Redis 8's `/data`
-      had the same cause, fixed for that folder only.
+    - Milestone 543 (tentative number) fixed the two causes of 3 or more apps. The first is a
+      Compose variable that nothing sets and that a service needs (DocuSeal, Formbricks). The
+      second is a writable folder that hides the image's files (Flagsmith, Joplin Server). The import
+      finds a needed variable only where the Compose file shows the need. A program that
+      refuses an empty value that the file passes through plainly still stops once. `--auto`'s
+      repair then gives the value to every service with the same key.
+    - The overlay of Milestone 543 needs overlayfs in the guest kernel. hvx's kernel has it as
+      a module, which an image carries only for `writable: overlay`. So on hvx a tmpfs with
+      `copy_up` is still a copy, and a home larger than 32 MiB stays read-only. A folder
+      larger than the tmpfs stops the start with a message. Both launcher changes wait for
+      the fingerprint epoch 10.
     - The import or the fetch of the images stops before the build, each for a cause of its
       own. Fider's Compose file is for development, and the registry refuses its old `minio`
       tag. wallabag's local build does not give the pinned image again. Leantime's `.env` in
@@ -4906,6 +4906,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Causes of one app each. Wekan's FerretDB installs packages at its start, and the guest
       has no network. Shiori's read-only fix wrote a mount path that ends in `\n`, which the
       build refuses. Flowise's log says `flowise: not found`, and the cause was not read.
+      After Milestone 543, Formbricks stops at a tmpfs that `--auto` gives the file
+      `/home/nextjs/start.sh` (`Not a directory`). Joplin Server stops at its check of the
+      clock against `pool.ntp.org`, which the guest cannot reach.
     - An app whose plan has no resource that it accepts now passes its first run without a
       workload (Milestone 540). Its writes are not tested until a person adds a `resource`
       that the app accepts: an install step, an API key, or a sign-in route that the scan

@@ -48135,3 +48135,134 @@ the rest. The numbers of hvx may change when Milestone 525 (tentative number), w
 VMs in place, is merged too.
 
 **Recorded values.** Nothing moves. Open item 105: no value to re-record.
+
+## Milestone 543 (tentative number): a Compose variable that a service needs, and the image's files under a writable folder
+
+Status: done on 2026-12-23, on the branch `m543-onboard-gaps-2-3` (from `m540-onboard-gap` at
+`3bd779cb4`), with tests on the bare-metal machine and proofs on GitHub's KVM runners. The number
+may change at the merge. No VM ran on the Mac or on the bare-metal machine.
+
+The user's rule of 2026-12-22 is to fix only causes of `hydo onboard --auto`'s stops that 3 or
+more apps showed. Milestone 540's run over 36 apps left two such causes, each seen in 2 apps now
+and in other apps before (open item 309). This milestone fixes both for every project, not for
+one app.
+
+**Cause 1: a Compose variable that nothing sets stays empty and stops a service.** Docker Compose
+gives such a variable an empty value, and the project's guide has a person set it. DocuSeal's
+README runs `sudo HOST=your-domain-name.com docker compose up`. Its Caddy runs `caddy
+reverse-proxy --from $HOST --to app:3000`, so an empty `HOST` makes `--to` the argument of
+`--from`, and Caddy stops with `--to is required`. Formbricks' bootstrap of SpiceDB's database stops when
+`AUTHZED_DATABASE_PASSWORD` is empty. `--auto`'s repair gave that one service a test value, but
+the variable is also inside the database URL of two other services, so SpiceDB failed its sign-in
+to PostgreSQL. Joplin Server, Rallly, and Kutt stopped at an empty value before, and each got a
+fix for its one value.
+
+The import now reads the whole Compose file before it fills in any variable
+(`interp::needed_vars`). A variable that nothing sets, or that is empty, needs a value when one of
+its uses shows that an empty value breaks a service:
+
+- a required form, `${NAME:?...}`;
+- the whole argument of an option in a `command:` or `entrypoint:`, as `--from $HOST`;
+- the host of a URL, as `http://${API_HOST}:8080`;
+- the value of a service's environment variable that the service's own command checks and stops
+  on, as `[ -z "$$AUTHZED_DATABASE_PASSWORD" ]` with `exit 1`.
+
+Every use of such a name without a default gets the same test value. This includes a use earlier
+in the file than the one that needs it, and a use inside another variable's default. A host gets
+`localhost`. Any other value comes from the project's README, Compose comments, or example
+`.env`. Else it is a number for a count or a time (`--days` takes 30), else the test value of its
+name (`hydo-test-password` for a password). A variable without such a use stays empty, as in Compose. `hydo onboard` lists each
+value that the import made up, with the reason, before the client step:
+
+```text
+hydo: the import made up 1 value for variables of the Compose file that nothing sets (one value per name, in every service that uses it; a value in .env replaces it):
+hydo:   HOST=localhost: the command of the service caddy passes it to --from, and an empty value takes the option's argument away
+```
+
+`--auto`'s repairs of an empty value that a program refuses at its start (Milestones 479 and 503)
+now change every service whose `env:` has the same key with the same empty value, and say which
+(`autogen::set_env_alike`).
+
+**Cause 2: a writable folder that hydo gives a service hides files of the image.** Flagsmith's
+image keeps the folder `/tmp/prometheus`. hydo gives each image service a `/tmp` of its own, an
+empty folder of the guest (Milestone 331), and Flagsmith's setup stopped with
+`FileNotFoundError: '/tmp/prometheus/counter_224.db'`. Joplin Server runs as the user `joplin`,
+so the import gives its home a tmpfs with `copy_up` (`dst: "~"`, Milestone 427). The launcher
+copied a home into RAM at every start, so `hydo build` dropped that mount when the image's home
+held more than 32 MiB. Joplin's home holds its `node_modules`, so the home stayed read-only, and
+the server stopped at `mkdir '/home/joplin/packages/server/logs'` with ENOENT. Open item 309 had
+guessed the tmpfs's size limit; the first round of the proof below showed the dropped mount.
+Linkwarden's and Redis 8's `/data` showed the same cause before, fixed for that folder only.
+
+Three changes fix it, keyed on the fingerprint epoch 10 (`hydo_image::EpochDefaults`):
+
+- `oci_tmp_copy_up`: the service's own `/tmp` starts with the files of the image's `/tmp`, copied
+  with their owners and modes when the guest's folder is made.
+- `oci_tmpfs_overlay`: a tmpfs with `copy_up` is an overlay on the image's folder, with the
+  changes in the tmpfs, as Docker's writable layer keeps them. A file that the service never
+  changes takes no RAM. This needs overlayfs in the guest kernel: the Mac and KVM kernels for
+  containers have it, and hvx's kernel has it as a module that an image carries only for
+  `writable: overlay`. Without overlayfs the launcher copies as before, and a full tmpfs stops
+  the start with `hydo-oci: the image's files at <folder> do not fit the service's tmpfs there
+  ...`, which names `size:` and `guest.ram_mib`.
+- With `oci_tmpfs_overlay`, a home larger than 32 MiB keeps its mount, marked `overlay_only`
+  (`oci::resolve_home`). Without overlayfs the launcher leaves it read-only, as before, and says
+  so in the service's log.
+
+**The proof on the apps.** Workflow runs of temporary branches ran the 4 apps and, as controls,
+Planka and Wakapi, which passed before. Each job ran `HYDO_BACKEND=kvm hydo onboard <app> --auto
+--workers 1 --no-explore` over the published Linux release 0.14.0, in a fresh clone of the
+release tag. "Before" is Milestone 540's branch (`3bd779cb4`, fingerprint epoch 9, run
+51389126818). "After" is this branch built with `EPOCH` set to 10 and the epoch-10 KVM kernels
+of run 51109439730, so that the launcher's changes take effect (run 51397837463, at `0097c9d8b`).
+The seconds are `--auto`'s whole time.
+
+| app | before | after |
+|---|---|---|
+| DocuSeal | stopped at Caddy's `--to is required`, 86 s | passed, 55 s; `HOST=localhost` made up |
+| Formbricks | stopped at SpiceDB's `password authentication failed for user "spicedb"`, 213 s | past SpiceDB, which serves; stopped later at a cause of one app (below), 177 s |
+| Flagsmith | stopped at `FileNotFoundError: '/tmp/prometheus/counter_224.db'`, 70 s | passed, 151 s |
+| Joplin Server | stopped at `mkdir '/home/joplin/packages/server/logs'` ENOENT, 493 s | past its home, no ENOENT; stopped later at a cause of one app (below), 684 s |
+| Planka (control) | passed, 9 acknowledged writes through its API judged, 66 s | the same, 70 s |
+| Wakapi (control) | passed with hydo-sql's workloads, 131 s | the same, 115 s |
+
+Formbricks' import made up three values, each in every service that uses it:
+`POSTGRES_PASSWORD` and `AUTHZED_TOKEN` (required forms) and `AUTHZED_DATABASE_PASSWORD` (`the
+entrypoint of the service authzed-db-bootstrap stops when its AUTHZED_DATABASE_PASSWORD is
+empty`). The two later stops are causes of one app each, outside this milestone (open item 309):
+
+- Formbricks: `hydo build --check` names the file `/home/nextjs/start.sh` among the paths that the
+  image's build gives to the service's user, `--auto` gives it a tmpfs, and the mount fails with
+  `Not a directory`.
+- Joplin Server checks its clock against `pool.ntp.org` at its start, and the guest has no
+  network: `Cannot retrieve the network time from pool.ntp.org:123: getaddrinfo EAI_AGAIN`.
+
+The first round of "after" (run 51389126818, at `621ff95ae`) passed DocuSeal and Flagsmith, and
+Joplin Server still stopped with ENOENT. Its home had no mount at all (Milestone 427's limit of 32
+MiB), so the overlay never ran there; the third change came from that round.
+
+**Tests.** On the bare-metal machine, in a copy of the branch:
+
+- `cargo fmt --all --check`, and `cargo clippy -p hydo-compose -p hydo-image -p hydo-build -p
+  hydo --all-targets -- -D warnings`;
+- `cargo test -p hydo-compose`: 56 and 63 passed, with the new test
+  `a_needed_variable_gets_one_value_in_every_use`. The eight Sentry cases of `golden.json` were
+  re-recorded with `HYDO_BLESS=1`; no other case changed;
+- `cargo test -p hydo-image`: 13 and 11 passed, with the epoch-10 keys;
+- `cargo test -p hydo-build`: 89 and 41 passed, with the new tests
+  `a_tmpfs_with_copy_up_is_an_overlay_from_epoch_10` and
+  `the_own_tmp_starts_with_the_images_files_from_epoch_10`, which run the launcher's lines with
+  stand-ins for busybox;
+- `cargo test -p hydo --bin hydo`: 389 passed, with
+  `milestone_543_a_repaired_value_reaches_every_service_with_the_key`;
+- `cargo test -p hydo-agents --test it`: 16 passed;
+- `cargo test -p hydo --test it`: 93 passed. The two answers of the command line's golden file to of `hydo guide
+  manifest` and the skill's hash in `agents.jsonl` were re-recorded for the MANIFEST.md sentence;
+- `sh ci/vale.sh` on the changed documents.
+
+**Recorded values.** Nothing recorded moves, and the fingerprint epoch stays 9. The import's
+change touches only a folder that `hydo compose` or `hydo onboard` writes for a project. The
+Sentry fixture's eight cases of `hydo-compose`'s `golden.json` change (`--days` gets 30), and this
+milestone re-records them. The launcher's changes take effect from the epoch 10. They change the
+bytes of every image with an image service built at that epoch, whose values move on every engine
+anyway. An image built before keeps its launcher.

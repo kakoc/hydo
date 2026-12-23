@@ -4321,7 +4321,12 @@ service's launcher before every start and every `hydo-oci` call (once per boot, 
 
 `src:` is a path of the guest (the hydo root, or under `/data`); `copy_up: true` on a `src:` fills
 an EMPTY directory from the image's `dst` (content, owner, mode) before mounting it; on a tmpfs it
-copies the image's directory in. In an image built at the fingerprint epoch 8 or later (Milestone
+copies the image's directory in. From the fingerprint epoch 10 (Milestone 543, tentative number) a
+tmpfs with `copy_up` is an overlay on the image's directory instead, with the changes in the
+tmpfs, when the guest kernel has overlayfs (the Mac and KVM kernels for containers). A file that
+the service never changes then takes no RAM. Without overlayfs the copy stays, and a tmpfs too
+small for it stops the start with a message that names the folder. From the same epoch the
+service's own `/tmp` starts with the files of the image's `/tmp`. In an image built at the fingerprint epoch 8 or later (Milestone
 447, tentative number) a `src:` is filled once, as Docker fills a named volume once: the first
 mount that finds the image's `dst` fills it if it is empty and leaves a mark beside it
 (`/data/vol/.pgdata.hydo-filled` for `/data/vol/pgdata`), and later mounts, of any service at any

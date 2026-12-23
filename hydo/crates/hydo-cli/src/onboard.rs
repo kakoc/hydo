@@ -652,6 +652,22 @@ pub fn cmd_onboard(ctx: &Ctx, argv: &[String]) -> i32 {
             crate::delegated::compose_clock_jitter(ctx, &out_path);
             let mut so = std::io::stdout().lock();
             let mut out = Out::new(&mut so);
+            // Milestone 543 (tentative number): the values that the import made up for
+            // variables that nothing sets, which a person checks before trusting a run
+            let made = hydo_compose::MADE_UP
+                .lock()
+                .map(|m| m.clone())
+                .unwrap_or_default();
+            if !made.is_empty() {
+                let _ = out.put(&format!(
+                    "hydo: the import made up {} value{} for variables of the Compose file that nothing sets (one value per name, in every service that uses it; a value in .env replaces it):\n",
+                    made.len(),
+                    if made.len() == 1 { "" } else { "s" }
+                ));
+                for (k, v, why) in &made {
+                    let _ = out.put(&format!("hydo:   {k}={v}: {why}\n"));
+                }
+            }
             if let Ok(lines) = hydo_agents::update_gitignore(
                 &dir.join(".gitignore"),
                 &[".hydo/", "hydo/images/", "hydo-out/"],

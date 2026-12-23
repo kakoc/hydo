@@ -2279,6 +2279,11 @@ pub struct Mount {
     /// makes the service's `<uid>:<gid>` from the image's `/etc/passwd`, or `<uid>[:<gid>]`. An
     /// empty `src:` folder gets this owner at the mount, after `copy_up`.
     pub owner: Option<String>,
+    /// Milestone 543 (tentative number): the mount `dst: "~"` of a home larger than
+    /// [`HOME_COPY_MAX`], kept from the fingerprint epoch 10 because an overlay takes no copy
+    /// ([`hydo_image::EpochDefaults::oci_tmpfs_overlay`]). Without overlayfs in the guest kernel
+    /// the launcher leaves such a home read-only, as before, instead of copying it into RAM.
+    pub overlay_only: bool,
 }
 
 impl Mount {
@@ -2291,8 +2296,17 @@ impl Mount {
             .map(|o| format!(" owner {o}"))
             .unwrap_or_default();
         format!(
-            "{} {:?} {} {} {:?}{own}",
-            self.dst, self.src, self.tmpfs, self.copy_up, self.size
+            "{} {:?} {} {} {:?}{own}{}",
+            self.dst,
+            self.src,
+            self.tmpfs,
+            self.copy_up,
+            self.size,
+            if self.overlay_only {
+                " overlay_only"
+            } else {
+                ""
+            }
         )
     }
 }
@@ -2413,15 +2427,22 @@ fn bytes_over(p: &Path, max: u64) -> bool {
 /// Milestone 427: the mount `dst: "~"` goes on the user's home, before the mounts below it. It
 /// goes away when the home is the root, a path no mount may take, on or below another mount, or
 /// `big` (more than [`HOME_COPY_MAX`] in the image).
-fn resolve_home(mounts: &mut Vec<Mount>, home: &str, big: bool) {
+///
+/// Milestone 543 (tentative number): with `overlay` (from the fingerprint epoch 10,
+/// [`hydo_image::EpochDefaults::oci_tmpfs_overlay`]) a `big` home keeps its mount, marked
+/// [`Mount::overlay_only`]: the launcher puts an overlay there, which copies nothing. Joplin
+/// Server's home holds its `node_modules`; without a mount the home was read-only, and the
+/// server stopped at its first `mkdir` there.
+fn resolve_home(mounts: &mut Vec<Mount>, home: &str, big: bool, overlay: bool) {
     let Some(i) = mounts.iter().position(|m| m.dst == "~") else {
         return;
     };
     let mut mt = mounts.remove(i);
     mounts.retain(|m| m.dst != "~");
-    if big {
+    if big && !overlay {
         return;
     }
+    mt.overlay_only = big;
     let h = py::normpath(home);
     let under =
         |p: &str, d: &str| p == d || p.starts_with(&format!("{}/", d.trim_end_matches('/')));
@@ -2570,6 +2591,7 @@ fn mounts_of(v: Option<Value>, wh: &str) -> Result<Vec<Mount>, Fail> {
             copy_up,
             size: size.map(|x| py::str_of(&x)),
             owner,
+            overlay_only: false,
         });
     }
     Ok(out)
@@ -2957,7 +2979,7 @@ fn mount_lines(o: &OciService) -> String {
 fn mount_lines_of(svc: &str, mounts: &[Mount]) -> String {
     let mut l = lock_open(svc);
     l.extend(fd_links());
-    l.extend(mount_body(svc, mounts, false));
+    l.extend(mount_body(svc, mounts, false, false));
     l.extend(lock_close(svc));
     l.join("\n") + "\n"
 }
@@ -2993,8 +3015,8 @@ fn fd_links() -> Vec<String> {
 }
 
 /// The service's own `mounts:`, in their order, each unless `/proc/mounts` has it already.
-fn mount_body(svc: &str, mounts: &[Mount], fill_once: bool) -> Vec<String> {
-    mount_body_of(svc, mounts.iter().enumerate(), fill_once)
+fn mount_body(svc: &str, mounts: &[Mount], fill_once: bool, overlay: bool) -> Vec<String> {
+    mount_body_of(svc, mounts.iter().enumerate(), fill_once, overlay)
 }
 
 /// The mark beside the folder `src` that says a mount with `copy_up` filled it
@@ -3004,6 +3026,53 @@ fn filled_mark(src: &str) -> String {
     let n = py::normpath(src);
     let (dir, name) = n.rsplit_once('/').unwrap_or(("", n.as_str()));
     format!("{dir}/.{name}.hydo-filled")
+}
+
+/// Milestone 543 (tentative number, from the fingerprint epoch 10,
+/// [`hydo_image::EpochDefaults::oci_tmpfs_overlay`]): the lines of a tmpfs with `copy_up` at
+/// `d` (`$R` and the mount's `dst`). When the guest kernel has overlayfs (built in, or the
+/// image's `/lib/modules/overlay.ko`), the folder becomes an overlay: the image's folder is its
+/// read-only lower layer, and the changes go to the tmpfs, as Docker's writable layer keeps
+/// them. A file the service never changes costs no RAM, and the tmpfs's size limit (half the
+/// guest's RAM, or `size:`) counts the changes only. Before, the launcher copied the whole folder
+/// into the tmpfs and dropped the copy's errors: Joplin Server's home, with its `node_modules`,
+/// did not fit, and the server stopped at `mkdir` with ENOENT. The upper layer takes the
+/// folder's owner and mode, which the overlay's root shows. The options are those of
+/// `writable: overlay` (Milestone 434). Without overlayfs the folder is copied as before, and a
+/// full tmpfs stops the start with a message that names the folder and what to change.
+fn tmpfs_lines(svc: &str, k: usize, mt: &Mount, d: &str) -> Vec<String> {
+    let t = format!("/tmp/hydo/oci-tmpfs/{svc}/{k}");
+    let opt = mt
+        .size
+        .as_ref()
+        .map(|s| format!("-o size={s} "))
+        .unwrap_or_default();
+    let full = format!(
+        "hydo-oci: the image's files at {} do not fit the service's tmpfs there (copy_up without overlayfs in the guest kernel; a tmpfs holds at most half the guest's RAM unless its size: says more): give the mount a size: or raise guest.ram_mib",
+        mt.dst
+    );
+    let mut l = vec![
+        format!("    if ! hmnt {d}; then"),
+        format!("      $BB mkdir -p {t} && $BB mount -t tmpfs {opt}none {t} || exit 125"),
+        format!("      if [ -d {d} ] && {{ $BB grep -qw overlay /proc/filesystems || $BB insmod /lib/modules/overlay.ko 2>/dev/null; $BB grep -qw overlay /proc/filesystems; }}; then"),
+        format!("        $BB mkdir -p {t}/upper {t}/work && $BB chown $($BB stat -c %u:%g {d}) {t}/upper && $BB chmod $($BB stat -c %a {d}) {t}/upper || exit 125"),
+        format!("        $BB mount -t overlay overlay -o lowerdir={d},upperdir={t}/upper,workdir={t}/work,index=off,xino=off,redirect_dir=off,metacopy=off {d} || exit 125"),
+        "      else".into(),
+    ];
+    if mt.overlay_only {
+        // a home too large to copy stays read-only without overlayfs, as before epoch 10
+        let ro = format!(
+            "hydo-oci: {} stays read-only: the image holds more there than the launcher copies into RAM, and the guest kernel has no overlayfs",
+            mt.dst
+        );
+        l.push(format!("        echo {} >&2", shq(&ro)));
+    } else {
+        l.push(format!("        if [ -d {d} ]; then E=$($BB cp -a {d}/. {t}/ 2>&1) || case \"$E\" in *'No space'*) echo {} >&2; exit 125;; esac; $BB chown $($BB stat -c %u:%g {d}) {t} && $BB chmod $($BB stat -c %a {d}) {t}; fi", shq(&full)));
+        l.push(format!("        $BB mount --bind {t} {d} || exit 125"));
+    }
+    l.push("      fi".into());
+    l.push("    fi".into());
+    l
 }
 
 /// Whether a mount goes on the service's `/tmp` (Milestone 431).
@@ -3019,10 +3088,15 @@ fn on_tmp(mt: &Mount) -> bool {
 /// the files, owner and mode when the folder is empty, and leaves [`filled_mark`] beside it either
 /// way. Before, every first mount of a boot that found the folder empty filled it again (open item
 /// 238).
+///
+/// `overlay` (from the fingerprint epoch 10, Milestone 543, tentative number,
+/// [`hydo_image::EpochDefaults::oci_tmpfs_overlay`]): a tmpfs with `copy_up` is an overlay on the
+/// image's folder, its changes in the tmpfs, when the guest kernel has overlayfs ([`tmpfs_lines`]).
 fn mount_body_of<'a>(
     svc: &str,
     mounts: impl Iterator<Item = (usize, &'a Mount)>,
     fill_once: bool,
+    overlay: bool,
 ) -> Vec<String> {
     let mut l = Vec::new();
     for (k, mt) in mounts {
@@ -3030,7 +3104,9 @@ fn mount_body_of<'a>(
         if under_binds(&mt.dst) {
             l.push(format!("    [ -e {d} ] || $BB mkdir -p {d}"));
         }
-        if mt.tmpfs {
+        if mt.tmpfs && mt.copy_up && overlay {
+            l.extend(tmpfs_lines(svc, k, mt, &d));
+        } else if mt.tmpfs {
             let t = format!("/tmp/hydo/oci-tmpfs/{svc}/{k}");
             let opt = mt
                 .size
@@ -3144,7 +3220,15 @@ fn mount_body_of<'a>(
 /// controller mounted at boot (Milestone 283). A plain bind showed the empty folder (open item
 /// 144).
 ///
-/// `fill_once` (from the fingerprint epoch 8): see [`mount_body_of`].
+/// `fill_once` (from the fingerprint epoch 8) and `overlay` (from the epoch 10): see
+/// [`mount_body_of`].
+///
+/// `tmp_copy` (from the fingerprint epoch 10, Milestone 543, tentative number,
+/// [`hydo_image::EpochDefaults::oci_tmp_copy_up`]): the service's own `/tmp` starts with the
+/// files of the image's `/tmp`, copied with their owners and modes when the guest's folder is
+/// made, as a container's writable layer shows them. Before, the empty folder hid them
+/// (Flagsmith's `/tmp/prometheus`).
+#[allow(clippy::too_many_arguments)]
 fn once_lines(
     svc: &str,
     tmp_svc: &str,
@@ -3153,6 +3237,8 @@ fn once_lines(
     own_tmp: bool,
     sys_rbind: bool,
     fill_once: bool,
+    tmp_copy: bool,
+    overlay: bool,
 ) -> String {
     let mut l = lock_open(svc);
     let bind = |d: &str| {
@@ -3183,7 +3269,10 @@ fn once_lines(
         // Milestone 431: a mount of `mounts:` on /tmp (a tmpfs or a volume) takes the place of
         // the guest's folder; the run files and the guest's /tmp are bound on it as on the folder
         match mounts.iter().enumerate().find(|(_, m)| on_tmp(m)) {
-            Some(t) => l.extend(mount_body_of(svc, std::iter::once(t), fill_once)),
+            Some(t) => l.extend(mount_body_of(svc, std::iter::once(t), fill_once, overlay)),
+            None if tmp_copy => l.push(format!(
+                "    hmnt $R/tmp || {{ {{ [ -d {own} ] || {{ $BB mkdir -p {own} && {{ $BB cp -a $R/tmp/. {own}/ 2>/dev/null; :; }}; }}; }} && $BB chmod 1777 {own} && $BB mount --bind {own} $R/tmp; }} || exit 125"
+            )),
             None => l.push(format!(
                 "    hmnt $R/tmp || {{ $BB mkdir -p {own} && $BB chmod 1777 {own} && $BB mount --bind {own} $R/tmp; }} || exit 125"
             )),
@@ -3211,9 +3300,10 @@ fn once_lines(
                 svc,
                 mounts.iter().enumerate().filter(|(_, m)| !on_tmp(m)),
                 fill_once,
+                overlay,
             ));
         } else {
-            l.extend(mount_body(svc, mounts, fill_once));
+            l.extend(mount_body(svc, mounts, fill_once, overlay));
         }
     }
     l.extend(lock_close(svc));
@@ -3306,6 +3396,7 @@ fn scripts(o: &OciService, home: &str, shares: Option<&str>, epoch: u64) -> (Str
             copy_up: false,
             size: Some(DEV_SHM_SIZE.into()),
             owner: None,
+            overlay_only: false,
         });
     }
     let svc = &o.svc;
@@ -3398,7 +3489,15 @@ fn scripts(o: &OciService, home: &str, shares: Option<&str>, epoch: u64) -> (Str
         );
         let fill_once = defaults.oci_copy_up_once;
         let mounts = once_lines(
-            svc, &o.service, shares, &mounts, own_tmp, sys_rbind, fill_once,
+            svc,
+            &o.service,
+            shares,
+            &mounts,
+            own_tmp,
+            sys_rbind,
+            fill_once,
+            defaults.oci_tmp_copy_up,
+            defaults.oci_tmpfs_overlay,
         );
         return (
             format!("{top}{}{layer}{mounts}{run_tail}", marker(o)),
@@ -4769,7 +4868,8 @@ pub fn stage_with(
                 }
             }
             let big = bytes_over(&t.abs(home.trim_start_matches('/')), HOME_COPY_MAX);
-            resolve_home(&mut o.mounts, &home, big);
+            let overlay = hydo_image::defaults(hydo_image::EPOCH, "x86_64").oci_tmpfs_overlay;
+            resolve_home(&mut o.mounts, &home, big, overlay);
             for mt in o.mounts.iter_mut() {
                 if under_binds(&mt.dst) {
                     continue;
@@ -5217,25 +5317,35 @@ mod tests {
             copy_up: true,
             size: None,
             owner: None,
+            overlay_only: false,
         };
         let dsts = |v: &[Mount]| v.iter().map(|m| m.dst.clone()).collect::<Vec<_>>();
         let mut v = vec![mk("/run"), mk("~"), mk("/var/lib/pg/data")];
-        resolve_home(&mut v, "/var/lib/pg", false);
+        resolve_home(&mut v, "/var/lib/pg", false, false);
         assert_eq!(dsts(&v), ["/run", "/var/lib/pg", "/var/lib/pg/data"]);
         let mut v = vec![mk("/run"), mk("/var/lib/pg/data"), mk("~")];
-        resolve_home(&mut v, "/var/lib/pg/", false);
+        resolve_home(&mut v, "/var/lib/pg/", false, false);
         assert_eq!(dsts(&v), ["/run", "/var/lib/pg", "/var/lib/pg/data"]);
         for home in ["/", "/tmp/x", "/data", "/run/u", "/home/node/../.."] {
             let mut v = vec![mk("/run"), mk("~")];
-            resolve_home(&mut v, home, false);
+            resolve_home(&mut v, home, false, false);
             assert_eq!(dsts(&v), ["/run"], "{home}");
         }
         let mut v = vec![mk("~"), mk("/home/node")];
-        resolve_home(&mut v, "/home/node", false);
+        resolve_home(&mut v, "/home/node", false, false);
         assert_eq!(dsts(&v), ["/home/node"]);
         let mut v = vec![mk("/run"), mk("~"), mk("/mattermost/data")];
-        resolve_home(&mut v, "/mattermost", true);
+        resolve_home(&mut v, "/mattermost", true, false);
         assert_eq!(dsts(&v), ["/run", "/mattermost/data"]);
+        // Milestone 543 (tentative number): from the epoch 10 a big home keeps its mount, for
+        // an overlay only
+        let mut v = vec![mk("/run"), mk("~"), mk("/mattermost/data")];
+        resolve_home(&mut v, "/mattermost", true, true);
+        assert_eq!(dsts(&v), ["/run", "/mattermost", "/mattermost/data"]);
+        assert!(v[1].overlay_only && !v[0].overlay_only);
+        let mut v = vec![mk("~")];
+        resolve_home(&mut v, "/home/node", false, true);
+        assert!(!v[0].overlay_only);
         let d = std::env::temp_dir().join(format!("hydo-home-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(d.join("a/b")).unwrap();
@@ -5632,6 +5742,118 @@ mod tests {
         }
     }
 
+    /// Milestone 543 (tentative number): from the fingerprint epoch 10 a tmpfs with `copy_up`
+    /// is an overlay on the image's folder when the guest kernel has overlayfs, with the folder's
+    /// owner and mode on its upper layer; without overlayfs the folder is copied as before, and
+    /// a full tmpfs stops the start with a message that names the folder. Before epoch 10 the
+    /// launcher copies, as it did.
+    #[test]
+    fn a_tmpfs_with_copy_up_is_an_overlay_from_epoch_10() {
+        let o = postgres_like();
+        let (nine, _) = scripts(&o, "/root", None, 9);
+        let (ten, ten_ex) = scripts(&o, "/root", None, 10);
+        let over =
+            "$BB mount -t overlay overlay -o lowerdir=$R/run,upperdir=/tmp/hydo/oci-tmpfs/db/";
+        assert!(!nine.contains(over), "{nine}");
+        assert!(ten.contains(over) && ten_ex.contains(over), "{ten}");
+        assert!(
+            nine.contains("[ -d $R/run ] && $BB cp -a $R/run/. "),
+            "{nine}"
+        );
+        // the lines, run with stand-ins for busybox: an overlay when the kernel has one, a copy
+        // without, and a full tmpfs stops with the message
+        let mt = &o.mounts[o.mounts.iter().position(|m| m.dst == "/run").unwrap()];
+        let lines = tmpfs_lines("db", 0, mt, "$R/run").join("\n");
+        let t = std::env::temp_dir().join(format!("oci-overlay-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&t);
+        fs::create_dir_all(t.join("img/run")).unwrap();
+        let ts = t.to_string_lossy().into_owned();
+        for (fs_list, cp, want_rc, want) in [
+            (
+                "nodev\toverlay",
+                "true",
+                0,
+                "mount -t overlay overlay -o lowerdir=",
+            ),
+            ("nodev\ttmpfs", "true", 0, "mount --bind"),
+            (
+                "nodev\ttmpfs",
+                "echo 'cp: write error: No space left on device'; false",
+                125,
+                "do not fit the service's tmpfs there",
+            ),
+        ] {
+            let script = format!(
+                "BB=\nR={ts}/img\nhmnt() {{ false; }}\nmount() {{ echo \"mount $*\" >> {ts}/log; }}\nmkdir() {{ :; }}\nchown() {{ :; }}\nchmod() {{ :; }}\nstat() {{ echo 755; }}\ninsmod() {{ false; }}\ngrep() {{ printf '{fs_list}\\n' | command grep \"$@\"; }}\ncp() {{ {cp}; }}\n{}\n",
+                lines.replace("/proc/filesystems", "")
+            );
+            let _ = fs::remove_file(t.join("log"));
+            let out = std::process::Command::new("sh")
+                .arg("-c")
+                .arg(&script)
+                .output()
+                .unwrap();
+            let log = fs::read_to_string(t.join("log")).unwrap_or_default();
+            let err = String::from_utf8_lossy(&out.stderr);
+            assert_eq!(
+                out.status.code(),
+                Some(want_rc),
+                "{fs_list}: {log}{err}\n{script}"
+            );
+            assert!(
+                log.contains(want) || err.contains(want),
+                "{fs_list}: {log}{err}"
+            );
+        }
+        let _ = fs::remove_dir_all(&t);
+        // a home too large to copy is an overlay or stays read-only, never a copy
+        let mut big = mt.clone();
+        big.overlay_only = true;
+        let l = tmpfs_lines("db", 0, &big, "$R/home/x").join("\n");
+        assert!(
+            l.contains("mount -t overlay") && l.contains("stays read-only"),
+            "{l}"
+        );
+        assert!(!l.contains("cp -a") && !l.contains("mount --bind"), "{l}");
+    }
+
+    /// Milestone 543 (tentative number): from the fingerprint epoch 10 the service's own `/tmp`
+    /// starts with the files of the image's `/tmp` (Flagsmith's `/tmp/prometheus`), copied when
+    /// the guest's folder is made; before, the empty folder hid them.
+    #[test]
+    fn the_own_tmp_starts_with_the_images_files_from_epoch_10() {
+        let o = postgres_like();
+        let (nine, _) = scripts(&o, "/root", None, 9);
+        let (ten, ten_ex) = scripts(&o, "/root", None, 10);
+        let copy = "$BB cp -a $R/tmp/. /tmp/oci/db/";
+        assert!(!nine.contains(copy), "{nine}");
+        assert!(ten.contains(copy) && ten_ex.contains(copy), "{ten}");
+        // run the line: the image's folder and file come over, once
+        let line = ten.lines().find(|l| l.contains(copy)).unwrap().to_string();
+        let t = std::env::temp_dir().join(format!("oci-owntmp-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&t);
+        fs::create_dir_all(t.join("img/tmp/prometheus")).unwrap();
+        fs::write(t.join("img/tmp/prometheus/a.db"), "x").unwrap();
+        let ts = t.to_string_lossy().into_owned();
+        let script = format!(
+            "BB=\nR={ts}/img\nhmnt() {{ false; }}\nmount() {{ :; }}\n{}\n",
+            line.replace("/tmp/oci/", &format!("{ts}/oci/"))
+        );
+        for _ in 0..2 {
+            let st = std::process::Command::new("sh")
+                .arg("-c")
+                .arg(&script)
+                .status()
+                .unwrap();
+            assert!(st.success(), "{script}");
+        }
+        assert_eq!(
+            fs::read_to_string(t.join("oci/db/prometheus/a.db")).unwrap(),
+            "x"
+        );
+        let _ = fs::remove_dir_all(&t);
+    }
+
     /// Milestone 447 (tentative number): from the fingerprint epoch 8 a volume with `copy_up` is
     /// filled once (open item 238). The first mount that finds the image's folder fills an empty
     /// volume and leaves the mark beside it; a later mount leaves the volume as it is, also when it
@@ -5666,7 +5888,7 @@ mod tests {
             fs::create_dir_all(&img).unwrap();
             fs::write(img.join("PG_VERSION"), "17").unwrap();
             let ts = t.to_string_lossy().into_owned();
-            let lines = mount_body_of("db", std::iter::once((pg, &o.mounts[pg])), once)
+            let lines = mount_body_of("db", std::iter::once((pg, &o.mounts[pg])), once, false)
                 .join("\n")
                 .replace("/data/vol", &format!("{ts}/vol"));
             let script = format!(
@@ -5786,7 +6008,7 @@ mod tests {
         // the launcher's lines: a chown of the folder while it is empty, after copy_up's fill
         let mut mts = ok.clone();
         mts[0].owner = Some("1000:0".into());
-        let body = mount_body_of("app", mts.iter().enumerate(), true).join("\n");
+        let body = mount_body_of("app", mts.iter().enumerate(), true, false).join("\n");
         assert!(
             body.contains("      $BB mkdir -p /data/vol/bind-db\n      [ -n \"$($BB ls -A /data/vol/bind-db)\" ] || $BB chown 1000:0 /data/vol/bind-db\n      $BB mount --bind /data/vol/bind-db $R/db || exit 125"),
             "{body}"
@@ -5818,7 +6040,7 @@ mod tests {
             "app",
         )
         .unwrap();
-        let lines = mount_body_of("app", two.iter().enumerate(), true)
+        let lines = mount_body_of("app", two.iter().enumerate(), true, false)
             .join("\n")
             .replace("/data/vol", &format!("{ts}/vol"));
         let script = format!(

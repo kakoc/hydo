@@ -2320,3 +2320,9 @@ build machine, before 2026-10-13.
   joins Milestones 534 and 537, so the Mac engine, KVM and hvx all read the account from guest
   RAM. hvx also reads guests of more than 3 GiB in place: a Redis guest of 4 GiB explored 63 %
   faster. Every account and fingerprint stayed the same. Nothing recorded moved (open item 291).
+- Milestone 543 (tentative number): the two causes of `--auto`'s stops that 3 or more apps showed.
+  A Compose variable that nothing sets gets one test value in every use when the file shows that
+  a service needs it, and `hydo onboard` lists the made-up values. From the epoch 10 a writable
+  folder of an image service starts with the image's files: the own `/tmp` gets a copy, and a
+  tmpfs with `copy_up` is an overlay. DocuSeal and Flagsmith pass their first run now; Formbricks
+  and Joplin Server get past these causes (open item 309).
