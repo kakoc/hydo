@@ -435,7 +435,7 @@ impl Net {
     /// reordering only slows the path, so it does not cut it off.
     pub(super) fn cuts(&self, a: &str, b: &str) -> bool {
         let pair = |x: &str, y: &str| (x == a && y == b) || (x == b && y == a);
-        self.cut_by(&|t, links| {
+        self.cut_by(|t, links| {
             if t.is_many() {
                 return links.iter().any(|(x, y)| pair(x, y));
             }
@@ -452,12 +452,12 @@ impl Net {
     /// corrupts the packets to the service `s`'s own port, which its clients reach it by and a
     /// readiness check that asks the port goes through.
     pub(super) fn cuts_own(&self, s: &str) -> bool {
-        self.cut_by(&|t, _| !t.is_many() && matches!(&t.target, NetTarget::Service(x) if x == s))
+        self.cut_by(|t, _| !t.is_many() && matches!(&t.target, NetTarget::Service(x) if x == s))
     }
 
     /// Whether the `N=` or the `O=` fault in force now drops or corrupts packets and `hits` its
     /// token and its links.
-    fn cut_by(&self, hits: &dyn Fn(&NetTok, &[(String, String)]) -> bool) -> bool {
+    fn cut_by(&self, hits: impl Fn(&NetTok, &[(String, String)]) -> bool) -> bool {
         let on = |tok: &Option<NetTok>, up: bool, links: &[(String, String)]| -> bool {
             let Some(t) = tok else { return false };
             up && t
