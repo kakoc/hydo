@@ -4683,16 +4683,16 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
 
 301. What Milestone 517 (tentative number) left of the loop search (`docs/design/exit-free-loops.md`,
     "One run finds every loop").
-    - A worker whose runs spin after S1 pays for each such schedule the search, up to its SPINs,
-      and a fresh boot with `loop=`. An exploration of the Mac's `ledger-loop`, whose every run
-      spins, took 329 s for four schedules. A worker cannot keep the loops for later schedules:
-      `hydo run` of a schedule that does not reach them would count without them.
+    - A worker whose runs spin after S1 paid for each such schedule the search, up to its SPINs,
+      and a fresh boot with `loop=`. Since Milestone 524 (tentative number) the pool keeps the
+      loops, each worker boots again once with them, and the explorer reports each schedule with
+      the boot's loops in `loop=`.
     - At the epoch 9 a process that starts after a search run's first loop can get other
       addresses in the run again. Pulsar's boot on KVM needed four search runs then. Each went
       on to the end of the run, so a command took 2,358 s to 2,472 s against Milestone 514's
-      1,067 s to 1,114 s. The epoch 10's `norandmaps` removed the cause for Pulsar. The search
-      could also end a search run at the end of its phase.
-    - Only a worker's plain runs go again from a fresh boot. A run of the state search and a
-      shrink's run from a snapshot keep their SPIN verdicts.
+      1,067 s to 1,114 s. The epoch 10's `norandmaps` removed the cause for Pulsar. Since
+      Milestone 524 a search run ends at the end of the phase in which it found its loops.
+    - Since Milestone 524 a run of the state search and a shrink's run that spin at a new loop
+      run again as a worker's plain run does.
     - At a SPIN at an address that the loop clock has already, the search ends the run: a
       process whose loop the choice missed stays a SPIN. No run of the final code showed one.

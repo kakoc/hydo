@@ -384,6 +384,10 @@ The next SPIN names the next loop, and so on.
   (`hydo_engine_proto::loop_clock::found_verdict`).
 - The host runs the schedule again once, with every address in `loop=`. A loop that only the
   run again reaches makes one more round.
+- Since Milestone 524 (tentative number) a search run that found a loop ends at the end of the
+  phase in which it found it: at S1 for a loop of the boot, else at the end of the workload. The
+  rest of the run cannot make it valid, and a loop of a later phase makes one more round. The
+  engine's log says `the search run ends here` with the addresses.
 - A SPIN at an address that the loop clock has already ends the run as before.
 - After the first loop the search run is not the run again. The loop clock counts there from the
   SPIN on, where the run again counts from the start. A process that starts after that point
@@ -399,11 +403,29 @@ The next SPIN names the next loop, and so on.
   an earlier run's search added go out, and so do the breakpoints of the clocks it made.
 
 **A worker's run that spins after S1.** The loop clock counts from the start of a conversation,
-so a loop that a worker's run finds after S1 cannot join that worker's conversation. Such a run
-goes again from a fresh boot, as `hydo run` of the schedule does
-(`AgentWorker::fresh_run`, Milestone 517). Its `loop=` holds the worker's boot loops and the new
-ones, its files take the names of the worker's run, and the worker goes on with its own boot.
-The result is the one that `hydo run` of the schedule gives.
+so a loop that a worker's run finds after S1 cannot join that worker's conversation. Since
+Milestone 524 (tentative number) the pool keeps the loops that any of its runs found
+(`AgentEngine::boot_loops`), and a worker runs every schedule on a boot that counts at them
+(`AgentWorker::run_with`):
+
+- A run that spins at a loop that the worker's boot lacks adds the loop to the pool's. The worker
+  boots again with the pool's loops and runs the schedule again from S1.
+- A worker whose boot lacks some of the pool's loops boots again before its next schedule
+  (`catch_up`). So each worker pays one boot per new loop, not a search and a fresh boot per
+  schedule.
+- The schedule that the worker ran is the given one with the boot's loops in `loop=`
+  (`Worker::ran_as`). The explorer reports that schedule, in `events.jsonl` and in a failure's
+  record. `hydo run` of it counts at the same addresses from the start, so it gives the
+  explorer's value.
+- A schedule whose own `loop=` is not the boot's runs from a fresh boot, as `hydo run` of it does
+  (`fresh_run`, Milestone 517). Its result is reported with the schedule it ran.
+- A run of the state search or of a shrink that spins at a new loop goes the same way. The
+  snapshots of such a run go, because their states come from a run without the loop clock at
+  that loop, and the run counts as a plain run from S1.
+
+Milestone 517 ran such a run from a fresh boot and reported the given schedule. A schedule that
+passes a loop without a SPIN gives another value with the loop in `loop=` than without it, so the
+pool's loops can join the worker's runs only because the reported schedule names them.
 
 **Why it is deterministic.**
 
@@ -421,6 +443,13 @@ own running without an exit. A stretch that ends by itself but runs longer than 
 host ends as a SPIN there, and the engine names its loop. Then two hosts run the schedule with
 different `loop=`, and their values differ. The printed schedule with `loop=` gives the same value
 on every host. Raising `HYDO_KVM_SPIN_SECS` avoids such a SPIN on a slow host.
+
+Since Milestone 524 (tentative number) every printed schedule carries its `loop=`. `hydo run`
+prints the schedule of its run again, and records it in `result.json`, so `hydo repro` of the run
+folder counts at the same addresses on another host. The explorer reports the schedule that each
+worker ran. What stays host-dependent is the search itself: two hosts that run a schedule without
+`loop=` can name different loops and give different values. Pulsar's KVM values also differ
+between AMD and Intel hosts with the same `loop=` (Milestone 517).
 
 **When it applies.** The host's runs again with `loop=` are the default for an image of the
 fingerprint epoch 10 (`hydo_image::EpochDefaults::loop_clock`). `HYDO_LOOP_CLOCK=1` turns them on
