@@ -7174,6 +7174,24 @@ pub fn read_only_hints(logs: &str) -> Vec<String> {
         .collect()
 }
 
+/// How many of [`read_only_hints`] a failed first run prints before it counts the rest.
+const HINTS_SHOWN: usize = 5;
+
+/// Milestone 545 (tentative number): the first [`HINTS_SHOWN`] hints, and one line for the
+/// rest. A start script that writes across the image's tree (Hi Events's `chown -R
+/// /app/backend`) named 275 folders, one line each, before the line that said why the run
+/// failed. So many folders need a container's writable root, not a tmpfs each.
+pub fn bounded_hints(mut hints: Vec<String>) -> Vec<String> {
+    if hints.len() > HINTS_SHOWN + 1 {
+        let more = hints.len() - HINTS_SHOWN;
+        hints.truncate(HINTS_SHOWN);
+        hints.push(format!(
+            "and {more} more folders on the read-only root: a program that writes across the image's files (such as `chown -R`) needs a container's writable root, `writable: overlay` on that service in hydo/hydo.yaml"
+        ));
+    }
+    hints
+}
+
 /// The folders that a run's logs say a program could not write to because the root is
 /// read-only.
 pub fn read_only_dirs(logs: &str) -> Vec<String> {
@@ -8415,7 +8433,7 @@ pub fn run_auto(
         if logs.contains(crate::inspect::diagnose::ROOT_TOO_BIG) {
             println!("hydo: auto: {}", crate::inspect::diagnose::ROOT_TOO_BIG_WHY);
         }
-        for l in read_only_hints(&logs) {
+        for l in bounded_hints(read_only_hints(&logs)) {
             println!("hydo: auto: {l}");
         }
         // Milestone 545 (tentative number): each service whose port did not answer, by name
@@ -11554,5 +11572,18 @@ mod tests {
             ["all_in_one 80 (10.89.0.11:80)"]
         );
         assert!(silent_ports("VIOLATION writes").is_empty());
+        // many folders on the read-only root: five, and one line that counts the rest
+        let logs: String = (0..275)
+            .map(|i| format!("chown: /app/backend/d{i}/f.php: Read-only file system\n"))
+            .collect();
+        let h = bounded_hints(read_only_hints(&logs));
+        assert_eq!(h.len(), 6, "{h:?}");
+        assert!(h[0].contains("/app/backend/d0 "), "{h:?}");
+        assert!(
+            h[5].starts_with("and 270 more folders") && h[5].contains("writable: overlay"),
+            "{h:?}"
+        );
+        let six: Vec<String> = (0..6).map(|i| i.to_string()).collect();
+        assert_eq!(bounded_hints(six.clone()), six);
     }
 }
