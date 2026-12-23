@@ -65,6 +65,7 @@ hydo-config                              fast
 hydo-config::inventory                   fast
 hydo-control                             fast
 hydo-control::acked_lines                fast
+hydo-control::carry_files                fast
 hydo-control::cgroup2_mount              fast
 hydo-control::clock_cut                  fast
 hydo-control::command_out                fast
