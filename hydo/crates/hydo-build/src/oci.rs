@@ -2279,6 +2279,11 @@ pub struct Mount {
     /// makes the service's `<uid>:<gid>` from the image's `/etc/passwd`, or `<uid>[:<gid>]`. An
     /// empty `src:` folder gets this owner at the mount, after `copy_up`.
     pub owner: Option<String>,
+    /// Milestone 543 (tentative number): the mount `dst: "~"` of a home larger than
+    /// [`HOME_COPY_MAX`], kept from the fingerprint epoch 10 because an overlay takes no copy
+    /// ([`hydo_image::EpochDefaults::oci_tmpfs_overlay`]). Without overlayfs in the guest kernel
+    /// the launcher leaves such a home read-only, as before, instead of copying it into RAM.
+    pub overlay_only: bool,
 }
 
 impl Mount {
@@ -2291,8 +2296,17 @@ impl Mount {
             .map(|o| format!(" owner {o}"))
             .unwrap_or_default();
         format!(
-            "{} {:?} {} {} {:?}{own}",
-            self.dst, self.src, self.tmpfs, self.copy_up, self.size
+            "{} {:?} {} {} {:?}{own}{}",
+            self.dst,
+            self.src,
+            self.tmpfs,
+            self.copy_up,
+            self.size,
+            if self.overlay_only {
+                " overlay_only"
+            } else {
+                ""
+            }
         )
     }
 }
@@ -2413,15 +2427,22 @@ fn bytes_over(p: &Path, max: u64) -> bool {
 /// Milestone 427: the mount `dst: "~"` goes on the user's home, before the mounts below it. It
 /// goes away when the home is the root, a path no mount may take, on or below another mount, or
 /// `big` (more than [`HOME_COPY_MAX`] in the image).
-fn resolve_home(mounts: &mut Vec<Mount>, home: &str, big: bool) {
+///
+/// Milestone 543 (tentative number): with `overlay` (from the fingerprint epoch 10,
+/// [`hydo_image::EpochDefaults::oci_tmpfs_overlay`]) a `big` home keeps its mount, marked
+/// [`Mount::overlay_only`]: the launcher puts an overlay there, which copies nothing. Joplin
+/// Server's home holds its `node_modules`; without a mount the home was read-only, and the
+/// server stopped at its first `mkdir` there.
+fn resolve_home(mounts: &mut Vec<Mount>, home: &str, big: bool, overlay: bool) {
     let Some(i) = mounts.iter().position(|m| m.dst == "~") else {
         return;
     };
     let mut mt = mounts.remove(i);
     mounts.retain(|m| m.dst != "~");
-    if big {
+    if big && !overlay {
         return;
     }
+    mt.overlay_only = big;
     let h = py::normpath(home);
     let under =
         |p: &str, d: &str| p == d || p.starts_with(&format!("{}/", d.trim_end_matches('/')));
@@ -2570,6 +2591,7 @@ fn mounts_of(v: Option<Value>, wh: &str) -> Result<Vec<Mount>, Fail> {
             copy_up,
             size: size.map(|x| py::str_of(&x)),
             owner,
+            overlay_only: false,
         });
     }
     Ok(out)
@@ -3029,18 +3051,28 @@ fn tmpfs_lines(svc: &str, k: usize, mt: &Mount, d: &str) -> Vec<String> {
         "hydo-oci: the image's files at {} do not fit the service's tmpfs there (copy_up without overlayfs in the guest kernel; a tmpfs holds at most half the guest's RAM unless its size: says more): give the mount a size: or raise guest.ram_mib",
         mt.dst
     );
-    vec![
+    let mut l = vec![
         format!("    if ! hmnt {d}; then"),
         format!("      $BB mkdir -p {t} && $BB mount -t tmpfs {opt}none {t} || exit 125"),
         format!("      if [ -d {d} ] && {{ $BB grep -qw overlay /proc/filesystems || $BB insmod /lib/modules/overlay.ko 2>/dev/null; $BB grep -qw overlay /proc/filesystems; }}; then"),
         format!("        $BB mkdir -p {t}/upper {t}/work && $BB chown $($BB stat -c %u:%g {d}) {t}/upper && $BB chmod $($BB stat -c %a {d}) {t}/upper || exit 125"),
         format!("        $BB mount -t overlay overlay -o lowerdir={d},upperdir={t}/upper,workdir={t}/work,index=off,xino=off,redirect_dir=off,metacopy=off {d} || exit 125"),
         "      else".into(),
-        format!("        if [ -d {d} ]; then E=$($BB cp -a {d}/. {t}/ 2>&1) || case \"$E\" in *'No space'*) echo {} >&2; exit 125;; esac; $BB chown $($BB stat -c %u:%g {d}) {t} && $BB chmod $($BB stat -c %a {d}) {t}; fi", shq(&full)),
-        format!("        $BB mount --bind {t} {d} || exit 125"),
-        "      fi".into(),
-        "    fi".into(),
-    ]
+    ];
+    if mt.overlay_only {
+        // a home too large to copy stays read-only without overlayfs, as before epoch 10
+        let ro = format!(
+            "hydo-oci: {} stays read-only: the image holds more there than the launcher copies into RAM, and the guest kernel has no overlayfs",
+            mt.dst
+        );
+        l.push(format!("        echo {} >&2", shq(&ro)));
+    } else {
+        l.push(format!("        if [ -d {d} ]; then E=$($BB cp -a {d}/. {t}/ 2>&1) || case \"$E\" in *'No space'*) echo {} >&2; exit 125;; esac; $BB chown $($BB stat -c %u:%g {d}) {t} && $BB chmod $($BB stat -c %a {d}) {t}; fi", shq(&full)));
+        l.push(format!("        $BB mount --bind {t} {d} || exit 125"));
+    }
+    l.push("      fi".into());
+    l.push("    fi".into());
+    l
 }
 
 /// Whether a mount goes on the service's `/tmp` (Milestone 431).
@@ -3364,6 +3396,7 @@ fn scripts(o: &OciService, home: &str, shares: Option<&str>, epoch: u64) -> (Str
             copy_up: false,
             size: Some(DEV_SHM_SIZE.into()),
             owner: None,
+            overlay_only: false,
         });
     }
     let svc = &o.svc;
@@ -4835,7 +4868,8 @@ pub fn stage_with(
                 }
             }
             let big = bytes_over(&t.abs(home.trim_start_matches('/')), HOME_COPY_MAX);
-            resolve_home(&mut o.mounts, &home, big);
+            let overlay = hydo_image::defaults(hydo_image::EPOCH, "x86_64").oci_tmpfs_overlay;
+            resolve_home(&mut o.mounts, &home, big, overlay);
             for mt in o.mounts.iter_mut() {
                 if under_binds(&mt.dst) {
                     continue;
@@ -5283,25 +5317,35 @@ mod tests {
             copy_up: true,
             size: None,
             owner: None,
+            overlay_only: false,
         };
         let dsts = |v: &[Mount]| v.iter().map(|m| m.dst.clone()).collect::<Vec<_>>();
         let mut v = vec![mk("/run"), mk("~"), mk("/var/lib/pg/data")];
-        resolve_home(&mut v, "/var/lib/pg", false);
+        resolve_home(&mut v, "/var/lib/pg", false, false);
         assert_eq!(dsts(&v), ["/run", "/var/lib/pg", "/var/lib/pg/data"]);
         let mut v = vec![mk("/run"), mk("/var/lib/pg/data"), mk("~")];
-        resolve_home(&mut v, "/var/lib/pg/", false);
+        resolve_home(&mut v, "/var/lib/pg/", false, false);
         assert_eq!(dsts(&v), ["/run", "/var/lib/pg", "/var/lib/pg/data"]);
         for home in ["/", "/tmp/x", "/data", "/run/u", "/home/node/../.."] {
             let mut v = vec![mk("/run"), mk("~")];
-            resolve_home(&mut v, home, false);
+            resolve_home(&mut v, home, false, false);
             assert_eq!(dsts(&v), ["/run"], "{home}");
         }
         let mut v = vec![mk("~"), mk("/home/node")];
-        resolve_home(&mut v, "/home/node", false);
+        resolve_home(&mut v, "/home/node", false, false);
         assert_eq!(dsts(&v), ["/home/node"]);
         let mut v = vec![mk("/run"), mk("~"), mk("/mattermost/data")];
-        resolve_home(&mut v, "/mattermost", true);
+        resolve_home(&mut v, "/mattermost", true, false);
         assert_eq!(dsts(&v), ["/run", "/mattermost/data"]);
+        // Milestone 543 (tentative number): from the epoch 10 a big home keeps its mount, for
+        // an overlay only
+        let mut v = vec![mk("/run"), mk("~"), mk("/mattermost/data")];
+        resolve_home(&mut v, "/mattermost", true, true);
+        assert_eq!(dsts(&v), ["/run", "/mattermost", "/mattermost/data"]);
+        assert!(v[1].overlay_only && !v[0].overlay_only);
+        let mut v = vec![mk("~")];
+        resolve_home(&mut v, "/home/node", false, true);
+        assert!(!v[0].overlay_only);
         let d = std::env::temp_dir().join(format!("hydo-home-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(d.join("a/b")).unwrap();
@@ -5762,6 +5806,15 @@ mod tests {
             );
         }
         let _ = fs::remove_dir_all(&t);
+        // a home too large to copy is an overlay or stays read-only, never a copy
+        let mut big = mt.clone();
+        big.overlay_only = true;
+        let l = tmpfs_lines("db", 0, &big, "$R/home/x").join("\n");
+        assert!(
+            l.contains("mount -t overlay") && l.contains("stays read-only"),
+            "{l}"
+        );
+        assert!(!l.contains("cp -a") && !l.contains("mount --bind"), "{l}");
     }
 
     /// Milestone 543 (tentative number): from the fingerprint epoch 10 the service's own `/tmp`
