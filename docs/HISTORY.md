@@ -46161,6 +46161,22 @@ image whose disk passes 4 GiB, and no recorded image has such a disk. The guest 
 bytes at the same instruction, as the runs of this milestone show, so no value should move. The main module
 needs a reload to have the feature; until then the engine copies.
 
+**The main module's reload on 2026-12-23.** After the merge of batch 11, the main module on the
+bare-metal machine was reloaded with `hvx.c` of `main` at `c175f1113`, with the user's approval.
+The module before it (`0A6E3C6949244C0115815E0`, from `921a64f50`) is saved in
+`~/hydo-reload-1223/prev/hvx.ko`. These checks ran:
+
+- `hv/hvx/deploy-metal.sh load` reloaded the module through `~/bin/hvx-reload`. The loaded
+  srcversion is `379B6AA694B6CA42FAE5DFB`, the same as the merge's build of that `hvx.c`.
+- The script printed `deploy-metal: ALL PASS (42 checks)`. `hvx_basefile_test` ran instead of
+  printing `SKIP`, and gave `edc2748fe2704d2e`. `hvx_hugeram_test` gave `b71aaf1096f96f02`.
+- The pinned reproducers of the epoch 2 (`~/hydo/build/m204`) gave `a76d7fe857fdb37c`
+  (VIOLATION) and `efbde7b57264be0f` (OK).
+- The pinned reproducers of the epoch 7 (`~/hydo/build/rel080`), each with `hydo run` through
+  `~/bin/hvx-run`, gave `db33d71069816103` (VIOLATION) and `c421af1ccb714225` (OK).
+- Each run's `result.json` names the device `/dev/hvx` and the srcversion
+  `379B6AA694B6CA42FAE5DFB`.
+
 **What stays open** is in open item 304.
 
 ## Milestone 530 (tentative number): every listed fault kind by default from the epoch 10

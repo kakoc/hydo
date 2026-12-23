@@ -4751,9 +4751,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
 
 304. What Milestone 527 (tentative number) left of hvx's disks read from the image file. The
     number may change at the merge.
-    - The main module on the bare-metal machine does not have `HVX_SET_DISK_BASE`. The epoch 10
-      pass can reload it with the module of `main` after the merge, and the release ships it in
-      `module/`. Until then the engine copies the image into each VM, as before.
+    - The main module on the bare-metal machine has `HVX_SET_DISK_BASE` since its reload on
+      2026-12-23. The next release ships that module source in `module/`. Until then a user of
+      the 0.14.0 module gets the copy of the image in each VM, as before.
     - The safety net ran the branch's module on a Xeon 6975P-C runner without a splat or a leak
       (run 51241073717). syzkaller did not run with the new request.
     - Each VM reads its own copy of the pages the guest touches. VMs of one image could share the

@@ -69,23 +69,23 @@ main checkout's file. It stops with a message that names the file when the file 
   userspace sources and the Rust workspace to `~/$HVX_METAL_TREE` (default `hydo`), builds there,
   runs the module tests and the two pinned reproducers through `hvx-run`, and compares each result
   with its baseline. It runs `hvx_hugeram_test 8192` (RAM hash `b71aaf1096f96f02`, M192) and
-  `hvx_cpucache_test` (M203). Its last run printed `ALL PASS (41 checks)` (the reload of 2026-12-22).
+  `hvx_cpucache_test` (M203). Its last run printed `ALL PASS (42 checks)` (the reload of 2026-12-23).
   - It syncs `hvx.c` and `hvx_abi.h` only with `load`, which also rebuilds and reloads the main
     module. `load` refuses when `~/bin/hvx-reload` does not build in `~/$HVX_METAL_TREE/hv/hvx`.
   - `flagships` also runs every real-service verify.
-- The main module loaded now is from `main` at `921a64f50`, the module that 0.14.0 ships. Its
-  srcversion is `0A6E3C6949244C0115815E0`. The lead reloaded it on 2026-12-22 with
-  `deploy-metal.sh load`, which printed `ALL PASS (41 checks)`. It adds these opt-in features to
-  M203's module:
+- The main module loaded now is from `main` at `c175f1113`. Its srcversion is
+  `379B6AA694B6CA42FAE5DFB`. It was reloaded on 2026-12-23 with `deploy-metal.sh load`, which
+  printed `ALL PASS (42 checks)`. It adds these opt-in features to M203's module:
   - M451's sparse disks (`HVX_DISK_SPARSE`) and M454's seeded clock reads (`HVX_VM_TSC_JITTER`).
   - M470's CMOS clock (`HVX_VM_CMOS_CLOCK`) and M476's ticks at the guest's exits
     (`HVX_VM_EXIT_TICK`), so images of the fingerprint epoch 9 run on it.
   - M480's bounds on the loops with interrupts off, and M491's exit window
     (`HVX_VM_EXIT_WINDOW`).
+  - M527's disks read from the image file (`HVX_SET_DISK_BASE`, `HVX_DISK_BASE`).
 
-  The module before it (`51C0F04A0EDB55BDFBAFA72`, from `f7cd48be5`) is saved in
-  `~/hydo-reload-1222/prev/hvx.ko`. The earlier modules are in `docs/HISTORY.md` (Milestones 140,
-  156, 187, 204 and 478, and the 0.14.0 release).
+  The module before it (`0A6E3C6949244C0115815E0`, from `921a64f50`, the module that 0.14.0
+  ships) is saved in `~/hydo-reload-1223/prev/hvx.ko`. The earlier modules are in
+  `docs/HISTORY.md` (Milestones 140, 156, 187, 204, 478 and 527, and the 0.14.0 release).
 - Rust: run `. ~/hydo-rust/env.sh` first (rustup with Rust 1.90.0 and the musl target). Build the
   run engine in a tree with `cargo build --release -p hydo-hvx`.
 - Nix (since M140): run `. ~/hydo-nixb-work/nixenv.sh` to put Nix 2.18.9 and the pinned nixpkgs

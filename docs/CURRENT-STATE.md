@@ -358,10 +358,11 @@ take host memory at their first write. The engine asks for one for a disk larger
 `hydo build` allows such a disk when the module of `HVX_DEV` says so. A module without the
 feature, such as the one that 0.13.0 ships, maps a disk of at most 4 GiB. The main module on the
 bare-metal machine has it since M478 (tentative number), loaded on 2026-12-19 (open item 252).
-The main module loaded now is from `main` at `921a64f50`, srcversion `0A6E3C6949244C0115815E0`,
-loaded on 2026-12-22 with `deploy-metal.sh load` (`ALL PASS (41 checks)`). It also has M476's
-ticks at the guest's exits, M480's bounds and M491's exit window, and it is the module source that
-hydo 0.14.0 ships in `module/`. Details:
+The main module loaded now is from `main` at `c175f1113`, srcversion `379B6AA694B6CA42FAE5DFB`,
+loaded on 2026-12-23 with `deploy-metal.sh load` (`ALL PASS (42 checks)`). It has M476's ticks
+at the guest's exits, M480's bounds, M491's exit window and M527's disk read from the image file.
+The module before it, `0A6E3C6949244C0115815E0`, is the module source that hydo 0.14.0 ships in
+`module/`. Details:
 `docs/HISTORY.md` Milestones 33, 66–69, 132, 137, 138, 156, 179, 451 and 478; the module's safety
 net is `hv/hvx/SAFETY.md`.
 
@@ -383,8 +384,9 @@ its doorbell again, so the guest sees the same bytes at the same instruction. Th
 - A miss reads its aligned window of 64 pages. Flowise's disk of 6,209 MiB held 538 MiB in a run,
   in 108 s against 105 s with the copy. The Redis example with a data disk of 6,144 MiB held 7
   MiB. Each run gave the copy's fingerprint.
-- The main module on the bare-metal machine does not have it yet: it needs a reload, which the
-  epoch 10 pass can do with the module of `main`.
+- The main module on the bare-metal machine has it since its reload on 2026-12-23
+  (srcversion `379B6AA694B6CA42FAE5DFB`). `hvx_basefile_test` of `deploy-metal.sh` now runs there
+  and gives `edc2748fe2704d2e`.
 
 **The device of a run on hvx (M494, tentative number).** A side module is a copy of the module
 with its own device, such as `/dev/hvxsb`, loaded next to the main module `/dev/hvx`. `HVX_DEV`
