@@ -10,6 +10,12 @@
 //! - a timeline: one row per finding, one column per recorded run of a branch;
 //! - the runs per commit, with their seeds, budget, engine and result.
 //!
+//! Milestone 542 (tentative number): each finding shows the fault classes that the store keeps
+//! for it, the classes of the runs that saw it failing. A finding seen only with a failing disk
+//! ([`hydo_explore::advice::only_failing_disk`]) comes after the others, under the heading of
+//! Milestones 531 and 533, "Expected under a failing disk", and the title counts it apart. The
+//! classes decide, as in `hydo findings list` and `hydo ci run`, never the app.
+//!
 //! The page is made from the store's files only, with the style sheet and the one small script
 //! of `hydo report --html`, and it loads nothing from the network. The runs of a pull request
 //! may come from untrusted code (a fork), so every text is escaped and only `http` and `https`
@@ -19,8 +25,9 @@ use super::page::{self, code, copy_block, esc, facts, pill, table};
 use crate::ci::comment::{accept_line, replay_line};
 use crate::ci::history::{self, Recorded};
 use crate::ctx::{die, take};
+use hydo_explore::advice;
 use hydo_results::{ci_state, CiFinding, CiLedger, CiRun};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// The most runs one timeline shows (the latest ones).
@@ -165,6 +172,9 @@ pub struct Track {
     /// The run that last saw it failing (its index in the branch's runs).
     pub last_run: Option<usize>,
     pub first_time: Option<String>,
+    /// The fault classes of the runs that saw it failing, in the order first seen, as `hydo
+    /// findings list` keeps them (Milestone 542, tentative number).
+    pub classes: Vec<String>,
 }
 
 /// One branch's line: its runs in order, the cells of each finding, and each finding's track.
@@ -249,6 +259,11 @@ pub fn line<'a>(branch: &str, runs: &[&'a Recorded]) -> Line<'a> {
                 t.last_run = Some(i);
                 t.minimal = f.minimal.clone();
                 t.accepted = f.accepted.as_ref().map(|a| a.reason.clone());
+                for c in &f.classes {
+                    if !t.classes.contains(c) {
+                        t.classes.push(c.clone());
+                    }
+                }
             }
         }
     }
@@ -380,10 +395,48 @@ fn states_words(run: &CiRun) -> String {
     if by.is_empty() {
         return "none".into();
     }
-    by.iter()
+    let mut s = by
+        .iter()
         .map(|(s, n)| format!("{n} {s}"))
         .collect::<Vec<_>>()
-        .join(", ")
+        .join(", ");
+    // Milestone 542 (tentative number): how many of the findings it saw failing had only a
+    // failing disk
+    let disk = run
+        .findings
+        .iter()
+        .filter(|f| history::seen_failing(f) && advice::only_failing_disk(&f.classes))
+        .count();
+    if disk > 0 {
+        s.push_str(&format!("; {disk} only with a failing disk"));
+    }
+    s
+}
+
+/// The findings of a project seen only with a failing disk (Milestone 542, tentative number):
+/// on every line that saw a finding failing, its classes are each one of a failing disk
+/// ([`advice::only_failing_disk`]). A finding without classes, or seen with a working disk on
+/// one line, is not one of them.
+pub fn disk_keys(lines: &[(String, Line)]) -> BTreeSet<String> {
+    let mut all: BTreeMap<&str, bool> = BTreeMap::new();
+    for (_, l) in lines {
+        for (k, t) in &l.tracks {
+            let d = advice::only_failing_disk(&t.classes);
+            *all.entry(k.as_str()).or_insert(true) &= d;
+        }
+    }
+    all.into_iter()
+        .filter(|(_, d)| *d)
+        .map(|(k, _)| k.to_string())
+        .collect()
+}
+
+fn plural(n: usize) -> &'static str {
+    if n == 1 {
+        ""
+    } else {
+        "s"
+    }
 }
 
 fn engine_words(run: &CiRun) -> String {
@@ -401,10 +454,13 @@ pub fn page_of(store: &Path, shown: &str, links: &str) -> Result<String, String>
     let mut body = String::new();
     let mut sections = String::new();
     let mut open_total = 0usize;
+    // Milestone 542 (tentative number): the open findings seen only with a failing disk, apart
+    let mut open_disk = 0usize;
+    let mut any_disk = false;
     let mut runs_total = 0usize;
     let mut names = Vec::new();
-    // the lines with open findings, and how many each has
-    let mut per_line: Vec<(String, usize)> = Vec::new();
+    // the lines with open findings, how many each has, and how many of them had a failing disk
+    let mut per_line: Vec<(String, String, usize, usize)> = Vec::new();
     for p in &projects {
         let ledger = history::read_ledger(store, p)?;
         let runs = history::recorded_runs(store, p)?;
@@ -427,10 +483,12 @@ pub fn page_of(store: &Path, shown: &str, links: &str) -> Result<String, String>
                 (b.clone(), line(b, &rs))
             })
             .collect();
+        let disk = disk_keys(&lines);
+        any_disk |= !disk.is_empty();
         // Milestone 301: every line's open findings, not only the first line's (0.4.0's trial:
         // "No open problem in redis" above two open findings of pull/1); a finding open on two
         // lines is one problem
-        let mut keys: std::collections::BTreeSet<&str> = std::collections::BTreeSet::new();
+        let mut keys: BTreeSet<&str> = BTreeSet::new();
         for (b, l) in &lines {
             let open: Vec<&str> = l
                 .tracks
@@ -439,31 +497,39 @@ pub fn page_of(store: &Path, shown: &str, links: &str) -> Result<String, String>
                 .map(|(k, _)| k.as_str())
                 .collect();
             if !open.is_empty() {
-                per_line.push((b.clone(), open.len()));
+                let d = open.iter().filter(|k| disk.contains(**k)).count();
+                per_line.push((name.clone(), b.clone(), open.len(), d));
             }
             keys.extend(open);
         }
-        open_total += keys.len();
+        let d = keys.iter().filter(|k| disk.contains(**k)).count();
+        open_disk += d;
+        open_total += keys.len() - d;
         sections.push_str(&project_section(
             &name,
             p,
             &lines,
+            &disk,
             default.as_deref(),
             links,
         ));
     }
-    let title = match (names.len(), open_total) {
-        (0, _) => "The history holds no project yet".to_string(),
-        (1, 0) => format!("No open problem in {}", names[0]),
-        (1, n) => format!(
-            "{n} open problem{} in {}",
-            if n == 1 { "" } else { "s" },
-            names[0]
-        ),
-        (_, 0) => "No open problem in any project".to_string(),
-        (_, n) => format!(
-            "{n} open problem{} across the projects",
-            if n == 1 { "" } else { "s" }
+    let place = match names.len() {
+        1 => format!("in {}", names[0]),
+        _ => "across the projects".to_string(),
+    };
+    // Milestone 542 (tentative number): the open findings of a failing disk counted apart, in
+    // the words of Milestone 531's report page
+    let title = match (names.len(), open_total, open_disk) {
+        (0, ..) => "The history holds no project yet".to_string(),
+        (1, 0, 0) => format!("No open problem in {}", names[0]),
+        (_, 0, 0) => "No open problem in any project".to_string(),
+        (_, n, 0) => format!("{n} open problem{} {place}", plural(n)),
+        (_, 0, 1) => format!("1 open problem {place}, only with a failing disk"),
+        (_, 0, d) => format!("{d} open problems {place}, each only with a failing disk"),
+        (_, n, d) => format!(
+            "{n} open problem{} {place}, and {d} more only with a failing disk",
+            plural(n)
         ),
     };
     let open_on = if per_line.is_empty() {
@@ -471,20 +537,43 @@ pub fn page_of(store: &Path, shown: &str, links: &str) -> Result<String, String>
     } else {
         let each: Vec<String> = per_line
             .iter()
-            .map(|(b, n)| format!("{n} on {b}"))
+            .map(|(p, b, n, d)| {
+                // Milestone 542 (tentative number): with several projects, each line's project
+                let b = if names.len() > 1 {
+                    format!("{b} of {p}")
+                } else {
+                    b.clone()
+                };
+                (b, *n, *d)
+            })
+            .map(|(b, n, d)| match (n, d) {
+                (_, 0) => format!("{n} on {b}"),
+                (1, 1) => format!("1 on {b} (only with a failing disk)"),
+                (n, d) if n == d => format!("{n} on {b} (each only with a failing disk)"),
+                (n, d) => format!("{n} on {b} ({d} of them only with a failing disk)"),
+            })
             .collect();
         format!(
             "Open and not accepted: {}. ",
             hydo_schedule::describe::and_list(&each)
         )
     };
+    let disk_said = if any_disk {
+        format!(
+            " The findings seen only while hydo made the disk fail come after the others, under \
+             \"{}\".",
+            super::DISK_HEAD
+        )
+    } else {
+        String::new()
+    };
     let lead = format!(
         "{open_on}hydo recorded {} CI run{} here. A finding is open from the run that first saw it until a \
          run proves it fixed by replaying its schedule: a run that does not find it changes \
          nothing, because a bounded search that finds nothing proves nothing. Accepted findings \
-         are open but expected, and they never fail a check.",
+         are open but expected, and they never fail a check.{disk_said}",
         runs_total,
-        if runs_total == 1 { "" } else { "s" }
+        plural(runs_total)
     );
     body.push_str(&page::header(
         &format!("hydo ci page · history {}", code(shown)),
@@ -505,6 +594,7 @@ fn project_section(
     name: &str,
     dir: &str,
     lines: &[(String, Line)],
+    disk: &BTreeSet<String>,
     default: Option<&str>,
     links: &str,
 ) -> String {
@@ -553,13 +643,29 @@ fn project_section(
             None => 3,
         }
     };
-    keys.sort_by_key(rank);
+    // Milestone 542 (tentative number): the findings seen only with a failing disk last
+    keys.sort_by_key(|k| (disk.contains(k), rank(k)));
     s.push_str(&format!("<h3 id=\"findings-{}\">Findings</h3>\n", esc(dir)));
     if keys.is_empty() {
         s.push_str("<div class=\"card\"><p>No recorded run found a problem.</p></div>\n");
     }
+    let mut disk_said = false;
     for (n, k) in keys.iter().enumerate() {
-        s.push_str(&finding_card(n + 1, name, dir, k, lines, links));
+        let d = disk.contains(k);
+        if d && !disk_said {
+            s.push_str(&format!(
+                "<h3 id=\"disk-{}\">{}</h3>\n<p class=\"muted\">{} {} and {} fail on them only \
+                 with {}.</p>\n",
+                esc(dir),
+                esc(super::DISK_HEAD),
+                esc(super::DISK_LEAD),
+                code("hydo ci run"),
+                code("hydo explore --fail-on"),
+                code("--fail-on-failing-disk")
+            ));
+            disk_said = true;
+        }
+        s.push_str(&finding_card(n + 1, name, dir, k, lines, d, links));
     }
     // the timelines
     for (b, l) in lines {
@@ -592,15 +698,22 @@ fn project_section(
             );
         }
         let head_refs: Vec<&str> = head.iter().map(String::as_str).collect();
-        let rows: Vec<(String, Vec<String>)> = l
-            .order
-            .iter()
+        // the findings of a failing disk last, as in the list above
+        let mut order: Vec<&String> = l.order.iter().collect();
+        order.sort_by_key(|k| disk.contains(*k));
+        let rows: Vec<(String, Vec<String>)> = order
+            .into_iter()
             .map(|k| {
                 let t = &l.tracks[k];
-                let mut cells = vec![format!(
-                    "<span class=\"t\">{}</span>",
-                    esc(&page::cut(&t.title, 90))
-                )];
+                let mut title =
+                    format!("<span class=\"t\">{}</span>", esc(&page::cut(&t.title, 90)));
+                if disk.contains(k) {
+                    title.push(' ');
+                    title.push_str(&super::story::attention_pill(
+                        advice::Attention::FailingDisk,
+                    ));
+                }
+                let mut cells = vec![title];
                 for c in &l.cells[k][from..] {
                     cells.push(c.html());
                 }
@@ -689,6 +802,7 @@ fn finding_card(
     dir: &str,
     key: &str,
     lines: &[(String, Line)],
+    disk: bool,
     links: &str,
 ) -> String {
     let here: Vec<(&str, &Line, &Track)> = lines
@@ -696,12 +810,18 @@ fn finding_card(
         .filter_map(|(b, l)| l.tracks.get(key).map(|t| (b.as_str(), l, t)))
         .collect();
     let (b0, l0, t0) = here[0];
+    let mut pills = state_pill(t0);
+    if disk {
+        pills.push_str(&super::story::attention_pill(
+            advice::Attention::FailingDisk,
+        ));
+    }
     let mut s = format!(
         "<div class=\"card\" id=\"f-{}-{}\">\n<h3>{n}. <span class=\"mono\">{}</span></h3>\n<p>{}</p>\n",
         esc(dir),
         esc(&history::safe_name(key)),
         esc(&page::cut(&t0.title, 300)),
-        state_pill(t0)
+        pills
     );
     // in words, on its first branch
     let mut said = format!(
@@ -743,6 +863,25 @@ fn finding_card(
             } else {
                 format!("yes: {}", esc(reason))
             },
+        ));
+    }
+    // Milestone 542 (tentative number): the fault classes the store keeps, of every line
+    let mut classes: Vec<&str> = Vec::new();
+    for (_, _, t) in &here {
+        for c in &t.classes {
+            if !classes.contains(&c.as_str()) {
+                classes.push(c);
+            }
+        }
+    }
+    if !classes.is_empty() {
+        rows.push((
+            "Fault classes".into(),
+            classes
+                .iter()
+                .map(|c| code(c))
+                .collect::<Vec<_>>()
+                .join(", "),
         ));
     }
     if !t0.minimal.is_empty() {
@@ -947,6 +1086,163 @@ mod tests {
         assert!(html.contains(">recorded 20"), "{html}");
         assert!(html.contains("<th>Started</th>"), "{html}");
         assert!(html.contains("<h1>1 open problem in redis</h1>"), "{html}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    fn with(mut x: CiFinding, classes: &[&str]) -> CiFinding {
+        x.classes = classes.iter().map(|c| c.to_string()).collect();
+        x
+    }
+
+    /// Milestone 542 (tentative number): the findings seen only with a failing disk come after
+    /// the others under the heading of Milestones 531 and 533, the title counts them apart, and
+    /// each card shows the classes the store keeps. The classes decide: a finding seen also with
+    /// a working disk on another line, and a finding without classes, stay with the others.
+    #[test]
+    fn the_findings_of_a_failing_disk_come_last_and_apart() {
+        let d = std::env::temp_dir().join(format!("hydo-ci-page-disk-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let main1 = run(
+            "local:1",
+            "c1c1c1c1c1c1",
+            "main",
+            vec![
+                // seen only with a failing disk
+                with(f("lying", "new", "explored"), &["lying-disk", "io-errors"]),
+                // a power cut of a working disk
+                with(f("cut", "new", "explored"), &["durable-defaults"]),
+                // no classes (a store written before classes)
+                f("plain", "new", "explored"),
+                // a failing disk on main, a working disk on the pull request
+                with(f("both", "new", "explored"), &["io-errors"]),
+            ],
+        );
+        let pr = run(
+            "github:9",
+            "c2c2c2c2c2c2",
+            "pull/7",
+            vec![
+                with(f("lying", "new", "explored"), &["lying-disk"]),
+                with(f("both", "new", "explored"), &["io-errors", "power-cuts"]),
+            ],
+        );
+        history::record(&d, &main1, "main", None).unwrap();
+        history::record(&d, &pr, "pull/7", None).unwrap();
+        let html = page_of(&d, "hydo-history", "").unwrap();
+        assert!(
+            html.contains("<h1>3 open problems in redis, and 1 more only with a failing disk</h1>"),
+            "{html}"
+        );
+        assert!(
+            html.contains(
+                "Open and not accepted: 4 on main (1 of them only with a failing disk) and 2 on \
+                 pull/7 (1 of them only with a failing disk)."
+            ),
+            "{html}"
+        );
+        assert!(html
+            .contains("come after the others, under &quot;Expected under a failing disk&quot;."));
+        // the cards: the others first, then the heading, then the failing disk's
+        let card = |k: &str| html.find(&format!("id=\"f-redis-{k}\"")).unwrap();
+        let head = html
+            .find("<h3 id=\"disk-redis\">Expected under a failing disk</h3>")
+            .expect("the heading");
+        for k in ["cut", "plain", "both"] {
+            assert!(card(k) < head, "{k}: {html}");
+        }
+        assert!(head < card("lying"), "{html}");
+        assert_eq!(html.matches("id=\"disk-redis\"").count(), 1);
+        assert!(html[head..].contains("<code>--fail-on-failing-disk</code>"));
+        let lying = &html[card("lying")..];
+        let lying = &lying[..lying.find("</div>\n").unwrap()];
+        assert!(
+            lying.contains(">Expected under a failing disk</span>"),
+            "{lying}"
+        );
+        assert!(
+            lying.contains(
+                "<dt>Fault classes</dt><dd><code>lying-disk</code>, <code>io-errors</code></dd>"
+            ),
+            "{lying}"
+        );
+        let both = &html[card("both")..];
+        let both = &both[..both.find("</div>\n").unwrap()];
+        assert!(
+            !both.contains(">Expected under a failing disk</span>"),
+            "{both}"
+        );
+        assert!(
+            both.contains("<code>io-errors</code>, <code>power-cuts</code>"),
+            "{both}"
+        );
+        let plain = &html[card("plain")..];
+        assert!(!plain[..plain.find("</div>\n").unwrap()].contains("Fault classes"));
+        // the timeline of main: the failing disk's row last, with its label
+        let tl = html.split("Timeline of main").nth(1).unwrap();
+        let tl = &tl[..tl.find("</table>").unwrap()];
+        let rows: Vec<&str> = tl.split("<tr>").skip(2).collect();
+        assert_eq!(rows.len(), 4, "{tl}");
+        assert!(rows[3].contains("[lying]") && rows[3].contains("failing disk</span>"));
+        assert!(
+            rows[..3].iter().all(|r| !r.contains("failing disk")),
+            "{tl}"
+        );
+        // the runs: how many of a run's findings had only a failing disk in that run (on main,
+        // `both` too)
+        assert!(html.contains("4 new; 2 only with a failing disk"), "{html}");
+        assert!(html.contains("2 new; 1 only with a failing disk"), "{html}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Milestone 542 (tentative number): a store whose open findings all had a failing disk.
+    #[test]
+    fn a_store_with_only_findings_of_a_failing_disk() {
+        let d = std::env::temp_dir().join(format!("hydo-ci-page-disk2-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let r = run(
+            "local:1",
+            "c1c1c1c1c1c1",
+            "main",
+            vec![
+                with(f("a", "new", "explored"), &["io-errors"]),
+                with(f("bb", "new", "explored"), &["damaged-disk"]),
+            ],
+        );
+        history::record(&d, &r, "main", None).unwrap();
+        let html = page_of(&d, "hydo-history", "").unwrap();
+        assert!(
+            html.contains("<h1>2 open problems in redis, each only with a failing disk</h1>"),
+            "{html}"
+        );
+        assert!(html.contains("Open and not accepted: 2 on main (each only with a failing disk)."));
+        // the heading comes right after "Findings"
+        let fi = html
+            .find("<h3 id=\"findings-redis\">Findings</h3>")
+            .unwrap();
+        let h = html.find("<h3 id=\"disk-redis\">").unwrap();
+        assert!(fi < h && h < html.find("id=\"f-redis-a\"").unwrap());
+        assert_eq!(disk_keys(&[]).len(), 0);
+        // with a second project, the counts add up and each line names its project
+        let mut other = run(
+            "local:2",
+            "c3c3c3c3c3c3",
+            "main",
+            vec![with(f("x", "new", "explored"), &["power-cuts"])],
+        );
+        other.project.name = "etcd".into();
+        history::record(&d, &other, "main", None).unwrap();
+        let html = page_of(&d, "hydo-history", "").unwrap();
+        assert!(
+            html.contains(
+                "<h1>1 open problem across the projects, and 2 more only with a failing disk</h1>"
+            ),
+            "{html}"
+        );
+        assert!(
+            html.contains("2 on main of redis (each only with a failing disk)"),
+            "{html}"
+        );
+        assert!(html.contains("1 on main of etcd"), "{html}");
         let _ = std::fs::remove_dir_all(&d);
     }
 
