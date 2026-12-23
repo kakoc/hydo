@@ -462,6 +462,16 @@ fn each_agent_gets_its_folder() {
         .join("../../..")
         .canonicalize()
         .unwrap();
+    // Milestone 532: in a copy of the tree without .git (an rsync to the bare-metal machine) git
+    // finds no repository, and the folders are relative to the working directory, as
+    // `hydo_agents::repo_root` documents; in a checkout they are relative to its top
+    let repo = top.clone();
+    let checkout = repo.join(".git").exists();
+    let top = if checkout {
+        top
+    } else {
+        std::env::current_dir().unwrap()
+    };
     assert_eq!(
         t,
         vec![
@@ -486,6 +496,14 @@ fn each_agent_gets_its_folder() {
     assert!(Where::parse(&["--agent".into(), "vim".into()], "x").is_err());
     assert!(Where::parse(&["--to".into(), "x".into(), "--user".into()], "x").is_err());
     // hydo's own repository links these folders to its source: never a target of an update
+    if !checkout {
+        eprintln!(
+            "SKIPPED: the refusal of hydo's own linked skill folders needs a git checkout; {} has \
+             no .git",
+            repo.display()
+        );
+        return;
+    }
     let (rc, _, err) = run(&["--agent", "claude"], None, &std::env::temp_dir());
     assert_eq!(rc, 1);
     assert!(err.contains("symbolic link"), "{err}");

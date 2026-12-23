@@ -2080,14 +2080,14 @@ fn from_openapi(a: &[String]) -> i32 {
         Ok(b) => b,
         Err(e) => {
             eprintln!("{TOOL}: {e}");
-            return 1;
+            return crate::stop_status();
         }
     };
     let g = match generate_bytes(&bytes, &args.o) {
         Ok(g) => g,
         Err(e) => {
             eprintln!("{TOOL}: {}: {e}", args.spec);
-            return 1;
+            return crate::stop_status();
         }
     };
     for r in &g.refused {
@@ -2103,7 +2103,7 @@ fn from_openapi(a: &[String]) -> i32 {
             Ok(t) => t,
             Err(e) => {
                 eprintln!("{TOOL}: {m}: {e}");
-                return 1;
+                return crate::stop_status();
             }
         };
         if let Ok(v) = hydo_manifest::parse_text(&text, m, false) {
@@ -2115,20 +2115,20 @@ fn from_openapi(a: &[String]) -> i32 {
                 eprintln!(
                     "{TOOL}: {m} has a fake named {name} already; remove it first, or write this one with -o FILE"
                 );
-                return 1;
+                return crate::stop_status();
             }
         }
         match add_to(&text, &g).and_then(|t| std::fs::write(m, t).map_err(|e| e.to_string())) {
             Ok(()) => format!("added to {m}"),
             Err(e) => {
                 eprintln!("{TOOL}: {m}: {e}");
-                return 1;
+                return crate::stop_status();
             }
         }
     } else if let Some(f) = &args.out {
         if let Err(e) = std::fs::write(f, file_yaml(&g)) {
             eprintln!("{TOOL}: {f}: {e}");
-            return 1;
+            return crate::stop_status();
         }
         format!("written to {f}")
     } else {
@@ -2142,7 +2142,7 @@ fn from_openapi(a: &[String]) -> i32 {
         );
     }
     if !g.refused_named.is_empty() {
-        return 1;
+        return crate::stop_status();
     }
     0
 }

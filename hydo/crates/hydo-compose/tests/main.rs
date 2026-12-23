@@ -9,6 +9,7 @@ mod tmpdir;
 mod docker_parity;
 mod docker_start;
 mod equivalence;
+mod exit_status;
 mod fetch_arch;
 mod guide_steps;
 mod k8s;

@@ -46466,3 +46466,161 @@ change reads the results after the runs. The two binaries on the KVM runners ran
 schedules with the same fingerprints on the same image (Wallos, in the preceding section).
 
 **What stays open** is in open item 306.
+
+## Milestone 532 (tentative number): reliability fixes that agents reported
+
+Agents that tested branches on the bare-metal machine reported four kinds of failure that had no
+cause in their change. Each fix below names the general cause and has a test.
+
+**A test that set the process environment for its neighbours.** hydo-drive's test
+`an_upload_behind_a_sign_in` failed about once in 40 runs (Milestone 503's report). The drive keeps
+the sessions of its sign-ins in the folder `$HYDO_DRIVE_STATE` and reads the variable at every
+sign-in. cargo test runs the tests of one test program as threads of one process. Two tests of
+`tests/drivers.rs` each set the variable to a folder of their own. So one test could write its
+session into the other test's folder, and then miss its session file. The library could not take
+the folder as an argument instead. hydo-drive's bytes are pinned inside the images that use it
+(`docs/BUILD-PINS.md`), and a change of its code would move their fingerprints. The test program
+now sets the variable once, to one folder of its process, in a helper that every test with a
+sign-in calls first. Each test signs in to a resource of its own (`r2`, `r3`, `r5`, `r6`), so
+their session files differ.
+
+The program ran 400 times on the bare-metal machine with the old file and 400 times with the new
+one (`~/hydo-m532-work/drive400.sh`):
+
+```text
+old: 11 of 400 runs failed
+new: 0 of 400 runs failed
+```
+
+Each of the 11 failures was `an_upload_behind_a_sign_in` at `tests/drivers.rs:220`, where it reads
+its `r2.session` file: `No such file or directory`.
+
+**The same flake elsewhere.** A search of the repository's tests for `env::set_var` and
+`env::remove_var` found no other test that can race:
+
+- The Rust SDK's `history`, `messages` and `readme` tests, and hydo-drive's `first_user`,
+  `setup_chain` and `token_and_pending`, are programs of one test each.
+- hydo-drive's `ops` sets variables in one test. In `units`, `write_then_read_back` and
+  `documented_loss_after_a_restart_of_the_service` set different variables. The second test reads
+  only `HYDO_FAULTS`, and the first reads `HYDO_FAULTS` only for a resource with a `documented`
+  line, which its plan does not have.
+- hydo-grpc-gen's `client` is a program of its own, and its tests that set variables take one
+  lock (`SEPARATE` in `ci/consolidate-tests.sh`).
+- hydo-read's `checks` sets variables in `hydo_source` alone, the only test that reads them.
+- `hydo fuzz --vm` (hydo-contracts) and `hydo` itself set variables in their own process, for the
+  programs they start. No test calls these paths in a shared process.
+
+A new test keeps it so: `test_tiers::a_folded_test_file_never_sets_the_environment` (hydo-release)
+fails when a test file that is folded into a crate's program `it` calls `env::set_var` or
+`env::remove_var`. A call inside a string or a comment does not count. The section "One test
+program per crate" of `docs/CI.md` gives the rule and the ways around it.
+
+**The libraries behind `hydo compose`, `hydo k8s` and `hydo fake` (open item 290).** Milestone
+520 made every command that checks nothing exit 2 when it stops. But these libraries still
+returned 1, and only the `hydo` command turned it into 2. A program that called the library, the
+stand-alone `hydo-compose` among them, read 1. The libraries now return the stop status
+`hydo_compose::STOP_STATUS`, which is 2. `hydo` sets it to 1 for `HYDO_STOP_STATUS=1`, in
+`ctx::set_stop_status`, as it does for its other libraries, and `hydo-compose` reads the same
+setting. Every stop of these commands changed:
+
+- a file that cannot be read or imported, or a file that cannot be written;
+- a refused `--upgrade-to`, and a registry that refuses the credential;
+- a merge with conflicts.
+
+Wrong options stayed 2, and the internal error of a manifest that does not pass
+the check stayed 3. The help of `hydo compose` said "exit status 1" for a merge with conflicts. It
+says 2 now.
+
+The `hydo` command exits as before, so its golden (`equivalence::cli_matches_golden`) did not
+change. hydo-compose's own golden, `tests/golden.json`, records the stand-alone program. Six of its
+cases changed from 1 to 2 by hand, each a stop: `unit-dup-names`, `unit-envfiles-envfile`,
+`unit-envfiles-nodotenv`, `unit-missing-file`, `unit-not-compose` and `unit-unknown-dep`. The text
+of the help changed in three recorded outputs. The tests `reimport` (five conflicts),
+`upgrade_to` and `private_registry` expect 2 now.
+
+A new test file, `exit_status` (hydo-compose), checks the statuses:
+
+- `a_stop_of_each_library_returns_2`: `hydo_compose::main_clock` for a missing and for a wrong
+  Compose file, `k8s::main` for missing manifests, and `openapi::main` for a missing and for a
+  wrong OpenAPI document return 2. A wrong option returns 2.
+- `the_program_keeps_status_1_with_hydo_stop_status_1`: `hydo-compose nope.yaml` exits 2, and 1
+  with `HYDO_STOP_STATUS=1`. The test starts the program, because the other tests of the program
+  `it` share the process and its `STOP_STATUS`.
+
+The programs built from this branch on the bare-metal machine, each in an empty folder:
+
+```text
+hydo compose nope.yaml --no-resolve: rc=2 hydo-compose: [Errno 2] No such file or directory: '<folder>/nope.yaml'
+  HYDO_STOP_STATUS=1: rc=1
+hydo k8s nope.yaml --no-resolve: rc=2 hydo k8s: [Errno 2] No such file or directory: 'nope.yaml'
+  HYDO_STOP_STATUS=1: rc=1
+hydo fake from-openapi nope.yaml: rc=2 hydo fake: nope.yaml: No such file or directory (os error 2)
+  HYDO_STOP_STATUS=1: rc=1
+hydo-compose nope.yaml: rc=2
+  HYDO_STOP_STATUS=1: rc=1
+```
+
+**Tests in a copy of the tree without its repository.** Agents often test an rsync copy of the
+tracked files on the bare-metal machine. Such a copy has no git folder. Three tests failed there
+for that reason alone. Agents ran `git init` and `git add -A` in the copy to get past them:
+
+- hydo-explore's `identity::local_outputs_are_no_inputs` asks `git check-ignore` which files of an
+  example's `hydo/` folder are local outputs. Without a repository git answered nothing, and the
+  test counted its own file in `hydo-out/` as an input.
+- hydo-manifest's `equivalence::same_as_hydo_build` copies the repository's own files with `git
+  ls-files --cached --others --exclude-standard`, which failed. hydo-build's
+  `equivalence::print_and_check_outputs_match_hydo_build` uses the same copy.
+- hydo's `skillupdate::tests::each_agent_gets_its_folder` expected the skill folders under the
+  repository's top. Outside a repository, `hydo skill update` uses the working directory.
+
+The first two now ask git in a copy too. They make an empty repository in a temporary folder for
+the call, and give the copy as its work tree (`--git-dir`, `--work-tree`). git then applies the
+copy's `.gitignore` files as it does in the checkout. A file that is tracked although an ignore
+rule matches it would count as ignored there, and the repository has none
+(`git ls-files -ci --exclude-standard` lists nothing). The skill test expects the working
+directory in a copy, the documented fallback of `hydo_agents::repo_root`. It prints `SKIPPED:` for
+the one part that needs hydo's own repository: hydo refuses to update the repository's skill
+folders, which are links to its source.
+
+Before the change, in the copy `~/hydo-m532` on the bare-metal machine:
+
+```text
+test identity::local_outputs_are_no_inputs ... FAILED   (hydo-out/identity-test-3452200 among the inputs)
+test skillupdate::tests::each_agent_gets_its_folder ... FAILED
+test equivalence::same_as_hydo_build ... FAILED          (git ls-files in /home/.../hydo-m532)
+```
+
+After the change, all three passed in the same copy. The skill test printed one `SKIPPED:` line,
+for the refusal of hydo's own linked skill folders.
+
+**The lead's merge proof scripts.** These are not tracked: `bin9/proof7.sh` and
+`bin10/proof10.sh` in the lead's merge folder. They printed the verdict of each pinned reproducer
+as `verdict=HYDO`, because the console's `RESULT` line reads `verdict=HYDO-ORACLE: VIOLATION [...]`
+since batch 9's merges, and the scripts took the first capital letters. Both scripts now print the
+verdict and the fingerprint from the run's `result.json` (`verdict.kind`, `fingerprints.fp`). A
+run without one falls back to its `RESULT` line, with the `HYDO-ORACLE:` prefix skipped. On a
+recorded result and on two `RESULT` lines the function printed `verdict=VIOLATION` and
+`verdict=OK` with the fingerprint.
+
+**Recorded values.** No fingerprint and no recorded value moves. hydo-drive's code did not change,
+and the other changes are in tests and in the exit statuses of three libraries.
+
+**Checks.** On the bare-metal machine, in the copy `~/hydo-m532` without `.git`:
+
+- `cargo fmt --all --check`, and `cargo clippy --all-targets -- -D warnings` on `hydo-compose`,
+  `hydo`, `hydo-explore`, `hydo-manifest`, `hydo-build` and `hydo-release`.
+- `cargo test` of each changed crate passed. The counts are the unit tests and then the program
+  `it`:
+  - `hydo-compose`: 54 and 62, with 1 test that needs the network left out;
+  - `hydo-explore`: 84, 41 and 86;
+  - `hydo-manifest`: 81 and 28;
+  - `hydo-build`: 84 and 40, with 1 test for the Mac left out;
+  - `hydo`: 381 and 92, with `equivalence::cli_matches_golden`;
+  - `hydo-release`: 5 and 22, `hydo-config`: 2 and 6, and `hydo-agents --test it`: 16.
+- hydo-drive, its own workspace: `cargo fmt --check`, `cargo clippy --all-targets -D warnings`,
+  and `cargo test` (all 21 tests).
+- `sh ci/vale.sh` on the changed pages: no finding in the changed lines.
+
+`private_registry::with_docker_a_private_registry_and_from_docker` needs Docker. The
+bare-metal machine has no Docker program, so the test printed `skipped: Docker does not answer`. Its two changed statuses
+come from the same stops as the tests that ran. No open item is left: the last part of open item 290 is done.

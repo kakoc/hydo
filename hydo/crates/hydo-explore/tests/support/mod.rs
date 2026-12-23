@@ -137,21 +137,95 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// git for the tree `top` (Milestone 532): its own repository in a checkout. In a copy of the tree
+/// without `.git` (an rsync of the tracked files to the bare-metal machine), an empty repository
+/// made for the call, whose work tree is the copy: git then applies the copy's `.gitignore` files
+/// as it does in the checkout. A file that is tracked although an ignore rule matches it would
+/// count as ignored there; the repository has none (`git ls-files -ci --exclude-standard`).
+pub struct Git {
+    args: Vec<std::ffi::OsString>,
+    tmp: Option<PathBuf>,
+}
+
+impl Git {
+    /// None without a git program.
+    pub fn new(top: &Path) -> Option<Git> {
+        use std::process::{Command, Stdio};
+        let o = Command::new("git")
+            .arg("-C")
+            .arg(top)
+            .args(["rev-parse", "--show-toplevel"])
+            .stderr(Stdio::null())
+            .output()
+            .ok()?;
+        let own = String::from_utf8_lossy(&o.stdout);
+        if o.status.success() && Path::new(own.trim()).canonicalize().ok().as_deref() == Some(top) {
+            return Some(Git {
+                args: vec!["-C".into(), top.into()],
+                tmp: None,
+            });
+        }
+        static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let tmp = std::env::temp_dir().join(format!(
+            "hydo-git-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let made = Command::new("git")
+            .args(["init", "-q"])
+            .arg(&tmp)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if !made {
+            let _ = std::fs::remove_dir_all(&tmp);
+            return None;
+        }
+        let mut git_dir = std::ffi::OsString::from("--git-dir=");
+        git_dir.push(tmp.join(".git"));
+        let mut work_tree = std::ffi::OsString::from("--work-tree=");
+        work_tree.push(top);
+        Some(Git {
+            args: vec![git_dir, work_tree, "-C".into(), top.into()],
+            tmp: Some(tmp),
+        })
+    }
+
+    /// `git` with the options that name the repository and the work tree.
+    pub fn cmd(&self) -> std::process::Command {
+        let mut c = std::process::Command::new("git");
+        c.args(&self.args);
+        c
+    }
+}
+
+impl Drop for Git {
+    fn drop(&mut self) {
+        if let Some(t) = &self.tmp {
+            let _ = std::fs::remove_dir_all(t);
+        }
+    }
+}
+
 /// The files among `paths` that the repository's ignore rules leave out (`git check-ignore`; a
-/// tracked file is never ignored). Outside a git checkout, or without git, none: a sources
-/// archive has no local outputs. Open item 93: a local exploration's `hydo-out/`, an image
-/// folder or a `.hydo/` cache inside an example's `hydo/` folder made the goldens stale.
+/// tracked file is never ignored). A copy of the tree without `.git` applies its `.gitignore`
+/// files too ([`Git`], Milestone 532). Without git, none. Open item 93: a local exploration's
+/// `hydo-out/`, an image folder or a `.hydo/` cache inside an example's `hydo/` folder made the
+/// goldens stale.
 pub fn git_ignored(paths: &[PathBuf]) -> std::collections::BTreeSet<PathBuf> {
     use std::io::Write;
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     let top = top();
     let mut out = std::collections::BTreeSet::new();
     if paths.is_empty() {
         return out;
     }
-    let child = Command::new("git")
-        .arg("-C")
-        .arg(&top)
+    let Some(git) = Git::new(&top) else {
+        return out;
+    };
+    let child = git
+        .cmd()
         .args(["check-ignore", "-z", "--stdin"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

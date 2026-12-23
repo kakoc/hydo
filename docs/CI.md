@@ -187,6 +187,23 @@ corpus support) once per program. Now it has 51:
   is in no program, while a `tests/main.rs` holds a test of its own, and while a program or
   library with `test = false` has a unit test. A file that must stay its own program goes into the
   script's `SEPARATE` list with its reason.
+- **No folded test file sets the process environment (Milestone 532).** A variable that one test
+  sets is seen by every other test of the program, at a random moment. In hydo-drive, two tests
+  of one test file set `HYDO_DRIVE_STATE`, each to a folder of its own. 11 of 400 runs of that
+  program failed. `test_tiers`' test
+  `a_folded_test_file_never_sets_the_environment` fails when a folded file calls
+  `env::set_var` or `env::remove_var`. Give the value to the code, or to the program that the test
+  starts with `Command::env`. A file that must set it stays its own program, with a lock around
+  its tests that set variables, or with one value set once for the whole program.
+- **A copy of the tree without `.git` (Milestone 532).** The bare-metal machine often tests an
+  rsync copy of the tracked files. The tests that ask git about the tree work there too. In such
+  a copy they ask an empty repository made for the call, whose work tree is the copy. So the
+  copy's `.gitignore` files apply as in the checkout. These are hydo-manifest's
+  `equivalence::same_as_hydo_build`, hydo-build's `equivalence::print_and_check_outputs_match_hydo_build`
+  and hydo-explore's `identity::local_outputs_are_no_inputs`.
+  hydo's `skillupdate::tests::each_agent_gets_its_folder` expects the folders that `hydo skill
+  update` uses outside a repository. It prints `SKIPPED:` for the part that needs hydo's own
+  repository.
 
 Measured on this Mac on 2026-11-07, `cargo test --profile ci --workspace --no-run`, with the
 shared compile cache warm, alternating before and after, two runs each after a priming run (load

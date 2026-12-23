@@ -599,7 +599,8 @@ fn compose_and_fetch_images_with_a_credential_helper() {
     );
     std::fs::remove_file(d.join("shop/hydo-compose.lock.json")).unwrap();
     let (out, e) = cli_import(&d, &format!("{}/team/app:1.0", f.host()), &empty, &[]);
-    assert_eq!(out.0, 1, "{e}");
+    // a stop: status 2 since Milestone 532
+    assert_eq!(out.0, 2, "{e}");
     assert!(e.contains("hydo found no credential for"), "{e}");
 }
 
@@ -890,7 +891,7 @@ fn with_docker_a_private_registry_and_from_docker() {
     // password (the registry's log showed no request)
     std::fs::remove_dir_all(d.join("shop")).unwrap();
     let (out, e) = cli_import(&d, &image_ref, &cfg_wrong, &[]);
-    if out.0 != 1 {
+    if out.0 != 2 {
         // what the registry saw: whether credentials came, and what it answered (Linux CI's
         // import once passed with the wrong password, open item 165)
         let logs = dk(&["logs", "--tail", "60", &name]).unwrap_or_else(|x| x);
@@ -915,7 +916,7 @@ fn with_docker_a_private_registry_and_from_docker() {
     let fd = d.join("fd");
     let empty = no_credentials(&fd);
     let (out, e) = cli_import(&fd, &tag, &empty, &[]);
-    assert_eq!(out.0, 1, "without --from-docker: {e}");
+    assert_eq!(out.0, 2, "without --from-docker: {e}");
     assert!(e.contains("--from-docker"), "{e}");
     let (out, e) = cli_import(&fd, &tag, &empty, &["--from-docker"]);
     assert_eq!(out.0, 0, "{e}");

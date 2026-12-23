@@ -5732,6 +5732,20 @@ fn set_kv(out: &mut Vec<(String, String)>, k: String, v: String) {
 
 // ---------------------------------------------------------------- the command
 
+/// The exit status of a stop of `hydo compose`, `hydo k8s` and `hydo fake` (an input that cannot
+/// be read or imported, a file that cannot be written, a merge with conflicts): 2, hydo's status
+/// for "could not do what was asked" (`hydo guide workflow`, "Exit statuses"). These commands
+/// check nothing, so they never return 1, the status of a failed check. Before Milestone 532
+/// the library returned 1 and only the `hydo` command turned it into 2, so a program that called
+/// the library read 1. `hydo` and `hydo-compose` set 1 here for `HYDO_STOP_STATUS=1`, the status
+/// before hydo 0.15.0.
+pub static STOP_STATUS: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(2);
+
+/// [`STOP_STATUS`].
+pub(crate) fn stop_status() -> i32 {
+    STOP_STATUS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// `hydo-compose <docker-compose.yaml> [options]` (and `hydo compose`): the exit status.
 pub fn main(argv: &[String]) -> i32 {
     let mut reg = registry::Http::new();
@@ -5861,7 +5875,7 @@ pub fn main_with_clock(
         Ok(t) => t,
         Err(e) => {
             eprintln!("hydo-compose: {e}");
-            return 1;
+            return stop_status();
         }
     };
     write_outputs(&mut imp, &text, &out, "hydo-compose")
@@ -5891,27 +5905,27 @@ pub(crate) fn write_outputs(imp: &mut Importer, text: &str, out: &str, p: &str) 
     };
     if let Err(e) = std::fs::create_dir_all(&odir) {
         eprintln!("{p}: {}", ComposeError::os(e, &odir));
-        return 1;
+        return stop_status();
     }
     if let Some((from, to)) = &settled.backup {
         if let Err(e) = std::fs::write(to, from) {
             eprintln!("{p}: {}", ComposeError::os(e, to));
-            return 1;
+            return stop_status();
         }
     }
     if let Err(e) = std::fs::write(out, &settled.text) {
         eprintln!("{p}: {}", ComposeError::os(e, out));
-        return 1;
+        return stop_status();
     }
     let record = record_path(out);
     if let Err(e) = std::fs::write(&record, text) {
         eprintln!("{p}: {}", ComposeError::os(e, &record));
-        return 1;
+        return stop_status();
     }
     let fs = join(&odir, "fetch-images.sh");
     if let Err(e) = std::fs::write(&fs, imp.fetch_script()) {
         eprintln!("{p}: {}", ComposeError::os(e, &fs));
-        return 1;
+        return stop_status();
     }
     {
         use std::os::unix::fs::PermissionsExt;
@@ -5920,7 +5934,7 @@ pub(crate) fn write_outputs(imp: &mut Importer, text: &str, out: &str, p: &str) 
     if imp.lock_dirty {
         if let Err(e) = std::fs::write(imp.lock_path(), imp.lock_text()) {
             eprintln!("{p}: {}", ComposeError::os(e, imp.lock_path()));
-            return 1;
+            return stop_status();
         }
     }
     for l in imp.start_lines(&order) {
@@ -6012,7 +6026,7 @@ fn settle(o: &Opts, text: &str, out: &str, p: &str) -> Result<Settled, i32> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(s),
         Err(e) => {
             eprintln!("{p}: {}", ComposeError::os(e, out));
-            return Err(1);
+            return Err(stop_status());
         }
     };
     let name = hydo_manifest::py::basename(out);
@@ -6032,7 +6046,7 @@ fn settle(o: &Opts, text: &str, out: &str, p: &str) -> Result<Settled, i32> {
              in each, keep your version or the import's, delete the <<<<<<<, ======= and >>>>>>> \
              lines, and run the import again"
         );
-        return Err(1);
+        return Err(stop_status());
     }
     let record = record_path(out);
     let base = match &o.base {
@@ -6040,7 +6054,7 @@ fn settle(o: &Opts, text: &str, out: &str, p: &str) -> Result<Settled, i32> {
             Ok(x) => Some(x),
             Err(e) => {
                 eprintln!("{p}: --base: {}", ComposeError::os(e, b));
-                return Err(1);
+                return Err(stop_status());
             }
         },
         None => std::fs::read_to_string(&record).ok(),
@@ -6067,7 +6081,7 @@ fn settle(o: &Opts, text: &str, out: &str, p: &str) -> Result<Settled, i32> {
              FILE, for example from git: git show <commit>:<path of {name}> > /tmp/base.yaml; \
              --replace writes the new import and keeps the earlier file as {keep_as}"
         );
-        return Err(1);
+        return Err(stop_status());
     };
     s.merged = true;
     let labels = reimport::Labels {
@@ -6127,7 +6141,7 @@ fn settle(o: &Opts, text: &str, out: &str, p: &str) -> Result<Settled, i32> {
                 format!("{} conflicts", rep.conflicts.len())
             }
         ));
-        s.rc = 1;
+        s.rc = stop_status();
         return Ok(s);
     }
     // the check of the data alone; a manifest whose test: section fills workload.run at load
@@ -6147,7 +6161,7 @@ fn settle(o: &Opts, text: &str, out: &str, p: &str) -> Result<Settled, i32> {
         s.lines.push(format!(
             "the merged {out} does not pass the check: {e}; fix it by hand, then: hydo build {out} --check"
         ));
-        s.rc = 1;
+        s.rc = stop_status();
     }
     Ok(s)
 }

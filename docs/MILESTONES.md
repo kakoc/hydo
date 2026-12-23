@@ -2263,3 +2263,7 @@ build machine, before 2026-10-13.
   `hydo findings list` show the problems with a working disk first, and the others after a
   heading of their own. `hydo explore --fail-on` does not fail on them without
   `--fail-on-failing-disk`. Nothing recorded moved (open item 306).
+- Milestone 532 (tentative number): reliability fixes that agents reported. hydo-drive's
+  `drivers` tests no longer race on `HYDO_DRIVE_STATE`, and no folded test file may set the
+  process environment. The libraries behind `hydo compose`, `hydo k8s` and `hydo fake` return 2
+  for a stop. The tests that ask git about the tree pass in a copy without `.git`.

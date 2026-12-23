@@ -325,6 +325,7 @@ pub fn set_stop_status(code: i32) {
     DIE_CODE.store(code, Relaxed);
     hydo_explore::DIE_CODE.store(code, Relaxed);
     hydo_history::cli::STOP_STATUS.store(code, Relaxed);
+    hydo_compose::STOP_STATUS.store(code, Relaxed);
 }
 
 /// The exit status of [`die`]: the stop status ([`STOP`], 2 since Milestone 520, 1 before), or 2
