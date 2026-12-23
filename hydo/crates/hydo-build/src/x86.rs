@@ -26,7 +26,8 @@ pub const FCMODS: &[&str] = &[
 ];
 pub const NSMODS: &[&str] = &["llc", "stp", "bridge", "veth"];
 /// Milestone 434: overlayfs, for `writable: overlay` (hvx's kernel has it as a module; the
-/// launcher loads it).
+/// launcher loads it), and from the fingerprint epoch 11 for an image service's tmpfs with
+/// `copy_up` (Milestone 547, tentative number, [`crate::oci::copy_up_tmpfs`]).
 pub const OVERLAYMODS: &[&str] = &["overlay"];
 
 const BUSYBOX: &str = "/nix/store/ahw5fkq085k5ppdsylyd475xlxb18pz1-busybox-static-x86_64-unknown-linux-musl-1.37.0/bin/busybox";
@@ -840,8 +841,12 @@ pub fn build(
         )?);
         modroot = Some(tool(&ctx.inputs.modroot, MODROOT, isdir)?);
     }
-    // Milestone 434: `writable: overlay` services need overlayfs, a module of hvx's kernel
-    let overlay = p.oci.iter().any(|o| o.overlay);
+    // Milestone 434: `writable: overlay` services need overlayfs, a module of hvx's kernel.
+    // Milestone 547 (tentative number): from the fingerprint epoch 11 a tmpfs with copy_up of an
+    // image service needs it too, for the launcher's overlay there on hvx
+    let overlay = p.oci.iter().any(|o| o.overlay)
+        || (hydo_image::defaults(hydo_image::EPOCH, "x86_64").oci_overlayfs
+            && crate::oci::copy_up_tmpfs(&p.oci));
     if overlay {
         modroot = Some(tool(&ctx.inputs.modroot, MODROOT, isdir)?);
     }

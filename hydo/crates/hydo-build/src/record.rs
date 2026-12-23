@@ -23,6 +23,11 @@ pub fn kernel_variant(m: &serde_json::Value, oci: &[OciService], arch: &str) -> 
 /// ([`hydo_image::EpochDefaults::kernel_of_services`], Milestone 447, tentative number), because
 /// the choice is in the image's record. Before epoch 8 an x86_64 image read the manifest after
 /// [`crate::oci::prepare`] had taken the keys out, so it kept the default kernel.
+///
+/// From the fingerprint epoch 11 ([`hydo_image::EpochDefaults::oci_overlayfs`], Milestone 547,
+/// tentative number) an image service with a tmpfs with `copy_up` ([`crate::oci::copy_up_tmpfs`])
+/// boots the kernels for containers too, so that the launcher's overlay there works on the Mac
+/// and KVM engines also with `network: loopback`.
 pub fn kernel_variant_at(
     m: &serde_json::Value,
     oci: &[OciService],
@@ -31,9 +36,13 @@ pub fn kernel_variant_at(
 ) -> Option<String> {
     // Milestone 488 (tentative number): each service's own host name needs UTS namespaces,
     // which the Mac's and KVM's kernels for containers have (hvx's kernel has them too)
-    let services = hydo_image::defaults(epoch, arch).kernel_of_services
+    let d = hydo_image::defaults(epoch, arch);
+    let services = d.kernel_of_services
         && (oci.iter().any(|o| o.overlay || o.pid_namespace)
             || crate::shell::service_hostnames_on(m));
+    // Milestone 547 (tentative number): from the epoch 11 an image service's tmpfs with copy_up
+    // needs overlayfs, which the kernels for containers have built in
+    let services = services || (d.oci_overlayfs && crate::oci::copy_up_tmpfs(oci));
     hydo_manifest::Guest::from_value(m).kernel.or_else(|| {
         (uses_overlay(m) || services).then(|| hydo_image::kernels::CONTAINERS.to_string())
     })
@@ -214,5 +223,37 @@ mod tests {
             assert_eq!(kernel_variant_at(&m, &[svc(true, false)], "arm64", e), c);
         }
         assert_eq!(kernel_variant_at(&m, &[svc(true, false)], "x86_64", 8), c);
+    }
+
+    /// Milestone 547 (tentative number): from the fingerprint epoch 11 an image service with a
+    /// tmpfs with `copy_up` boots the kernels for containers, which have overlayfs built in, on
+    /// both architectures and also with `network: loopback`; a tmpfs without `copy_up` and the
+    /// epochs before keep the default kernel, and `guest.kernel` still decides.
+    #[test]
+    fn a_tmpfs_with_copy_up_boots_the_kernels_for_containers_from_epoch_11() {
+        let c = Some(hydo_image::kernels::CONTAINERS.to_string());
+        let m = json!({"network": "loopback", "services": [{"name": "web"}]});
+        let with = |copy_up: bool| {
+            crate::oci::test_service(
+                "web",
+                json!({}),
+                json!([{"dst": "~", "tmpfs": true, "copy_up": copy_up}]),
+                false,
+            )
+        };
+        for arch in ["x86_64", "arm64"] {
+            for e in 8..=10 {
+                assert_eq!(kernel_variant_at(&m, &[with(true)], arch, e), None, "{e}");
+            }
+            assert_eq!(kernel_variant_at(&m, &[with(true)], arch, 11), c, "{arch}");
+            assert_eq!(kernel_variant_at(&m, &[with(false)], arch, 11), None);
+            assert!(crate::oci::copy_up_tmpfs(&[with(true)]));
+            assert!(!crate::oci::copy_up_tmpfs(&[with(false)]));
+            let named = json!({"guest": {"kernel": "default"}, "services": []});
+            assert_eq!(
+                kernel_variant_at(&named, &[with(true)], arch, 11).as_deref(),
+                Some("default")
+            );
+        }
     }
 }
