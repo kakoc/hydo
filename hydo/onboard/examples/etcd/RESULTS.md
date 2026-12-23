@@ -364,3 +364,34 @@ twice from a fresh boot:
 
 The pause schedule of the second symptom keeps its verdicts on both releases and on the history
 images (docs/REBASELINE.md section 41).
+
+## The fingerprint epoch 10 (Milestone 522)
+
+At the fingerprint epoch 10 the host controller sets two network settings in every network
+namespace before the services start (docs/REBASELINE.md section 47). That moves the cluster's
+writes against the faults again: on 3.5.5 the power cut before step 20 passes (`acked=60`), and
+so does `K=etcd2@25+1 P=etcd1@27+1` (`acked=90`). Two sweeps on the epoch-10 image of 3.5.5
+(`e889001e…`) gave these verdicts:
+
+- Power cuts (`disk=cut dseed=1 | run C=<k>`, steps 1 to 30): the cuts before steps 11 to 14,
+  16 to 19, 21, 22, 25 and 26 broke `etcd.members_agree`. Every other cut passed.
+- etcd2 killed before step 25 and etcd1 paused for one step: the pauses before steps 20 to 23
+  broke `etcd.members_agree`, and the pauses before steps 24 to 32 passed.
+- etcd2 killed before step 22, 23, 24, 26, 27 or 28 and etcd1 paused for one step before each of
+  the next five steps: all 30 schedules passed.
+
+No schedule of these 73 gave the second symptom, `client.revisions_monotonic`, on the plain
+image. The history image still shows it with the recorded schedule: on 3.5.5 the history check
+breaks `etcd.kv_linearizable` with a read of `k75` that no order of the operations explains, and
+3.5.6 passes. The list records the cut before step 21, a nearest one that breaks 3.5.5, for both
+releases, and keeps the pause schedule with its new verdicts. Each run gave one fingerprint twice
+from a fresh boot:
+
+| image | schedule | verdict | fingerprint |
+|---|---|---|---|
+| 3.5.5 | `disk=cut dseed=1 \| run C=21` | VIOLATION `etcd.members_agree`: members disagree, revisions 70 69 70 | `0e8fb677519498cc` |
+| 3.5.6 | `disk=cut dseed=1 \| run C=21` | OK, acked=63, every invariant holds | `f9e3372cafc465a7` |
+| 3.5.5 | `disk=none dseed=1 \| run K=etcd2@25+1 P=etcd1@27+1` | OK, acked=90, every invariant holds | `87d9e67573eeec93` |
+| 3.5.6 | `disk=none dseed=1 \| run K=etcd2@25+1 P=etcd1@27+1` | OK, acked=90, every invariant holds | `0b6ae9c03dc937b8` |
+| 3.5.5, `hydo-hist.yaml` | `disk=none dseed=1 \| run K=etcd2@25+1 P=etcd1@27+1` | history VIOLATION `etcd.kv_linearizable`: a read of `k75` that no order of the operations explains | `6c727642e02d8020` |
+| 3.5.6, `hydo-hist.yaml` | `disk=none dseed=1 \| run K=etcd2@25+1 P=etcd1@27+1` | history OK, 187 operations on 90 keys linearizable | `a1c8e6be2c1c5422` |

@@ -355,8 +355,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
 105. Recorded values waiting for the next re-recording pass (the batch rule in "Safety and
     coordination rules"). Each change that moves recorded values adds a line here with its
     milestone and the values it moves; the pass removes the lines. The pass of Milestone
-    497 (docs/REBASELINE.md section 45) recorded every value of `recorded.json` at the fingerprint
-    epoch 9. Those values include the ones of Milestones 470, 473, 474, 476, 482, and 488. The
+    522 (docs/REBASELINE.md section 47) recorded every value of `recorded.json` at the fingerprint
+    epoch 10. Those values include the ones of Milestones 498, 507, 510, 512, 514, 515, 517 and
+    519, and the pass of Milestone 497 (section 45) those of the epoch 9. The
     lines below stay open for the values of the examples' RESULTS.md files:
     - M538 (tentative number): every KVM value of the fingerprint epoch 10 moves. The 19 runs of
       Milestone 522's KVM list get a new `fp`. Their images, `ctl` values and verdicts stay.
@@ -420,26 +421,6 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       milestone recorded the new values of the runs without faults and of the saved
       regressions. The values of the explorations and of the other single runs there are the
       older client's.
-    - M498 (tentative number): nothing recorded moves at the epoch 9; the 19 KVM values of
-      `recorded.json` gave their values on four AMD hosts. The KVM engine's system-call clock is
-      the default from the epoch 10. With it all 19 KVM values move, and two verdicts change.
-      Qdrant's flaky test `P=workload/tests::wal_reco@0~243:500` passes, so its regression needs a
-      new pause point. The Redis quickstart's `disk=cut | run C=11 R=everysec` keeps `k:1`. The
-      next pass re-records them with the epoch 10.
-    - M507 (tentative number): nothing recorded moves at the epoch 9. The Mac quickstart's image
-      gave its three recorded values without the variable. The Mac engine's system-call clock is
-      the default from the epoch 10 too. With it the Mac values move: the three runs of the Mac
-      quickstart's image that were checked moved, with their verdicts. The next pass re-records
-      the Mac list with the epoch 10.
-    - M510 (tentative number): nothing recorded moves at the epoch 9; the 19 KVM values and the
-      Mac quickstart's three values gave their recorded values with the new programs. From the
-      epoch 10 the KVM and Mac engines boot the kernels with SYN cookies, so every Mac and KVM
-      value moves. hvx's values do not move with this change.
-    - M515 (tentative number): nothing recorded moves at the epoch 9. From the epoch 10 the KVM
-      engine keeps KVM's guest debugging on (`EpochDefaults::kvm_guest_debug`). The checked runs
-      kept their values with it: the Redis quickstart's `disk=cut | run C=11 R=everysec` gave
-      `69340308380d36c1` without the system-call clock and `f4a847027479d5d1` with it. A run
-      whose guest reads DR6 can move, because DR6 then reads as KVM models it.
     - M528 (tentative number): nothing recorded moves at the epoch 9. From the epoch 10 a power
       cut carries the files of `/tmp/hydo` that the test names (`EpochDefaults::files_after_cut`).
       Four recorded images name such files in their invariants: `hvx/etcd-3.5.5` and
@@ -4675,10 +4656,16 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       lines then.
     - Milestone 519 (tentative number) replaced the pins of the three Mac kernels with kernels that
       also have 48 bits of virtual address (item 299). The KVM kernels stay Milestone 510's.
-    - At the epoch 10 on KVM, two regressions of the RabbitMQ example end `OK` (run 51119296978):
-      `stream-keeps-no-leader-after-backward-clock-step` and
-      `stream-loses-confirmed-messages-at-power-cut`. The pass of the epoch 10 checks whether
-      their findings still show, or whether they need new schedules.
+    - Milestone 522 (tentative number) raised the epoch to 10. What stays is a release that
+      ships the kernels; the release index takes their lines then.
+    - The RabbitMQ example's regressions at the epoch 10 (Milestone 522, the example's
+      RESULTS.md). Run 51119296978 read the guest's `RESULT` line only, so its note that
+      `stream-loses-confirmed-messages-at-power-cut` ends `OK` was wrong: with the host's checks
+      it still loses `s34`, on hvx and KVM. `stream-keeps-no-leader-after-backward-clock-step`
+      still fails on hvx, where it was found, and passes on KVM. Left:
+      `stream-message-lost-after-one-node-power-loss` passes on hvx and KVM at the epoch 10, and an
+      aimed sweep of 21 schedules on hvx found no new one. It needs a new schedule from an
+      exploration of the epoch-10 image.
 
 296. What Milestones 513, 518 and 526 (tentative numbers) left of restarts while a service they
     need is unavailable. The numbers may change at the merge.

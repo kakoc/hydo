@@ -339,6 +339,22 @@ hydo build hydo.yaml
 hydo run --backend kvm "disk=none | run P=workload/tests::wal_reco@0~207:500"
 ```
 
+At the fingerprint epoch 10 (Milestone 522) the start at 243 ms, the list's failing start at the
+epoch 9, passes. The KVM engine's clock now also counts system calls, and the guest boots another
+kernel, so the test's threads run at other moments. `pause-check.sh` ran on GitHub's runners (run
+51231585227, two hosts). Of the 71 starts from 210 to 280 ms only 235 and 238 ms failed, with
+`length: 0, op_num: Some(500)` (`d4ebcece38142718`, twice). The start at 236 ms passed with
+`length: 30` (`0eeab5567279c4ff`). The fixed test passed with the pause at 235 ms
+(`8c3f7a27836c5ab4`), and so did a pause of the whole workload (`6662a6ae7993ee97`). The run
+without a pause passed twice (`ff41368bca362d9b`). `hydo/onboard/recorded.json` now holds the
+pause at 235 ms and its neighbour at 236 ms, and three runners (AMD EPYC 9V74 and 7763, Intel Xeon
+Platinum 8573C) gave these values. To run the failing schedule at epoch 10:
+
+```sh
+hydo build hydo.yaml
+hydo run --backend kvm "disk=none | run P=workload/tests::wal_reco@0~235:500"
+```
+
 With two vCPUs no start from 390 to 460 ms failed the test: 50 passed, and 21 (390 to 410 ms)
 ended in ERROR with the queue already full (`length: 35`). A wider window was not searched.
 

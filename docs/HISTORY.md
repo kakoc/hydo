@@ -48266,3 +48266,58 @@ Sentry fixture's eight cases of `hydo-compose`'s `golden.json` change (`--days` 
 milestone re-records them. The launcher's changes take effect from the epoch 10. They change the
 bytes of every image with an image service built at that epoch, whose values move on every engine
 anyway. An image built before keeps its launcher.
+
+## Milestone 522 (tentative number): the fingerprint epoch 10, and its re-recording pass
+
+Milestones 498 to 519 made defaults keyed on the fingerprint epoch 10: the KVM and Mac engines'
+system-call clocks, their guest kernels with SYN cookies (with 48 bits of virtual address on the
+Mac and `norandmaps`), the loop clock, KVM's guest debugging between breakpoints, Docker's two
+network settings in every namespace, and the variable `HOSTNAME` of each image service. This
+milestone raises `hydo_image::EPOCH` to 10 and re-records `hydo/onboard/recorded.json` at the
+epoch 10 on hvx, the Mac and KVM. docs/REBASELINE.md section 47 has every value and decision.
+
+**The raise.** `hydo_image::EPOCH` is 10, and the KVM engine's current kernels
+(`hydo_kvm::kernel::CURRENT`, `CURRENT_SMP`) are `bzImage-kvm-io-sc` and `bzImage-kvm-smp-io-sc`.
+The tests that named this hydo's epoch as 9 now name the epoch 9: the KVM engine's tests of the
+loop search and of the system-call clock run an image of the epoch 9, whose defaults leave both
+clocks to the test. The scripted KVM guest's pinned values got an epoch-10 list, which differs
+from the epoch 9's by the kernel command line's `norandmaps` in guest RAM. The arm64 records name
+the Mac kernels with SYN cookies.
+
+**What moved.** Every image of the list has new bytes, because its record says epoch 10, and
+every run moved: hvx 43 images and 141 runs, KVM 6 and 19, the Mac 20 of 21 images and their 72
+runs. On hvx the controller's two settings per namespace moved every `ctl=` too. Six verdicts
+changed, each explained in section 47:
+
+- hvx: the lying disk of `hvx/release-redis` `disk=lying:2 dseed=17144527b62d669c | run C=17`
+  dropped other writes and passed; the quickstart exploration's new minimal schedule
+  `disk=lying:8 dseed=b3c71c31800079a2 | run C=4` replaces it.
+- hvx: etcd 3.5.5's power cut before step 20 passed; a sweep of 30 cuts found the cut before step
+  21, which replaces it for both releases.
+- hvx: etcd 3.5.5's `K=etcd2@25+1 P=etcd1@27+1` passed; 43 more schedules in the same shape gave
+  no `client.revisions_monotonic`, and the history image still shows the symptom with it.
+- KVM: the Redis quickstart's `C=11 R=everysec` kept `k:1` (Milestone 498); the cut before step
+  10 replaces it.
+- KVM: `disk=ioerr:20 dseed=7 | run` ends `OK` with nothing acknowledged instead of `ERROR restart
+  after the faults (redis)`; the restart after the workload passes now.
+- KVM: Qdrant's pause at 243 ms passed (Milestone 498); `pause-check.sh` found 235 ms.
+
+No recorded run ended as a SPIN, so no SPIN turned into a verdict. KVM gave one list on AMD and
+Intel hosts. The pinned reproducers of the epochs 2 and 7 gave their recorded values.
+
+**RabbitMQ (open item 295).** Run 51119296978 of Milestone 510 read the guest's `RESULT` line
+only. With the host's checks, the power-cut regression still loses `s34` at the epoch 10, on hvx
+and KVM. The clock-step regression still fails on hvx, where it was found. The one-node power-loss
+regression passes on both engines, and an aimed sweep of 21 schedules on hvx found no new one
+(hydo/onboard/examples/rabbitmq/RESULTS.md).
+
+**The pages.** Both quickstarts, docs/ONBOARD.md, AGENTS.md and the cited values of
+`hydo/crates/hydo-cli/tests/docs.rs` give the values of the epoch 10. The Linux quickstart's KVM
+section names the kernels with SYN cookies and cuts the power before step 10.
+
+**What stays open.**
+
+- `hvm/voting` keeps its values of the epoch 9: its build needs about 12 GB of free disk on the
+  Mac, which had 6.6 GB. The list is complete only after it is re-recorded.
+- A release that ships the seven kernels with SYN cookies (open item 295).
+- A new schedule for the RabbitMQ example's finding 1 (open item 295).

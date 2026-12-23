@@ -174,6 +174,25 @@ to the stream; every claim holds. Each saved regression gave one fingerprint ove
 `hydo repro --regressions` on the final image gave 3 of 3 as expected, with the same
 fingerprints.
 
+**At the fingerprint epoch 10 (Milestone 522).** The image built at the epoch 10 (`fc5cd43a…`,
+the same bytes on hvx and KVM) gives two of the three findings again. Each run gave one
+fingerprint twice from a fresh boot. The verdicts are the `hydo: VERDICT` lines, which include
+the host's checks of the messages:
+
+| regression | finding | hvx | KVM (an Intel Xeon 6975P-C) |
+|---|---|---|---|
+| `disk=none \| run`, no fault | none | OK, `89a316d5d66968b8` | OK, `c9359f74b026445a` |
+| `stream-message-lost-after-one-node-power-loss.schedule` | 1 | OK, `0636a718d596d3c4` | OK, `a8d2a50d154b96cc` |
+| `stream-loses-confirmed-messages-at-power-cut.schedule` | 2 | VIOLATION, `s34` lost, `f4e88d738ad062a2` | VIOLATION, `s34` lost, `70ee6da5c5508a61` |
+| `stream-keeps-no-leader-after-backward-clock-step.schedule` | 3 | VIOLATION `eventually_probe`, `f59589344e5e4f29` | OK, `5b2f9e980cd9fb24` |
+
+Finding 1's window is narrow, and the epoch's two network settings per namespace move the moment
+of the confirm. A sweep of 21 schedules on hvx moved rabbit3's power loss to each step from 18 to
+24, with the partition and the bit flip moved with it, and rabbit1's pause to each start from
+step 15 to 17: every one passed. The finding needs a new schedule from an exploration
+(docs/OPEN-ITEMS.md open item 295). Finding 3's schedule is timed for hvx, and KVM never ran it
+before the epoch 10, when RabbitMQ first started there.
+
 ## What was found
 
 ### 1. New: a power loss of one node while a second node is away loses a confirmed message of the stream for good

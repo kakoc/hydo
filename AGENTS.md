@@ -183,10 +183,10 @@ These rules are in force. Do not break them.
 - Keep existing fingerprints stable. A new module feature must be opt-in and inert when off, so
   that every recorded baseline stays the same. Check this with `deploy-metal.sh` and the pinned
   reproducers before and after the change.
-- The fingerprint epoch rule. `hydo_image::EPOCH` names the generation of fingerprints. It is 9
-  since M497 (8 from M447, 7 from M376, 6 from M353, 5 from M317, 4 from M269, 3 from M234, 2 from
-  M204, 1 from M155). Raise it by one in the same commit as any change that moves a
-  recorded fingerprint. Such changes are changes of an engine, the host controller, the agent pin
+- The fingerprint epoch rule. `hydo_image::EPOCH` names the generation of fingerprints. It is 10
+  since M522. It was 9 from M497, 8 from M447, 7 from M376, 6 from M353, 5 from M317, 4 from
+  M269, 3 from M234, 2 from M204, and 1 from M155. Raise it by one in the same commit as any change that
+  moves a recorded fingerprint. Such changes are changes of an engine, the host controller, the agent pin
   or the guest kernels, or of a default that an image's run depends on. Add a section of
   `docs/REBASELINE.md` that names the new epoch. Runs of one epoch compare fingerprints. Runs of
   different epochs compare only verdicts. A default that changes with an epoch is keyed on the
@@ -271,8 +271,8 @@ A release with features raises the middle number, and the last number is for sma
 release: `docs/RELEASING.md` and `docs/PUBLISHING.md`. A tag `v<major>.<minor>.<patch>` starts
 `.github/workflows/release.yml`, which publishes the registries with trusted publishing (M186).
 
-**Fingerprints.** The fingerprint epoch is 9 (M497). Its pass re-recorded every value of
-`hydo/onboard/recorded.json` at epoch 9 on hvx, the Mac and KVM (docs/REBASELINE.md section 45).
+**Fingerprints.** The fingerprint epoch is 10 (M522). Its pass re-recorded every value of
+`hydo/onboard/recorded.json` at epoch 10 on hvx, the Mac and KVM (docs/REBASELINE.md section 47).
 `hydo-bench rebaseline` checks or re-records them. The pinned reproducers are
 `disk=none dseed=4d5cb825dfaab05b | run K=redis@11+1 C=24` under `hydo run`, on the bare-metal
 machine:
@@ -282,7 +282,7 @@ machine:
 - `~/hydo/build/rel080` (epoch 7): `db33d71069816103` and `c421af1ccb714225` on hvx, and
   `8460a6161dd8cd55` and `4c26ed448d1ad58d` on KVM (AMD).
 
-The quickstart's Redis example gives at epoch 9 `e3937494e1a3165c` (OK) and `24cb6663a84b5802`
+The quickstart's Redis example gives at epoch 10 `da4ffac0d3946b84` (OK) and `0f340119b2c98f5d`
 (`C=12 R=everysec`, `k:1` lost) on hvx. The values of the older epochs and images are in the
 section "Fingerprints and epochs" of `docs/CURRENT-STATE.md`.
 
@@ -292,11 +292,13 @@ section "Fingerprints and epochs" of `docs/CURRENT-STATE.md`.
   8 GiB. Its clock counts VM exits or, with the PMU branch clock, the guest's retired branches.
   Every module feature is opt-in. The run engine is the Rust crate `hydo-hvx`.
 - The Mac engine: `hydo/crates/hydo-hvm` runs arm64 Linux 6.6.35 on Hypervisor.framework. Its
-  clock counts VM exits. On macOS 27 and later its shared guest RAM is off unless
-  `HVM_RAM_SHARE` is set (M395).
+  clock counts VM exits. From the epoch 10 it also counts system calls in a stretch without an
+  exit (M507). On macOS 27 and later its shared guest RAM is off unless `HVM_RAM_SHARE` is
+  set (M395).
 - KVM: `hydo/crates/hydo-kvm` runs the x86_64 images on stock Linux KVM without the module or
   root, with 1 to 8 vCPUs. Since the epoch 9 its fingerprints are portable, and AMD and Intel
-  hosts give the recorded KVM values alike (M474, M497).
+  hosts give the recorded KVM values alike (M474, M497). From the epoch 10 its clock also counts
+  system calls (M498), and its guest kernels have SYN cookies (M510).
 
 The other areas, each a section of `docs/CURRENT-STATE.md`:
 
