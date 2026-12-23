@@ -2219,3 +2219,6 @@ build machine, before 2026-10-13.
   with all of them. The Mac chooses among more than two addresses at the context switch.
   Workers whose runs spin after S1 run them again from a fresh boot. From the
   epoch 10 the guest kernels boot with `norandmaps`, and Pulsar's boot on KVM needs two runs.
+- Milestone 530 (tentative number): from the fingerprint epoch 10, `hydo explore` with `random`
+  and `swarm` draws pauses, clock jumps and one-way network faults without `--new-faults`;
+  `--no-new-faults` draws as before. Images of the epoch 9 and older keep every seed's schedule.

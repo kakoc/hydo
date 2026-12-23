@@ -4696,3 +4696,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       shrink's run from a snapshot keep their SPIN verdicts.
     - At a SPIN at an address that the loop clock has already, the search ends the run: a
       process whose loop the choice missed stays a SPIN. No run of the final code showed one.
+
+302. What Milestone 530 (tentative number) left of the default draw of the epoch 10.
+    - The comparison of Flagsmith 2.300.1 and Snipe-IT 8.8.7 over seeds 1-40 was not complete at
+      the hand-back. Run 51252512540 on GitHub's KVM runners had finished three of its eight jobs.
+      The finished ones are Flagsmith's seeds 21-40 both ways and Snipe-IT's seeds 21-40 after. Its artifacts `tmp-m530-<app>-<before|after>-<seeds>` give the
+      rest.
+    - The epoch-10 pass re-records the quickstart's explorations with the new draw.

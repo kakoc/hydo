@@ -45041,3 +45041,109 @@ yet.
 - `sh ci/vale.sh` on the changed pages.
 
 **What stays open** is in open items 298 and 301.
+
+## Milestone 530 (tentative number): every listed fault kind by default from the epoch 10
+
+Status: done on 2026-12-23, on GitHub's KVM runners and the bare-metal machine (builds and tests
+only), on the branch `m530-draw-listed-faults` from `origin/main` at `15fe31c34`. The number may
+change at the merge. No VM ran on the Mac or on the bare-metal machine. Nothing moves at the
+fingerprint epoch 9.
+
+Milestone 521 found that `hydo explore` without `--new-faults` drew only kills, network faults,
+power cuts and disk faults, even when the manifest's `faults:` listed pauses, clock jumps and
+one-way network faults. Bug campaign T explored ten apps with such a list and drew none of those
+kinds. Its clock findings in Flagsmith and Snipe-IT came only from a second pass with
+`--new-faults`. Milestone 46 had made those kinds a separate random stream, so that the strategies
+`random` and `swarm` kept the schedule of every seed, and Milestone 521 kept the default for that
+reason. The fingerprint epoch 10 gives every image new fingerprints anyway, so the default changes
+with it.
+
+**The change.**
+
+- `hydo_image::EpochDefaults::explore_new_faults` is on from the epoch 10, on both
+  architectures.
+- `hydo explore` reads the image's epoch from its record before it prints the line of the fault
+  space (`run::new_faults_by_default`). For an image of the epoch 10 or later, `random` and
+  `swarm` draw what `--new-faults` draws. The draw is the same stream, so a seed's schedule is the
+  schedule that `--new-faults` gave it before.
+- `--no-new-faults` keeps the draw of before. With `--new-faults` it is refused.
+- An image of the epoch 9 or older, and an image without a record, draws every seed's schedule as
+  before. `process` and `swarm-pos` drew those kinds already and are unchanged.
+- For such an image, the line before the runs ends with a sentence that names the three kinds
+  and `--no-new-faults`.
+- The refusal of an option that draws nothing (Milestone 348) and its warning for `process` apply
+  to `--new-faults` only when the user gave it.
+- `hydo compare-versions --seeds` draws through the same setup, so it gets the same default.
+- `hydo explore --help` and `hydo guide faults` say it.
+
+**Measurement.** The branch's `hydo`, `hydo-kvm`, `hydo-build` and `hydo-fetch-image` over
+the published 0.14.0 Linux release, on GitHub's KVM runners (run 51252512540, Intel Xeon 6975P-C),
+`hydo explore --seeds ... --workers 2 --no-shrink`. Before is the draw without an option, after is
+`--new-faults`, which is the epoch 10's default draw. The workflow was on the temporary branch
+`tmp-m530-measure`.
+
+- The Redis quickstart (its `faults:` has no network fault), seeds 1-40: 9 failed schedules and 4
+  findings both ways, in the same seeds. After, 7 of the 9 had a pause or a clock jump too. The
+  new kinds broke nothing new in Redis.
+- Snipe-IT 8.8.7 (campaign T's folder), seeds 21-40 after: 6 failed, 5 findings. Seed 30
+  (`K=db@7+3 N=db@0-15:delay,20ms,reorder,25% P=db@7+3 T=4:-300`) failed `serves_writes`: the API
+  refused writes 122 s after the faults. Campaign T found this clock effect only in its
+  `--new-faults` pass.
+- Flagsmith 2.300.1 (campaign T's corrected folder), seeds 21-40: before, 2 failed with 2
+  findings, both with a disk that gave I/O errors. After, 5 failed with 4 findings. The 2 of
+  before failed again, and a lying disk failed 2 more. Seed 30 has a clock step back of 300 s
+  with kills and pauses. It failed `api_features`: acknowledged features were listed without
+  their flag.
+  Campaign T found this clock effect only in its `--new-faults` pass.
+- The other jobs (seeds 1-20 of both apps, and Snipe-IT 21-40 before) were still running at the
+  hand-back; open item 302 keeps their comparison.
+
+**Recorded values.**
+
+- At the epoch 9 nothing moves: the default reads the image's epoch, and every image of today is
+  of the epoch 9 or older.
+- At the epoch 10 no fingerprint of a given schedule moves. What moves is which schedule a seed
+  draws, in every seeded exploration with `random` or `swarm` whose manifest lists a pause, a
+  clock jump or a one-way fault, or has no `faults:` list. `hydo/onboard/recorded.json` holds no
+  exploration, so `hydo-bench rebaseline` moves nothing. The quickstart's exploration (`hydo
+  explore --seeds 1-20 --strategy swarm` on hvx, KVM and the Mac, and the KVM release check's
+  quickstart step) moves, and so do the pages that quote its counts. The note for the epoch-10
+  pass is in its state file.
+- No golden of the explorer moves at either epoch. The corpus and identity tests build the
+  explorer's state directly, and the scripted-engine tests name stand-in images without a record
+  (the epoch 1).
+- `cargo test -p hydo --test it equivalence::cli_matches_golden` passed on the branch.
+
+**Tests.** `hydo-explore` `tests/epoch_new_faults.rs` is new:
+
+- `the_default_starts_at_the_epoch_10_for_random_and_swarm`: the decision at the epochs 0 to 11,
+  for each strategy and option.
+- `both_options_are_refused_together`.
+- `an_image_of_the_epoch_10_draws_every_listed_kind`: two arm64 images, one newc archive each
+  with a record of the epoch 9 or 10, through `hydo_explore::Drawer` on the scripted engine. For
+  `random` and `swarm`, the epoch 9 draws none of the three kinds in 40 seeds. The epoch 10 draws
+  exactly the schedules of the epoch 9 with `--new-faults`, at least 10 with one of the kinds,
+  and with `--no-new-faults` the epoch 9's schedules. `process` draws the same at both.
+- `the_fault_space_line_names_the_option_that_leaves_them_out`.
+
+`hydo-image`'s test of the defaults has the new key at every epoch.
+
+**Checks** on the bare-metal machine:
+
+- `cargo fmt --all --check`, and `cargo clippy --all-targets -- -D warnings` of `hydo-explore`,
+  `hydo-image` and `hydo`.
+- `cargo test -p hydo-explore` (84, 41 and 90 tests), `cargo test -p hydo-image` (13 and 11).
+- `cargo test -p hydo --bins help` (2), and `cargo test -p hydo --test it` of `explore_refusal`,
+  `configs`, `exit_status`, `explore_first_run`, `compare`, `findings`, `inspect_explore`,
+  `versions` and `docs`.
+- `cargo test -p hydo-agents --test it` (16) and `cargo test -p hydo --test it
+  equivalence::cli_matches_golden`.
+- `sh ci/vale.sh` on the changed pages.
+
+**Merge with Milestone 521.** Milestone 521 (branch `m521-campaign-t-fixes`) adds a warning when
+`faults:` lists kinds that the strategy does not draw (`Space::listed_not_drawn`). It reads
+`drawn(&a)`, and this milestone sets `a.new_faults` for the epoch's default before that line, so
+the warning stays quiet for an image of the epoch 10. Its text names `--new-faults` for the older
+images, which stays right.
+
+**What stays open** is in open item 302.
