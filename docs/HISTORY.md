@@ -45085,18 +45085,33 @@ the published 0.14.0 Linux release, on GitHub's KVM runners (run 51252512540, In
 - The Redis quickstart (its `faults:` has no network fault), seeds 1-40: 9 failed schedules and 4
   findings both ways, in the same seeds. After, 7 of the 9 had a pause or a clock jump too. The
   new kinds broke nothing new in Redis.
-- Snipe-IT 8.8.7 (campaign T's folder), seeds 21-40 after: 6 failed, 5 findings. Seed 30
-  (`K=db@7+3 N=db@0-15:delay,20ms,reorder,25% P=db@7+3 T=4:-300`) failed `serves_writes`: the API
-  refused writes 122 s after the faults. Campaign T found this clock effect only in its
-  `--new-faults` pass.
-- Flagsmith 2.300.1 (campaign T's corrected folder), seeds 21-40: before, 2 failed with 2
-  findings, both with a disk that gave I/O errors. After, 5 failed with 4 findings. The 2 of
-  before failed again, and a lying disk failed 2 more. Seed 30 has a clock step back of 300 s
-  with kills and pauses. It failed `api_features`: acknowledged features were listed without
-  their flag.
-  Campaign T found this clock effect only in its `--new-faults` pass.
-- The other jobs (seeds 1-20 of both apps, and Snipe-IT 21-40 before) were still running at the
-  hand-back; open item 302 keeps their comparison.
+- A finding below is one class and one failure signature of the explorer's report, counted
+  over both halves of the seeds. A seed whose schedule has a failing disk fails both ways.
+
+| Example | Failed of 40, before | Failed of 40, after | Findings, before | Findings, after |
+|---|---|---|---|---|
+| Redis quickstart | 9 | 9 | 4 | 4 |
+| Flagsmith 2.300.1 | 6 | 12 | 2 | 6 |
+| Snipe-IT 8.8.7 | 11 | 16 | 6 | 9 |
+
+- Flagsmith (campaign T's corrected folder). Before, all 6 failures had a disk that gave I/O
+  errors. After, the same 6 seeds failed, and 6 more:
+  - Seeds 4, 5, 13 and 30 stepped the clock back by a day, an hour, a day, and 300 s. Each failed
+    `api_features`: acknowledged features were listed without their flag 120 s after the faults.
+    Flagsmith shows a feature state only from its `live_from` time on, so the effect lasts until
+    the clock catches up. Campaign T found it only in its `--new-faults` pass.
+  - Seeds 31 and 32 had a lying disk, and the added faults made PostgreSQL unable to recover.
+- Snipe-IT (campaign T's folder). Before, all 11 failures had a failing disk. After, those seeds
+  failed again, and 5 more:
+  - Seeds 4, 5, 13 and 30 stepped the clock back by the same amounts. Each failed
+    `serves_writes`: the API refused the token made at setup for more than 120 s. Campaign T found
+    it only in its `--new-faults` pass.
+  - Seed 18 cut the power at step 2 and paused the database for 23 s. No write was
+    acknowledged, so the check had nothing to judge.
+- So the default found one new cause in each app: a clock step back, in 4 of 40 seeds. Both are
+  temporary effects that campaign T did not report as bugs.
+- The 40 seeds took 8,713 s after and 7,670 s before on Flagsmith, and 7,261 s after and 9,042 s
+  before on Snipe-IT, on two workers. The runners' speed varies by more than the difference.
 
 **Recorded values.**
 

@@ -3207,11 +3207,10 @@ default) and `swarm` draws pauses, clock jumps and one-way network faults withou
 campaign T explored ten apps whose `faults:` lists them without drawing any (Milestone 521).
 `--no-new-faults` gives the draw of before. An image of the epoch 9 or older draws every seed's
 schedule as before, and `process` and `swarm-pos` are unchanged. The line before the runs says
-that the epoch draws those kinds and names `--no-new-faults`. On KVM, the Redis quickstart's seeds 1-40 failed in the same 9
-seeds both ways. In Flagsmith's seeds 21-40 the failures went from 2 to 5 and the findings from 2
-to 4, one of them a clock step back. Snipe-IT's seeds 21-40 drew a clock step back that kept
-the API refusing writes for more than 120 s. Only `--new-faults` had found these clock effects
-before. The details are in
+that the epoch draws those kinds and names `--no-new-faults`. On KVM over seeds 1-40, the Redis
+quickstart failed in the same 9 seeds both ways. Flagsmith went from 6 failures and 2 findings to
+12 and 6, and Snipe-IT from 11 and 6 to 16 and 9. In each app, 4 of the new failures were clock
+steps back, which campaign T had found only with `--new-faults`. The details are in
 `docs/HISTORY.md` Milestone 530.
 
 **Explorations on many KVM runners (M304, tentative number).** `hydo explore --shard I/N`
