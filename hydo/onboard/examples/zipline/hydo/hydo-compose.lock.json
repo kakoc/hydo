@@ -1,0 +1,143 @@
+{
+ "generated_by": "hydo compose",
+ "images": {
+  "ghcr.io/diced/zipline:latest": {
+   "index_digest": "sha256:e2628430fa0af22771d87697e6c0801400b573756590b33e59f851e239e3adb5",
+   "name": "ghcr.io/diced/zipline",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": null,
+      "Entrypoint": [
+       "/zipline/entrypoint"
+      ],
+      "Env": [
+       "PATH=/pnpm:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "NODE_VERSION=24.23.0",
+       "YARN_VERSION=1.22.22",
+       "PNPM_HOME=/pnpm",
+       "NODE_ENV=production",
+       "ZIPLINE_ROOT=/zipline",
+       "ZIPLINE_GIT_SHA=dffa3fb"
+      ],
+      "ExposedPorts": null,
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": "/zipline"
+     },
+     "digest": "sha256:851a8b52ae98dac39f8ea34e3fab865391b566a7158b4adb0a555bc8117a49d1",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": null,
+      "Entrypoint": [
+       "/zipline/entrypoint"
+      ],
+      "Env": [
+       "PATH=/pnpm:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "NODE_VERSION=24.23.0",
+       "YARN_VERSION=1.22.22",
+       "PNPM_HOME=/pnpm",
+       "NODE_ENV=production",
+       "ZIPLINE_ROOT=/zipline",
+       "ZIPLINE_GIT_SHA=dffa3fb"
+      ],
+      "ExposedPorts": null,
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": "/zipline"
+     },
+     "digest": "sha256:71d13d4cff34111b89519f8975ad4dd7c8a607c3eee6d7546c0cb1d98273e5e2",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    }
+   },
+   "ref": "ghcr.io/diced/zipline:latest",
+   "registry": "ghcr.io",
+   "repo": "diced/zipline",
+   "tag": "latest"
+  },
+  "postgres:16": {
+   "index_digest": "sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084",
+   "name": "postgres",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "postgres"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/lib/postgresql/16/bin",
+       "GOSU_VERSION=1.20",
+       "LANG=en_US.utf8",
+       "PG_MAJOR=16",
+       "PG_VERSION=16.16-1.pgdg13+1",
+       "PGDATA=/var/lib/postgresql/data"
+      ],
+      "ExposedPorts": {
+       "5432/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/var/lib/postgresql/data": {}
+      },
+      "WorkingDir": null
+     },
+     "digest": "sha256:73e58c1416f6a41db12def341b6ae0b2da6f279e7a8474c866ea7f81c5634986",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "postgres"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/lib/postgresql/16/bin",
+       "GOSU_VERSION=1.20",
+       "LANG=en_US.utf8",
+       "PG_MAJOR=16",
+       "PG_VERSION=16.16-1.pgdg13+1",
+       "PGDATA=/var/lib/postgresql/data"
+      ],
+      "ExposedPorts": {
+       "5432/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/var/lib/postgresql/data": {}
+      },
+      "WorkingDir": null
+     },
+     "digest": "sha256:3adddbb168971a92f5e43d7ad6e2f9e3d0e3586788993eae967c653844628537",
+     "variant": "v8",
+     "variants": [
+      "v8"
+     ]
+    }
+   },
+   "ref": "postgres:16",
+   "registry": "docker.io",
+   "repo": "library/postgres",
+   "tag": "16"
+  }
+ }
+}

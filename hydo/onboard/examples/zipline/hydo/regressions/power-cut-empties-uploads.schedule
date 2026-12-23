@@ -1,0 +1,6 @@
+# A candidate in Zipline 4.8.5 (RESULTS.md, "The power cut"). A power cut a few seconds after
+# uploads that the API answered 200 for leaves each uploaded file with 0 bytes, while its File row
+# in PostgreSQL keeps the size: Zipline never calls fsync on an upload. RESULTS.md has the
+# fingerprints.
+# expect: violation      (change to ok when the bug is fixed)
+disk=cut | run C=9

@@ -1,0 +1,191 @@
+{
+ "generated_by": "hydo compose",
+ "images": {
+  "tombursch/kitchenowl-backend:latest": {
+   "index_digest": "sha256:229ff653a719a4d6f326f4df8f405f7d429b4714b62619ff4464a0e74c7f6b45",
+   "name": "tombursch/kitchenowl-backend",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "wsgi.ini",
+       "--gevent",
+       "200",
+       "--max-fd",
+       "1048576"
+      ],
+      "Entrypoint": [
+       "./entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/opt/venv/bin:/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "LANG=C.UTF-8",
+       "PYTHON_VERSION=3.15.2",
+       "PYTHON_SHA256=8b5536d280142ecf6cdfe15d12a21ba1c65e300bbf7b28a8d0cdb849575797de",
+       "STORAGE_PATH=/data",
+       "JWT_SECRET_KEY=PLEASE_CHANGE_ME",
+       "DEBUG=False",
+       "GEVENT_TRACK_GREENLET_TREE=0"
+      ],
+      "ExposedPorts": null,
+      "Healthcheck": {
+       "Interval": 60000000000,
+       "Test": [
+        "CMD-SHELL",
+        "uwsgi_curl localhost:5000 /api/health/8M4F88S8ooi4sMbLBfkkV7ctWwgibW6V || exit 1"
+       ],
+       "Timeout": 3000000000
+      },
+      "User": null,
+      "Volumes": {
+       "/data": {}
+      },
+      "WorkingDir": "/usr/src/kitchenowl"
+     },
+     "digest": "sha256:28019ba568ef30fe905b08c5bd8158015b9556c9f8bfd46bf6f61e37fd0a7f60",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "wsgi.ini",
+       "--gevent",
+       "200",
+       "--max-fd",
+       "1048576"
+      ],
+      "Entrypoint": [
+       "./entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/opt/venv/bin:/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "LANG=C.UTF-8",
+       "PYTHON_VERSION=3.15.2",
+       "PYTHON_SHA256=8b5536d280142ecf6cdfe15d12a21ba1c65e300bbf7b28a8d0cdb849575797de",
+       "STORAGE_PATH=/data",
+       "JWT_SECRET_KEY=PLEASE_CHANGE_ME",
+       "DEBUG=False",
+       "GEVENT_TRACK_GREENLET_TREE=0"
+      ],
+      "ExposedPorts": null,
+      "Healthcheck": {
+       "Interval": 60000000000,
+       "Test": [
+        "CMD-SHELL",
+        "uwsgi_curl localhost:5000 /api/health/8M4F88S8ooi4sMbLBfkkV7ctWwgibW6V || exit 1"
+       ],
+       "Timeout": 3000000000
+      },
+      "User": null,
+      "Volumes": {
+       "/data": {}
+      },
+      "WorkingDir": "/usr/src/kitchenowl"
+     },
+     "digest": "sha256:2d347759be19aa571f78ba1247fa41b4994b80e8d10ac4648aafb1c48dc7d616",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    }
+   },
+   "ref": "tombursch/kitchenowl-backend:latest",
+   "registry": "docker.io",
+   "repo": "tombursch/kitchenowl-backend",
+   "tag": "latest"
+  },
+  "tombursch/kitchenowl-web:latest": {
+   "index_digest": "sha256:0c81d8aae098deb3267b8af7d6b066ab1c22f47780755a2684cacb33925c314d",
+   "name": "tombursch/kitchenowl-web",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "nginx",
+       "-g",
+       "daemon off;"
+      ],
+      "Entrypoint": [
+       "/docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "NGINX_VERSION=1.30.8",
+       "PKG_RELEASE=1",
+       "DYNPKG_RELEASE=1",
+       "NJS_VERSION=1.0.2",
+       "NJS_RELEASE=1",
+       "BACK_URL=back:5000"
+      ],
+      "ExposedPorts": {
+       "8080/tcp": {}
+      },
+      "Healthcheck": {
+       "Interval": 30000000000,
+       "Test": [
+        "CMD-SHELL",
+        "curl -f http://localhost:8080/ || exit 1"
+       ],
+       "Timeout": 3000000000
+      },
+      "User": "nginx",
+      "Volumes": null,
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:3176b208cb0f74b5db3f344e76a60081a0b996b8181dbb70305fbb8f6745681d",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "nginx",
+       "-g",
+       "daemon off;"
+      ],
+      "Entrypoint": [
+       "/docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "NGINX_VERSION=1.30.8",
+       "PKG_RELEASE=1",
+       "DYNPKG_RELEASE=1",
+       "NJS_VERSION=1.0.2",
+       "NJS_RELEASE=1",
+       "BACK_URL=back:5000"
+      ],
+      "ExposedPorts": {
+       "8080/tcp": {}
+      },
+      "Healthcheck": {
+       "Interval": 30000000000,
+       "Test": [
+        "CMD-SHELL",
+        "curl -f http://localhost:8080/ || exit 1"
+       ],
+       "Timeout": 3000000000
+      },
+      "User": "nginx",
+      "Volumes": null,
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:d51f9e92ce0dd81baf5313caa58078daf00bd4843dc44e336947f8a6f83890f6",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    }
+   },
+   "ref": "tombursch/kitchenowl-web:latest",
+   "registry": "docker.io",
+   "repo": "tombursch/kitchenowl-web",
+   "tag": "latest"
+  }
+ }
+}
