@@ -6183,6 +6183,25 @@ pub fn without_drive(yaml: &str, have: &[(String, String)]) -> (String, Vec<Stri
     }
     let mut t = out.join("\n");
     t.push('\n');
+    // a build needs an invariant or a check: without a workload, each service with a port
+    // answers on it within 180 s after the faults end
+    if !left && !t.lines().any(|l| l.starts_with("invariants:")) {
+        let probes: Vec<String> = services(&t)
+            .unwrap_or_default()
+            .iter()
+            .filter(|s| !s.job)
+            .filter_map(|s| {
+                Some(format!(
+                    "/bin/busybox nc -z -w 2 {} {}",
+                    s.addr.as_ref()?,
+                    s.port?
+                ))
+            })
+            .collect();
+        if !probes.is_empty() {
+            t.push_str(&format!("invariants:   # hydo onboard --auto: no workload writes yet\n  - id: services_answer\n    msg: every service with a port answers on it after the faults end\n    type: eventually\n    cmd: \"{}\"\n    after: heal\n    within: 180\n", probes.join(" && ")));
+        }
+    }
     let t = if left {
         t.replace(DESC_DRIVE, DESC_SQL)
     } else {
@@ -11320,7 +11339,7 @@ mod tests {
     #[test]
     fn a_folder_without_a_resource_runs_without_the_drive() {
         let yaml = format!(
-            "format: 1\nname: x\ndescription: \"imported from compose.yml (1 services); {DESC_DRIVE}\"\nservices:\n  - name: app\n    ready: \"hydo-drive ready http 10.89.0.11:3000\"   # hydo-drive's probe of its protocol\nworkload:\n  steps: 20\n  timeout: 300\n\ntest:   # the commands of workload/ (hydo-drive, hydo-sql): two writers a round\n  parallel: 2\n  per_round: 2\n  round_ms: 300\n  command_timeout: 120\n  first_records: true   # kept names\nerrors: true   # the services' ERROR lines\nchecks:\n{DRIVE_CHECK_ITEM}"
+            "format: 1\nname: x\ndescription: \"imported from compose.yml (1 services); {DESC_DRIVE}\"\nservices:\n  - name: app\n    port: 3000\n    addr: 10.89.0.11\n    ready: \"hydo-drive ready http 10.89.0.11:3000\"   # hydo-drive's probe of its protocol\nworkload:\n  steps: 20\n  timeout: 300\n\ntest:   # the commands of workload/ (hydo-drive, hydo-sql): two writers a round\n  parallel: 2\n  per_round: 2\n  round_ms: 300\n  command_timeout: 120\n  first_records: true   # kept names\nerrors: true   # the services' ERROR lines\nchecks:\n{DRIVE_CHECK_ITEM}"
         );
         let mut have: Vec<(String, String)> =
             drive_files(&PlanOps::of(""), false).into_iter().collect();
@@ -11337,7 +11356,7 @@ mod tests {
         );
         assert_eq!(
             t,
-            format!("format: 1\nname: x\ndescription: \"imported from compose.yml (1 services); {DESC_NONE}\"\nservices:\n  - name: app\n    ready: \"hydo-drive ready http 10.89.0.11:3000\"   # hydo-drive's probe of its protocol\nworkload:\n{NO_WORKLOAD_RUN}\n  steps: 20\n  timeout: 300\n\nerrors: true   # the services' ERROR lines\n")
+            format!("format: 1\nname: x\ndescription: \"imported from compose.yml (1 services); {DESC_NONE}\"\nservices:\n  - name: app\n    port: 3000\n    addr: 10.89.0.11\n    ready: \"hydo-drive ready http 10.89.0.11:3000\"   # hydo-drive's probe of its protocol\nworkload:\n{NO_WORKLOAD_RUN}\n  steps: 20\n  timeout: 300\n\nerrors: true   # the services' ERROR lines\ninvariants:   # hydo onboard --auto: no workload writes yet\n  - id: services_answer\n    msg: every service with a port answers on it after the faults end\n    type: eventually\n    cmd: \"/bin/busybox nc -z -w 2 10.89.0.11 3000\"\n    after: heal\n    within: 180\n")
         );
         // with hydo-sql's commands the test block stays, and the description names them
         have.push((
@@ -11352,5 +11371,6 @@ mod tests {
         assert!(!t.contains("history: drive"), "{t}");
         assert!(!t.contains("checks:"), "{t}");
         assert!(!t.contains("run:"), "{t}");
+        assert!(!t.contains("invariants:"), "{t}");
     }
 }
