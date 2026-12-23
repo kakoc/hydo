@@ -240,15 +240,46 @@ pub fn markdown(r: &CiRun) -> String {
             "the base fails it, and its schedule passes here",
         ),
     ];
+    // Milestone 533 (tentative number): a finding seen only with a failing disk, which does not
+    // fail the run, has a section of its own after the others (a fixed one stays fixed)
+    let disk = |f: &CiFinding| f.state != ci_state::FIXED && super::run::disk_only(r, f);
     let of = |s: &str| -> Vec<&CiFinding> {
         r.findings
             .iter()
-            .filter(|f| f.state == s && f.accepted.is_none())
+            .filter(|f| f.state == s && f.accepted.is_none() && !disk(f))
             .collect()
     };
+    let disk_fs: Vec<&CiFinding> = r
+        .findings
+        .iter()
+        .filter(|f| {
+            f.accepted.is_none()
+                && disk(f)
+                && matches!(
+                    f.state.as_str(),
+                    ci_state::NEW | ci_state::REAPPEARED | ci_state::CHANGED
+                )
+        })
+        .collect();
     let counts: Vec<(&str, usize)> = order.iter().map(|(s, _, _)| (*s, of(s).len())).collect();
     let mut o = String::new();
-    let _ = writeln!(o, "### {}\n", headline(r, &counts));
+    let mut head = headline(r, &counts);
+    if !disk_fs.is_empty() {
+        // "hydo: 1 new finding, 2 more only with a failing disk (passed)"
+        let at = head.rfind(" (").unwrap_or(head.len());
+        let more = if counts.iter().all(|(_, n)| *n == 0) {
+            format!("{} only with a failing disk", disk_fs.len())
+        } else {
+            format!("{} more only with a failing disk", disk_fs.len())
+        };
+        let lead = &head[..at];
+        head = if lead == "hydo: no change in findings" {
+            format!("hydo: {more}{}", &head[at..])
+        } else {
+            format!("{lead}, {more}{}", &head[at..])
+        };
+    }
+    let _ = writeln!(o, "### {head}\n");
     let at = r
         .commit
         .as_deref()
@@ -310,6 +341,25 @@ pub fn markdown(r: &CiRun) -> String {
                 o,
                 "And {} more; the job's report (`report.md`) lists them all.\n",
                 fs.len() - MAX_PER_STATE
+            );
+        }
+    }
+    if !disk_fs.is_empty() {
+        let _ = writeln!(
+            o,
+            "#### Expected under a failing disk\n\n{}: {}.\n",
+            plural(disk_fs.len(), "finding", "findings"),
+            super::report::DISK_WHY
+        );
+        for f in disk_fs.iter().take(MAX_PER_STATE) {
+            n += 1;
+            item(&mut o, r, n, f, &f.state);
+        }
+        if disk_fs.len() > MAX_PER_STATE {
+            let _ = writeln!(
+                o,
+                "And {} more; the job's report (`report.md`) lists them all.\n",
+                disk_fs.len() - MAX_PER_STATE
             );
         }
     }
@@ -425,15 +475,17 @@ pub fn markdown(r: &CiRun) -> String {
         0 => {
             let _ = writeln!(
                 o,
-                "Result: passed (it fails on: {}).\n",
-                r.outcome.fail_on.join(", ")
+                "Result: passed (it fails on: {}{}).\n",
+                r.outcome.fail_on.join(", "),
+                super::report::not_failed_on(r)
             );
         }
         1 => {
             let _ = writeln!(
                 o,
-                "Result: **failed** (it fails on: {}).\n",
-                r.outcome.fail_on.join(", ")
+                "Result: **failed** (it fails on: {}{}).\n",
+                r.outcome.fail_on.join(", "),
+                super::report::not_failed_on(r)
             );
         }
         _ => o.push_str("Result: the run could not be completed; the job's log says why.\n\n"),
@@ -533,6 +585,40 @@ mod tests {
             },
             ..CiRun::default()
         }
+    }
+
+    /// Milestone 533 (tentative number): a new finding seen only with a failing disk has a
+    /// section of its own after the others, and the result names the switch.
+    #[test]
+    fn a_finding_of_a_failing_disk_comes_last() {
+        let mut r = run();
+        r.findings
+            .push(f("f1:invariant:aaaaaaaaaa", "VIOLATION [a] lost", "new"));
+        let mut d = f("f1:invariant:bbbbbbbbbb", "VIOLATION [b] torn", "new");
+        d.classes = vec!["damaged-disk".into()];
+        d.minimal = "disk=cut torn=50 | run C=4".into();
+        r.findings.push(d);
+        super::super::run::decide(&mut r);
+        let m = markdown(&r);
+        assert!(
+            m.starts_with("### hydo: 1 new finding, 1 more only with a failing disk (failed)\n"),
+            "{m}"
+        );
+        let new = m.find("#### New in this change").unwrap();
+        let disk = m.find("#### Expected under a failing disk").unwrap();
+        assert!(new < disk, "{m}");
+        assert!(m[disk..].contains("**2.** `VIOLATION [b] torn`"), "{m}");
+        assert!(
+            m.contains("not on 1 finding seen only with a failing disk"),
+            "{m}"
+        );
+        r.findings.remove(0);
+        super::super::run::decide(&mut r);
+        let m = markdown(&r);
+        assert!(
+            m.starts_with("### hydo: 1 only with a failing disk (passed)\n"),
+            "{m}"
+        );
     }
 
     /// Only what the change did, each with its schedule, replay and accept line.

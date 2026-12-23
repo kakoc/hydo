@@ -500,6 +500,10 @@ Add `--fail-on-failing-disk` when your system must survive a failing disk:
 hydo explore --seeds 1-2000 --fail-on new --fail-on-failing-disk
 ```
 
+`hydo ci run` decides the same way: such a problem does not fail a pull request unless
+`fail_on_failing_disk: true` is in `hydo/ci.yaml` or the run has `--fail-on-failing-disk`
+(`hydo guide ci`, section 2).
+
 `--fail-on` takes one state or several, for example `--fail-on new,reappeared`. It needs an
 exploration of seeds: with `--schedule` it is refused, because `hydo run` judges one schedule. It prints one
 line on stderr for each problem that fails the exploration. The line names the problem's key and

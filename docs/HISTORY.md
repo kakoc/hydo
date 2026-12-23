@@ -47037,3 +47037,178 @@ stop before a long stretch. The other changes have the KVM runs as their proof.
 - `cargo test -p hydo-agents --test it`, and `sh ci/vale.sh` on the changed pages.
 
 **What stays open** is in open item 301.
+
+## Milestone 533 (tentative number): findings of a failing disk in `hydo ci run`, and the reports that still mixed them
+
+Status: done on 2026-12-23, on GitHub's KVM runners and the bare-metal machine (builds and tests
+only), on the branch `m533-ci-failing-disk` from Milestone 531's branch `m531-expected-failures`
+at `c49c5e04b`. The number may change at the merge. No VM ran on the Mac or on the bare-metal
+machine. No recorded value moves at any fingerprint epoch.
+
+Milestone 531 put the failures that happen only with a failing disk apart from the failures that
+a system has to survive. It left four points in open item 306:
+
+1. `hydo ci run` failed a pull request on a new finding of a failing disk. `hydo explore
+   --fail-on` did not fail on the same finding.
+2. `hydo ci run` gave error kinds no classes. Its report kept the new error lines of a failing
+   disk with the others.
+3. The technical report `report.md` kept its order by class and signature.
+4. The report of several explorations showed one problem of new error lines, the first
+   exploration's, after the problems of a failing disk.
+
+The same rule as in Milestone 531 decides each point: the fault classes of the schedule
+(`hydo_explore::advice::FAILING_DISK`: `io-errors`, `lying-disk`, `damaged-disk`,
+`corrupted-files`), never the app.
+
+**Which default a pull request needs.** A pull request check should fail on what the change
+broke that the system has to survive, and nothing else. Two measurements on GitHub's KVM runners
+decided the default:
+
+- `hydo ci run`'s default budget (`strategy: process`, seeds 1-50) never draws a failing disk.
+  Its first runs on Wallos v6.2.0 (run 51303643007 of a temporary workflow, cancelled after it
+  showed this) drew `disk=cut` 12 times and `disk=none` 28 times, and no run failed. A failing
+  disk reaches a pull request only when the team chose a strategy that draws one (`random`,
+  `swarm`) or a disk option, mostly for the breadth of its faults.
+- With `strategy: random`, a change that cannot change the system's behaviour got a new finding
+  of a failing disk. The base commit had Wallos's `hydo/` folder, and the change added one
+  environment variable, `HYDO_CI_PROOF: "1"`, that nothing reads. The head's exploration found
+  `VIOLATION service cannot recover (committed data unrecoverable) (wallos)` under `disk=lying:3
+  ... C=4`. The base's exploration of the same seeds did not, and the replay of its minimal
+  schedule on the base passed (`base-replay-ok`). `hydo diff` names the first difference: a
+  workload command took 580 ms on the base and 200 ms on the head. Which writes a lying disk
+  throws away follows the timing, so any change can move such a finding in or out. Milestone
+  531's `hydo ci run` failed this pull request.
+
+Without a base (a push or a nightly run), every finding is new. Wallos's 5 findings all came
+from a failing disk, so each run failed until a person accepted all 5 one by one. A finding of a
+failing disk is a bug only for a system that promises to survive such a disk, and `hydo explore
+--fail-on` already leaves it out (Milestone 531). So `hydo ci run` leaves it out by default too,
+shows it apart, and has a switch for the systems that must survive a failing disk.
+
+**Real `hydo ci run` on KVM.** Run 51307461600 of a temporary workflow on the branch
+`tmp-m533-proof` (deleted afterwards) built this branch's `hydo`, `hydo-kvm`, `hydo-build` and
+`hydo-fetch-image`, and the `hydo` of Milestone 531 (`c49c5e04b`). It put them over the published
+0.14.0 Linux release. Each job cloned the app's tag, committed its `hydo/` folder and a
+`hydo/ci.yaml` (`strategy: random`, seeds 1-40, 2 workers) as the base, and the one environment
+variable as the head. It ran `hydo ci run --mode pr --base <base>`, then `hydo ci run --mode
+push --no-base`:
+
+| App | Binary | Pull request | Push without a base |
+|---|---|---|---|
+| Wallos v6.2.0 | M531 | exit 1: `hydo: 1 new finding (failed)` | exit 1: `hydo: 5 findings (failed)` |
+| Wallos v6.2.0 | this branch | exit 0: `hydo: no new findings, 5 only with a failing disk (passed)` (the final code says `1 new only with a failing disk`) | exit 0: `hydo: 0 findings, 5 only with a failing disk (passed)` |
+| Wallos v6.2.0 | this branch, `--fail-on-failing-disk` | exit 1: `hydo: 1 new finding (failed)` | exit 1: `hydo: 5 findings (failed)` |
+| Wallabag 2.6.19 | M531 | exit 0: `hydo: no new findings (passed)` | exit 1: `hydo: 5 findings (failed)`, failed by all 5 |
+| Wallabag 2.6.19 | this branch | exit 0: `hydo: no new findings, 4 only with a failing disk (passed)` (the final code says `no new findings`) | exit 1: `hydo: 1 finding, 4 only with a failing disk (failed)`, failed only by `VIOLATION [acked_entries] lost # of # acknowledged writes` |
+
+- Wallabag's head and base explorations found the same 5 findings, so each is `present` in the
+  pull request with both binaries. Without a base, M531's binary failed on all 5. This branch
+  failed only on the power-cut loss of a working disk (`durable-defaults`) and left the 4 of a
+  failing disk out: `not on 4 findings seen only with a failing disk`. A finding that a system
+  has to survive still fails the run.
+- Each Wallabag job built its app's Docker image, so the two jobs explored other image bytes
+  (`65017c3e1d1c…` and `913c74a0d5b7…`) and got other fingerprints. They ran the same 171
+  schedules per exploration and found the same 5 findings with the same classes.
+- The three Wallos jobs ran the same 195 runs of the head's image (`988109619cac…`) and the same
+  145 runs of the base's image (`b9e12cceea95…`, the image of Milestone 531's Wallos runs). Their
+  tags, schedules, fingerprints and verdicts are the same with each binary. Only the decision and
+  the words differ.
+- With this branch, the error kind `[wallos] Fatal error: Uncaught Error: Call to a member
+  function fetchArray() on false` has the class `io-errors`, so it is a failing disk's. With
+  M531 it had no class.
+- This branch's `ci-run.json` of the pull request has `"failed_by": []` and `"failing_disk": ["new
+  finding VIOLATION service cannot recover (committed data unrecoverable) (wallos)"]`. Its
+  `report.md` ends with `Result: passed (fails on: new, reappeared, regression; not on 1 finding
+  seen only with a failing disk, which --fail-on-failing-disk fails on).` Its `comment.md` lists the
+  finding in the section `Expected under a failing disk` with its replay line, the first difference,
+  and its accept line. `junit.xml` has it as a skipped test. The page's title is `This change brings
+  1 new problem to App, seen only with a failing disk`.
+- The proof showed one more fix. The 4 findings of a failing disk already on the base were listed
+  twice in `report.md`: in the section `Already on the base`, and in the table of a failing disk.
+  They are now only in the table, and the headline counts only the new ones (`1 new only with a
+  failing disk`; it said `5 only with a failing disk`). `ci::report`'s test covers it.
+
+**The change.**
+
+- `hydo ci run` (`ci::run::decide`) leaves a finding seen only with a failing disk out of what
+  fails the run, as `hydo explore --fail-on` does since Milestone 531. Such a finding has classes,
+  and each is one of the four (`advice::only_failing_disk`). It goes into the new list
+  `outcome.failing_disk` of `ci-run.json` instead of `outcome.failed_by`. A finding seen also with
+  a working disk, and a finding without classes, fail as before.
+- `hydo ci run --fail-on-failing-disk`, the new key `fail_on_failing_disk: true` of
+  `hydo/ci.yaml`, and `hydo ci merge --fail-on-failing-disk` make such findings fail as any other.
+  `ci-run.json` records the choice (`outcome.fail_on_failing_disk`, written only when true), so
+  `hydo ci merge` and `hydo ci compare` decide the same way. The schemas `ci-v1.json` and
+  `results-v1.json` only grew.
+- `report.md` lists such findings with their state in a table of their own, `Expected under a
+  failing disk`, after the sections of a working disk. A fixed one stays in the section `Fixed by
+  this change`, and an accepted one in `Accepted`. The headline counts them apart: `hydo: no new
+  findings, 1 fixed, 1 new only with a failing disk (passed)`. The result line names what the policy
+  left out: `Result: passed (fails on: new, reappeared, regression; not on 1 finding seen only
+  with a failing disk, which --fail-on-failing-disk fails on).`
+- `comment.md`, the pull-request comment, has the section "Expected under a failing disk" after
+  the sections of what the change did, and its headline says `1 more only with a failing disk`.
+  In `junit.xml` such a finding is a skipped test: `new only with a failing disk;
+  --fail-on-failing-disk fails on it`.
+- The page of a CI run (`hydo report --html hydo-ci`) counts the new problems of a failing disk
+  apart in its title. It lists them after the others, under the heading `Expected under a
+  failing disk`. Its details name the policy and the findings that it left out.
+- `hydo ci run` gives each error kind the classes of the first runs in which it was new
+  (`ci::run::error_kind_classes`, moved there from `hydo findings record`), for the exploration
+  of the head and of the base. A kind seen only with a failing disk is then decided and shown as
+  such. When a run that had the kind new has no class, the finding keeps no classes.
+- The technical report `report.md` of an exploration (`hydo_explore::md::report`, also `hydo
+  report --details`) lists the failures of a working disk first. Those of a failing disk follow
+  in a table under `### Expected under a failing disk` and the sentence of `hydo report`. The
+  minimal reproducers whose minimal schedule has a failing disk follow the others under `##
+  Minimal reproducers, expected under a failing disk`. An exploration without a failing disk
+  gives the same bytes as before.
+- The report of several explorations (`hydo report A B`, `htmlreport::merged::error_problems`)
+  has the new error lines as at most two problems. Each is made of every exploration's kinds,
+  with their runs added up. A kind is a failing disk's only when every exploration that had it
+  new had it only with a failing disk. The error lines of a working disk come after the other
+  problems of a working disk, and those of a failing disk after the problems of a failing disk.
+  Each names the explorations that had it. The title counts the two groups apart: `hydo found 2
+  problems in 2 explorations of your Meilisearch setup, and 2 more only with a failing disk`.
+- `hydo ci --help`, the guide's topics `ci` (sections 2 and 5) and `workflow` ("Fail a CI job on
+  a new problem"), and the advice of a failing disk say it.
+
+**Tests.**
+
+- New tests:
+  - `ci::run::tests::a_finding_of_a_failing_disk_fails_only_when_asked`: two new findings of
+    `io-errors` and `lying-disk` with `corrupted-files` pass the run and are listed in
+    `failing_disk`. A finding also of `durable-defaults` and one without classes fail it. The
+    switch fails on all, and `ci-run.json` writes it only when it is on.
+  - `ci::run::tests::an_error_kind_takes_the_classes_of_its_runs`.
+  - `ci::report::tests::a_finding_of_a_failing_disk_has_its_own_section`: `report.md`, the headline,
+    the result line, and `junit.xml`. The test checks them with the switch, and again without it.
+  - `ci::comment::tests::a_finding_of_a_failing_disk_comes_last`.
+  - `htmlreport::merged::tests::error_lines_of_several_rounds_split_by_the_disk`: two rounds, three
+    kinds. The test checks the order, the runs, the lines, and the title in the terminal, and the
+    cards on the page.
+  - `md::tests::a_failing_disk_comes_after_a_working_one` (hydo-explore).
+  - `ci_format::every_example_reads` reads the new key.
+- The presentation goldens that changed, each because of the new order or the changed guide:
+  - The `report.md.sha256` of 12 scenarios of the scripted engine (`tests/fake_engine.rs`):
+    `composed_plan_random`, `errors_manifest`, `freeze_call`, `grpc_faults`,
+    `kvm_turns_explore`, `protocol_cover`, `stack_hist_checks`, `stack_random_all_streams`,
+    `stack_shrink_causes`, `stack_swarm_errors_fail`, `steer_random` and `steer_sdk`. Their
+    random strategies draw `disk=ioerr` and `disk=lying`. Only `report.md` changed; their
+    `exploration.json` and `events.jsonl` are the same bytes.
+  - `cli.jsonl` (`equivalence::cli_matches_golden`): the 2 answers of `hydo report --details` of
+    the scripted exploration on Linux and on the Mac.
+  - `agents.jsonl`: only the skill's hash, for the guide topics `ci` and `workflow`.
+  - `hydo/schema/ci-v1.json` and `results-v1.json`: the new keys, additions only.
+- These passed on the bare-metal machine in a tree of this branch: `cargo fmt --all --check`,
+  `cargo clippy -p hydo -p hydo-explore -p hydo-manifest -p hydo-results --all-targets -- -D
+  warnings`, `cargo test -p hydo-explore` (86 unit tests, 41 scenarios, 86 integration tests),
+  `cargo test -p hydo-manifest`, `cargo test -p hydo-results` (15), `cargo test -p hydo` (387
+  unit tests, 93 integration tests), `cargo test -p hydo-agents --test it` (16) and `cargo test
+  -p hydo-config`. `sh ci/vale.sh` finds nothing in the changed guide topics and documents.
+
+**Recorded values.** No fingerprint moves at any epoch, and the fingerprint epoch stays 9. The
+change reads the results after the runs. The presentation goldens that changed are listed under
+Tests.
+
+**What stays open** is in open item 306.

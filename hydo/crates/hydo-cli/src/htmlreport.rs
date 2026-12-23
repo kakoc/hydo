@@ -3222,10 +3222,8 @@ pub fn known_lines(st: &ExStory) -> Vec<String> {
 
 /// Milestone 531 (tentative number): the heading of the problems of a failing disk, and the
 /// sentence under it, on the page and in `hydo report`.
-pub const DISK_HEAD: &str = "Expected under a failing disk";
-pub const DISK_LEAD: &str = "In these runs hydo made the disk fail: it returned errors, threw \
-     away writes it had confirmed, or damaged data. Most systems stop or lose data then, so each \
-     is a bug only if your system must survive such a disk.";
+pub const DISK_HEAD: &str = hydo_explore::md::DISK_HEAD;
+pub const DISK_LEAD: &str = hydo_explore::md::DISK_LEAD;
 
 /// Whether an item is the first of the problems of a failing disk in `items`.
 pub fn first_of_disk(items: &[Item], n: usize) -> bool {
@@ -4220,15 +4218,35 @@ fn ci_page(dir: &Path, doc: &CiRun, extra: &Extra) -> String {
     pr.folder = Some(doc.project.name.clone());
     pr.needs_build = true;
     let sm = &doc.summary;
-    let new = doc.summary.states.get("new").copied().unwrap_or(0)
-        + doc.summary.states.get("reappeared").copied().unwrap_or(0);
+    // Milestone 533 (tentative number): the findings seen only with a failing disk, which do not
+    // fail the run, are counted and shown apart (a fixed or accepted one keeps its place)
+    let dk = |f: &CiFinding| {
+        f.state != "fixed" && f.state != "accepted" && crate::ci::run::disk_only(doc, f)
+    };
+    let fresh = |f: &&CiFinding| f.state == "new" || f.state == "reappeared";
+    let new = doc.findings.iter().filter(fresh).filter(|f| !dk(f)).count();
+    let new_disk = doc.findings.iter().filter(fresh).filter(|f| dk(f)).count();
     let title = if o.exit > 1 {
         "The CI run could not finish".to_string()
+    } else if new > 0 && new_disk > 0 {
+        format!(
+            "This change brings {new} new problem{} to {}, and {new_disk} more only with a \
+             failing disk",
+            if new == 1 { "" } else { "s" },
+            pr.system
+        )
     } else if new > 0 {
         format!(
             "This change brings {new} new problem{} to {}",
             if new == 1 { "" } else { "s" },
             pr.system
+        )
+    } else if new_disk > 0 {
+        format!(
+            "This change brings {new_disk} new problem{} to {}, {} only with a failing disk",
+            if new_disk == 1 { "" } else { "s" },
+            pr.system,
+            if new_disk == 1 { "seen" } else { "each" }
         )
     } else if sm.findings > 0 {
         format!("This change brings no new problem to {}", pr.system)
@@ -4279,9 +4297,6 @@ fn ci_page(dir: &Path, doc: &CiRun, extra: &Extra) -> String {
         &esc(&lead),
     );
     // the findings as problems, the new ones first
-    if !doc.findings.is_empty() {
-        body.push_str(&h2("start", "Start here"));
-    }
     let rank = |s: &str| match s {
         "new" | "reappeared" => 0,
         "changed" => 1,
@@ -4322,9 +4337,23 @@ fn ci_page(dir: &Path, doc: &CiRun, extra: &Extra) -> String {
             (i, p, f)
         })
         .collect();
-    cards.sort_by_key(|(i, p, f)| (rank(&f.state), p.attention, *i));
+    cards.sort_by_key(|(i, p, f)| (dk(f), rank(&f.state), p.attention, *i));
+    if cards.first().is_some_and(|(_, _, f)| !dk(f)) {
+        body.push_str(&h2("start", "Start here"));
+    }
     let mut keys: Vec<String> = Vec::new();
+    let mut disk_said = false;
     for (n, (i, p, f)) in cards.iter().enumerate() {
+        // Milestone 533 (tentative number): the findings of a failing disk under their heading
+        if dk(f) && !disk_said {
+            body.push_str(&h2("disk", DISK_HEAD));
+            body.push_str(&format!(
+                "<p class=\"muted\">{} They do not fail this check: {} makes them fail.</p>\n",
+                esc(DISK_LEAD),
+                code("hydo ci run --fail-on-failing-disk")
+            ));
+            disk_said = true;
+        }
         let (sc, sw, ss) = state_plain(&f.state);
         let mut happens = format!("{} {}", ss, p.what);
         if let Some(a) = &f.accepted {
@@ -4422,7 +4451,30 @@ fn ci_details(dir: &Path, doc: &CiRun, expl: Option<&Exploration>, shown: &str) 
     if !o.fail_on.is_empty() {
         f.push((
             "Fails on".into(),
-            esc(&format!("findings that are {}", o.fail_on.join(", "))),
+            esc(&format!(
+                "findings that are {}{}",
+                o.fail_on.join(", "),
+                if o.fail_on_failing_disk {
+                    ", also those seen only with a failing disk"
+                } else if !o.failing_disk.is_empty() {
+                    ", except those seen only with a failing disk"
+                } else {
+                    ""
+                }
+            )),
+        ));
+    }
+    // Milestone 533 (tentative number): what the policy left out
+    if !o.failing_disk.is_empty() {
+        f.push((
+            "Not failed on (only with a failing disk)".into(),
+            format!(
+                "<ul>{}</ul>",
+                o.failing_disk
+                    .iter()
+                    .map(|x| format!("<li>{}</li>", esc(x)))
+                    .collect::<String>()
+            ),
         ));
     }
     f.push((

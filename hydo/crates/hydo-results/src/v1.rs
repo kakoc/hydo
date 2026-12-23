@@ -3127,6 +3127,16 @@ pub struct CiOutcome {
     /// What failed it, one line each.
     #[serde(default)]
     pub failed_by: Vec<String>,
+    /// Whether a finding seen only while hydo made the disk fail fails the run too (`hydo ci run
+    /// --fail-on-failing-disk`, `fail_on_failing_disk` in `hydo/ci.yaml`; Milestone 533,
+    /// tentative number). Without it such a finding is listed in `failing_disk` instead of
+    /// `failed_by`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fail_on_failing_disk: bool,
+    /// The findings in a state of `fail_on` that did not fail the run because they were seen
+    /// only with a failing disk, one line each (Milestone 533, tentative number).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failing_disk: Vec<String>,
 }
 
 /// The files of a CI run, relative to its output directory (added after 0.2.0).

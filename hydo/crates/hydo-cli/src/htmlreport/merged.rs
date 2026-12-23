@@ -174,13 +174,130 @@ fn without_notes(it: &Item) -> Item {
     }
 }
 
-/// The error-line problem of each round that has one: the round and its item.
-fn error_items<'a>(stories: &'a [ExStory]) -> Vec<(usize, &'a Item)> {
-    stories
-        .iter()
-        .enumerate()
-        .filter_map(|(r, st)| st.items.iter().find(|i| i.link == "errors").map(|i| (r, i)))
-        .collect()
+/// The problem of the new error lines of several rounds, of a working disk or of a failing one
+/// (Milestone 533, tentative number).
+pub struct Errors {
+    /// Every kind came only from runs with a failing disk, in every round that had it new.
+    pub disk: bool,
+    /// The rounds (from 0) that had one of its kinds new.
+    pub rounds: Vec<usize>,
+    pub item: Item,
+}
+
+/// The new error lines of the rounds as at most two problems: the kinds of runs with a working
+/// disk, and those that came only from runs with a failing disk (Milestone 533, tentative number;
+/// one round's report splits them the same way, [`super::error_kind_classes`]). A kind is one
+/// problem however many rounds had it new: its runs are the sum of theirs, and a kind that one
+/// round saw with a working disk is a working disk's.
+pub fn error_problems(rounds: &[Round], stories: &[ExStory]) -> Vec<Errors> {
+    // by signature: the kind (with the rounds' new runs added up), the rounds, and whether every
+    // round had it only with a failing disk
+    let mut kinds: Vec<(hydo_results::ErrorKind, Vec<usize>, bool)> = Vec::new();
+    for (r, round) in rounds.iter().enumerate() {
+        let classes = super::error_kind_classes(round.events.as_ref());
+        let Some(ek) = &round.doc.error_kinds else {
+            continue;
+        };
+        for k in ek.kinds.iter().filter(|k| k.new) {
+            let disk = classes
+                .get(&k.signature)
+                .is_some_and(|c| advice::only_failing_disk(&c.iter().collect::<Vec<_>>()));
+            match kinds.iter_mut().find(|(x, ..)| x.signature == k.signature) {
+                Some((x, rs, d)) => {
+                    x.new_runs += k.new_runs;
+                    if !rs.contains(&r) {
+                        rs.push(r);
+                    }
+                    *d = *d && disk;
+                }
+                None => kinds.push((k.clone(), vec![r], disk)),
+            }
+        }
+    }
+    let total: u64 = rounds.iter().map(|r| r.doc.summary.schedules).sum();
+    let mut out = Vec::new();
+    for disk in [false, true] {
+        let these: Vec<&(hydo_results::ErrorKind, Vec<usize>, bool)> =
+            kinds.iter().filter(|(.., d)| *d == disk).collect();
+        if these.is_empty() {
+            continue;
+        }
+        let mut rs: Vec<usize> = these.iter().flat_map(|(_, rs, _)| rs.clone()).collect();
+        rs.sort_unstable();
+        rs.dedup();
+        let refs: Vec<&hydo_results::ErrorKind> = these.iter().map(|(k, ..)| k).collect();
+        // the first runs that had one of these kinds new, round by round; a round without its
+        // event stream counts its runs with new kinds when none of them can be a failing disk's
+        let runs: usize = rs
+            .iter()
+            .map(|&r| match rounds[r].events.as_ref() {
+                Some(ev) => super::runs_with_kinds(Some(ev), &refs),
+                None if !disk => {
+                    rounds[r].doc.summary.runs_with_new_error_kinds.unwrap_or(0) as usize
+                }
+                None => 0,
+            })
+            .sum();
+        let home = rs[0];
+        let item = super::error_lines_item(
+            &refs,
+            disk,
+            runs,
+            total,
+            &stories[home].pr,
+            &rounds[home].shown,
+        );
+        out.push(Errors {
+            disk,
+            rounds: rs,
+            item,
+        });
+    }
+    out
+}
+
+/// One problem of the merged list: a problem of failing runs, or the new error lines.
+enum Entry<'a> {
+    Failing(&'a Merged),
+    Errors(&'a Errors),
+}
+
+/// The merged problems and the error-line problems in one order: the problems with a working
+/// disk and their error lines, then those of a failing disk and theirs, then the rest
+/// (Milestone 533, tentative number; one round's report places them the same way).
+fn entries<'a>(stories: &[ExStory], merged: &'a [Merged], errors: &'a [Errors]) -> Vec<Entry<'a>> {
+    let mut out: Vec<Entry> = merged.iter().map(Entry::Failing).collect();
+    let attention = |e: &Entry| match e {
+        Entry::Failing(m) => stories[m.home].items[m.item].problem.attention,
+        Entry::Errors(x) => x.item.problem.attention,
+    };
+    for e in errors {
+        let at = out
+            .iter()
+            .position(|x| {
+                let a = attention(x);
+                if e.disk {
+                    a > advice::Attention::FailingDisk
+                } else {
+                    a >= advice::Attention::FailingDisk
+                }
+            })
+            .unwrap_or(out.len());
+        out.insert(at, Entry::Errors(e));
+    }
+    out
+}
+
+/// "in 2 of 3 explorations: 1 and 3".
+fn rounds_words(rs: &[usize], rounds: usize) -> String {
+    format!(
+        "in {} of {rounds} exploration{}: {}",
+        rs.len(),
+        if rounds == 1 { "" } else { "s" },
+        hydo_schedule::describe::and_list(
+            &rs.iter().map(|r| (r + 1).to_string()).collect::<Vec<_>>()
+        )
+    )
 }
 
 /// The most seeds a line names; the rest are counted.
@@ -277,19 +394,42 @@ fn round_lines(rounds: &[Round]) -> Vec<String> {
         .collect()
 }
 
-/// The headline: how many problems in how many explorations.
-fn title(stories: &[ExStory], n: usize, rounds: usize) -> String {
+/// The headline: how many problems in how many explorations; `d` of the `n` problems are of a
+/// failing disk (Milestone 533, tentative number, as one exploration's title counts them).
+fn title(stories: &[ExStory], n: usize, d: usize, rounds: usize) -> String {
     let pr = &stories[0].pr;
     let setup = if pr.named {
         format!("your {} setup", pr.system)
     } else {
         "your system".to_string()
     };
-    match n {
-        0 => format!("hydo found no problem in {rounds} explorations of {setup}"),
-        1 => format!("hydo found 1 problem in {rounds} explorations of {setup}"),
-        n => format!("hydo found {n} problems in {rounds} explorations of {setup}"),
+    let of = format!("{rounds} explorations of {setup}");
+    match (n, n - d, d) {
+        (0, ..) => format!("hydo found no problem in {of}"),
+        (1, _, 0) => format!("hydo found 1 problem in {of}"),
+        (n, _, 0) => format!("hydo found {n} problems in {of}"),
+        (1, 0, _) => format!("hydo found 1 problem in {of}, only with a failing disk"),
+        (n, 0, _) => format!("hydo found {n} problems in {of}, each only with a failing disk"),
+        (_, h, d) => format!(
+            "hydo found {h} problem{} in {of}, and {d} more only with a failing disk",
+            if h == 1 { "" } else { "s" }
+        ),
     }
+}
+
+/// How many of the entries are problems of a failing disk.
+fn disk_count(stories: &[ExStory], list: &[Entry]) -> usize {
+    list.iter()
+        .filter(|e| {
+            match e {
+                Entry::Failing(m) => &stories[m.home].items[m.item],
+                Entry::Errors(x) => &x.item,
+            }
+            .problem
+            .attention
+                == advice::Attention::FailingDisk
+        })
+        .count()
 }
 
 /// `hydo report A B ...` in the terminal.
@@ -299,11 +439,12 @@ pub fn text(rounds: &[Round]) -> String {
         .map(|r| exploration_story(&r.dir, &r.doc, r.events.as_ref(), &r.shown))
         .collect();
     let merged = merge(&stories);
-    let errors = error_items(&stories);
-    let n = merged.len() + usize::from(!errors.is_empty());
+    let errors = error_problems(rounds, &stories);
+    let list = entries(&stories, &merged, &errors);
+    let n = list.len();
     let failed: u64 = rounds.iter().map(|r| r.doc.summary.failures).sum();
     let total: u64 = rounds.iter().map(|r| r.doc.summary.schedules).sum();
-    let mut o = title(&stories, n, rounds.len());
+    let mut o = title(&stories, n, disk_count(&stories, &list), rounds.len());
     if failed > 0 {
         o.push_str(&format!(" ({failed} of {total} runs failed)"));
     }
@@ -312,9 +453,21 @@ pub fn text(rounds: &[Round]) -> String {
         o.push_str(&format!("   {l}\n"));
     }
     let mut disk_said = false;
-    for (k, m) in merged.iter().enumerate() {
-        let st = &stories[m.home];
-        let it = &without_notes(&st.items[m.item]);
+    for (k, e) in list.iter().enumerate() {
+        let (it, label, shown, own) = match e {
+            Entry::Failing(m) => (
+                without_notes(&stories[m.home].items[m.item]),
+                seen_words(m, rounds.len()),
+                &rounds[m.home].shown,
+                m.item + 1,
+            ),
+            Entry::Errors(x) => (
+                x.item.clone(),
+                rounds_words(&x.rounds, rounds.len()),
+                &rounds[x.rounds[0]].shown,
+                0,
+            ),
+        };
         // Milestone 531 (tentative number): the problems of a failing disk after a line of their
         // own
         if it.problem.attention == advice::Attention::FailingDisk && !disk_said {
@@ -324,39 +477,8 @@ pub fn text(rounds: &[Round]) -> String {
             o.push_str(&super::text::wrapped(super::DISK_LEAD));
             disk_said = true;
         }
-        let label = format!(
-            "{}, {}",
-            it.problem.attention.words(),
-            seen_words(m, rounds.len())
-        );
-        o.push_str(&super::text::item(
-            k + 1,
-            it,
-            &label,
-            &rounds[m.home].shown,
-            m.item + 1,
-        ));
-    }
-    if let Some((r, it)) = errors.first() {
-        let label = format!(
-            "{}, in {} of {} explorations: {}",
-            it.problem.attention.words(),
-            errors.len(),
-            rounds.len(),
-            hydo_schedule::describe::and_list(
-                &errors
-                    .iter()
-                    .map(|(r, _)| (r + 1).to_string())
-                    .collect::<Vec<_>>()
-            )
-        );
-        o.push_str(&super::text::item(
-            n,
-            it,
-            &label,
-            &rounds[*r].shown,
-            stories[*r].items.len(),
-        ));
+        let label = format!("{}, {label}", it.problem.attention.words());
+        o.push_str(&super::text::item(k + 1, &it, &label, shown, own));
     }
     o.push_str("\nNext:\n");
     o.push_str(
@@ -373,10 +495,11 @@ pub fn page(rounds: &[Round]) -> String {
         .map(|r| exploration_story(&r.dir, &r.doc, r.events.as_ref(), &r.shown))
         .collect();
     let merged = merge(&stories);
-    let errors = error_items(&stories);
-    let n = merged.len() + usize::from(!errors.is_empty());
+    let errors = error_problems(rounds, &stories);
+    let list = entries(&stories, &merged, &errors);
+    let n = list.len();
     let pr = &stories[0].pr;
-    let t = title(&stories, n, rounds.len());
+    let t = title(&stories, n, disk_count(&stories, &list), rounds.len());
     let lead = format!(
         "These are the problems of {} explorations of one image, each listed once with every \
          exploration and seed that showed it.",
@@ -402,17 +525,22 @@ pub fn page(rounds: &[Round]) -> String {
         body.push_str(&format!("<li>{}</li>\n", esc(l)));
     }
     body.push_str("</ol></div>\n");
-    let disk = |m: &Merged| {
-        stories[m.home].items[m.item].problem.attention == advice::Attention::FailingDisk
+    let disk = |e: &Entry| {
+        match e {
+            Entry::Failing(m) => &stories[m.home].items[m.item],
+            Entry::Errors(x) => &x.item,
+        }
+        .problem
+        .attention
+            == advice::Attention::FailingDisk
     };
-    if n > 0 && !merged.first().is_some_and(disk) {
+    if n > 0 && !list.first().is_some_and(disk) {
         body.push_str(&h2("start", "Start here"));
     }
     let mut disk_said = false;
-    for (k, m) in merged.iter().enumerate() {
-        let it = &without_notes(&stories[m.home].items[m.item]);
+    for (k, e) in list.iter().enumerate() {
         // Milestone 531 (tentative number): the problems of a failing disk under their heading
-        if disk(m) && !disk_said {
+        if disk(e) && !disk_said {
             body.push_str(&h2("disk", super::DISK_HEAD));
             body.push_str(&format!(
                 "<p class=\"muted\">{}</p>\n",
@@ -420,21 +548,25 @@ pub fn page(rounds: &[Round]) -> String {
             ));
             disk_said = true;
         }
-        let first = format!(
-            "<p class=\"small\">Seen {}. Its own report: {}</p>\n",
-            esc(&seen_words(m, rounds.len())),
-            code(&format!("hydo report --html {}", rounds[m.home].shown))
-        );
-        body.push_str(&item_card(k + 1, it, None, &first, None));
-    }
-    if let Some((r, it)) = errors.first() {
-        let first = format!(
-            "<p class=\"small\">In {} of {} explorations. The first: {}</p>\n",
-            errors.len(),
-            rounds.len(),
-            code(&format!("hydo errors {}", rounds[*r].shown))
-        );
-        body.push_str(&item_card(n, it, None, &first, None));
+        match e {
+            Entry::Failing(m) => {
+                let it = &without_notes(&stories[m.home].items[m.item]);
+                let first = format!(
+                    "<p class=\"small\">Seen {}. Its own report: {}</p>\n",
+                    esc(&seen_words(m, rounds.len())),
+                    code(&format!("hydo report --html {}", rounds[m.home].shown))
+                );
+                body.push_str(&item_card(k + 1, it, None, &first, None));
+            }
+            Entry::Errors(x) => {
+                let first = format!(
+                    "<p class=\"small\">Seen {}. The first: {}</p>\n",
+                    esc(&rounds_words(&x.rounds, rounds.len())),
+                    code(&format!("hydo errors {}", rounds[x.rounds[0]].shown))
+                );
+                body.push_str(&item_card(k + 1, &x.item, None, &first, None));
+            }
+        }
     }
     super::page::document(&format!("{t} (hydo report)"), &body)
 }
@@ -503,6 +635,132 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    /// Milestone 533 (tentative number): the new error lines of several rounds are two problems,
+    /// those of a working disk after the other problems of a working disk and those only of a
+    /// failing disk after the problems of a failing disk; a kind is one line however many rounds
+    /// had it, and one round with a working disk makes it a working disk's.
+    #[test]
+    fn error_lines_of_several_rounds_split_by_the_disk() {
+        let kind = |sig: &str, runs: u64| hydo_results::ErrorKind {
+            signature: sig.into(),
+            service: "app".into(),
+            template: sig.into(),
+            new: true,
+            new_runs: runs,
+            ..Default::default()
+        };
+        let run = |seed: i64, class: &str, sigs: &[&str]| {
+            let mut r = Run::new(
+                "disk=ioerr:1 | run",
+                Verdict {
+                    kind: "ok".into(),
+                    text: "HYDO-ORACLE: OK".into(),
+                    ..Default::default()
+                },
+                "0123456789abcdef",
+            );
+            r.seed = Some(seed);
+            r.role = Some(hydo_results::role::FIRST.into());
+            r.class = Some(class.into());
+            r.findings = sigs
+                .iter()
+                .map(|s| hydo_results::Finding {
+                    kind: hydo_results::kind::ERROR_LOG.into(),
+                    id: s.to_string(),
+                    status: hydo_results::status::NEW.into(),
+                    ..Default::default()
+                })
+                .collect();
+            hydo_results::reader::Record::Run(Box::new(r))
+        };
+        let round = |name: &str, failures: Vec<Failure>, kinds, runs| {
+            let mut d = doc("1-20", &["--image", "i"], failures);
+            d.error_kinds = Some(hydo_results::ErrorKinds {
+                kinds,
+                ..Default::default()
+            });
+            Round {
+                dir: PathBuf::from(format!("/nonexistent/{name}")),
+                shown: name.into(),
+                doc: d,
+                events: Some(hydo_results::Stream {
+                    records: runs,
+                    ..Default::default()
+                }),
+            }
+        };
+        let mut lost = failure(9, "disk=cut | run C=12", "VIOLATION [docs] lost");
+        lost.run.class = Some("durable-defaults".into());
+        let mut io = failure(4, "disk=ioerr:1 | run", "ERROR app stopped");
+        io.run.class = Some("io-errors".into());
+        let rounds = vec![
+            round(
+                "a",
+                vec![lost, io],
+                vec![kind("disk line", 2), kind("both line", 1)],
+                vec![
+                    run(1, "io-errors", &["disk line", "both line"]),
+                    run(2, "io-errors", &["disk line"]),
+                ],
+            ),
+            round(
+                "b",
+                Vec::new(),
+                vec![kind("both line", 1), kind("honest line", 1)],
+                vec![run(5, "process", &["both line", "honest line"])],
+            ),
+        ];
+        let stories: Vec<ExStory> = rounds
+            .iter()
+            .map(|r| exploration_story(&r.dir, &r.doc, r.events.as_ref(), &r.shown))
+            .collect();
+        let e = error_problems(&rounds, &stories);
+        assert_eq!(e.len(), 2);
+        assert!(!e[0].disk && e[1].disk);
+        assert_eq!(e[0].rounds, [0, 1]);
+        assert_eq!(e[1].rounds, [0]);
+        assert_eq!(
+            e[0].item.lines,
+            [
+                ("app".to_string(), "both line".to_string(), 2),
+                ("app".to_string(), "honest line".to_string(), 1)
+            ]
+        );
+        assert_eq!(e[0].item.runs, Some((2, 40)));
+        assert_eq!(e[1].item.runs, Some((2, 40)));
+        let t = text(&rounds);
+        assert!(
+            t.starts_with(
+                "hydo found 2 problems in 2 explorations of your Meilisearch setup, and 2 more \
+                 only with a failing disk"
+            ),
+            "{t}"
+        );
+        let at = |s: &str| t.find(s).unwrap_or_else(|| panic!("{s} not in {t}"));
+        // the power cut, its error lines, the heading, the disk errors, their error lines
+        assert!(
+            at("1. ") < at("2. Your services wrote 2 kinds of error line"),
+            "{t}"
+        );
+        assert!(at("2. Your services wrote 2 kinds") < at("\nExpected under a failing disk\n"));
+        assert!(at("\nExpected under a failing disk\n") < at("3. "));
+        assert!(at("\n4. ") > at("\n3. "), "{t}");
+        assert!(
+            t[at("\n4. ")..].contains("Expected under a failing disk, in 1 of 2 explorations: 1."),
+            "{t}"
+        );
+        let html = page(&rounds);
+        assert_eq!(
+            html.matches("<div class=\"card problem\"").count(),
+            4,
+            "{html}"
+        );
+        assert!(
+            html.contains("Seen in 2 of 2 explorations: 1 and 2. The first:"),
+            "{html}"
+        );
     }
 
     /// Two rounds with other options found one swap problem at other seeds, and the first round

@@ -3536,8 +3536,14 @@ under a heading of their own, and the title counts them apart: `hydo found 1 pro
 Hydo setup, and 4 more only with a failing disk`. New error lines that came only from runs with a
 failing disk are a problem of their own after that heading. A route of a finding takes the class
 of its minimal schedule (`min_class`). `hydo findings record` gives an error kind the classes of
-the runs in which it was new. The verdicts, the fingerprints, `exploration.json`, and `report.md`
-are unchanged. The details are in `docs/HISTORY.md` Milestone 531.
+the runs in which it was new. The verdicts, the fingerprints, and `exploration.json` are
+unchanged. The details are in `docs/HISTORY.md` Milestone 531. Since M533 (tentative number)
+`report.md` (`hydo report --details`) has the failures of a failing disk in a
+table of their own after the others. Their minimal reproducers come last, under the heading
+`Minimal reproducers, expected under a failing disk`. The report of several explorations (`hydo
+report A B`) has the new error lines as at most two problems, each made of every exploration's
+kinds. Those of a working disk come after the other problems of a working disk. Those only of a
+failing disk come after the problems of a failing disk. Its title counts the two apart.
 
 ## Continuous integration
 
@@ -3567,6 +3573,18 @@ and `junit.xml`. `hydo ci compare` compares two recorded runs offline. The setti
 `hydo/ci.yaml` (format 1, `hydo/schema/ci-v1.json`). The adapters are the GitHub composite action
 `action/action.yml` and the GitLab template `action/gitlab/hydo.gitlab-ci.yml`; `hydo guide ci`
 is the recipe for other systems.
+
+**Findings of a failing disk in `hydo ci run` (M533, tentative number).** A finding seen only
+with a failing disk (each of its classes is one of `hydo_explore::advice::FAILING_DISK`) does not
+fail `hydo ci run`, also when it is new, as with `hydo explore --fail-on` (M531).
+`outcome.failing_disk` in `ci-run.json` lists such findings, `report.md` and `comment.md` list
+them under "Expected under a failing disk", and `junit.xml` has them as skipped tests. The
+headline counts them apart: `hydo: no new findings, 2 only with a failing disk (passed)`.
+`hydo ci run --fail-on-failing-disk`, `fail_on_failing_disk: true` in `hydo/ci.yaml`, or `hydo
+ci merge --fail-on-failing-disk` makes them fail as before (`outcome.fail_on_failing_disk`).
+`hydo ci run` gives each error kind the classes of the runs in which it was new, as `hydo
+findings record` does. A kind seen only with a failing disk is then decided and shown as such. The
+run's web page puts such findings after the others under their own heading.
 
 **hydo in a team's CI, stage 2 (M223).** Four parts are built in a first form:
 

@@ -41,14 +41,17 @@ pub const HELP: &str = r#"hydo ci -- hydo in continuous integration (hydo guide 
                 [--commit SHA] [--base REV | --no-base] [--base-branch NAME] [--change N]
                 [--base-run CI-RUN.JSON] [--image IMG] [--base-image IMG] [--backend kvm|hvx]
                 [--seeds A-B] [--strategy S] [--option OPT ...] [--workers N] [--set KEY=VALUE ...]
-                [--fail-on new,reappeared,regression,...] [--cache DIR]
+                [--fail-on new,reappeared,regression,...] [--fail-on-failing-disk] [--cache DIR]
                 [--budget DURATION] [--seeds-from range|history] [--shard I/N]
                 [--known FILE] [--history DIR]
         build (or reuse) the image, explore it, replay each finding on the base commit's image
         (new, pre-existing), replay the base's findings here (fixed, present, changed), replay
         the saved regressions, and write ci-run.json, report.md and junit.xml into --out
         (default hydo-ci), with comment.md, the pull-request comment of what the change did.
-        Exit status: 0 passed, 1 failed by fail_on, 2 not completed.
+        Exit status: 0 passed, 1 failed by fail_on, 2 not completed. A finding seen only while
+        hydo made the disk fail (disk errors, a lying disk, damaged blocks or files) is reported
+        under its own heading and does not fail the run; --fail-on-failing-disk (or
+        fail_on_failing_disk: true in hydo/ci.yaml) makes it fail as the others do.
         The CI system's variables give the commit, the base branch and the change number on
         GitHub Actions, GitLab CI, CircleCI, Jenkins, Buildkite and Azure Pipelines; flags win.
         --budget 10m: stop drawing schedules when the rest of the run would not fit (at a seed
@@ -71,6 +74,7 @@ pub const HELP: &str = r#"hydo ci -- hydo in continuous integration (hydo guide 
         without it.
 
     hydo ci merge <shard ci-run.json or directory> ... [--out DIR] [--fail-on ...]
+                  [--fail-on-failing-disk]
         one CI run and one report from the shards of one run (hydo ci run --shard I/N), by
         finding key, in shard order; a missing shard makes the merged run partial. Exit status
         as for hydo ci run.

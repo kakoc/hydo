@@ -21,6 +21,8 @@ system. The CI system only runs it, keeps its files and, if you want, posts its 
 
 Its exit status is 0 when the run passed and 1 when it failed by the project's policy
 (`fail_on`). It is 2 when the run could not complete, for example when the image did not build.
+A finding that hydo saw only while it made the disk fail does not fail the run unless you ask for
+it (`fail_on_failing_disk` in section 2).
 
 A job without a base commit, for example a long nightly exploration, can run `hydo explore
 --fail-on new` instead. It exits with status 1 when the exploration found a problem that neither
@@ -62,6 +64,7 @@ pr:                             # what a pull request explores
 push: {seeds: 1-60}             # a push to a branch (default: as pr)
 nightly: {seeds: 1-2000}        # a scheduled run (default: as push)
 fail_on: [new, reappeared, regression]
+fail_on_failing_disk: false     # true: findings seen only with a failing disk fail the run too
 ```
 
 - `seeds` is a fixed range, so the head and the base explore the same schedules. The default is
@@ -71,6 +74,16 @@ fail_on: [new, reappeared, regression]
   `build` does not run.
 - `fail_on` takes finding states (section 7) and `regression` (a saved regression that did not
   give its expected answer). The default fails a pull request only on what it caused.
+- `fail_on_failing_disk` decides about the findings that hydo saw only while it made the disk
+  fail. In those runs the disk returned errors (`disk=ioerr`), threw away writes it had
+  confirmed (`disk=lying`), tore or misplaced writes, could not read sectors or did not answer
+  (`torn=`, `mis=`, `lse=`, `hang=`), or hydo damaged a file (`G=`). Most systems stop or lose
+  data then. By default such a finding does not fail the run, also when it is new. `report.md`
+  and `comment.md` list it in the section `Expected under a failing disk`, and `junit.xml` has
+  it as a skipped test. Set `true`, or give `hydo ci run --fail-on-failing-disk`, when your system must
+  survive a failing disk. A finding that also failed a run with a working disk, for example after
+  a power cut with `disk=cut`, fails the run as any other. `hydo explore --fail-on` decides the
+  same way.
 
 `hydo guide schema` does not cover this file; its schema is `hydo/schema/ci-v1.json` in hydo's
 repository.
@@ -152,7 +165,8 @@ Every other system uses the same command and files:
 
 Every finding and every saved regression is one test case in `junit.xml`. A finding in a state
 that `fail_on` names is a failed test, and a finding already on the base is a skipped test. A
-regression left out for its build parameters is a skipped test, and `report.md` names it. The
+finding seen only with a failing disk is a skipped test too, unless `fail_on_failing_disk` is
+set (section 2). A regression left out for its build parameters is a skipped test, and `report.md` names it. The
 test's text has the minimal schedule and the command that reproduces it.
 
 `hydo ci run` reads the commit, the base, the change number and the job's link from these

@@ -2281,3 +2281,9 @@ build machine, before 2026-10-13.
   run records the schedule with its `loop=`, and a run again runs the reported schedule as
   given. The KVM engine leaves the host's time out of a stretch without exits. Nothing recorded
   moved (open item 301).
+- Milestone 533 (tentative number): `hydo ci run` decides about the findings of a failing disk as
+  `hydo explore --fail-on` does. Such a finding does not fail the run, also when it is new, and
+  `report.md`, `comment.md`, the page and `junit.xml` show it apart. `--fail-on-failing-disk` or
+  `fail_on_failing_disk: true` in `hydo/ci.yaml` makes it fail. Error kinds get their classes,
+  `report.md` lists the failing disk last, and `hydo report A B` splits its error lines. Nothing
+  recorded moved (open item 306).
