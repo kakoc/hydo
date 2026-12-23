@@ -4801,14 +4801,6 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The epoch-10 pass re-records the quickstart's explorations with the new draw: `hydo explore
       --seeds 1-20 --strategy swarm` on hvx, KVM and the Mac, and the pages that quote its counts.
 
-306. What Milestones 531 and 533 (tentative numbers) left of the failures of a failing disk.
-    Milestone 533 closed the four points that Milestone 531 left. `hydo ci run` decides and shows
-    the findings of a failing disk as `hydo explore --fail-on` does, and it gives error kinds
-    their classes. `report.md` has the failing disk last, and the report of several explorations
-    splits its error lines. What is left:
-    - The page of the history store (`hydo ci page`) lists the findings of a failing disk with the
-      others. It reads only the store's findings, whose classes it does not show yet.
-
 307. What Milestone 528 (tentative number) left of the files after a power cut. The number may
     change at the merge.
     - A reboot that the guest asks for (`guest.reboot`) does not carry the files yet. It also

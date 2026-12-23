@@ -426,10 +426,17 @@ each project of the store it shows:
   proved it fixed, the commits where it came back, and whether it is accepted.
 - Each finding's minimal schedule, the `hydo run` line that replays it, the `hydo ci accept`
   line, and a link to the report page of the run that last saw it, when the store keeps one.
+- Each finding's fault classes: the classes of the runs that saw it failing.
+- The findings that hydo saw only while it made the disk fail (`fail_on_failing_disk` in
+  section 2) come last, under the heading `Expected under a failing disk`. The fault classes
+  decide it: each class is `io-errors`, `lying-disk`, `damaged-disk` or `corrupted-files`. The
+  title counts these findings apart, for example `1 open problem in app, and 4 more only with a
+  failing disk`.
 - A timeline per branch: one row per finding, one column per recorded run. A cell says `new`,
   `fails`, `fixed`, `back`, or `·` for a run that did not find a finding that stays open.
-- The runs, the latest first: when, the branch and commit, the seeds, the budget, the engine,
-  the findings by state, the result, and links to the run's report and job.
+- The runs, the latest first: when, the branch and commit, the seeds, the budget, and the
+  engine. Each run also shows its findings by state, how many of them had only a failing disk,
+  its result, and links to its report and job.
 
 ## 15. Explore on many runners
 

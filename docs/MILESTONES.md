@@ -2298,3 +2298,7 @@ build machine, before 2026-10-13.
   image on the .NET worker's stack. From the fingerprint epoch 10 the portable view reads such blocks alike,
   and the voting app's exploration gives one list on both vendors. Every recorded KVM value of the
   epoch 10 moves; no value of the epoch 9 moves (open items 105 and 261).
+- Milestone 542 (tentative number): the page of the history store, `hydo ci page`, shows each
+  finding's fault classes. It lists the findings seen only with a failing disk after the others,
+  under `Expected under a failing disk`, and its title counts them apart. Shown on the stores of
+  Milestone 533's Wallos and Wallabag runs. Nothing recorded moved. This closes open item 306.

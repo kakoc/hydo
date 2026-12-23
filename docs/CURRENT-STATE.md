@@ -3606,7 +3606,12 @@ headline counts them apart: `hydo: no new findings, 2 only with a failing disk (
 ci merge --fail-on-failing-disk` makes them fail as before (`outcome.fail_on_failing_disk`).
 `hydo ci run` gives each error kind the classes of the runs in which it was new, as `hydo
 findings record` does. A kind seen only with a failing disk is then decided and shown as such. The
-run's web page puts such findings after the others under their own heading.
+run's web page puts such findings after the others under their own heading. Since M542 (tentative
+number) the page of the history store (`hydo ci page`) does the same. Each finding card shows its
+fault classes, the classes of the runs that saw it failing. A finding seen only with a failing disk
+on every branch comes after the others, under `Expected under a failing disk`, and its timeline
+rows come last. The title counts it apart: `1 open problem in hydo, and 4 more only with a failing
+disk`. The table of runs says how many of a run's findings had only a failing disk.
 
 **hydo in a team's CI, stage 2 (M223).** Four parts are built in a first form:
 
