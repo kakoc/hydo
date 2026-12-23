@@ -4692,8 +4692,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       299).
     - Done in Milestone 523 (tentative number): the resource on a one-shot job, a route group's
       prefix, the install step, the `200` answer with `"success": false`, the build's false
-      warnings, and zerolog's colored lines. Item 303 has the gaps of one app each: PHP files,
-      JSON-RPC, and a token header with a prefix.
+      warnings, and zerolog's colored lines. Item 303 has the gaps of one app each, which are PHP
+      files, JSON-RPC, and a token header with a prefix.
 
 301. What Milestone 517 (tentative number) left of the loop search (`docs/design/exit-free-loops.md`,
     "One run finds every loop").
@@ -4722,7 +4722,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The new `hydo-drive` build is pinned at the 0.15.0 release commit, as Milestone 503's. Until
       then hydo stages 0.14.0's program, whose kept names a power cut loses without
       `test.first_records`. The Mac has not built the two programs; two Linux hosts built both to
-      the same bytes.
+      the same bytes. The build to pin is the merge of Milestones 521 and 523 (docs/BUILD-PINS.md,
+      "hydo-drive").
     - `hydo explore` still draws pauses, clock jumps and one-way faults with the strategies
       `random` and `swarm` only with `--new-faults`; it warns now. A default that draws them
       would have to be keyed to a later fingerprint epoch, and the explorer's identity and

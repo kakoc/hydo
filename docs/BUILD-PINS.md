@@ -665,15 +665,19 @@ the 0.15.0 release commit, which ships this build and pins the values below:
 
 Milestone 521 (tentative number) makes the workload's commands write the kept names that the run's
 `$HYDO_OUTCOMES` lacks into it, so that a power cut carries them without `test.first_records`.
-The check `serves` sends a setup request again for a kept name that no file has. Both programs
-changed again. The bare-metal machine and a GitHub runner (run 51189658516) each built both
-(`build.sh all`), with the same bytes on both. The 0.15.0 release commit pins these values
-instead of Milestone 503's:
+The check `serves` sends a setup request again for a kept name that no file has. Milestone 523
+(tentative number) fails a write whose `2xx` answer refuses it in its body, and names an install
+page. Both programs changed again. Each milestone's own build was never pinned: Milestone 521's
+was `f69ecb27…` for x86_64 and `92950e0f…` for aarch64, and Milestone 523's x86_64 one was
+`619ce513…`. At the merge of both (merge batch 10, the tree of commit `bbc261492`), the
+bare-metal machine and a GitHub runner (run 51234969088) each built both programs (`build.sh
+all`), with the same bytes on both. The 0.15.0 release commit pins these values instead of
+Milestone 503's:
 
 | target | built on | size | sha256 |
 |---|---|---|---|
-| x86_64 | x86_64-unknown-linux-gnu (the bare-metal machine and a GitHub runner): the same bytes | 961,392 | `f69ecb279a5e86c3a0c0663dca6001b0fa25446f93ccfcf5fee3b04655e58bac` |
-| aarch64 | x86_64-unknown-linux-gnu (the bare-metal machine and a GitHub runner): the same bytes | 801,824 | `92950e0f4bdeeed42ceb54d05b4d41ead8c3d31da9f017c7eada90b18acd4eb1` |
+| x86_64 | x86_64-unknown-linux-gnu (the bare-metal machine and a GitHub runner): the same bytes | 975,152 | `ca6c5d5adc5e733d6d86b887cc0b6b6549338e5ed9bbb0aed4644b0f59da3e2b` |
+| aarch64 | x86_64-unknown-linux-gnu (the bare-metal machine and a GitHub runner): the same bytes | 812,040 | `06bc38050ce48e72d3bfac97c130df23bf34925a80dfc25c9c5f69bf87543508` |
 
 ## hydo-sql: the ready-made SQL workloads and checks (Milestone 182)
 
