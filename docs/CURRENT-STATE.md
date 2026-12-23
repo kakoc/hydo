@@ -2571,7 +2571,8 @@ exploration of the release's Redis example with one worker took 13.3 s instead o
 (tentative number). Since M537 (tentative number) hvx reads
 the account itself too. It keeps the BTF of the kernel's image after the first account. On the
 bare-metal machine a dump of 1 GiB and its read took about 0.65 s. The account in the engine
-takes 0.03 s to 0.06 s. hvx still dumps guest RAM of more than 3 GiB, and KVM still dumps.
+takes 0.03 s to 0.06 s. Since M539 (tentative number) every engine reads the account itself,
+hvx also for guest RAM of more than 3 GiB.
 A `hydo` built from a source tree takes the
 kernel's `System.map` and `.btf` into the install cache with the kernel. A run whose kernel has
 no `System.map` says that it takes no account. The control

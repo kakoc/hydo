@@ -4444,7 +4444,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
         stack's explorations made 93 to 102 runs, and the 60 schedules they had in common
         gave the same values.
       - hvx still takes `DUMP`s for the account, and its host parses the kernel's BTF at each
-        one.
+        one. Done in Milestone 537 (tentative number), and for guest RAM of more than 3 GiB in
+        Milestone 539 (tentative number).
       - The voting app's image gave other `fp` and `wfp` values on an Intel Xeon 6975P-C than on
         AMD EPYC 7763 and 9V74 runners, for 65 of its 70 schedules. The verdicts and `ctl`
         values were the same. This was so with `main`'s program too. The portable fingerprints of the
@@ -4453,9 +4454,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       KVM, part by part, and hvx now reads the resource account in the engine. Left:
       - KVM still writes guest RAM to a file for each account. Milestone 534 (tentative number)
         reads it in the KVM engine; when both are merged, `resources::reads_in_engine` names all
-        three engines.
+        three engines. Done in Milestone 539 (tentative number), which merged both.
       - hvx still writes guest RAM of more than 3 GiB to a file for each account, because it
         maps such RAM in two ranges. Milestone 534's `Dump::in_memory` reads several ranges.
+        Done in Milestone 539 (tentative number): hvx reads both ranges in place.
       - The rest of the stack's recovery boot is the services' own work. Kafka's `setup:`
         command runs again in every recovery boot (1.2 s of 6.2 s on hvx), because a `setup:` may
         write files outside the data disk. A manifest key that marks a setup as needed only once
@@ -4465,6 +4467,13 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
         services' starts. Its run of seed 7 made 788,416 exits to the engine, and 670,870 of them
         were reads of the engine's clock port by MySQL and the JVM. Fewer exits per read of the
         time would change the guest's clock, so it needs the next fingerprint epoch.
+    - Milestone 539 (tentative number) joined Milestones 534 and 537, so every engine reads the
+      account itself, and hvx also reads guest RAM of more than 3 GiB in place. Left:
+      - A KVM runner's exploration with the joined branch. It needs a temporary branch on
+        GitHub, which was not pushed in that session. The KVM part is Milestone 534's code
+        unchanged.
+      - The hvx numbers were measured against `main` without Milestone 525 (tentative number),
+        which reuses hvx VMs in place. They may change when both are merged.
 
 292. What Milestone 498 (tentative number) left of loops through system calls. It also has what
     it left of RabbitMQ on the Mac and KVM engines.

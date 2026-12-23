@@ -46025,3 +46025,121 @@ run calls, and the host's transcript is the same. The branch's `hydo` (`d42fa8ec
   fingerprint or ctl value`). One schedule per image ran both in the worker pool and from a
   fresh boot, with one result;
 - open item 105: no value to re-record.
+
+## Milestone 539 (tentative number): every engine reads the resource account itself
+
+Status: done on 2026-12-23, on the bare-metal machine, on the branch `m539-accounts-all` (from
+Milestone 534's branch `m534-kvm-speed` at `4f3dcc81d`, with Milestone 537's branch
+`m537-recovery-boot` at `b38ae0ef7` merged into it). Nothing recorded moved, and the fingerprint
+epoch stays 9.
+
+Milestone 534 (tentative number) made the KVM engine read each run's resource account from guest
+RAM itself (`RESOURCES`), as the Mac engine has done since Milestone 511. Milestone 537
+(tentative number) did the same for hvx, and kept the parsed BTF of the kernel's image after the
+first account. The two branches were made side by side, so each said that the other engine still
+wrote guest RAM to a file for each account. Milestone 537 also left hvx guests of more than
+3 GiB on `DUMP`s, because hvx maps such RAM in two ranges. This milestone joins both and reads
+those guests in place too.
+
+**1. The merge.** `m537-recovery-boot` merged into `m534-kvm-speed` with conflicts in two source
+files and six documents:
+
+- `hydo_control::resources::reads_in_engine` names all three engines: the Mac engine, hvx, and
+  KVM. An engine that refuses `RESOURCES`, such as an older engine program, still gets `DUMP`s
+  for the rest of the run.
+- The KVM engine's host (`hydo-kvm` `serve.rs`) keeps Milestone 534's kernel files for the
+  account and Milestone 537's record of the recovery boot.
+- The documents keep both milestones' text.
+
+**2. hvx guests of more than 3 GiB.** hvx maps the low block of guest RAM (up to 3 GiB) and the
+block past the MMIO hole (from 4 GiB) one after the other in the engine's memory. The dump's
+file has the same two ranges one after the other, one page past their places in that memory.
+Milestone 534's `Dump::in_memory` reads several ranges laid out that way. So
+`hydo_hvx::dump::resources` now reads both blocks in place, and Milestone 537's refusal is gone.
+The test `dump::tests::guest_ram_in_two_ranges_reads_as_the_dumps_file` replaces Milestone 537's
+`guest_ram_in_two_ranges_is_read_from_a_dump`. It maps 3 GiB and 4 pages of anonymous memory and
+checks the header's two ranges and the reads at both ends of each block. It also checks that
+nothing reads in the MMIO hole or across a block's end.
+
+**3. How it was measured.** The bare-metal machine has 8 hardware threads and 31,780 MiB, with
+the main module `0A6E3C6949244C0115815E0`. Two programs ran each exploration, over the 0.14.0
+Linux release's guest files, whose kernel has its `System.map` beside it, so every run took its
+accounts:
+
+- `main`: `hydo` and `hydo-hvx` built from `origin/main` at `c175f1113`;
+- `branch`: this branch's `hydo` and `hydo-hvx`.
+
+`hydo-bench rebaseline --build-only` built the images `hvx/release-redis` and `hvx/stack-fix`,
+each with its recorded bytes. The guest of more than 3 GiB is the release's Redis example with
+`guest: {ram_mib: 4096}` added to its manifest. No recorded hvx image has more than 3 GiB of
+guest RAM. Each exploration ran `hydo explore --backend hvx --seeds 1-40` with fixed workers. It
+started only when the 1-minute load was under 3 and at least 20 GiB were available. The order
+alternated: `main` first in the first pass, `branch` first in the second.
+
+**4. Results.** "Exploration" is `total_wall_s` of `exploration.json`.
+
+| example, workers, seeds | runs | `main` | this branch |
+|---|---|---|---|
+| the release's Redis example, 4 workers, 1-40 | 78 | 36.0 s, 39.7 s | 21.6 s, 19.7 s |
+| the four-service stack, 3 workers, 1-40 | 79 | 289.5 s, 207.7 s | 175.6 s, 149.8 s |
+| the release's Redis example with 4 GiB of guest RAM, 2 workers, 1-20 | 36 | 85.5 s | 31.6 s |
+
+Other sessions' tests kept the 1-minute load between 5 and 11 during the explorations, so the
+start waited for a load under 5, not under 3. The two passes of one program differ by up to 28 %
+for that reason. On the mean of the two passes, the branch took 45 % less time for Redis and 35 %
+less for the stack. The guest of 4 GiB took 63 % less: `main` wrote 4 GiB of guest RAM to a file
+at each account.
+
+These numbers include Milestone 537's change, which `origin/main` does not have yet. Milestone 537
+measured 44 % for Redis and 31 % for the stack on its own. Milestone 534's other change, the host
+thread that sleeps while the guest runs, does not change these runs. On the bare-metal machine the
+user cannot open `/dev/hvx`, so `hydo` runs the `hydo-hvx` program under `hvx-run` and talks to
+it over a pipe, not over the in-process channels that Milestone 534 changed.
+
+`HVX_EXPLORE_PHASES=1` showed where the time went on the guest of 4 GiB. One worker ran seeds 1-6
+(5 runs) with each program. The engine's time of the runs was 21.3 s with `main` and 6.1 s with
+the branch. The parts that hold the accounts were `workload` 9.2 s against 0.7 s, and `check`
+8.9 s against 0.3 s. So the branch read every account of the two ranges in place: a `DUMP` of
+4 GiB takes seconds.
+
+Every exploration of an example gave the same values with both programs. A script compared the two
+explorations of each pair schedule by schedule. It compared the verdict, every fingerprint (`fp`,
+`wfp`, `ffp`, `rfp`, and the others), the run's resource accounts (`resources` of each run's record
+in `events.jsonl`), and the control records without their transcripts. It also compared each
+console file of the runs whose tag has the same schedule on both sides:
+
+| example | schedules with the same values | accounts on each side | console files identical |
+|---|---|---|---|
+| Redis | 45 of 45 | 114 | 467 of 467 |
+| the stack | 53 of 53 | 168 | 541 of 541 |
+| Redis with 4 GiB | 24 of 24 | 60 | 197 of 197 |
+
+Both passes of each program agree too. No run ended as a SPIN or at the host's time limit.
+
+**5. The pinned reproducers.** `hydo run` of `disk=none dseed=4d5cb825dfaab05b | run K=redis@11+1 C=24`
+through `~/bin/hvx-run`, with each program, and with the 0.14.0 guest kernel and its
+`System.map`. So each run read 2 accounts:
+
+| image | `main` | this branch |
+|---|---|---|
+| `m204/explore-ob-stack-old-disk.img` | `a76d7fe857fdb37c` (VIOLATION) | the same |
+| `m204/explore-ob-stack-fix-disk.img` | `efbde7b57264be0f` (OK) | the same |
+| `rel080/explore-ob-stack-old-disk.img` | `db33d71069816103` (VIOLATION) | the same |
+| `rel080/explore-ob-stack-fix-disk.img` | `c421af1ccb714225` (OK) | the same |
+
+The `ctl=` values and the accounts of `result.json` were the same with both programs too.
+
+**Tests.** On the bare-metal machine, on this branch: `cargo fmt --all --check`, and `cargo
+clippy --locked -p hydo-contracts -p hydo-hvx -p hydo-control -p hydo-kvm -p hydo-engine -p
+hydo-config --all-targets -- -D warnings` passed. These tests passed: hydo-contracts (32 and 92),
+hydo-hvx (41 and 6), hydo-control (63 and 162), hydo-kvm (80 and 37), hydo-engine (29, 3 and 1),
+hydo-config (2 and 6), and `hydo-agents --test it` (16). No setting was added, and no golden
+changed.
+
+**Left.** The KVM runner's exploration of Redis with the merged branch did not run here. It
+needs a temporary branch pushed to GitHub, and that push was not allowed in this session. The KVM
+half of the merge is Milestone 534's code unchanged, which its runners proved. Open item 291 has
+the rest. The numbers of hvx may change when Milestone 525 (tentative number), which reuses hvx
+VMs in place, is merged too.
+
+**Recorded values.** Nothing moves. Open item 105: no value to re-record.

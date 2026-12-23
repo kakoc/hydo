@@ -2247,3 +2247,7 @@ build machine, before 2026-10-13.
   the services' own starts. The account's dump of guest RAM was 10 % of it and 90 % of Redis's.
   hvx now reads the account itself, as the Mac engine does. Explorations of the stack took 31 %
   less time and of Redis 44 % less, with the same values. Nothing recorded moved (open item 291).
+- Milestone 539 (tentative number): every engine reads the resource account itself. One branch
+  joins Milestones 534 and 537, so the Mac engine, KVM and hvx all read the account from guest
+  RAM. hvx also reads guests of more than 3 GiB in place: a Redis guest of 4 GiB explored 63 %
+  faster. Every account and fingerprint stayed the same. Nothing recorded moved (open item 291).
