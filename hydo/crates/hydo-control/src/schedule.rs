@@ -306,6 +306,16 @@ struct Host {
     /// Milestone 526: the services that the heal's restart pass left down (`restart_may_fail`):
     /// a process that runs but never got ready counts as down for a restart that needs it.
     not_back: BTreeSet<String>,
+    /// Milestone 529 (tentative number): the fault windows that the main sequence holds itself,
+    /// as it published them after their last change ([`publish`]): the services that a
+    /// `P=<svc>@<at>+<n>` keeps paused, and the network faults. None before the steps and in a
+    /// boot without them. A restart policy's restart and a restart's readiness check read them
+    /// ([`gone_in`], [`slow_in`]); nothing is sent to the guest for them.
+    win: Option<(Vec<String>, netfault::Net)>,
+    /// Milestone 529: the services whose restart's readiness check failed while a delay fault
+    /// was in force on a path they need, with the words that the verdict adds
+    /// ([`restart_failed`]).
+    slowed: BTreeMap<String, String>,
 }
 
 /// The failed tries after which an eventually check that the exit budget cut short counts as
@@ -673,6 +683,8 @@ impl ScheduleController {
             timed: BTreeMap::new(),
             waits: Vec::new(),
             not_back: BTreeSet::new(),
+            win: None,
+            slowed: BTreeMap::new(),
         };
         Ok(ScheduleController {
             flow: Flow::new(host, Part::Main),
@@ -2353,6 +2365,261 @@ fn explains(
     Ok(on)
 }
 
+/// Milestone 529 (tentative number): the main sequence's fault windows go to the host state
+/// ([`Host::win`]) after each change: the services that `P=<svc>@<at>+<n>` keeps paused now, and
+/// the network faults. A restart policy's restart, which its supervisor makes outside the main
+/// sequence, and a restart's readiness check read them there. Nothing is sent to the guest.
+fn publish(fx: &mut F<'_>, paused: &[String], net: &netfault::Net) {
+    let w = (paused.to_vec(), net.clone());
+    fx.effect(move |h, _| {
+        h.win = Some(w);
+        Memo::Unit
+    });
+}
+
+/// Milestone 529: [`blockers_of`] from the published windows ([`Host::win`]): the services of
+/// `need` that are inside a fault window now, each with its window.
+fn gone_in(h: &Host, f: &Facts, s: &str, need: &[String]) -> Vec<(String, Gone)> {
+    let (paused, net): (&[String], Option<&netfault::Net>) = match &h.win {
+        Some((p, n)) => (p.as_slice(), Some(n)),
+        None => (&[], None),
+    };
+    let own_cut = h.timed.get(s) == Some(&Gone::TimedCut);
+    need.iter()
+        .filter_map(|n| {
+            let down = h.not_back.contains(n)
+                || h.services
+                    .get(n)
+                    .is_some_and(|v| v.killed || !running(h, f, n));
+            let g = if paused.contains(n) {
+                Gone::Paused
+            } else if down {
+                Gone::Down
+            } else if net.is_some_and(|x| x.cuts(s, n)) {
+                Gone::CutOff
+            } else {
+                match h.timed.get(n) {
+                    Some(Gone::TimedPause) => Gone::TimedPause,
+                    Some(Gone::TimedCut) => Gone::TimedCut,
+                    _ if own_cut => Gone::TimedCut,
+                    _ => return None,
+                }
+            };
+            Some((n.clone(), g))
+        })
+        .collect()
+}
+
+/// Milestone 529: [`explains`] from the published windows: the windows of the services that `s`
+/// may need, and a fault that drops packets on its own port or a timed cut of its own links.
+fn explains_in(h: &Host, f: &Facts, s: &str) -> Vec<(String, Gone)> {
+    let mut on = gone_in(h, f, s, &may_need(&h.ctx.plan, s));
+    if h.win.as_ref().is_some_and(|(_, n)| n.cuts_own(s)) {
+        on.push((s.to_string(), Gone::OwnCut));
+    } else if h.timed.get(s) == Some(&Gone::TimedCut) {
+        on.push((s.to_string(), Gone::TimedCut));
+    }
+    on
+}
+
+/// `on` as one line per window (`<service>\t<kind>`), to pass through an effect's memo.
+fn gone_text(on: &[(String, Gone)]) -> String {
+    on.iter()
+        .map(|(n, g)| format!("{n}\t{}\n", *g as u8))
+        .collect()
+}
+
+/// [`gone_text`]'s windows again.
+fn gone_of(t: &str) -> Vec<(String, Gone)> {
+    const ALL: [Gone; 6] = [
+        Gone::Paused,
+        Gone::Down,
+        Gone::CutOff,
+        Gone::TimedPause,
+        Gone::TimedCut,
+        Gone::OwnCut,
+    ];
+    t.lines()
+        .filter_map(|l| {
+            let (n, k) = l.split_once('\t')?;
+            let k: u8 = k.parse().ok()?;
+            ALL.iter()
+                .find(|g| **g as u8 == k)
+                .map(|g| (n.to_string(), *g))
+        })
+        .collect()
+}
+
+/// Milestone 529 (tentative number): the time that a restart's readiness check gets at first
+/// while a fault window that ends at a later step could explain its failure: a pause, a network
+/// fault that drops packets between the service and one it may need, or on its own port. A
+/// check that passes then is a pass. One that does not is not judged until the windows end
+/// (Milestone 526's deferral), so it no longer uses its whole `ready_timeout` first. A service
+/// that is down does not count here: the same `K=` or a restart policy may start it again
+/// within the step.
+pub const EARLY_CHECK_S: u64 = 10;
+
+/// Milestone 529: Some(the first check's limit in ms, [`EARLY_CHECK_S`]) when such a window
+/// is in force now for a restart of `s`.
+fn early_ms(fx: &mut F<'_>, s: &str) -> Option<u64> {
+    let me = s.to_string();
+    fx.effect_bool(move |h, f| {
+        explains_in(h, f, &me)
+            .iter()
+            .any(|(_, g)| matches!(g, Gone::Paused | Gone::CutOff | Gone::OwnCut))
+    })
+    .then_some(EARLY_CHECK_S * 1000)
+}
+
+/// Milestone 529 (tentative number): the round trips that a restart's readiness check is given
+/// more time for while a delay fault slows a path that the service needs ([`slow_more`]). A
+/// Django task processor restarted under delays of PostgreSQL's responses got ready after 64 s
+/// at 200 ms, 160 s at 500 ms and 334 s at 1047 ms (1 s without): about 320 round trips.
+pub const DELAY_ROUND_TRIPS: u64 = 500;
+/// Milestone 529: the most time in seconds that [`DELAY_ROUND_TRIPS`] add.
+pub const DELAY_MORE_MAX_S: u64 = 600;
+
+/// Milestone 529: the seconds more that a readiness check gets under a delay of `ms`:
+/// [`DELAY_ROUND_TRIPS`] times the delay, rounded up, at most [`DELAY_MORE_MAX_S`].
+pub fn delay_more_s(ms: u64) -> u64 {
+    (ms * DELAY_ROUND_TRIPS)
+        .div_ceil(1000)
+        .min(DELAY_MORE_MAX_S)
+}
+
+/// Milestone 529: the largest delay in ms that a network fault in force now ([`Host::win`])
+/// adds on a path that `s` needs: to a service it may need, or to its own port; with the words
+/// that name the path (`the network between app and postgres`). None without a delay.
+fn slow_in(h: &Host, s: &str) -> Option<(u64, String)> {
+    let (_, net) = h.win.as_ref()?;
+    let mut best = (net.delay_own(s), Vec::new());
+    if best.0 > 0 {
+        best.1.push(s.to_string());
+    }
+    for n in may_need(&h.ctx.plan, s) {
+        let d = net.delay(s, &n);
+        if d > best.0 {
+            best = (d, vec![n]);
+        } else if d > 0 && d == best.0 {
+            best.1.push(n);
+        }
+    }
+    if best.0 == 0 {
+        return None;
+    }
+    let others: Vec<&String> = best.1.iter().filter(|n| *n != s).collect();
+    let mut parts = Vec::new();
+    if !others.is_empty() {
+        let names: Vec<&str> = others.iter().map(|n| n.as_str()).collect();
+        parts.push(format!("the network between {s} and {}", names.join(" ")));
+    }
+    if best.1.iter().any(|n| n == s) {
+        parts.push(format!("the network to {s}"));
+    }
+    Some((best.0, parts.join(" and ")))
+}
+
+/// Milestone 529 (tentative number): a restart's readiness check that did not pass (`r`) while a
+/// delay fault slows a path that the service needs ([`slow_in`]). Campaign T: with
+/// PostgreSQL's responses delayed by 1047 ms, a task processor whose start makes many round
+/// trips to its database was not ready within its 180 s, and the run ended `ERROR <svc>
+/// restart failed`, a verdict about hydo's own fault. Now a check that ended at its limit goes
+/// on for [`delay_more_s`] seconds more on the same process. A check that still does not pass
+/// is a failed restart, and its verdict says which delay was in force ([`restart_failed`]).
+fn slow_more(fx: &mut F<'_>, ctx: &Ctx, s: &str, e: Vec<String>, r: Probed) -> Step<Probed> {
+    let me = s.to_string();
+    let slow = fx.effect_text(move |h, _| {
+        slow_in(h, &me)
+            .map(|(d, w)| format!("{d}\t{w}"))
+            .unwrap_or_default()
+    });
+    let Some((d, path)) = slow.split_once('\t') else {
+        return Ok(r);
+    };
+    let d: u64 = d.parse().unwrap_or(0);
+    let mut r = r;
+    if r == Probed::NotReady {
+        let more = delay_more_s(d);
+        log(
+            fx,
+            format!(
+                "{s}: not ready while {path} was delayed by {d} ms; its readiness check goes on \
+                 for {more}s more (a delay fault: {DELAY_ROUND_TRIPS} round trips of {d} ms, at \
+                 most {DELAY_MORE_MAX_S}s)"
+            ),
+        );
+        r = probe_once(fx, ctx, s, e, more * 1000, false)?.0;
+        if r == Probed::NotReady {
+            log(fx, format!("{s} NOT ready after {more}s more"));
+        }
+    }
+    if r != Probed::Up {
+        let (me, w) = (s.to_string(), format!("while {path} was delayed by {d} ms"));
+        fx.effect(move |h, _| {
+            h.slowed.insert(me, w);
+            Memo::Unit
+        });
+    }
+    Ok(r)
+}
+
+/// Milestone 529: a restart's readiness check within `deadline_ms`: at first only
+/// [`early_ms`] while a window could explain a failure, else [`probe_ready`] and, when it does
+/// not pass under a delay fault, [`slow_more`]. Without such a window and delay it sends what
+/// [`probe_ready`] sends.
+fn restart_check(
+    fx: &mut F<'_>,
+    ctx: &Ctx,
+    s: &str,
+    e: Vec<String>,
+    deadline_ms: u64,
+) -> Step<Probed> {
+    let me = s.to_string();
+    fx.effect(move |h, _| {
+        h.slowed.remove(&me);
+        Memo::Unit
+    });
+    if let Some(ms) = early_ms(fx, s) {
+        let ms = ms.min(deadline_ms);
+        let (r, _, _) = probe_once(fx, ctx, s, e, ms, false)?;
+        if r == Probed::NotReady {
+            log(
+                fx,
+                format!(
+                    "{s} NOT ready after {}s, while a fault of the schedule could explain it",
+                    ms / 1000
+                ),
+            );
+        }
+        return Ok(r);
+    }
+    let (r, _) = probe_ready(fx, ctx, s, e.clone(), deadline_ms)?;
+    if r == Probed::Up {
+        return Ok(r);
+    }
+    slow_more(fx, ctx, s, e, r)
+}
+
+/// Milestone 529: the verdict of a restart of `svc` that failed: `HYDO-ORACLE: ERROR <svc>
+/// restart failed`, with a storage fault's reason (`why`) and the delay fault that was in force
+/// on its path ([`slow_more`]) in parentheses.
+fn restart_failed(fx: &mut F<'_>, svc: &str, why: Option<&str>) -> String {
+    let me = svc.to_string();
+    let slow = fx.effect_text(move |h, _| h.slowed.get(&me).cloned().unwrap_or_default());
+    let parts: Vec<&str> = why
+        .into_iter()
+        .chain((!slow.is_empty()).then_some(slow.as_str()))
+        .collect();
+    if parts.is_empty() {
+        format!("HYDO-ORACLE: ERROR {svc} restart failed")
+    } else {
+        format!(
+            "HYDO-ORACLE: ERROR {svc} restart failed ({})",
+            parts.join("; ")
+        )
+    }
+}
+
 /// The names of `on` whose window is one of `kinds`.
 fn names_of(on: &[(String, Gone)], kinds: &[Gone]) -> Vec<String> {
     on.iter()
@@ -2755,15 +3022,8 @@ fn end_wait(
     let after_faults =
         w.at == steps && ctx.plan.service(&w.svc).is_some_and(|s| s.restart_may_fail);
     if !after_faults {
-        let why = w
-            .why
-            .as_ref()
-            .map(|y| format!(" ({y})"))
-            .unwrap_or_default();
-        return die_oracle(
-            fx,
-            format!("HYDO-ORACLE: ERROR {} restart failed{why}", w.svc),
-        );
+        let line = restart_failed(fx, &w.svc, w.why.as_deref());
+        return die_oracle(fx, line);
     }
     log(
         fx,
@@ -3074,17 +3334,20 @@ fn policy_restarts(pol: hydo_manifest::Restart, status: u32, count: u64) -> bool
 /// service without a policy, a check that ends otherwise, or a policy that does not restart the
 /// process, ends as before (a failed restart). Without a running supervisor (none in a reboot's
 /// boot, or after a power cut) the policy restarts it in place, as at the boot.
+///
+/// Milestone 529 (tentative number): the check is [`restart_check`]: short at first while a
+/// fault window could explain a failure, and longer under a delay fault on a path it needs.
 fn after_fault(fx: &mut F<'_>, ctx: &Ctx, s: &str, e: Vec<String>) -> Step<bool> {
     let sv = ctx.plan.service(s).expect("a service of the plan");
     let pol = sv.restart;
+    let deadline = (sv.timeout.max(0) as u64) * 1000;
     if !pol.restarts() {
-        return await_ready(fx, ctx, s, e);
+        return Ok(restart_check(fx, ctx, s, e, deadline)? == Probed::Up);
     }
     if !restart::watching(fx) {
         return await_ready_starting(fx, ctx, s, e);
     }
-    let deadline = (sv.timeout.max(0) as u64) * 1000;
-    let r = probe_ready(fx, ctx, s, e, deadline)?.0;
+    let r = restart_check(fx, ctx, s, e, deadline)?;
     if r != Probed::Died {
         return Ok(r == Probed::Up);
     }
@@ -4617,6 +4880,8 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
     let mut own_clocks: BTreeMap<String, (i64, i64)> = BTreeMap::new();
     // Milestone 513: the restarts whose readiness checks wait for the end of the pause
     let mut waiting: Vec<Waiting> = Vec::new();
+    // Milestone 529 (tentative number): the windows go to the host state after each change
+    publish(fx, if paused { &psvcs } else { &[] }, &net);
     for &p in &pts {
         if let Some(a) = prev {
             if a < p {
@@ -4638,6 +4903,7 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
         }
         // SEAM(NetFaults): `p == nto && netup`: net_off, "network healed before step p".
         net.heal_n_at(fx, ctx, p)?;
+        publish(fx, if paused { &psvcs } else { &[] }, &net);
         if p == kup {
             let mut down = std::mem::take(&mut kdown);
             let pnow: &[String] = if paused { &psvcs } else { &[] };
@@ -4730,7 +4996,8 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
                             waiting.push(w);
                             continue;
                         }
-                        return die_oracle(fx, format!("HYDO-ORACLE: ERROR {ksvc} restart failed"));
+                        let line = restart_failed(fx, &ksvc, None);
+                        return die_oracle(fx, line);
                     }
                     log(
                         fx,
@@ -4851,10 +5118,8 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
                         waiting.push(w);
                         continue;
                     }
-                    return die_oracle(
-                        fx,
-                        format!("HYDO-ORACLE: ERROR {svc} restart failed ({why})"),
-                    );
+                    let line = restart_failed(fx, svc, Some(why));
+                    return die_oracle(fx, line);
                 }
                 log(
                         fx,
@@ -4907,6 +5172,7 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
         }
         // SEAM(NetFaults): `p == nfrom`: net_on; `p == oto && oneup`: heal; `p == ofrom`: one-way on.
         net.at(fx, ctx, p)?;
+        publish(fx, if paused { &psvcs } else { &[] }, &net);
         if p == pup && paused {
             for psvc in &psvcs {
                 let m = faultlog::mark(fx)?;
@@ -4915,6 +5181,7 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
                 faultlog::record(fx, m, "resume", psvc, &faultlog::step(p))?;
             }
             paused = false;
+            publish(fx, &[], &net);
             // Milestone 513: the restarts that waited for the end of the pause
             let win = Windows {
                 paused: &[],
@@ -4971,6 +5238,7 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
                     faultlog::record(fx, m, "pause", psvc, &faultlog::step(p))?;
                 }
                 paused = true;
+                publish(fx, &psvcs, &net);
                 xassert(
                     fx,
                     "reachable",
@@ -5206,6 +5474,7 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
             faultlog::record(fx, m, "resume", psvc, &faultlog::place("at the end"))?;
         }
     }
+    publish(fx, &[], &net);
     // Milestone 513: the restarts that waited for a pause that lasted to the end (and, Milestone
     // 518, for a network fault healed at the end)
     let win = Windows {
@@ -5248,6 +5517,12 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
             true,
         )?;
     }
+    // Milestone 529 (tentative number): the faults are over; a restart policy's restart is no
+    // longer held
+    fx.effect(|h, _| {
+        h.win = None;
+        Memo::Unit
+    });
     // M136: a service with restart_may_fail that stayed down gets no retry pass (its un-ACKed
     // requests stay un-ACKed); the run ends as usual, so a cf= cut reaches its recovery boot
     // Milestone 263: a reboot during the retry goes on after it

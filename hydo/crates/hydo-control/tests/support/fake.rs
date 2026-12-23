@@ -835,13 +835,25 @@ impl Fake {
                     .join(" ")
                     .contains("HYDO_FAKE_NET")
                     .then(|| self.world.net.lossy());
-                let peers_down = match (peers_down, deps_down, again, net_cut) {
-                    (None, None, None, None) => None,
-                    (a, b, c, d) => Some(
+                // Milestone 529: `HYDO_FAKE_SLOW=<s>`: while a netem qdisc delays packets, it
+                // passes only in a probe of `s` seconds or more (a start that makes many round
+                // trips to its database); without a delay at once
+                let too_slow = p.argv.join(" ").split("HYDO_FAKE_SLOW=").nth(1).map(|l| {
+                    let need: u64 = l
+                        .split_whitespace()
+                        .next()
+                        .and_then(|x| x.parse().ok())
+                        .unwrap_or(0);
+                    self.world.net.slow() && p.deadline_ms < need * 1000
+                });
+                let peers_down = match (peers_down, deps_down, again, net_cut, too_slow) {
+                    (None, None, None, None, None) => None,
+                    (a, b, c, d, e) => Some(
                         a.unwrap_or(false)
                             || b.unwrap_or(false)
                             || c.unwrap_or(false)
-                            || d.unwrap_or(false),
+                            || d.unwrap_or(false)
+                            || e.unwrap_or(false),
                     ),
                 };
                 let (ok, why, tries) = if !alive {

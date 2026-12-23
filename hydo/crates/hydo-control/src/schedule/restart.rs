@@ -39,7 +39,10 @@
 //!   progress and then see the service alive, and a supervisor whose delay ends after the main
 //!   sequence started the service again does nothing.
 
-use super::{bb, call, log, run, secs, start_svc, Ctx, Part, F};
+use super::{
+    bb, call, explains_in, gone_in, gone_of, gone_text, launch_svc, log, needs, restart_check, run,
+    running, secs, until_text, while_text, Ctx, Gone, Part, Probed, F,
+};
 use crate::flow::{Memo, Step};
 use hydo_agent_proto::msg::{ClockGet, Command, Reply};
 use hydo_manifest::Restart;
@@ -205,7 +208,7 @@ pub(super) fn watch(fx: &mut F<'_>, ctx: &Ctx, svc: &str) -> Step<()> {
             fx,
             format!("restarting {svc} (restart: {name}, restart {count})"),
         );
-        let up = start_svc(fx, ctx, svc)?;
+        let up = policy_start(fx, ctx, svc, &name)?;
         let id = match fx.effect(|h, _| Memo::Id(h.services[svc].spawn)) {
             Memo::Id(id) => id,
             m => unreachable!("memo out of step: {m:?}"),
@@ -217,6 +220,161 @@ pub(super) fn watch(fx: &mut F<'_>, ctx: &Ctx, svc: &str) -> Step<()> {
                 fx,
                 format!("{svc} did not come up after its restart (restart: {name})"),
             );
+        }
+    }
+}
+
+/// Which windows a held restart waits for ([`policy_start`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Held {
+    /// Those of the services it needs, before its first check (Milestones 513 and 518).
+    Needs,
+    /// Those that could explain its failed check (Milestone 526's [`super::explains`]).
+    Explains,
+}
+
+/// The windows of `held` for a restart of `s` now, from the main sequence's published windows
+/// ([`super::Host::win`]); none once the steps and the heal are over.
+fn held_now(h: &super::Host, f: &crate::flow::Facts, s: &str, held: Held) -> Vec<(String, Gone)> {
+    if h.win.is_none() {
+        return Vec::new();
+    }
+    match held {
+        Held::Needs => gone_in(h, f, s, &needs(&h.ctx.plan, s)),
+        Held::Explains => explains_in(h, f, s),
+    }
+}
+
+/// Milestone 529 (tentative number): a restart policy's restart of `svc` is held as a restart of
+/// the schedule is (Milestones 513, 518 and 526). Its process starts at once, as Docker starts
+/// it. While a service it needs is paused, down or cut off by a fault of the schedule, its
+/// readiness check waits until the windows end. A check that fails while a window could explain
+/// the failure is not judged until the windows end, and runs again on the same process. Its check
+/// is [`restart_check`]: short at first under such a window, longer under a delay fault on a
+/// path it needs. Before, the check ran at once for its whole `ready_timeout`, and a service
+/// that could not be ready then was logged as not come up. A process that ends or is killed
+/// while it waits goes back to the supervisor's loop. Without a window it sends what `start_svc`
+/// sent.
+fn policy_start(fx: &mut F<'_>, ctx: &Ctx, svc: &str, name: &str) -> Step<bool> {
+    let me = svc.to_string();
+    let on = gone_of(&fx.effect_text(move |h, f| gone_text(&held_now(h, f, &me, Held::Needs))));
+    let mut held = Held::Needs;
+    let mut spawn: u64;
+    fx.until(|h, _| !h.starting.contains(svc))?;
+    fx.effect(|h, _| {
+        h.starting.insert(svc.to_string());
+        Memo::Unit
+    });
+    if on.is_empty() {
+        let e = launch_svc(fx, ctx, svc)?;
+        let r = match e {
+            Some(e) => {
+                let sv = ctx.plan.service(svc).expect("a service of the plan");
+                restart_check(fx, ctx, svc, e, (sv.timeout.max(0) as u64) * 1000)?
+            }
+            None => Probed::Died,
+        };
+        fx.effect(|h, _| {
+            h.starting.remove(svc);
+            Memo::Unit
+        });
+        match r {
+            Probed::Up => return Ok(true),
+            Probed::Died => return Ok(false),
+            Probed::NotReady => {}
+        }
+        held = Held::Explains;
+    } else {
+        log(
+            fx,
+            format!(
+                "restarting {svc} (restart: {name}); its readiness check waits until {} \
+                 (services it needs)",
+                until_text(svc, &on)
+            ),
+        );
+        let e = launch_svc(fx, ctx, svc)?;
+        fx.effect(|h, _| {
+            h.starting.remove(svc);
+            Memo::Unit
+        });
+        if e.is_none() {
+            return Ok(false);
+        }
+    }
+    loop {
+        if held == Held::Explains {
+            let me = svc.to_string();
+            let on = gone_of(&fx.effect_text(move |h, f| {
+                let on: Vec<(String, Gone)> = held_now(h, f, &me, Held::Explains)
+                    .into_iter()
+                    .filter(|(_, g)| g.at_a_step())
+                    .collect();
+                gone_text(&on)
+            }));
+            if on.is_empty() {
+                return Ok(false);
+            }
+            log(
+                fx,
+                format!(
+                    "{svc}: the readiness check of its restart (restart: {name}) failed while {}; \
+                     it is not judged until {} (a fault of the schedule could explain the failure)",
+                    while_text(&on),
+                    until_text(svc, &on)
+                ),
+            );
+        }
+        spawn = match fx.effect(|h, _| Memo::Id(h.services[svc].spawn)) {
+            Memo::Id(id) => id,
+            m => unreachable!("memo out of step: {m:?}"),
+        };
+        let me = svc.to_string();
+        fx.until(move |h, f| {
+            let gone = h
+                .services
+                .get(&me)
+                .is_none_or(|x| x.spawn != spawn || x.killed)
+                || !running(h, f, &me);
+            gone || held_now(h, f, &me, held).is_empty()
+        })?;
+        fx.until(|h, _| !h.starting.contains(svc))?;
+        let me = svc.to_string();
+        let env = fx.effect(move |h, f| match h.services.get(&me) {
+            Some(x) if x.spawn == spawn && !x.killed && running(h, f, &me) => match &x.env {
+                Some(e) => Memo::Text(serde_json::json!(e).to_string()),
+                None => Memo::Unit,
+            },
+            _ => Memo::Unit,
+        });
+        let e = match env {
+            Memo::Text(t) => serde_json::from_str::<Vec<String>>(&t).unwrap_or_default(),
+            _ => {
+                log(
+                    fx,
+                    format!("{svc} ended or was started again while its restart (restart: {name}) waited"),
+                );
+                return Ok(false);
+            }
+        };
+        log(
+            fx,
+            format!("{svc}: the readiness check of its restart (restart: {name}), after the faults it waited for"),
+        );
+        fx.effect(|h, _| {
+            h.starting.insert(svc.to_string());
+            Memo::Unit
+        });
+        let sv = ctx.plan.service(svc).expect("a service of the plan");
+        let r = restart_check(fx, ctx, svc, e, (sv.timeout.max(0) as u64) * 1000)?;
+        fx.effect(|h, _| {
+            h.starting.remove(svc);
+            Memo::Unit
+        });
+        match r {
+            Probed::Up => return Ok(true),
+            Probed::Died => return Ok(false),
+            Probed::NotReady => held = Held::Explains,
         }
     }
 }

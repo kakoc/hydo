@@ -37,7 +37,9 @@ pub(super) struct NetTok {
 
 /// What explore_run knows about the network faults (the shell's nsvc/nfrom/nto/nargs,
 /// osvc/ofrom/oto/odir/oargs, netup/oneup, NET_ARGS and NET_DEVS).
-#[derive(Debug)]
+/// Milestone 529 (tentative number): a copy goes to the host state after each change
+/// ([`super::publish`]), for the readiness checks that run outside the main sequence.
+#[derive(Clone, Debug)]
 pub(super) struct Net {
     /// N= (nsvc, nargs) and O= (osvc, odir, oargs), as the tokens give them.
     n: Option<NetTok>,
@@ -85,6 +87,40 @@ impl Default for Net {
 }
 
 // ------------------------------------------------------------------ the shell's text operations
+
+/// Milestone 518 (tentative number): a netem argument that drops or corrupts packets (1), else 0.
+fn drops(n: &Netem) -> u64 {
+    matches!(n, Netem::Loss(p) | Netem::Corrupt(p) if *p > 0) as u64
+}
+
+/// Milestone 529 (tentative number): a netem argument's delay in ms (0 for the others).
+fn delay_ms(n: &Netem) -> u64 {
+    match n {
+        Netem::Delay(ms) => *ms,
+        _ => 0,
+    }
+}
+
+/// Whether the token `t` (with its links) is on the path between the services `a` and `b`, in
+/// either direction: `b`'s port, the link `a-b`, every link of `a` or of `b`, or links of a
+/// partition that puts them on two sides.
+fn on_path(a: &str, b: &str, t: &NetTok, links: &[(String, String)]) -> bool {
+    let pair = |x: &str, y: &str| (x == a && y == b) || (x == b && y == a);
+    if t.is_many() {
+        return links.iter().any(|(x, y)| pair(x, y));
+    }
+    match &t.target {
+        NetTarget::Service(x) => x == b,
+        NetTarget::Link(x, y) => pair(x, y),
+        NetTarget::LinkAll(x) => x == a || x == b,
+        _ => links.iter().any(|(x, y)| pair(x, y)),
+    }
+}
+
+/// Whether the token `t` is on the service `s`'s own port.
+fn on_own(s: &str, t: &NetTok) -> bool {
+    !t.is_many() && matches!(&t.target, NetTarget::Service(x) if x == s)
+}
 
 /// `${v##*c}`: after the last c.
 pub(super) fn after_last(v: &str, c: char) -> &str {
@@ -434,40 +470,46 @@ impl Net {
     /// or on links of a partition that puts them on two sides. A fault of delays, duplicates or
     /// reordering only slows the path, so it does not cut it off.
     pub(super) fn cuts(&self, a: &str, b: &str) -> bool {
-        let pair = |x: &str, y: &str| (x == a && y == b) || (x == b && y == a);
-        self.cut_by(|t, links| {
-            if t.is_many() {
-                return links.iter().any(|(x, y)| pair(x, y));
-            }
-            match &t.target {
-                NetTarget::Service(x) => x == b,
-                NetTarget::Link(x, y) => pair(x, y),
-                NetTarget::LinkAll(x) => x == a || x == b,
-                _ => links.iter().any(|(x, y)| pair(x, y)),
-            }
-        })
+        self.largest(drops, |t, links| on_path(a, b, t, links)) > 0
     }
 
     /// Milestone 526 (tentative number): whether an `N=` or `O=` fault in force now drops or
     /// corrupts the packets to the service `s`'s own port, which its clients reach it by and a
     /// readiness check that asks the port goes through.
     pub(super) fn cuts_own(&self, s: &str) -> bool {
-        self.cut_by(|t, _| !t.is_many() && matches!(&t.target, NetTarget::Service(x) if x == s))
+        self.largest(drops, |t, _| on_own(s, t)) > 0
     }
 
-    /// Whether the `N=` or the `O=` fault in force now drops or corrupts packets and `hits` its
-    /// token and its links.
-    fn cut_by(&self, hits: impl Fn(&NetTok, &[(String, String)]) -> bool) -> bool {
-        let on = |tok: &Option<NetTok>, up: bool, links: &[(String, String)]| -> bool {
-            let Some(t) = tok else { return false };
-            up && t
-                .netem
-                .iter()
-                .any(|n| matches!(n, Netem::Loss(p) | Netem::Corrupt(p) if *p > 0))
-                && hits(t, links)
+    /// Milestone 529 (tentative number): the largest delay in ms that an `N=` or `O=` fault in
+    /// force now adds to the packets between the services `a` and `b` (the paths of
+    /// [`Net::cuts`]); 0 without one. `reorder` without a delay has the 20 ms that the explorer
+    /// puts before it.
+    pub(super) fn delay(&self, a: &str, b: &str) -> u64 {
+        self.largest(delay_ms, |t, links| on_path(a, b, t, links))
+    }
+
+    /// Milestone 529: the largest delay in ms on the service `s`'s own port.
+    pub(super) fn delay_own(&self, s: &str) -> u64 {
+        self.largest(delay_ms, |t, _| on_own(s, t))
+    }
+
+    /// The largest value that `of` gives an argument of the `N=` or the `O=` fault in force now
+    /// whose token and links `hits` (0: none).
+    fn largest(
+        &self,
+        of: impl Fn(&Netem) -> u64,
+        hits: impl Fn(&NetTok, &[(String, String)]) -> bool,
+    ) -> u64 {
+        let on = |tok: &Option<NetTok>, up: bool, links: &[(String, String)]| -> u64 {
+            match tok {
+                Some(t) if up && hits(t, links) => t.netem.iter().map(&of).max().unwrap_or(0),
+                _ => 0,
+            }
         };
-        !self.healed
-            && (on(&self.n, self.netup, &self.n_links) || on(&self.o, self.oneup, &self.o_links))
+        if self.healed {
+            return 0;
+        }
+        on(&self.n, self.netup, &self.n_links).max(on(&self.o, self.oneup, &self.o_links))
     }
 
     /// Before step p, right after the cut check: `p == nto && netup`.
