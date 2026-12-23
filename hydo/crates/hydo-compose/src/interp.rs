@@ -307,7 +307,7 @@ fn empty_able(r: &VarRef) -> bool {
 /// Milestone 543 (tentative number): the variables whose empty value the Compose file itself
 /// shows to break a service, among the names for which `blank` says that nothing sets them (or
 /// that they are empty). Docker Compose gives such a variable an empty value and the service
-/// stops; the project's guide has a person set it (DocuSeal's `HOST=your-domain.com docker
+/// stops; the project's guide has a person set it (DocuSeal's `HOST=your-domain-name.com docker
 /// compose up`). A use needs a value when it is
 /// - required: `${NAME:?...}` or `${NAME?...}`, anywhere in the file;
 /// - the argument of an option in a service's `command:` or `entrypoint:`, the whole word after

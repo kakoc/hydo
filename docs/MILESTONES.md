@@ -2272,3 +2272,9 @@ build machine, before 2026-10-13.
   resource now goes out of the plan as comments that quote the app's answer, and the run goes on
   without it. A plan without a resource runs without a workload and says what it did not test. The
   7 apps pass now. Nothing recorded moved (open item 307).
+- Milestone 543 (tentative number): the two causes of `--auto`'s stops that 3 or more apps showed.
+  A Compose variable that nothing sets gets one test value in every use when the file shows that
+  a service needs it, and `hydo onboard` lists the made-up values. From the epoch 10 a writable
+  folder of an image service starts with the image's files: the own `/tmp` gets a copy, and a
+  tmpfs with `copy_up` is an overlay. DocuSeal and Flagsmith pass their first run now; Formbricks
+  and Joplin Server get past these causes (open item 307).

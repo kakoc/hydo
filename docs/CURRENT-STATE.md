@@ -1876,6 +1876,20 @@ port to answer within 180 s after the heal. The last line says that no write is 
 which `resource` to add. The 7 apps passed after the change on GitHub's KVM runners. The details
 are in `docs/HISTORY.md` Milestone 540; open item 307 has the causes of fewer than 3 apps.
 
+**A Compose variable that a service needs, and the image's files under a writable folder (M543,
+tentative number).** The import gives a variable that nothing sets one test value in every use
+when the Compose file shows that a service needs it. The signs are a required form
+(`${NAME:?}`), the argument of an option in a command (`--from $HOST`), a URL's host, or a
+command that checks the value and stops (`[ -z "$$NAME" ]`). A host gets `localhost`. Another
+value comes from the project's documentation, a number for a count or a time, or the test value
+of its name. `hydo onboard` lists each made-up value with its reason. `--auto`'s repair of a
+refused empty value changes every service with the same key and value. From the fingerprint
+epoch 10 the service's own `/tmp` starts with the image's `/tmp`. A tmpfs with `copy_up` is an
+overlay on the image's folder when the guest kernel has overlayfs, and a home over 32 MiB keeps
+its mount for it (`oci_tmp_copy_up`, `oci_tmpfs_overlay`). DocuSeal and Flagsmith passed their
+first run on KVM after the change. Formbricks and Joplin Server got past these causes. The
+details are in `docs/HISTORY.md` Milestone 543; open item 307 has what stays.
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in
