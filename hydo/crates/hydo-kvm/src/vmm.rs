@@ -230,10 +230,16 @@ pub struct Vmm {
     pub max_exits: u64,
     spin_secs: f64,
     spin_look: f64,
+    /// where the current exit-free stretch started: the last exit, moved on by the host's own
+    /// time since then (Milestone 536, tentative number: the host's work at a stop and between
+    /// two calls of [`Vmm::run_until`]), so that only the guest's time counts
     last_exit: Instant,
     /// host seconds the spin observer's looks took since `last_exit`: the rest of that time the
     /// guest ran freely ([`Vmm::free_secs`])
     look_secs: f64,
+    /// Milestone 536 (tentative number): where the last [`Vmm::run_until`] returned; the next
+    /// call moves `last_exit` on by the host's time since then
+    paused_at: Option<Instant>,
     pub kicks: u64,
     /// HYDO_KVM_TRACE_UNKNOWN: where the vCPU was at the kicks of an exit-free stretch
     spin_rips: Vec<u64>,
@@ -510,6 +516,7 @@ impl Vmm {
             spin_look: o.spin_look,
             last_exit: Instant::now(),
             look_secs: 0.0,
+            paused_at: None,
             kicks: 0,
             spin_rips: Vec::new(),
             watch,
@@ -1317,11 +1324,26 @@ impl Vmm {
     // ---------------- the run loop ----------------
     /// Run until `hook` says stop (`STOP_MARKER`) or the guest stops: the stop reason.
     pub fn run_until(&mut self, hook: &mut dyn FnMut(&mut Vmm) -> bool) -> i32 {
+        // Milestone 536 (tentative number): the host's time between two calls is not the
+        // guest's running; a stretch that a stop interrupted goes on counting from here
+        if let Some(t) = self.paused_at.take() {
+            self.host_time(t.elapsed());
+        }
         let r = self.run_until_stop(hook);
         // the function contracts (Milestone 255): a stop between a contract's hit and its
         // instruction leaves the guest's own state
         self.ct_settle();
+        self.paused_at = Some(Instant::now());
         r
+    }
+
+    /// Milestone 536 (tentative number): `dt` of the host's own time (its work at a stop, or
+    /// between two runs) is no part of the current stretch. Without this the first stretch
+    /// after a long stop counted the host's time as the guest's, and its first kick could end
+    /// the run as a SPIN that a run without the stop's work (a run that took no snapshot, or a
+    /// fresh boot's) did not have.
+    fn host_time(&mut self, dt: Duration) {
+        self.last_exit = self.last_exit.checked_add(dt).unwrap_or_else(Instant::now);
     }
 
     fn run_until_stop(&mut self, hook: &mut dyn FnMut(&mut Vmm) -> bool) -> i32 {
@@ -1354,9 +1376,15 @@ impl Vmm {
             let replaying = self.rw.replay_to.is_some_and(|x| self.m.exits <= x);
             if !replaying {
                 let n = self.stops;
-                let t_hook = self.ph.is_some().then(Instant::now);
+                let t_hook = Instant::now();
                 let marker = hook(self);
-                self.ph_add(crate::phases::Part::Host, t_hook);
+                self.ph_add(
+                    crate::phases::Part::Host,
+                    self.ph.is_some().then_some(t_hook),
+                );
+                // Milestone 536 (tentative number): the host's work at the stop (a snapshot's
+                // file, its checks) is not the stretch's
+                self.host_time(t_hook.elapsed());
                 if marker {
                     return STOP_MARKER;
                 }
@@ -3458,6 +3486,18 @@ impl Vmm {
         if let Some(bt) = self.bt.as_mut() {
             bt.reset_all(); // a snapshot is taken at an exit
         }
+        // Milestone 536 (tentative number): a snapshot is taken at an exit, so a new stretch
+        // starts at its restore. The clocks' counts of the run before (one that ended in the
+        // middle of a stretch, as at a SPIN) and its stretch's host time do not go on here.
+        if let Some(sc) = self.sc.as_mut() {
+            sc.reset();
+        }
+        if let Some(lc) = self.lc.as_mut() {
+            lc.reset();
+        }
+        self.last_exit = Instant::now();
+        self.look_secs = 0.0;
+        self.paused_at = None;
     }
 
     /// What guest RAM costs: the base's nonzero pages and RAM's own pages (pages of 4 KiB).

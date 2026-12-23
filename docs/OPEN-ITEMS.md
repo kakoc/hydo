@@ -4730,6 +4730,13 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       replay counts at the same addresses.
     - At a SPIN at an address that the loop clock has already, the search ends the run: a
       process whose loop the choice missed stays a SPIN. No run of the final code showed one.
+    - Done in Milestone 536 (tentative number): a failure's run again in the explorer repeats
+      its first run. Pulsar's runs again ran on 1 worker only: two workers with 5 GiB guests do
+      not fit a runner's 16 GB. Each worker's first boot of a system whose boot spins at a loop
+      costs one more boot, with the loop in `loop=`, until the pool knows the loop.
+    - A run again of a schedule without `loop=` on a worker whose boot counts at loops runs from
+      a fresh boot (Milestone 536). An exploration whose first runs came before its pool knew a
+      loop pays one fresh boot for each such failure.
 
 302. What Milestone 521 (tentative number) left of campaign T's false results. The number may
     change at the merge.

@@ -2276,3 +2276,8 @@ build machine, before 2026-10-13.
   time on Redis, 29 % less on the four-service stack, and 24 % less on the voting app, with the
   same runs. The memory gate now works on hvx from the snapshot memory that each engine reports.
   The voting app gets 3 or 4 workers and took 39 % to 43 % less time than with its 2 before.
+- Milestone 536 (tentative number): a failure's run again in the explorer repeats its first run
+  on KVM with the loop clock. A worker's boot that found a loop boots again with it, a worker's
+  run records the schedule with its `loop=`, and a run again runs the reported schedule as
+  given. The KVM engine leaves the host's time out of a stretch without exits. Nothing recorded
+  moved (open item 301).

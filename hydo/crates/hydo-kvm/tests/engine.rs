@@ -922,6 +922,91 @@ fn a_loop_the_observer_cannot_prove_still_ends_as_a_spin_in_time() {
     );
 }
 
+/// Milestone 536 (tentative number): a guest whose run from S1 makes `before` exits and then one
+/// long stretch without an exit that ends by itself (a loop of 60,000 passes on a counter, which
+/// the observer cannot prove: one kick of the scripted vCPU), then its verdict. The boot's 8
+/// exits put S1 at the third stop of `rb=4`.
+fn long_stretch_program(before: usize) -> Program {
+    use Op::*;
+    let mut ops = vec![Out(0x80, 1, 0); 8 + before];
+    let top = ops.len();
+    ops.extend([
+        Inc,
+        JmpIfCountBelow(60_000, top),
+        Print(b"HYDO-ORACLE: OK stretch\n".to_vec()),
+        Cli,
+        Hlt,
+    ]);
+    Program {
+        ops,
+        handlers: HashMap::new(),
+    }
+}
+
+/// One run of [`long_stretch_program`] from S1 with the SPIN limit `spin`: the host waits
+/// `wait` seconds after the boot (`at_stop` false) or at the run's first stop after its resume
+/// (`at_stop` true, right before the stretch) before the run goes on.
+fn run_after_host_time(spin: f64, wait: f64, at_stop: bool) -> (RunResult, String) {
+    let o = KvmOptions {
+        spin_secs: Some(spin.to_string()),
+        ..KvmOptions::default()
+    };
+    let diag = DiagLines::default();
+    let (mut h, _) = Host::start_full(
+        Mode::Serve {
+            boot: Some(sched("rb=4 | run")),
+        },
+        Script::new(long_stretch_program(if at_stop { 4 } else { 0 })),
+        1,
+        o,
+        None,
+        None,
+        Box::new(diag.clone()),
+    );
+    boot(&mut h);
+    h.recv();
+    let pause = std::time::Duration::from_secs_f64(wait);
+    if !at_stop {
+        std::thread::sleep(pause);
+    }
+    h.tx.send(HostMsg::Request(Request::Ctl {
+        tag: "c".into(),
+        schedule: sched("rb=4 | run"),
+    }))
+    .unwrap();
+    let mut waited = false;
+    let r = h.drive(|h, _, _, why| {
+        if why == StopWhy::Exit {
+            h.cmd(HostCmd::End(None));
+            return true;
+        }
+        if at_stop && why != StopWhy::Resume && !waited {
+            waited = true;
+            std::thread::sleep(pause);
+        }
+        false
+    });
+    h.quit();
+    (r, diag.text())
+}
+
+#[test]
+fn the_hosts_own_time_is_not_the_guests_running() {
+    // Milestone 536 (tentative number): the KVM engine ends a stretch without exits as a SPIN
+    // after `spin` seconds of the guest's own running. The host's time after the boot (a
+    // worker's wait for its next schedule) and at a stop (a snapshot's file) is not the
+    // guest's. Before, the first kick of the next stretch counted it, and a run that took a
+    // snapshot, or a worker's run from S1, could end as a SPIN where a fresh boot's run did not.
+    let spin = 1.0;
+    for at_stop in [false, true] {
+        let (r, lines) = run_after_host_time(spin, 1.5 * spin, at_stop);
+        assert_eq!(
+            r.verdict, "HYDO-ORACLE: OK stretch",
+            "at a stop: {at_stop}; the engine's lines:\n{lines}"
+        );
+    }
+}
+
 #[test]
 fn a_counter_loop_is_a_spin_without_the_rewind_mode_and_resolved_with_it() {
     let p = counter_program();

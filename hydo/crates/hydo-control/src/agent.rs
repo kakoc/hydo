@@ -1045,6 +1045,29 @@ impl AgentEngine {
             drive::boot(&mut link, &self.plan, &boot_s, RunOpts::default())
         };
         let boot_file = stderr_log.with_extension("control.boot.jsonl");
+        // Milestone 536 (tentative number): a boot whose loop search found loops reached S1 with
+        // the loop clock counting there from a point that the host's timing chose; its S1 is no
+        // fresh boot's. Its engine's RESULT names the loops, and the boot counts as failed, so
+        // that the worker boots again with them in `loop=` ([`AgentEngine::start_agent`]).
+        let booted = match booted {
+            Ok(b)
+                if self.loop_on(spec) && !hydo_engine::spin_loops_at(&b.boot.result).is_empty() =>
+            {
+                let _ = std::fs::write(&boot_file, b.boot.transcript.to_jsonl());
+                let _ = std::fs::write(
+                    stderr_log.with_extension(BOOT_RESULT),
+                    format!("{}\n", b.boot.result.trim_end()),
+                );
+                if let Ok(w) = cb.ready() {
+                    let _ = w.close();
+                }
+                return Err(EngineError::NotReady(format!(
+                    "the agent image's boot found loops without exits: {}",
+                    b.boot.result.trim_end()
+                )));
+            }
+            other => other,
+        };
         match booted {
             Ok(b) => {
                 let _ = std::fs::write(&boot_file, b.boot.transcript.to_jsonl());
@@ -1708,6 +1731,28 @@ impl AgentWorker {
         (!b.is_empty() && loops_of(s).is_empty()).then(|| with_loops(s, &b))
     }
 
+    /// Milestone 536 (tentative number): a run again of a reported schedule without `loop=`
+    /// ([`Worker::run_exact`]) on a boot that counts at loops: its run from a fresh boot without
+    /// them, as `hydo run` of it does. The first run ran without the loop clock, on a boot from
+    /// before the pool found its loops; a run from this boot's S1 would count at them and give
+    /// another value. None: the schedule names its loops, or the boot counts at none.
+    fn exact_fresh(&mut self, tag: &str, s: &Schedule) -> Option<RunResult> {
+        if self.fresh.is_none() || !loops_of(s).is_empty() || self.boot_loops().is_empty() {
+            return None;
+        }
+        self.fresh_run(tag, s)
+    }
+
+    /// Milestone 536 (tentative number): the schedule that a run of `s` from S1 runs and records:
+    /// `s` with this worker's boot loops in `loop=` ([`AgentWorker::with_boot_loops`]), else `s`.
+    /// The run's control transcript names the schedule it ran, so its `ctl` is the value that a
+    /// run again of the reported schedule ([`Worker::ran_as`]) and `hydo run` of it give.
+    /// Before, the transcript named the given schedule without `loop=`, and the explorer judged
+    /// every run again of such a failure as not repeated, with the same fingerprint.
+    fn as_run(&self, s: &Schedule) -> Schedule {
+        self.with_boot_loops(s).unwrap_or_else(|| s.clone())
+    }
+
     /// The loops that the verdict of `r` names and this worker's boot lacks, when the loop
     /// search is on (Milestone 524, tentative number).
     fn new_loops(&self, r: &RunResult) -> Vec<u64> {
@@ -1832,7 +1877,8 @@ impl AgentWorker {
         schedule: &Schedule,
         policy: &Policy,
     ) -> Result<RunResult, EngineError> {
-        let (full, eng) = match engine_schedule(schedule, self.cadence) {
+        let ran = self.as_run(schedule);
+        let (full, eng) = match engine_schedule(&ran, self.cadence) {
             Ok(x) => x,
             Err(e) => return Ok(refused(tag, &unsupported_verdict(&e))),
         };
@@ -1888,6 +1934,8 @@ impl AgentWorker {
         req: &hydo_engine::SearchReq,
     ) -> Result<(RunResult, hydo_engine::SearchRun), EngineError> {
         use hydo_engine::{SearchRun, SearchSnap};
+        let ran = self.as_run(schedule);
+        let schedule = &ran;
         let (full, eng) = match engine_schedule(schedule, self.cadence) {
             Ok(x) => x,
             Err(e) => return Ok((refused(tag, &unsupported_verdict(&e)), SearchRun::default())),
@@ -2049,6 +2097,8 @@ impl AgentWorker {
     ) -> Result<(RunResult, hydo_engine::PrefixRun), EngineError> {
         use crate::prefix::{Store, PER_RUN};
         use hydo_engine::PrefixRun;
+        let ran = self.as_run(schedule);
+        let schedule = &ran;
         let keep = match req.keep {
             0 => crate::prefix::keep(self.kind),
             n => n.min(crate::prefix::keep(self.kind)),
@@ -2177,7 +2227,7 @@ impl AgentWorker {
 
     /// [`Worker::prefix_gain`].
     fn gain_of(&mut self, schedule: &Schedule) -> u64 {
-        let Ok((full, eng)) = engine_schedule(schedule, self.cadence) else {
+        let Ok((full, eng)) = engine_schedule(&self.as_run(schedule), self.cadence) else {
             return 0;
         };
         let booted = &self.booted;
@@ -2247,7 +2297,14 @@ impl Worker for AgentWorker {
     ) -> Result<(RunResult, hydo_engine::PrefixRun), EngineError> {
         use hydo_engine::PrefixRun;
         self.ran_as = None;
-        if self.loops_first(tag, schedule, true)? {
+        if req.exact {
+            if let Some(r) = self.exact_fresh(tag, schedule) {
+                return Ok((r, PrefixRun::default()));
+            }
+        }
+        if (!req.exact || !loops_of(schedule).is_empty())
+            && self.loops_first(tag, schedule, true)?
+        {
             let r = self.run_with(tag, schedule, &Policy::Schedule)?;
             return Ok((r, PrefixRun::default()));
         }
@@ -2268,6 +2325,21 @@ impl Worker for AgentWorker {
 
     fn ran_as(&self) -> Option<Schedule> {
         self.ran_as.clone()
+    }
+
+    fn run_exact(&mut self, tag: &str, schedule: &Schedule) -> Result<RunResult, EngineError> {
+        self.ran_as = None;
+        if let Some(r) = self.exact_fresh(tag, schedule) {
+            return Ok(r);
+        }
+        if loops_of(schedule).is_empty() && self.fresh.is_some() {
+            // the boot counts at no loop: the schedule's run from S1, without the pool's loops
+            let r = self.run_plain(tag, schedule, &Policy::Schedule)?;
+            if self.new_loops(&r).is_empty() {
+                return Ok(r);
+            }
+        }
+        self.run_with(tag, schedule, &Policy::Schedule)
     }
 
     fn prefix_gain(&mut self, schedule: &Schedule) -> u64 {

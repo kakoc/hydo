@@ -498,6 +498,9 @@ fn prefix_role(tag: &str) -> Option<hydo_engine::PrefixReq> {
     (cand || rerun).then_some(hydo_engine::PrefixReq {
         continue_: cand,
         take: true,
+        // Milestone 536 (tentative number): a failure's run again runs the reported schedule
+        // as given, so that it repeats the first run
+        exact: rerun,
         ..hydo_engine::PrefixReq::default()
     })
 }
@@ -1356,11 +1359,16 @@ fn worker_main(
                                     // an engine without such snapshots: every run from S1
                                     Err(EngineError::Unsupported(_)) => {
                                         keeps = false;
-                                        wk.run(&job.tag, &s)
+                                        if req.exact {
+                                            wk.run_exact(&job.tag, &s)
+                                        } else {
+                                            wk.run(&job.tag, &s)
+                                        }
                                     }
                                     Err(e) => Err(e),
                                 }
                             }
+                            None if job.tag.starts_with("repro") => wk.run_exact(&job.tag, &s),
                             None => wk.run(&job.tag, &s),
                         },
                         Some(req) => {
