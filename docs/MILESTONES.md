@@ -2238,3 +2238,7 @@ build machine, before 2026-10-13.
   not a one-shot job, and the route scan reads routers mounted in another file. `hydo-drive`
   fails a `200` answer that refuses in its body and names an install page. `--check` drops three
   false warnings, and error logs read levels in color. Nothing recorded moved (open item 303).
+- Milestone 534 (tentative number): where an exploration's host time goes on KVM. The KVM engine
+  reads each resource account from guest RAM itself, and the host sleeps at once while the guest
+  runs. On 4-thread runners Redis explored 9 % to 12 % faster, the voting app 5 % to 6 %, and the
+  four-service stack 3 % to 7 %, with the same values for every run. Nothing recorded moves.

@@ -4426,6 +4426,29 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
           the stack, the runs waited 15 % of the engine's time for VMs made in line. In-place
           reuse (`HYDO_HVX_REUSE=1`, Milestone 138) makes none; it is off by default. The
           fingerprints of guest RAM and the disk come next (6 %).
+    - Milestone 534 (tentative number) measured where an exploration's host time goes on KVM.
+      The KVM engine now reads the resource account itself, and the host's receive sleeps while
+      the guest runs. Left on KVM:
+      - The guest's own work in `KVM_RUN` is 69 % to 70 % of the engine's time. The second
+        `KVM_RUN` that completes each I/O exit is 4 % to 6 %, and the spin observer's
+        full-state looks are up to 11 % (the stack). A change of either changes what the
+        engine does at an exit, so it needs a proof that no fingerprint moves.
+      - The engine's receive of the host's next command still loops for up to 200 µs. It was
+        0.8 % to 3.1 % of the CPU's samples.
+      - The fingerprints are 2 % to 3 %, and the restores of S1 into a new KVM VM 1 % to 3 %.
+      - A run whose guest loops without exits ends as a SPIN after some host time. So a loaded
+        runner ended 1 of the voting app's 70 schedules, or 1 of the stack's 60, that another
+        exploration finished.
+        Such a run counts as not run.
+      - The shrinks' runs differ from one exploration to the next with one program. The
+        stack's explorations made 93 to 102 runs, and the 60 schedules they had in common
+        gave the same values.
+      - hvx still takes `DUMP`s for the account, and its host parses the kernel's BTF at each
+        one.
+      - The voting app's image gave other `fp` and `wfp` values on an Intel Xeon 6975P-C than on
+        AMD EPYC 7763 and 9V74 runners, for 65 of its 70 schedules. The verdicts and `ctl`
+        values were the same. This was so with `main`'s program too. The portable fingerprints of the
+        epoch 9 should give one value on both.
 
 292. What Milestone 498 (tentative number) left of loops through system calls. It also has what
     it left of RabbitMQ on the Mac and KVM engines.

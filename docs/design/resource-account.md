@@ -39,7 +39,9 @@ same program.
    (`RESOURCES <file>`). It runs the same reading over the guest RAM in its own memory, with the
    `System.map` and `.btf` beside its kernel, and writes only the account to the file as JSON.
    On the Mac the dump's writes and the host's delete of the file took about 100 ms of each
-   run's end. hvx and KVM refuse `RESOURCES`, and an engine that refuses it gets a `DUMP`.
+   run's end. The KVM engine reads it the same way since Milestone 534 (tentative number), over
+   its RAM on both sides of the PCI hole. hvx refuses `RESOURCES`, and an engine that refuses it
+   gets a `DUMP`.
 2. **The account comes at each service's exit and at the verdict.** The host link
    (`hydo_control::lockstep_link`) reads an account before the controller acts at a stop where
    the agent reports a service's `exit`, and at the stop where the verdict ends the

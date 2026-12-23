@@ -701,9 +701,12 @@ What Milestone 472 measured with it on GitHub's runners, and changed:
   fingerprints.
 - A `DUMP` of a stop's state for the host's resource account wrote each page with data in a call
   of its own, about 0.5 s a dump. It now writes runs of pages and reads only the pages that can
-  hold data: 35 dumps of Vaultwarden's exploration took 1.3 s.
+  hold data: 35 dumps of Vaultwarden's exploration took 1.3 s. Since Milestone 534 (tentative
+  number) the engine reads the account itself (`RESOURCES`), and no dump is written for it.
 - The channels between an engine in `hydo` and its host: a receive looks for the next value for
   up to 200 µs before its thread sleeps (`HYDO_CHAN_SPIN_US`), about 1.4 % of an exploration.
+  Since Milestone 534 the host's receive sleeps at once after a `CONT` or a run's request. With
+  as many workers as threads, its loop there took a CPU from another worker's engine.
 - What stays is the guest's work and its exits. Vaultwarden's exploration makes 4.75 million
   exits, 3.77 million of them bytes of the console. An exit costs about 13 µs in `KVM_RUN` and
   1.8 µs for its completion on a runner, where KVM runs inside another hypervisor. Fewer exits

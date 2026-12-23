@@ -2567,7 +2567,8 @@ An installed hydo reads the account on every hvx run and on the KVM and Mac runs
 the epoch 7. `HYDO_RESOURCES=0` turns it off. Since M511 (tentative number) the Mac engine reads
 the account itself from the guest RAM in its memory (`RESOURCES`) and writes no dump. An
 exploration of the release's Redis example with one worker took 13.3 s instead of 24.3 s to
-27.3 s. The fingerprints and the accounts were the same. A `hydo` built from a source tree takes the
+27.3 s. The fingerprints and the accounts were the same. The KVM engine does the same since M534
+(tentative number). A `hydo` built from a source tree takes the
 kernel's `System.map` and `.btf` into the install cache with the kernel. A run whose kernel has
 no `System.map` says that it takes no account. The control
 transcript does not change, and the pinned reproducers and Garnet's finding A kept their
@@ -3319,6 +3320,25 @@ workers instead of 3, which took 16 % less time and left more memory free. The v
 Redis keep their pools. The `pool:` line ends with "one VM made ahead between them" then.
 `HVX_EXPLORE_PHASES=1` prints the wait for a run's VM (`fresh`), its restore (`r_snap`), and
 `vm=ahead` or `vm=made`. The details are in `docs/HISTORY.md` Milestone 516.
+
+**The KVM engine's accounts and the host's waits (M534, tentative number).** The KVM engine reads
+each run's resource account from guest RAM itself (`RESOURCES`), as the Mac engine does. The host
+no longer writes, reads, and deletes a dump of guest RAM at each account. The host thread of an
+in-process engine sleeps at once after a `CONT` or a run's request, instead of looking for the
+next report for up to 200 µs. On GitHub runners of 4 threads, an exploration of 40 seeds took
+these times before and after:
+
+| example | before | after |
+|---|---|---|
+| the quickstart's Redis example, Intel | 11.9 s to 12.0 s | 10.8 s |
+| the quickstart's Redis example, AMD | 13.7 s to 14.1 s | 12.1 s to 12.3 s |
+| the voting app | 377 s to 385 s | 357 s to 363 s |
+| the four-service stack, AMD EPYC 9V74 | 478 s to 490 s | 438 s to 482 s |
+| the four-service stack, AMD EPYC 7763 | 632 s to 637 s | 599 s to 603 s |
+
+Every run gave the same verdict, fingerprints, accounts, and console files with each program.
+The guest's own work is about 70 % of the engine's time. The details are in `docs/HISTORY.md`
+Milestone 534.
 
 **Statistics of an exploration (M336, tentative number).** `hydo explore` and `hydo explore
 --merge` write `stats.json` beside `exploration.json` (results type `stats`, an addition). It is
