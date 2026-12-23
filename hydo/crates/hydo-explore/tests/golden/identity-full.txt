@@ -723,6 +723,16 @@ input	hydo/onboard/examples/nocodb/hydo/workload/parallel_driver_delete	810f7a1c
 input	hydo/onboard/examples/nocodb/hydo/workload/parallel_driver_insert	543b161ddf0d120764b108b37fd8c060547b5ff1d35c51d0ed42e0cd6ae632e4
 input	hydo/onboard/examples/nocodb/hydo/workload/parallel_driver_insert2	cd0da2bcca47b93dcafbc38a9ec2079601511d2f0e9069cd1e0d11ce53dc2858
 input	hydo/onboard/examples/nocodb/hydo/workload/parallel_driver_update	de5ffdb2a70771f128b6fdbc1eba02573aa1c8e102cab51a391b32500ce1535d
+input	hydo/onboard/examples/novu/hydo/hydo.yaml	c5342aa5d22d0f71ce44f4acbbb171a85d97f36a543e326b315e9fc7aab20e73
+input	hydo/onboard/examples/novu/hydo/checks/eventually_probe	17cfb2f1c0528d5b042e89501b94d28578f879a917a450a040cab0625719182b
+input	hydo/onboard/examples/novu/hydo/fetch-images.sh	109a5a36336e4b07af6a703186488bbc16ab2a1df4d1afc09975c6180f991b63
+input	hydo/onboard/examples/novu/hydo/hydo-compose.lock.json	26f3d4b4189b216dd7ec019d5911115bfd1c238ca04a0dd40173410d36ee4e1b
+input	hydo/onboard/examples/novu/hydo/regressions/README.md	12626dbf5d05271968e602d2f27283b99d4e2df749d5cc83d8e4678a5ddf7664
+input	hydo/onboard/examples/novu/hydo/regressions/trigger-lost-on-api-restart-during-slow-requests.schedule	49ae6e1d7a62536b5eca9c16ffbf2ed3ff56ac176d3840d623319c87fff00fb1
+input	hydo/onboard/examples/novu/hydo/regressions/trigger-lost-on-mongodb-restart.schedule	22b91b573da8b11cdfadf1be26053bdc9688a0e7c695435b27ae15379b05deb1
+input	hydo/onboard/examples/novu/hydo/workload/first_init	de5253c99a512679a26a9218cab30caaecc85310b28d6cb1d49555d1026d96cb
+input	hydo/onboard/examples/novu/hydo/workload/parallel_driver_bulk	a75521f3919940018765c5c124e84a3fcd3c241563ade6a3ecf126bd7f29fcb7
+input	hydo/onboard/examples/novu/hydo/workload/parallel_driver_trigger	40f875d5ecddaa4d966dabfc236861b13bc5a09a92b2016c1446aee71466ccd8
 input	hydo/onboard/examples/nsq/hydo/hydo.yaml	9b4a34aff5ef94ed4676919f338000e3624068eff53824b911ee0f5742d77a6e
 input	hydo/onboard/examples/nsq/hydo/fetch-images.sh	ec281a3dc1df6873944649193072e0f34f36df7ab9e06a270b6a145c3065606a
 input	hydo/onboard/examples/nsq/hydo/hydo-compose.lock.json	08e4751ca2f1c6127865e96b1a7dd272b95f62e8c5e0f10b583977f523822667
@@ -5206,6 +5216,42 @@ chunk	hydo/onboard/examples/nocodb/hydo/hydo.yaml/hvm/FalseFalse	8	256	92d7f9787
 chunk	hydo/onboard/examples/nocodb/hydo/hydo.yaml/hvm/FalseFalse	9	256	159e43d6c18449fc56c1aef54f7d1e768a3160fb0b5bf772e51c2d21717333ce
 chunk	hydo/onboard/examples/nocodb/hydo/hydo.yaml/hvm/FalseFalse	10	256	82cf7523029d74fbd99fb2e10eabf971607cbe3f0665bdc3f26c8fce51b6c6b8
 chunk	hydo/onboard/examples/nocodb/hydo/hydo.yaml/hvm/FalseFalse	11	24	29a61d933fcaba232c31f3858ab2ef28dbcf2332e2eebe16c316e2b4d92100c7
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvx	0	256	d3b79ef54ef86b54161f9ff368616733934b0b8ec2aca9dc60dc1523636b0b52
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvx	1	256	e8c4d82e22244bc73debf0963467fcf3cf145ff3daf38fb5a87ef7fe43c99157
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvx	2	256	cce5129f301bfadc766afff82f8d9caa5be0497bc4a900f1675f1e174c93a46a
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvx	3	256	64d6a4eb65b5612de525da2bb8773f34f9633915851dcd017ac678af0f548d99
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvx	4	256	3c834818bf46c93173597eef1a7ef55067e7bf0d344eab7fe9faf62f2523d7ea
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvx	5	256	0a9694eb1ebfeaedba0a3fef00ed5234f79e7a26e47f3be7910974f66ee57bea
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvx	6	256	218a01aee4f79268c0727059167a5b0f9ccff0f98ff6d146d42cf74e44d77320
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvx	7	256	3443ffd8772e3fa6ce5d54f92f7e352f586b468c1b16647d73c1a498c4e9d215
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvx	8	256	8f851f9b69ecf8931cf0da88b1424660474145f5fd4c3cf74a3277d044bf0d43
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvx	9	256	49592010a844a690f34286563daafa19f28d2ed5aeb702748c9f54db97f56c6d
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvx	10	256	de789884d6be9ed9811736ced48db971ec8ff19ef2109d72ee1443540f7d0edb
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvx	11	46	e1f400dac01695f97848e68b0993c44398bee8958f0f848ff3b0ada78da09016
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvm/TrueTrue	0	256	a8d1833cfcb2bb465dc534c64d92c083cb321330720d26eff262a986e7e2cfb0
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvm/TrueTrue	1	256	fef39db915da48791c157be775bcfccbffae65188d1c92c33ba287960206d43c
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvm/TrueTrue	2	256	ee0b3f4613bc7cb251a4fd40f02edd1f914ddb3e69998615d78a26232a8ef29d
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvm/TrueTrue	3	256	be2f44bc3ccf84942fa4560a4f845b38161f5755800bf231a678d5494159490f
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvm/TrueTrue	4	256	c0b33624158491cd3faab159b3f8d31b83a60a8599da7234c2c79adbe82657d3
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvm/TrueTrue	5	256	2460c67c55a6e4162885d61c9339e6139734402e9970a2a32d31abe57d1d7fae
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvm/TrueTrue	6	256	be2586217b358d955155bbc0d3d920147fd20db73417d7f663bd3aaa98e1d746
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvm/TrueTrue	7	256	bf447aa4764724ddcb47c5aed264b772fa41478b1f402bf8be1bf5d2b3486d8f
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvm/TrueTrue	8	256	1b7fcc4bf341fd2c497298254f417e082124c13eaf40916fcd25e5a5a19e3b29
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvm/TrueTrue	9	256	ff0aa408ad5d8940d2389f91e59c4c0232b6cbcf71722907c4bed99e053b08cf
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvm/TrueTrue	10	256	da28999202c23abea70f9c7fd79fcab0c86128dd56ec45208d1b09a002148de6
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvm/TrueTrue	11	37	315ab44caf75d9542fa9061afc28cb0b67cd1cf365912082bde74307dc71b0b5
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvm/FalseFalse	0	256	dbb7576d6d317502873de65d559625da7b70405f6ad7afd261f18c4252ebb4e0
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvm/FalseFalse	1	256	d988caa29454194b78d42ded55baf2e28b96a258c1bea76f2ad34a82c44a68c4
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvm/FalseFalse	2	256	5581dfe4c52333780a4791dc4231c4d9d4cc9da434ac81294aa74411a438a7c6
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvm/FalseFalse	3	256	1c6f882a727d3d7539f712144ae86373d612f1f352b68bfd48d11bc0fb9c8d98
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvm/FalseFalse	4	256	52251622715196638c86f06a0ab0580aec7980089660c5ff0d28b125166d13da
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvm/FalseFalse	5	256	dbc0e44420d431f456b52f0e98f5728a0c8f28d86b9b80b4d314478b10c30fdd
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvm/FalseFalse	6	256	466180bfe3eb428876b3949129ec7688f7a4baf8a6f62ce859ad623e03a2430a
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvm/FalseFalse	7	256	2983b77149da6588fdff8acc511770d7a6230d746e1c77a3fe731b6225ec0bb7
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvm/FalseFalse	8	256	7a8d270ff779404d6053632b0882d8cb63e01076cdb3ccdbc22bf9eddc726801
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvm/FalseFalse	9	256	3a69f00328cbf5aae8542ca9b728622a2c645c4471c519cf494c2ee08d624fad
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvm/FalseFalse	10	256	378ede006f04be55f5338e09a25ae67ecdf79b4411f12a62e6abe5616404de30
+chunk	hydo/onboard/examples/novu/hydo/hydo.yaml/hvm/FalseFalse	11	41	4f1d8c50c76655c61303d5aab54df37010548b9073509ce0255803caf55e8759
 chunk	hydo/onboard/examples/nsq/hydo/hydo.yaml/hvx	0	256	76d11ab5a1b40ba5f9e2c84613562952c93a40076e9cedcb00659c712a1e080f
 chunk	hydo/onboard/examples/nsq/hydo/hydo.yaml/hvx	1	256	461fd34932d2858d534a30f3252e45eea4b8560844405166ab1a790ae48dda08
 chunk	hydo/onboard/examples/nsq/hydo/hydo.yaml/hvx	2	256	d7f8d052a103f07056341113615627a2ac6872bd3c0c2c0a4f7605cfab38d81f
