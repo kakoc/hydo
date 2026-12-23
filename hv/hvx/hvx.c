@@ -101,6 +101,7 @@
 #include <linux/kernel.h>
 #include <linux/init.h>
 #include <linux/fs.h>
+#include <linux/file.h>		/* fget/fput: the disk's base file (M527) */
 #include <linux/miscdevice.h>
 #include <linux/slab.h>
 #include <linux/vmalloc.h>
@@ -626,6 +627,14 @@ struct hvx_vblk {
 	u32   sparse_oom;		/* a guest write found no page: the run call ends with ENOMEM */
 	unsigned long *pool;		/* zeroed pages for guest writes, filled before each run call */
 	u32   pool_n;			/* pages in pool */
+	/* The base file of a sparse image (HVX_SET_DISK_BASE, Milestone 527, tentative number): a
+	 * page without memory whose bit in base_map is set reads as the file's bytes. NULL (the
+	 * default): no base file, and none of this is used. Both are published under map_lock,
+	 * because the disk-mmap fault handler reads them. */
+	struct file   *base_file;
+	unsigned long *base_map;	/* one bit per image page: the file gives the page */
+	u32   fetch_wanted;		/* a kick waits for base pages: the next run call reads them */
+	u32   base_err;			/* the run loop met a base page without memory: EIO */
 
 	/* one split virtqueue (queue 0) */
 	u64 desc_gpa, avail_gpa, used_gpa;
@@ -844,6 +853,9 @@ struct hvx_vcpu {
 	 * re-entry (HVX_EXIT_PREEMPT); zero at the start of every ioctl */
 	unsigned int carry_guard;
 	u64 carry_stepped;
+	/* M527: the guest's interruptibility state at a kick that left the run loop for base pages
+	 * of the disk (HVX_SET_DISK_BASE); setup_vmcs gives it back once. 0 otherwise. */
+	u32 carry_intr;
 	/* An event whose delivery through the guest IDT was cut short by a VM exit
 	 * (IDT-vectoring information valid): it must be injected again on the next
 	 * entry or the guest never sees it -- and, for an interrupt we injected, never
@@ -2184,7 +2196,8 @@ static int setup_vmcs(struct hvx_vcpu *vcpu, bool mtf)
 	VMW(GUEST_SYSENTER_CS_F, 0);
 	VMW(GUEST_SYSENTER_ESP_F, 0);
 	VMW(GUEST_SYSENTER_EIP_F, 0);
-	VMW(GUEST_INTERRUPTIBILITY, 0);
+	VMW(GUEST_INTERRUPTIBILITY, vcpu->carry_intr);	/* 0 but after a base-page kick (M527) */
+	vcpu->carry_intr = 0;
 	VMW(GUEST_ACTIVITY_STATE, 0);
 	VMW(GUEST_PENDING_DBG, 0);
 	VMW(VMCS_LINK_PTR, ~0ULL);
@@ -3005,10 +3018,20 @@ static bool hvx_guest_rw(struct hvx_vm *vm, u64 gpa, void *buf, u64 len, bool to
  * image without the flag has every page and never reaches the slow paths. */
 #define HVX_SPARSE_POOL	1024	/* pages (4 MiB) ready for the guest's writes in one run call */
 
+/* M527: the base file gives page pg (HVX_SET_DISK_BASE); false without a base file */
+static inline bool vblk_base_has(const struct hvx_vblk *d, unsigned long pg)
+{
+	return d->base_map && test_bit(pg, d->base_map);
+}
+
 static inline u8 *vblk_rpage(struct hvx_vblk *d, unsigned long pg)
 {
 	unsigned long p = READ_ONCE(d->disk_pages[pg]);
 
+	/* M527: the kick's scan reads every base page in before the device runs; a page it
+	 * missed would read as zero here, so the run call ends with EIO instead */
+	if (unlikely(!p && vblk_base_has(d, pg)))
+		d->base_err = 1;
 	return p ? (u8 *)p : (u8 *)page_address(ZERO_PAGE(0));
 }
 
@@ -3039,6 +3062,10 @@ static u8 *vblk_wpage(struct hvx_vm *vm, unsigned long pg)
 
 	if (likely(p))
 		return (u8 *)p;
+	if (unlikely(vblk_base_has(d, pg))) {	/* M527: as in vblk_rpage */
+		d->base_err = 1;
+		return NULL;
+	}
 	if (d->pool_n)
 		p = d->pool[--d->pool_n];
 	else
@@ -3067,18 +3094,56 @@ static void vblk_pool_fill(struct hvx_vblk *d)
 	}
 }
 
-/* The page to write from an ioctl or a fault (process context). NULL: no memory. */
-static u8 *vblk_page_get(struct hvx_vm *vm, unsigned long pg)
+/* M527: read image page pg from the base file f into the zeroed page p (process context): the
+ * file's bytes at the page's offset, zeros past the file's end. 0 or a negative errno. */
+static int vblk_base_read(struct file *f, unsigned long pg, u64 disk_size, u8 *p)
+{
+	loff_t pos = (loff_t)pg << PAGE_SHIFT;
+	size_t want = min_t(u64, PAGE_SIZE, disk_size - (u64)pos);
+
+	while (want) {
+		ssize_t n = kernel_read(f, p, want, &pos);
+
+		if (n < 0)
+			return (int)n;
+		if (n == 0)
+			break;
+		p += n;
+		want -= n;
+	}
+	return 0;
+}
+
+/* The page to write from an ioctl or a fault (process context): a new page is zero, or the base
+ * file's bytes when the file gives it (M527). ERR_PTR(-ENOMEM) or the file's error. */
+static u8 *vblk_page_make(struct hvx_vm *vm, unsigned long pg)
 {
 	unsigned long *pages = vm->vblk.disk_pages;
 	unsigned long p = READ_ONCE(pages[pg]);
+	int r;
 
 	if (p)
 		return (u8 *)p;
 	p = __get_free_page(GFP_KERNEL_ACCOUNT | __GFP_RETRY_MAYFAIL | __GFP_NOWARN | __GFP_ZERO);
 	if (!p)
-		return NULL;
-	return (u8 *)vblk_install(vm, pages, pg, p);
+		return ERR_PTR(-ENOMEM);
+	if (vblk_base_has(&vm->vblk, pg)) {
+		r = vblk_base_read(vm->vblk.base_file, pg, vm->vblk.disk_size, (u8 *)p);
+		if (r) {
+			free_page(p);
+			return ERR_PTR(r);
+		}
+	}
+	p = vblk_install(vm, pages, pg, p);
+	return p ? (u8 *)p : ERR_PTR(-ENOMEM);
+}
+
+/* As vblk_page_make; NULL on any failure. */
+static u8 *vblk_page_get(struct hvx_vm *vm, unsigned long pg)
+{
+	u8 *p = vblk_page_make(vm, pg);
+
+	return IS_ERR(p) ? NULL : p;
 }
 
 /* Write `len` bytes from a contiguous host buffer into the page-array disk image at
@@ -3308,6 +3373,109 @@ static u32 vblk_peek(struct hvx_vm *vm, struct hvx_vblk *d, u16 head, bool *in_d
 	}
 	*in_domain = sector * HVX_VBLK_SECTOR < d->fc_hi && sector * HVX_VBLK_SECTOR + len > d->fc_lo;
 	return type;
+}
+
+/*
+ * The base file of the disk (HVX_SET_DISK_BASE, Milestone 527, tentative number). The run loop
+ * runs with interrupts off and cannot read a file. So before the device runs a kick, the loop
+ * asks vblk_kick_base whether the kick touches a page that the base file gives and that holds no
+ * memory yet. If so, the loop ends like a host interrupt's preemption, the next run call reads
+ * those pages in (process context), and the guest executes the doorbell's instruction again. The
+ * scan walks the avail ring as virtio_blk_process does and within the same bounds, so it names
+ * every page the kick moves, and maybe more (a request a fault fails, a dark one): reading more
+ * pages costs only memory.
+ */
+/* The pages of [doff, doff + len) that the base file gives and that hold no memory. fetch false
+ * (the run loop): 1 when there is one, else 0. fetch true (process context): read each in; 0 or a
+ * negative errno. */
+static int vblk_base_range(struct hvx_vm *vm, u64 doff, u64 len, bool fetch)
+{
+	struct hvx_vblk *d = &vm->vblk;
+	unsigned long pg, last;
+
+	if (!len || doff >= d->disk_size)
+		return 0;
+	if (len > d->disk_size - doff)
+		len = d->disk_size - doff;
+	last = (doff + len - 1) >> PAGE_SHIFT;
+	for (pg = doff >> PAGE_SHIFT; pg <= last; pg++) {
+		u8 *pp;
+
+		if (READ_ONCE(d->disk_pages[pg]) || !test_bit(pg, d->base_map))
+			continue;
+		if (!fetch)
+			return 1;
+		pp = vblk_page_make(vm, pg);
+		if (IS_ERR(pp))
+			return (int)PTR_ERR(pp);
+		if (!(pg & 255)) {
+			cond_resched();
+			if (fatal_signal_pending(current))
+				return -EINTR;
+		}
+	}
+	return 0;
+}
+
+/* The pages the next kick touches (see above): its requests' data, and the volatile write
+ * cache's entries, which a FLUSH of the kick commits. */
+static int vblk_kick_base(struct hvx_vm *vm, bool fetch)
+{
+	struct hvx_vblk *d = &vm->vblk;
+	u32 walked = 0, i;
+	u64 moved = 0;
+	u16 avail_idx, la;
+	int r;
+
+	if (!d->base_map || !d->disk_pages || !d->qready || d->qsize == 0)
+		return 0;
+	for (i = 0; i < d->unsync_n; i++) {
+		if (!d->unsync[i].valid)
+			continue;
+		r = vblk_base_range(vm, d->unsync[i].doff, d->unsync[i].len, fetch);
+		if (r)
+			return r;
+	}
+	if (!hvx_guest_rw(vm, d->avail_gpa + 2, &avail_idx, 2, false))
+		return 0;
+	for (la = (u16)d->last_avail; la != avail_idx && walked < HVX_VQ_KICK_BUDGET &&
+	     moved < HVX_VQ_KICK_BYTES; la++) {
+		u16 slot = (u16)((u32)la % d->qsize), head, di;
+		u64 doff = 0;
+		int n;
+
+		if (!hvx_guest_rw(vm, d->avail_gpa + 4 + 2 * slot, &head, 2, false))
+			break;
+		di = head;
+		for (n = 0; n < hvx_vq_chain_max(d->qsize); n++) {
+			struct virtq_desc desc;
+
+			walked++;
+			if (!hvx_guest_rw(vm, d->desc_gpa + (u64)di * 16, &desc, 16, false))
+				break;
+			if (n == 0) {			/* the header {type, reserved, sector} */
+				u8 hdr[16];
+				u64 sector = 0;
+
+				if (hvx_guest_rw(vm, desc.addr, hdr, 16, false)) {
+					memcpy(&sector, &hdr[8], 8);
+					doff = sector * HVX_VBLK_SECTOR;
+				}
+			} else if (desc.flags & VIRTQ_DESC_F_NEXT) {	/* a data descriptor */
+				if (moved < HVX_VQ_KICK_BYTES && desc.len <= HVX_VQ_KICK_BYTES - moved) {
+					moved += desc.len;
+					r = vblk_base_range(vm, doff, desc.len, fetch);
+					if (r)
+						return r;
+				}
+				doff += desc.len;
+			}
+			if (!(desc.flags & VIRTQ_DESC_F_NEXT))
+				break;
+			di = desc.next;
+		}
+	}
+	return 0;
 }
 
 static void virtio_blk_process(struct hvx_vcpu *vcpu)
@@ -3557,6 +3725,28 @@ static void virtio_blk_process(struct hvx_vcpu *vcpu)
 static inline u32 vblk_bar_base(struct hvx_vblk *d)
 {
 	return d->pci_bar0 & 0xfffffff0 & ~(u32)(HVX_VBLK_BAR_SIZE - 1);
+}
+
+/* M527: the exit is a doorbell of virtio-blk: an access to the notify part of the PCI BAR, or
+ * an OUT to the Phase-A notify register */
+static bool vblk_exit_kicks(struct hvx_vcpu *vcpu, u32 basic)
+{
+	struct hvx_vblk *d = &vcpu->vm->vblk;
+
+	if (basic == EXIT_REASON_EPT_VIOLATION) {
+		u64 gpa = vmread(GUEST_PHYS_ADDR);
+		u64 bar = vblk_bar_base(d);
+
+		return gpa >= bar + HVX_VPCI_NOTIFY && gpa < bar + HVX_VPCI_ISR;
+	}
+	if (basic == EXIT_REASON_IO_INSTRUCTION) {
+		u64 q = vmread(EXIT_QUALIFICATION);
+		u32 port = (u32)(q >> 16) & 0xffff;
+
+		return !(q & (1U << 3)) && port >= HVX_VIRTIO_PIO_BASE + HVX_VPIO_NOTIFY &&
+		       port < HVX_VIRTIO_PIO_BASE + HVX_VPIO_ISR;
+	}
+	return false;
 }
 
 static u32 hvx_pci_read(struct hvx_vm *vm, u32 reg)
@@ -5694,6 +5884,16 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 	if (vm->vblk.sparse) {	/* M451: pages for the guest's writes, while this may sleep */
 		if (vm->vblk.sparse_oom)
 			return -ENOMEM;
+		if (unlikely(vm->vblk.base_err))
+			return -EIO;	/* M527: a base page was not read in (vblk_rpage) */
+		if (unlikely(vm->vblk.fetch_wanted)) {
+			/* M527: the base pages of the kick that ended the last run loop */
+			int r = vblk_kick_base(vm, true);
+
+			if (r)
+				return r;
+			vm->vblk.fetch_wanted = 0;
+		}
 		vblk_pool_fill(&vm->vblk);
 	}
 
@@ -5812,6 +6012,11 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 		/* M451: a guest write to a sparse image found no memory: the run is lost */
 		if (unlikely(vm->vblk.sparse_oom)) {
 			ret = -ENOMEM;
+			goto out_clear;
+		}
+		/* M527: the device met a base page without memory: the run is lost */
+		if (unlikely(vm->vblk.base_err)) {
+			ret = -EIO;
 			goto out_clear;
 		}
 
@@ -6348,6 +6553,28 @@ static int hvx_run_vcpu(struct hvx_vcpu *vcpu, struct hvx_exit *ex,
 			continue;
 		}
 
+		/*
+		 * M527: a virtio-blk kick that touches pages of the disk's base file without memory
+		 * (HVX_SET_DISK_BASE). The loop cannot read a file, so it ends here as for a host
+		 * interrupt, before anything of the exit is done: RIP stays on the doorbell's
+		 * instruction, no clock counts the exit, and the guest's interruptibility state is
+		 * given back at the next entry. The next run call reads the pages in, and the guest
+		 * executes the instruction again, so the kick runs at the same instruction with the
+		 * same bytes. Without a base file base_map is NULL and nothing here runs.
+		 */
+		if (unlikely(vm->vblk.base_map) && !(reason & 0x80000000U) &&
+		    vblk_exit_kicks(vcpu, basic) && vblk_kick_base(vm, false) > 0) {
+			vcpu->carry_guard = guard;
+			vcpu->carry_stepped = stepped;
+			vcpu->carry_intr = (u32)vmread(GUEST_INTERRUPTIBILITY);
+			vm->vblk.fetch_wanted = 1;
+			ex->reason = HVX_EXIT_PREEMPT;
+			ex->insn_len = 0;
+			ex->qualification = 0;
+			ex->guest_phys = 0;
+			goto out_clear;
+		}
+
 		/* M491 (tentative number): an exit the guest made, into the exit window */
 		if (unlikely(vm->ew) && !(reason & 0x80000000U))
 			hvx_ew_exit(vcpu, basic);
@@ -6694,6 +6921,8 @@ out_clear:
 	ft_c = rdtsc();			/* DIAGNOSTIC */
 	if (unlikely(vm->vblk.sparse_oom) && !ret)
 		ret = -ENOMEM;	/* M451: this call's guest write found no memory */
+	if (unlikely(vm->vblk.base_err) && !ret)
+		ret = -EIO;	/* M527: this call's device met a base page without memory */
 	if (sched) {
 		/* the scheduler carries the cadence and step count across turns */
 		vcpu->carry_guard = guard;
@@ -7113,6 +7342,25 @@ static int hvx_sched_run(struct hvx_vm *vm, struct hvx_exit *ex, u64 max_insns)
 
 /* Free the page-array backing disk image (milestone 28): each order-0 page, then the
  * pointer array. Mirrors the guest-RAM free loop below. */
+/* M527: detach the image's base file (HVX_SET_DISK_BASE): unpublish under map_lock, then drop
+ * the file and the bitmap (a disk-mmap fault holds its own reference to the file). */
+static void vblk_base_drop(struct hvx_vblk *d, spinlock_t *map_lock)
+{
+	struct file *f;
+	unsigned long *map;
+
+	spin_lock(map_lock);
+	f = d->base_file;
+	map = d->base_map;
+	d->base_file = NULL;
+	d->base_map = NULL;
+	d->fetch_wanted = 0;
+	spin_unlock(map_lock);
+	if (f)
+		fput(f);
+	kvfree(map);
+}
+
 static void vblk_disk_free(struct hvx_vblk *d, spinlock_t *map_lock)
 {
 	unsigned long *pages, n, i;
@@ -7124,6 +7372,7 @@ static void vblk_disk_free(struct hvx_vblk *d, spinlock_t *map_lock)
 	d->n_disk_pages = 0;
 	d->disk_size = 0;
 	spin_unlock(map_lock);
+	vblk_base_drop(d, map_lock);	/* M527 */
 	if (pages) {
 		for (i = 0; i < n; i++)
 			if (pages[i]) free_page(pages[i]);
@@ -7160,6 +7409,8 @@ static int vblk_disk_alloc(struct hvx_vblk *d, u64 len, spinlock_t *map_lock, bo
 	unsigned long np = DIV_ROUND_UP(len, PAGE_SIZE), i;
 	unsigned long *pages, *old_pages;
 	unsigned long old_n;
+	struct file *old_file;		/* M527 */
+	unsigned long *old_map;
 
 	pages = kvmalloc_array(np, sizeof(*pages), GFP_KERNEL | __GFP_ZERO);
 	if (!pages)
@@ -7194,7 +7445,16 @@ static int vblk_disk_alloc(struct hvx_vblk *d, u64 len, spinlock_t *map_lock, bo
 	d->n_disk_pages = np;
 	d->disk_size = len;
 	d->sparse = sparse;
+	/* M527: the base file belonged to the old image; a fault sees both or neither */
+	old_file = d->base_file;
+	old_map = d->base_map;
+	d->base_file = NULL;
+	d->base_map = NULL;
+	d->fetch_wanted = 0;
 	spin_unlock(map_lock);
+	if (old_file)
+		fput(old_file);
+	kvfree(old_map);
 	if (old_pages) {
 		for (i = 0; i < old_n; i++)
 			if (old_pages[i]) free_page(old_pages[i]);
@@ -7236,6 +7496,8 @@ static int vblk_disk_to_user(struct hvx_vblk *d, void __user *udst, u64 len)
 {
 	u8 __user *dst = udst;
 	u64 off = 0;
+	u8 *tmp = NULL;			/* M527: a base page read from the file */
+	int ret = 0;
 
 	while (len) {
 		unsigned long pg = off >> PAGE_SHIFT;
@@ -7244,15 +7506,34 @@ static int vblk_disk_to_user(struct hvx_vblk *d, void __user *udst, u64 len)
 
 		if (chunk > len)
 			chunk = len;
-		if (d->sparse && !READ_ONCE(d->disk_pages[pg])) {	/* never written: zero (M451) */
-			if (clear_user(dst + off, chunk))
-				return -EFAULT;
+		if (d->sparse && !READ_ONCE(d->disk_pages[pg]) && vblk_base_has(d, pg)) {
+			/* M527: the base file's bytes, without giving the page memory */
+			if (!tmp && !(tmp = (u8 *)__get_free_page(GFP_KERNEL))) {
+				ret = -ENOMEM;
+				break;
+			}
+			memset(tmp, 0, PAGE_SIZE);
+			ret = vblk_base_read(d->base_file, pg, d->disk_size, tmp);
+			if (ret)
+				break;
+			if (copy_to_user(dst + off, tmp + poff, chunk)) {
+				ret = -EFAULT;
+				break;
+			}
+		} else if (d->sparse && !READ_ONCE(d->disk_pages[pg])) {	/* never written: zero (M451) */
+			if (clear_user(dst + off, chunk)) {
+				ret = -EFAULT;
+				break;
+			}
 		} else if (copy_to_user(dst + off, (u8 *)d->disk_pages[pg] + poff, chunk)) {
-			return -EFAULT;
+			ret = -EFAULT;
+			break;
 		}
 		off += chunk; len -= chunk;
 	}
-	return 0;
+	if (tmp)
+		free_page((unsigned long)tmp);
+	return ret;
 }
 
 static void hvx_vm_free_pages(struct hvx_vm *vm)
@@ -7706,9 +7987,29 @@ static vm_fault_t hvx_disk_fault(struct vm_fault *vmf)
 		unsigned long *pages = READ_ONCE(vm->vblk.disk_pages);
 		unsigned long p = __get_free_page(GFP_KERNEL_ACCOUNT | __GFP_RETRY_MAYFAIL |
 						  __GFP_NOWARN | __GFP_ZERO);
+		struct file *bf = NULL;
+		u64 size = 0;
 
 		if (!p)
 			return VM_FAULT_OOM;
+		/* M527: a page the base file gives starts as the file's bytes; the file is read
+		 * outside the lock, with a reference of this fault's own */
+		spin_lock(&vm->map_lock);
+		if (vm->vblk.disk_pages == pages && pages && idx < vm->vblk.n_disk_pages &&
+		    vm->vblk.base_file && test_bit(idx, vm->vblk.base_map)) {
+			bf = get_file(vm->vblk.base_file);
+			size = vm->vblk.disk_size;
+		}
+		spin_unlock(&vm->map_lock);
+		if (bf) {
+			int r = vblk_base_read(bf, idx, size, (u8 *)p);
+
+			fput(bf);
+			if (r) {
+				free_page(p);
+				return VM_FAULT_SIGBUS;
+			}
+		}
 		spin_lock(&vm->map_lock);
 		if (vm->vblk.disk_pages == pages && pages && idx < vm->vblk.n_disk_pages) {
 			if (!pages[idx])
@@ -7873,12 +8174,16 @@ static void hvx_reset_vm(struct hvx_vm *vm)
 		u8 *unsync = d->unsync_data;
 		unsigned long *pool = d->pool;
 		u32 pool_n = d->pool_n, sparse = d->sparse;
+		struct file *base_file = d->base_file;		/* M527 */
+		unsigned long *base_map = d->base_map;
 
 		memset(d, 0, sizeof(*d));
 		d->disk_pages = pages;
 		d->n_disk_pages = np;
 		d->disk_size = size;
 		d->sparse = sparse;	/* M451 */
+		d->base_file = base_file;	/* M527 */
+		d->base_map = base_map;
 		d->pool = pool;
 		d->pool_n = pool_n;
 		d->unsync_data = unsync;
@@ -8471,6 +8776,8 @@ static long hvx_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		 * (M26): the backing bytes ARE the durable truth on a branch/replay. */
 		vblk_unsync_clear(&vm->vblk);
 		vm->vblk.sparse_oom = 0;	/* M451: the image is set again */
+		vm->vblk.base_err = 0;		/* M527 */
+		vm->vblk.fetch_wanted = 0;
 		if (vm->vblk.disk_pages && vm->vblk.disk_size == dk.len) {
 			/* same size: reuse the existing page array (restore path) */
 		} else {
@@ -8563,11 +8870,45 @@ static long hvx_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		ret = copy_to_user(uarg, &dk, sizeof(dk)) ? -EFAULT : 0;
 		break;
 	}
+	case HVX_SET_DISK_BASE: {
+		/* M527: a base file under the sparse image (hvx_abi.h) */
+		struct hvx_disk_base db;
+		struct file *f;
+		unsigned long *map;
+		size_t words;
+
+		if (!vm->n_guest_pages || !vm->vblk.disk_pages || !vm->vblk.sparse) { ret = -EINVAL; break; }
+		if (copy_from_user(&db, uarg, sizeof(db))) { ret = -EFAULT; break; }
+		if (db.reserved || db.n_pages != vm->vblk.n_disk_pages) { ret = -EINVAL; break; }
+		if (vm->vblk.base_file) { ret = -EBUSY; break; }
+		f = fget(db.fd);
+		if (!f) { ret = -EBADF; break; }
+		if (!(f->f_mode & FMODE_READ) || !S_ISREG(file_inode(f)->i_mode)) {
+			fput(f);
+			ret = -EBADF;
+			break;
+		}
+		words = BITS_TO_LONGS(db.n_pages);
+		map = kvmalloc_array(words, sizeof(*map), GFP_KERNEL_ACCOUNT);
+		if (!map) { fput(f); ret = -ENOMEM; break; }
+		if (copy_from_user(map, (void __user *)(unsigned long)db.bitmap, words * sizeof(*map))) {
+			kvfree(map);
+			fput(f);
+			ret = -EFAULT;
+			break;
+		}
+		spin_lock(&vm->map_lock);
+		vm->vblk.base_map = map;
+		vm->vblk.base_file = f;
+		spin_unlock(&vm->map_lock);
+		ret = 0;
+		break;
+	}
 	case HVX_GET_DISK_MAP: {
 		/* M451: which pages of the image hold memory (all of a full image) */
 		struct hvx_disk_map dm;
 		u64 __user *ub;
-		u64 n, i, w, present = 0;
+		u64 n, i, w, wm, present = 0;
 
 		if (!vm->n_guest_pages || !vm->vblk.disk_pages) { ret = -EINVAL; break; }
 		if (copy_from_user(&dm, uarg, sizeof(dm))) { ret = -EFAULT; break; }
@@ -8577,11 +8918,15 @@ static long hvx_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		for (i = 0; i < vm->vblk.n_disk_pages; i += 64) {
 			u64 j, end = min_t(u64, i + 64, vm->vblk.n_disk_pages);
 
-			w = 0;
-			for (j = i; j < end; j++)
+			w = wm = 0;
+			for (j = i; j < end; j++) {
 				if (READ_ONCE(vm->vblk.disk_pages[j]))
+					wm |= 1ULL << (j - i);
+				else if (vblk_base_has(&vm->vblk, j))	/* M527: may not be zero */
 					w |= 1ULL << (j - i);
-			present += hweight64(w);
+			}
+			present += hweight64(wm);	/* the pages that hold memory */
+			w |= wm;
 			if (i < n) {
 				if (n - i < 64)
 					w &= (1ULL << (n - i)) - 1;

@@ -176,6 +176,12 @@ variables! {
     /// Set and not `0`: give every VM a sparse disk, whose pages take memory when they are
     /// first written (`HVX_DISK_SPARSE`, Milestone 451). A disk above 4 GiB is sparse anyway.
     HYDO_HVX_SPARSE: HvxEngine, Developer, "flag: set and not `0`", "off", "hydo-hvx";
+    /// Any value but `0`: every VM's disk reads the image file as the guest touches it, so a VM
+    /// costs host memory only for the pages the guest reads or writes (`HVX_SET_DISK_BASE`,
+    /// Milestone 527, tentative number). `0`: never. Unset, the image's fingerprint epoch
+    /// decides: from the epoch 10, for a disk above 4 GiB. The guest sees the same bytes, so no
+    /// fingerprint moves.
+    HYDO_HVX_DISK_BASE: HvxEngine, Developer, "flag: `0` off, any other value on", "the image's epoch: on from 10 for a disk above 4 GiB", "hydo-hvx";
     /// Set and not `0`: write `<tag>.work.jsonl` into the run's directory, one record per stop
     /// with the guest's retired conditional branches (the PMU counter), its virtual TSC and the
     /// instruction clock there; `hydo run` sets it for an image with `perf:` (Milestone 237).

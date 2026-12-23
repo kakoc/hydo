@@ -109,6 +109,9 @@ pub const HVX_DISK_NO_IDMAP: u64 = 1 << 0;
 /// M451: a sparse disk image (pages take memory when first written), up to
 /// [`HVX_DISK_MAX_SPARSE`].
 pub const HVX_DISK_SPARSE: u64 = 1 << 1;
+/// Milestone 527 (tentative number): `HVX_GET_CAPS` names this bit in `disk_flags` when the module
+/// has [`HVX_SET_DISK_BASE`], a base file under a sparse image.
+pub const HVX_DISK_BASE: u64 = 1 << 2;
 /// The largest disk image without [`HVX_DISK_SPARSE`] (M28).
 pub const HVX_DISK_MAX: u64 = 4 << 30;
 /// The largest disk image with [`HVX_DISK_SPARSE`] (M451).
@@ -660,6 +663,18 @@ pub const HVX_GET_CMOS: u64 = ior::<hvx_cmos>(72);
 pub const HVX_SET_CMOS: u64 = iow::<hvx_cmos>(73);
 
 pub const HVX_GET_EXIT_WINDOW: u64 = iowr::<hvx_exitwin>(74);
+pub const HVX_SET_DISK_BASE: u64 = iow::<hvx_disk_base>(75);
+
+/// `struct hvx_disk_base` (Milestone 527, tentative number): the base file under a sparse image,
+/// and the bitmap of the pages it gives.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct hvx_disk_base {
+    pub fd: i32,
+    pub reserved: u32,
+    pub bitmap: u64,
+    pub n_pages: u64,
+}
 
 /// `struct hvx_exitwin_ent` (Milestone 491, tentative number): one event of the module's ring.
 #[repr(C)]
@@ -821,7 +836,8 @@ pod!(
     hvx_disk_map,
     hvx_cmos,
     hvx_exitwin_ent,
-    hvx_exitwin
+    hvx_exitwin,
+    hvx_disk_base
 );
 
 /// The bytes of a field of a Pod struct (for the fingerprint's field-by-field hashing).

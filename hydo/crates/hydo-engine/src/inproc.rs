@@ -155,6 +155,7 @@ fn start_of(spec: &BootSpec, mode: hydo_hvx::engine::Mode) -> hydo_hvx::engine::
         cmos_clock: spec.hvx_epoch_options().0,
         ram_tree: spec.hvx_epoch_options().1,
         exit_tick: spec.hvx_exit_tick(),
+        disk_base: spec.hvx_disk_base(),
     }
 }
 

@@ -75,6 +75,16 @@ struct Env {
     /// retired exit after its target (`--tick-landing exit`, HVX_VM_EXIT_TICK; an image of the
     /// fingerprint epoch 9).
     exit_tick: bool,
+    /// Milestone 527 (tentative number): the image file, open for the module's base file
+    /// (HVX_SET_DISK_BASE), and whether a disk above 4 GiB reads from it (`--disk-base on`, the
+    /// fingerprint epoch 10; `HYDO_HVX_DISK_BASE` decides for any disk).
+    image_file: Option<std::fs::File>,
+    disk_base: bool,
+    /// The pages the base file gives a booted VM (every non-zero page of the image) and a fresh
+    /// one (the same without the data partition, which the restore writes), as the module's
+    /// bitmaps; None when the data partition does not start and end on a page, so a page would
+    /// be part base and part zero.
+    base_bits: Option<(Vec<u64>, Vec<u64>)>,
 }
 
 /// `struct boot`: one VM and its reconstructed console.
@@ -458,6 +468,10 @@ pub struct Core {
     reaper_join: Option<std::thread::JoinHandle<()>>,
     prep: Option<std::thread::JoinHandle<(Option<Vm>, Vec<String>)>>,
     prep_on: bool,
+    /// Milestone 527 (tentative number): a VM of this engine read its disk from the image file
+    /// (HVX_SET_DISK_BASE), so a VM holds memory for its RAM and the pages the guest touched,
+    /// about its data partition, not for the whole disk.
+    based: bool,
     boot_line: Option<String>,
     ph: [f64; 21],
     ph_t0: f64,
@@ -719,14 +733,27 @@ impl Core {
         b
     }
 
+    /// The host memory one VM may hold, in MiB: its RAM and its disk, or (Milestone 527,
+    /// tentative number) with a base file its RAM and its data partition, which is what the
+    /// guest writes; the root it reads takes pages only as it reads them.
+    fn vm_need_mib(&self) -> u64 {
+        let disk = if self.based {
+            self.e.p2_len
+        } else {
+            self.e.disk_len
+        };
+        (self.e.mem_size + disk) >> 20
+    }
+
     fn teardown(&mut self, b: &mut Boot) {
+        self.based |= b.vm.as_ref().is_some_and(|v| v.based);
         b.ubuf = Vec::new();
         b.pbuf = Vec::new();
         b.pbuf_full = false;
         // M138: a VM whose RAM and disk are known apart from its dirty pages goes to the pool
         // (and only while the machine has room for one more VM of this size: an idle VM holds
         // its memory; which VM a run gets never changes its result)
-        let need = (self.e.mem_size + self.e.disk_len) >> 20;
+        let need = self.vm_need_mib();
         let keep = self.reuse_on
             && self.spare.len() < SPARE_MAX
             && b.tgt.is_some()
@@ -773,6 +800,7 @@ impl Core {
             }
         };
         self.print_msgs(m);
+        self.based |= vm.as_ref().is_some_and(|v| v.based);
         self.start_prep();
         let b = self.boot_of(vm?);
         if self.o.check_zero {
@@ -860,7 +888,7 @@ impl Core {
         if !self.prep_on || self.prep.is_some() {
             return;
         }
-        let need = (self.e.mem_size + self.e.disk_len) >> 20;
+        let need = self.vm_need_mib();
         if mem_available_mib().is_some_and(|av| av < 2 * need + 1024) {
             return;
         }
@@ -3711,13 +3739,20 @@ fn create_vm(
     // M451: a disk above 4 GiB needs a sparse disk, which HVX_GET_CAPS names; HYDO_HVX_SPARSE
     // asks for one at any size (a module without it then gives the full disk it always gave)
     let big = e.disk_len > HVX_DISK_MAX;
-    if big || o.sparse {
+    // Milestone 527 (tentative number): a base file under the sparse disk, for a disk above 4 GiB
+    // with `--disk-base on` (the epoch 10) or for any disk with HYDO_HVX_DISK_BASE=1
+    let want_base = e.image_file.is_some()
+        && e.base_bits.is_some()
+        && o.disk_base.unwrap_or(e.disk_base && big);
+    let mut base_ok = false;
+    if big || o.sparse || want_base {
         match vm.caps_all() {
             Ok(Some(c))
                 if c.disk_flags as u64 & HVX_DISK_SPARSE != 0
                     && e.disk_len <= (c.disk_max_mib as u64) << 20 =>
             {
-                dk.flags |= HVX_DISK_SPARSE
+                dk.flags |= HVX_DISK_SPARSE;
+                base_ok = want_base && c.disk_flags as u64 & HVX_DISK_BASE != 0;
             }
             Ok(c) if big => {
                 let max = c
@@ -3749,10 +3784,28 @@ fn create_vm(
         say!("mmap disk window: {e}");
         return None;
     }
+    // Milestone 527 (tentative number): the module reads the image's non-zero pages from the
+    // file as the guest touches them; the same pages as the copy below
+    let based = match (base_ok, &e.image_file, &e.base_bits) {
+        (true, Some(f), Some((boot, fresh))) => {
+            let bits = if mode == Setup::Boot { boot } else { fresh };
+            match vm.set_disk_base(f, bits) {
+                Ok(()) => {
+                    vm.based = true;
+                    true
+                }
+                Err(err) => {
+                    say!("HVX_SET_DISK_BASE: {err}; the disk's bytes are copied instead");
+                    false
+                }
+            }
+        }
+        _ => false,
+    };
     // the image's non-zero blocks (the page array is zero); a fresh VM leaves the data
     // partition zero, the restore writes it (Milestone 467: a boot's VM on several threads,
     // crate::par; a fresh VM is mostly made on a helper thread while a run runs, so on one)
-    {
+    if !based {
         let base = e.base.bytes();
         let (lo, hi) = (p2_off, p2_off + p2_len);
         let mut runs = Vec::with_capacity(e.base_runs.len() + 1);
@@ -4052,6 +4105,41 @@ fn mem_available_mib() -> Option<u64> {
     Some(kb / 1024)
 }
 
+/// Milestone 527 (tentative number): the module's bitmaps of the pages a base file gives
+/// (HVX_SET_DISK_BASE): for a booted VM every page that `runs` (the image's non-zero 4 KiB
+/// blocks) touches, and for a fresh VM the same without the data partition `[p2_off, p2_off +
+/// p2_len)`, which a fresh VM holds as zeros until the restore writes it. These are the bytes
+/// `create_vm` copies. None when the data partition starts or ends inside a page that is not
+/// the image's last, because such a page would be part file and part zero.
+fn base_bitmaps(
+    runs: &[(usize, usize)],
+    disk_len: u64,
+    p2_off: u64,
+    p2_len: u64,
+) -> Option<(Vec<u64>, Vec<u64>)> {
+    let end = p2_off + p2_len;
+    if !p2_off.is_multiple_of(4096) || (!end.is_multiple_of(4096) && end != disk_len) {
+        return None;
+    }
+    let n = disk_len.div_ceil(4096) as usize;
+    let mut boot = vec![0u64; n.div_ceil(64)];
+    for &(o, l) in runs {
+        if l == 0 {
+            continue;
+        }
+        for pg in o / 4096..=(o + l - 1) / 4096 {
+            boot[pg / 64] |= 1 << (pg % 64);
+        }
+    }
+    let mut fresh = boot.clone();
+    if p2_len > 0 {
+        for pg in (p2_off / 4096) as usize..=((end - 1) / 4096) as usize {
+            fresh[pg / 64] &= !(1 << (pg % 64));
+        }
+    }
+    Some((boot, fresh))
+}
+
 /// The non-zero 4 KiB blocks of `p` as merged (offset, length) runs.
 fn nonzero_runs(p: &[u8]) -> Vec<(usize, usize)> {
     // Milestone 467: a large image is read on several threads, each its own part; runs that
@@ -4169,6 +4257,12 @@ pub struct Start {
     /// (HVX_VM_EXIT_TICK), so a tick that finds such an exit needs no single steps; `exact`, the
     /// default, lands every tick at its target branch, as before.
     pub exit_tick: bool,
+    /// `--disk-base on` (Milestone 527, tentative number; an image of the fingerprint epoch 10,
+    /// `hydo_image::EpochDefaults::hvx_disk_base`): a disk above 4 GiB reads the image file as
+    /// the guest touches it (HVX_SET_DISK_BASE) instead of holding a copy of every non-zero page
+    /// in each VM. The guest sees the same bytes at the same instruction. `HYDO_HVX_DISK_BASE`
+    /// overrides it for any disk.
+    pub disk_base: bool,
 }
 
 /// How the guest kernel keeps time (`--exact-tick`, from the image's `/etc/hydo/exact-tick`;
@@ -4230,6 +4324,7 @@ pub fn main_with(args: &[String], o: Options, mut io: Io) -> i32 {
     let mut clock = GuestClock::Kernel;
     let mut clock_jitter = false;
     let (mut cmos_clock, mut ram_tree, mut exit_tick) = (false, false, false);
+    let mut disk_base = false;
     while a.len() > 2
         && matches!(
             a[1].as_str(),
@@ -4242,6 +4337,7 @@ pub fn main_with(args: &[String], o: Options, mut io: Io) -> i32 {
                 | "--cmos-clock"
                 | "--ram-hash"
                 | "--tick-landing"
+                | "--disk-base"
                 | "--control"
         )
     {
@@ -4300,6 +4396,14 @@ pub fn main_with(args: &[String], o: Options, mut io: Io) -> i32 {
                     return 2;
                 }
             },
+            "--disk-base" => match a[2].as_str() {
+                "on" => disk_base = true,
+                "off" => disk_base = false,
+                v => {
+                    let _ = writeln!(io.diag, "hydo-hvx: --disk-base {v}: expected on or off");
+                    return 2;
+                }
+            },
             "--tick-landing" => match a[2].as_str() {
                 "exit" => exit_tick = true,
                 "exact" => exit_tick = false,
@@ -4330,7 +4434,7 @@ pub fn main_with(args: &[String], o: Options, mut io: Io) -> i32 {
         a.drain(1..3);
     }
     if a.len() < 6 {
-        let _ = writeln!(io.diag, "usage: {} [--ram-mib N] [--vcpus N] [--cpu v2|v3] [--cpu-cache on|off] [--exact-tick off|jiffies|tsc] [--clock-jitter on|off] [--cmos-clock on|off] [--ram-hash tree|chain] [--tick-landing exit|exact] --control boot serve|one <bzImage> <initramfs> <disk.img> <outdir> [\"<schedule>\"]", a.first().map(String::as_str).unwrap_or("hydo-hvx"));
+        let _ = writeln!(io.diag, "usage: {} [--ram-mib N] [--vcpus N] [--cpu v2|v3] [--cpu-cache on|off] [--exact-tick off|jiffies|tsc] [--clock-jitter on|off] [--cmos-clock on|off] [--ram-hash tree|chain] [--tick-landing exit|exact] [--disk-base on|off] --control boot serve|one <bzImage> <initramfs> <disk.img> <outdir> [\"<schedule>\"]", a.first().map(String::as_str).unwrap_or("hydo-hvx"));
         return 2;
     }
     if !control_boot || control_one {
@@ -4378,6 +4482,7 @@ pub fn main_with(args: &[String], o: Options, mut io: Io) -> i32 {
         cmos_clock,
         ram_tree,
         exit_tick,
+        disk_base,
     };
     let port = Box::new(crate::text::TextPort::new(io.input, io.out));
     run(start, o, port, io.diag)
@@ -4510,6 +4615,22 @@ pub fn run(
     }
     let base_runs = nonzero_runs(base.bytes());
     let disk_len = base.bytes().len() as u64;
+    // Milestone 527 (tentative number): the module reads the image file itself when the disk
+    // has a base file; the bitmaps say which pages the file gives
+    let image_file = std::fs::File::open(&start.image).ok();
+    let base_bits = base_bitmaps(&base_runs, disk_len, p2_off, p2_len);
+    let disk_base = o.disk_base.unwrap_or(start.disk_base);
+    if o.disk_base == Some(true) || (disk_base && disk_len > HVX_DISK_MAX) {
+        let _ = writeln!(
+            diag,
+            "hydo-hvx: the disk reads the image file as the guest touches it (HVX_SET_DISK_BASE{})",
+            if o.disk_base.is_some() {
+                ", HYDO_HVX_DISK_BASE"
+            } else {
+                ", the fingerprint epoch 10"
+            }
+        );
+    }
     let (reaper, reaper_join) = if o.reaper {
         let (tx, rx) = std::sync::mpsc::sync_channel::<Vm>(0);
         let j = std::thread::Builder::new()
@@ -4553,6 +4674,9 @@ pub fn run(
             cmos_clock: start.cmos_clock,
             ram_tree: start.ram_tree,
             exit_tick: start.exit_tick,
+            image_file,
+            disk_base,
+            base_bits,
         }),
         outdir,
         port,
@@ -4579,6 +4703,7 @@ pub fn run(
         boot_line,
         prep: None,
         prep_on: false,
+        based: false,
         ph: [0.0; 21],
         ph_t0: 0.0,
         ph_calls: 0,

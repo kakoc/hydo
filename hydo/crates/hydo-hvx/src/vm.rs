@@ -21,6 +21,9 @@ pub struct Vm {
     /// M451: the disk is sparse (HVX_DISK_SPARSE): its pages take memory when first written or
     /// touched through the disk window.
     pub sparse: bool,
+    /// Milestone 527 (tentative number): the sparse disk reads the image file as the guest
+    /// touches it (HVX_SET_DISK_BASE), so it holds memory only for the pages touched.
+    pub based: bool,
     /// Milestone 470 (tentative number): the VM has the CMOS clock (HVX_VM_CMOS_CLOCK by a
     /// module that has it).
     pub cmos: bool,
@@ -58,6 +61,7 @@ impl Vm {
             disk_len: 0,
             hc: false,
             dl: false,
+            based: false,
             sparse: false,
             cmos: false,
             ew: false,
@@ -250,6 +254,23 @@ impl Vm {
         };
         self.io(HVX_GET_DISK_MAP, &mut m)?;
         Ok((bits, m.present))
+    }
+
+    /// HVX_SET_DISK_BASE (Milestone 527, tentative number): `file` under this VM's sparse disk;
+    /// a page without memory whose bit in `bits` is set reads as the file's bytes. The module
+    /// keeps its own reference to the file.
+    pub fn set_disk_base(&self, file: &std::fs::File, bits: &[u64]) -> io::Result<()> {
+        let n = self.disk_len.div_ceil(4096) as u64;
+        if (bits.len() as u64) < n.div_ceil(64) {
+            return Err(io::Error::other("the bitmap is shorter than the disk"));
+        }
+        let mut b = hvx_disk_base {
+            fd: file.as_raw_fd(),
+            reserved: 0,
+            bitmap: bits.as_ptr() as u64,
+            n_pages: n,
+        };
+        self.io(HVX_SET_DISK_BASE, &mut b)
     }
 
     /// HVX_RESET_VM (M138): the VM as HVX_CREATE_VM left it, RAM and disk contents aside.
