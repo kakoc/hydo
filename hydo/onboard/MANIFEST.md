@@ -803,6 +803,10 @@ keeps the behaviour hydo always had.
   after Docker's delays (see "Delay") while the steps go on. So n8n, restarted while PostgreSQL
   is still down, exits and comes back once PostgreSQL's own restart is made. Without a policy,
   such a restart fails as before: `HYDO-ORACLE: ERROR <service> restart failed`.
+- **Restarts during fault windows (Milestone 529, tentative number).** While a service that it
+  needs is paused, down or cut off by the schedule, a policy's restart starts the process at
+  once and its readiness check waits until the window ends ("A restart by the service's own
+  restart policy").
 - **The host controller follows it** (every image since M136; the shell-init images before it
   did not). `hydo compose` writes the Compose file's `restart:` (or `deploy.restart_policy`)
   here.
@@ -1149,8 +1153,9 @@ it after them, or only those of them that its texts name (see below).
 | cut off: an `N=` or `O=` fault with `loss` or `corrupt` on the needed service's port, on the link between the two, or on a partition that puts them on two sides | after the network heals |
 | paused by a timed pause, or with its links (or the restarted service's) cut by `N=<svc>@<at>~<off>:<dur>` | at its turn, after the timer ends the window |
 
-A fault of delays, duplicates or reordering only slows the path, so the check runs at once. When
-several windows overlap, the check waits for the last of them. A check that fails then is a
+A fault of delays, duplicates or reordering only slows the path, so the check runs at once (see
+"A restart under a delay fault" below). When several windows overlap, the check waits for the
+last of them. A check that fails then is a
 failed restart, `ERROR <svc> restart failed`, as before. A process that ended during the wait is
 started once more, with its check.
 
@@ -1163,6 +1168,15 @@ windows count:
   see every service that a program uses;
 - an `N=` or `O=` fault with `loss` or `corrupt` on the service's own `port:`. A readiness check
   that asks the port, such as `redis-cli ping`, goes through that fault as every client does.
+
+Some of these windows shorten the first check (Milestone 529, tentative number). They are a
+pause, a fault that drops packets between the service and a service it may need, and one on its
+own port. While one of them is in force at the restart, the check gets 10 s of its
+`ready_timeout` at first. A check that passes then is a pass.
+One that does not is not judged until the windows end, and then gets its whole `ready_timeout`.
+Before, the check first used its whole `ready_timeout` under the fault, up to 120 s by default.
+A service that is down does not shorten the check, because the same `K=` or a restart policy may
+start it again within the step.
 
 A check that fails with no window left is a failed restart. In a manifest without `depends_on:`,
 the check waits only for the services before it that its texts name. These texts are its `cmd:`,
@@ -1195,6 +1209,53 @@ hydo-ob: restarting app before step 2; its readiness check waits until redis is 
 hydo-ob: restarting app before step 3; its readiness check waits until cache runs again (services it needs)
 hydo-ob: the restart of worker_1 before step 17 waits until the network between worker_1 and postgres is whole again (services it needs); its setup, its process and its readiness check start then
 hydo-ob: replica: the readiness check of its restart before step 2 failed while the network to replica was cut off; it is not judged until the network to replica is whole again (a fault of the schedule could explain the failure)
+```
+
+#### A restart under a delay fault
+
+An `N=` or `O=` fault with `delay` on a path that a restarting service needs slows its start: each
+round trip to its database takes the delay longer. The path is the one to a service it may need
+(see the preceding section), or its own `port:`. When the readiness check of such a restart does not pass within
+its limit, it goes on for more time on the same process (Milestone 529, tentative number):
+
+- 500 round trips of the largest delay in force on the path, rounded up to whole seconds;
+- at most 600 s more.
+
+The number comes from a measured start. hydo restarted a Django task processor while
+PostgreSQL's responses were delayed. It got ready after 64 s at 200 ms, 160 s at 500 ms, and 334 s
+at 1047 ms: about 320 round trips. Without a delay it got ready after 1 s. A delay of 1047 ms gives 524 s
+more, and a delay of 20 ms, 10 s more. A check that still does not
+pass is a failed restart, and the verdict names the delay:
+
+```text
+HYDO-ORACLE: ERROR worker restart failed (while the network between worker and postgres was delayed by 1047 ms)
+```
+
+Such a verdict says that the service did not get ready while hydo slowed its path, not that it
+cannot start. A run with a smaller delay, or one that ends the delay sooner, tells the two apart.
+The console shows the extra time:
+
+```text
+hydo-ob: worker: not ready while the network between worker and postgres was delayed by 1047 ms; its readiness check goes on for 524s more (a delay fault: 500 round trips of 1047 ms, at most 600s)
+```
+
+Before, the check ended at its limit as under no fault. In one run, PostgreSQL's responses were
+delayed by 1 s. A task processor whose start makes many round trips to PostgreSQL was not ready
+within 180 s. The run ended in `ERROR <svc> restart failed`, which read like a failure of the app.
+
+#### A restart by the service's own restart policy
+
+A restart that a service's `restart:` policy makes during the steps is held the same way
+(Milestone 529, tentative number). Its process starts at once, as Docker starts it. While a
+service that it needs is in a fault window, its readiness check waits until the window ends. A
+check that fails while a window could explain the failure runs again on the same process when
+the window ends. The delay rule of the preceding section holds for it too. A process that ends while it waits
+goes back to its policy. A policy's restart that does not get ready is logged, and is no verdict
+by itself, as before:
+
+```text
+hydo-ob: restarting app (restart: always); its readiness check waits until cache is no longer paused (services it needs)
+hydo-ob: app: the readiness check of its restart (restart: always), after the faults it waited for
 ```
 
 ### Graceful stops (`K=...:term`, `term-<svc>`, `faults: [term]`)

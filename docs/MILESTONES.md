@@ -2224,3 +2224,8 @@ build machine, before 2026-10-13.
   service's own port, or a needed service that is paused, down, or cut off. In a manifest without
   `depends_on:`, a restart waits only for the services its texts name. A restart that no check
   judged is a warning of the run. Nothing recorded moved (open item 296)
+- Milestone 529 (tentative number): a restart's readiness check gets more time under a delay fault
+  on a path it needs. It gets 500 round trips of the delay, at most 600 s more. A check that still fails
+  names the delay in its verdict. A check that a fault window could explain gets 10 s at first and
+  is judged after the window. A restart by a service's own restart policy waits for the windows
+  of the services it needs. Nothing recorded moved (open item 296)
