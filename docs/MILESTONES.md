@@ -2238,3 +2238,8 @@ build machine, before 2026-10-13.
   not a one-shot job, and the route scan reads routers mounted in another file. `hydo-drive`
   fails a `200` answer that refuses in its body and names an install page. `--check` drops three
   false warnings, and error logs read levels in color. Nothing recorded moved (open item 303).
+- Milestone 526 (tentative number): a restart's readiness check that fails while a fault window
+  could explain the failure is judged only after the window. Such a window is loss on the
+  service's own port, or a needed service that is paused, down, or cut off. In a manifest without
+  `depends_on:`, a restart waits only for the services its texts name. A restart that no check
+  judged is a warning of the run. Nothing recorded moved (open item 296)

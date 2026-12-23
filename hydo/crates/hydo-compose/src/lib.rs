@@ -3739,7 +3739,7 @@ impl<'a> Importer<'a> {
             let mut keys: Vec<String> = Vec::new();
             let mut words: Vec<String> = Vec::new();
             for (_, w) in &named {
-                let into = if matches!(w.as_str(), "command" | "entrypoint") {
+                let into = if matches!(w.as_str(), "command" | "entrypoint" | "links") {
                     &mut words
                 } else {
                     &mut keys
@@ -3754,10 +3754,12 @@ impl<'a> Importer<'a> {
             }
             wh.extend(words.iter().map(|w| format!("its {w}")));
             let tw = start::and_words(&ts);
+            // Milestone 526: `its links name db`
+            let plural = wh.len() > 1 || wh.iter().all(|w| w == "its links");
             let says = format!(
                 "{} {}",
                 start::and_words(&wh),
-                if wh.len() > 1 { "name" } else { "names" }
+                if plural { "name" } else { "names" }
             );
             svc.start_why = format!("the Compose file has no depends_on, and {says} {tw}");
             svc.comments.push(format!("depends_on {}: the Compose file has no depends_on, and {says} {tw}. Docker starts every service at once and starts this one again until they answer; hydo starts them first and waits for their readiness (Milestone 435)", ts.iter().map(|x| self.name_of(x).cloned().unwrap_or_else(|| x.clone())).collect::<Vec<_>>().join(", ")));

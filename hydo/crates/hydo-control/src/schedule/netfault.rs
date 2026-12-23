@@ -435,16 +435,7 @@ impl Net {
     /// reordering only slows the path, so it does not cut it off.
     pub(super) fn cuts(&self, a: &str, b: &str) -> bool {
         let pair = |x: &str, y: &str| (x == a && y == b) || (x == b && y == a);
-        let on = |tok: &Option<NetTok>, up: bool, links: &[(String, String)]| -> bool {
-            let Some(t) = tok else { return false };
-            if !up
-                || !t
-                    .netem
-                    .iter()
-                    .any(|n| matches!(n, Netem::Loss(p) | Netem::Corrupt(p) if *p > 0))
-            {
-                return false;
-            }
+        self.cut_by(|t, links| {
             if t.is_many() {
                 return links.iter().any(|(x, y)| pair(x, y));
             }
@@ -454,6 +445,26 @@ impl Net {
                 NetTarget::LinkAll(x) => x == a || x == b,
                 _ => links.iter().any(|(x, y)| pair(x, y)),
             }
+        })
+    }
+
+    /// Milestone 526 (tentative number): whether an `N=` or `O=` fault in force now drops or
+    /// corrupts the packets to the service `s`'s own port, which its clients reach it by and a
+    /// readiness check that asks the port goes through.
+    pub(super) fn cuts_own(&self, s: &str) -> bool {
+        self.cut_by(|t, _| !t.is_many() && matches!(&t.target, NetTarget::Service(x) if x == s))
+    }
+
+    /// Whether the `N=` or the `O=` fault in force now drops or corrupts packets and `hits` its
+    /// token and its links.
+    fn cut_by(&self, hits: impl Fn(&NetTok, &[(String, String)]) -> bool) -> bool {
+        let on = |tok: &Option<NetTok>, up: bool, links: &[(String, String)]| -> bool {
+            let Some(t) = tok else { return false };
+            up && t
+                .netem
+                .iter()
+                .any(|n| matches!(n, Netem::Loss(p) | Netem::Corrupt(p) if *p > 0))
+                && hits(t, links)
         };
         !self.healed
             && (on(&self.n, self.netup, &self.n_links) || on(&self.o, self.oneup, &self.o_links))

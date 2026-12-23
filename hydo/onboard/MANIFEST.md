@@ -1140,7 +1140,7 @@ process at its step. Its readiness check then waits while a service that it need
 fault window of the schedule (Milestones 513 and 518, tentative numbers). The services it needs
 are those in its `depends_on:`, and the services that those need in turn. When no service of the
 manifest has the key, the services before it in the start order count, because the boot starts
-it after them.
+it after them, or only those of them that its texts name (see below).
 
 | the needed service | the readiness check runs |
 |---|---|
@@ -1154,12 +1154,37 @@ several windows overlap, the check waits for the last of them. A check that fail
 failed restart, `ERROR <svc> restart failed`, as before. A process that ended during the wait is
 started once more, with its check.
 
+A check that runs at once and fails is not judged while a fault window could explain the failure
+(Milestone 526, tentative number). It runs again on the same process when the window ends. These
+windows count:
+
+- the windows above, of the services it needs;
+- in a manifest without `depends_on:`, the windows of every other service, because hydo cannot
+  see every service that a program uses;
+- an `N=` or `O=` fault with `loss` or `corrupt` on the service's own `port:`. A readiness check
+  that asks the port, such as `redis-cli ping`, goes through that fault as every client does.
+
+A check that fails with no window left is a failed restart. In a manifest without `depends_on:`,
+the check waits only for the services before it that its texts name. These texts are its `cmd:`,
+`setup:`, `ready:`, an image's `command:` and `entrypoint:`, and its `env:` values. A text names
+a service by its name, host name or `addr:` (`postgres://u@db:5432/x`, `DB_HOST=db`, `--peer
+db`), or by `127.0.0.1:<port>`. A service that names none of them waits for every service before
+it, as before.
+
 A service with a `setup:` command starts whole when the windows end: its setup, its process, and
 its readiness check. A setup often waits for the services it needs, as a migration or a wait-for
 script does. Such a setup at the restart's step would hold back the step that ends the window.
+
 When a needed service stays down after the heal (`restart_may_fail: true`), the
 restart is not judged. The run then ends as such a run does (`ERROR restart after the faults`, or
-the recovery boot of a power cut).
+the recovery boot of a power cut). A power cut that comes while a check waits ends the boot
+before the check. The recovery boot starts the service again with its readiness check, unless it
+has `recovery: false`. In both cases the run's warnings say that the restart was not judged, in
+`hydo run`, in the explorer's results and on the report page:
+
+```text
+hydo: warning: the restart of replica before step 3 was not judged: redis, which it needs, stayed down after the faults (restart_may_fail), so the verdict says nothing about the restart
+```
 
 Before, the check ran at once. A server whose readiness asks its database could not get ready
 while hydo kept the database down. The run ended in `ERROR <svc> restart failed`, a verdict about
@@ -1169,6 +1194,7 @@ hydo's schedule, not about the server. The console shows each wait:
 hydo-ob: restarting app before step 2; its readiness check waits until redis is no longer paused (services it needs)
 hydo-ob: restarting app before step 3; its readiness check waits until cache runs again (services it needs)
 hydo-ob: the restart of worker_1 before step 17 waits until the network between worker_1 and postgres is whole again (services it needs); its setup, its process and its readiness check start then
+hydo-ob: replica: the readiness check of its restart before step 2 failed while the network to replica was cut off; it is not judged until the network to replica is whole again (a fault of the schedule could explain the failure)
 ```
 
 ### Graceful stops (`K=...:term`, `term-<svc>`, `faults: [term]`)

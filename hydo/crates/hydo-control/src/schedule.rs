@@ -229,6 +229,10 @@ struct Svc {
     /// Milestone 305: how many kills of this service by kill-now relays the console had shown
     /// when this process started; one more means that a relay killed it.
     kn: usize,
+    /// Milestone 526 (tentative number): the environment of its commands when the controller
+    /// started it ([`launch_svc`]), for a readiness check of the same process later
+    /// ([`defer_failed`]); None for a process of the boot's snapshot.
+    env: Option<Vec<String>>,
 }
 
 /// The host state the threads share (the shell's files in $H and its variables).
@@ -295,6 +299,13 @@ struct Host {
     /// `N=<svc>@<at>~<off>:<dur>` ([`Gone::TimedCut`]), set and cleared by the timers. Only the
     /// readiness check of a restart reads it ([`blockers`]).
     timed: BTreeMap<String, Gone>,
+    /// Milestone 526 (tentative number): the restarts whose readiness checks wait now, as
+    /// (service, step, what they wait for), so that a power cut that ends the boot first can say
+    /// that they were not judged ([`note_unjudged_at_cut`]).
+    waits: Vec<(String, i64, String)>,
+    /// Milestone 526: the services that the heal's restart pass left down (`restart_may_fail`):
+    /// a process that runs but never got ready counts as down for a restart that needs it.
+    not_back: BTreeSet<String>,
 }
 
 /// The failed tries after which an eventually check that the exit budget cut short counts as
@@ -628,6 +639,7 @@ impl ScheduleController {
                             spawn: *id,
                             killed: false,
                             kn: 0,
+                            env: None,
                         },
                     )
                 })
@@ -659,6 +671,8 @@ impl ScheduleController {
             ranges: 0,
             faults: Vec::new(),
             timed: BTreeMap::new(),
+            waits: Vec::new(),
+            not_back: BTreeSet::new(),
         };
         Ok(ScheduleController {
             flow: Flow::new(host, Part::Main),
@@ -2146,20 +2160,34 @@ fn start_together(
 
 /// Milestone 513 (tentative number): the services that `s` needs before its readiness check can
 /// pass, in the start order: its `depends_on:`, and the services those need in turn. In a
-/// manifest where no service has the key, every service before it in the start order counts, as
+/// manifest where no service has the key, the services before it in the start order count, as
 /// the boot starts it after them; where some service has it, a service without it needs none.
+/// Milestone 526 (tentative number): in a manifest without the key, only the services before it
+/// that its commands and environment name ([`crate::plan::PlanService::uses`]), when it names
+/// any; else every service before it, as before. A service it uses without naming it is still
+/// covered: a check that fails while such a service is in a fault window is not judged until
+/// the window ends ([`explains`]).
 fn needs(plan: &Plan, s: &str) -> Vec<String> {
     let declared = plan.services.iter().any(|x| x.depends_on.is_some());
     let direct = |n: &str| -> Vec<String> {
         match plan.service(n).and_then(|sv| sv.depends_on.clone()) {
             Some(d) => d,
             None if declared => Vec::new(),
-            None => plan
-                .services
-                .iter()
-                .take_while(|x| x.name != n)
-                .map(|x| x.name.clone())
-                .collect(),
+            None => {
+                let before: Vec<&PlanService> =
+                    plan.services.iter().take_while(|x| x.name != n).collect();
+                let uses = plan.service(n).map(|sv| sv.uses.as_slice()).unwrap_or(&[]);
+                let named: Vec<String> = before
+                    .iter()
+                    .filter(|x| uses.contains(&x.name))
+                    .map(|x| x.name.clone())
+                    .collect();
+                if named.is_empty() {
+                    before.iter().map(|x| x.name.clone()).collect()
+                } else {
+                    named
+                }
+            }
         }
     };
     let mut seen: BTreeSet<String> = BTreeSet::new();
@@ -2192,6 +2220,10 @@ enum Gone {
     TimedPause,
     /// A timed cut of its links or of the restarted service's (`N=<svc>@<at>~<off>:<dur>`).
     TimedCut,
+    /// Milestone 526 (tentative number): an `N=` or `O=` fault that drops or corrupts packets on
+    /// the restarted service's own port. Its clients cannot reach it, and a readiness check that
+    /// asks the port goes through the fault too ([`Net::cuts_own`]).
+    OwnCut,
 }
 
 impl Gone {
@@ -2199,6 +2231,22 @@ impl Gone {
     /// restart waits in place ([`end_wait`]).
     fn at_a_step(self) -> bool {
         !matches!(self, Gone::TimedPause | Gone::TimedCut)
+    }
+}
+
+/// Milestone 526 (tentative number): the services whose fault windows could explain a failed
+/// readiness check of `s`: those it needs ([`needs`]) in a manifest with `depends_on:`, and in a
+/// manifest without the key every other service, because hydo cannot see what a service uses
+/// besides the services its texts name.
+fn may_need(plan: &Plan, s: &str) -> Vec<String> {
+    if plan.services.iter().any(|x| x.depends_on.is_some()) {
+        needs(plan, s)
+    } else {
+        plan.services
+            .iter()
+            .filter(|x| x.name != s)
+            .map(|x| x.name.clone())
+            .collect()
     }
 }
 
@@ -2220,7 +2268,17 @@ fn blockers(
     win: &Windows,
     fresh: &[String],
 ) -> Step<Vec<(String, Gone)>> {
-    let need = needs(&ctx.plan, s);
+    blockers_of(fx, s, needs(&ctx.plan, s), win, fresh)
+}
+
+/// [`blockers`] of the services `need`.
+fn blockers_of(
+    fx: &mut F<'_>,
+    s: &str,
+    need: Vec<String>,
+    win: &Windows,
+    fresh: &[String],
+) -> Step<Vec<(String, Gone)>> {
     if need.is_empty() {
         return Ok(Vec::new());
     }
@@ -2233,10 +2291,10 @@ fn blockers(
             .map(|n| {
                 if fresh.contains(n) {
                     '-'
-                } else if h
-                    .services
-                    .get(n)
-                    .is_some_and(|v| v.killed || !running(h, f, n))
+                } else if h.not_back.contains(n)
+                    || h.services
+                        .get(n)
+                        .is_some_and(|v| v.killed || !running(h, f, n))
                 {
                     'd'
                 } else {
@@ -2272,6 +2330,29 @@ fn blockers(
         .collect())
 }
 
+/// Milestone 526 (tentative number): the fault windows that could explain a failed readiness
+/// check of a restart of `s`: those of the services it may need ([`may_need`]), and a network
+/// fault that drops or corrupts packets on its own port ([`Gone::OwnCut`]) or a timed cut of its
+/// own links. Such a failure is not judged until the windows end ([`defer_failed`]).
+fn explains(
+    fx: &mut F<'_>,
+    ctx: &Ctx,
+    s: &str,
+    win: &Windows,
+    fresh: &[String],
+) -> Step<Vec<(String, Gone)>> {
+    let mut on = blockers_of(fx, s, may_need(&ctx.plan, s), win, fresh)?;
+    if win.net.cuts_own(s) {
+        on.push((s.to_string(), Gone::OwnCut));
+    } else {
+        let me = s.to_string();
+        if fx.effect_bool(move |h, _| h.timed.get(&me) == Some(&Gone::TimedCut)) {
+            on.push((s.to_string(), Gone::TimedCut));
+        }
+    }
+    Ok(on)
+}
+
 /// The names of `on` whose window is one of `kinds`.
 fn names_of(on: &[(String, Gone)], kinds: &[Gone]) -> Vec<String> {
     on.iter()
@@ -2294,12 +2375,22 @@ fn until_text(s: &str, on: &[(String, Gone)]) -> String {
         let v = if n.len() == 1 { "runs" } else { "run" };
         parts.push(format!("{} {v} again", n.join(" ")));
     }
-    let n = names_of(on, &[Gone::CutOff, Gone::TimedCut]);
+    let n: Vec<String> = names_of(on, &[Gone::CutOff, Gone::TimedCut])
+        .into_iter()
+        .filter(|n| n != s)
+        .collect();
     if !n.is_empty() {
         parts.push(format!(
             "the network between {s} and {} is whole again",
             n.join(" ")
         ));
+    }
+    // Milestone 526: its own port or links
+    if on
+        .iter()
+        .any(|(n, g)| n == s && matches!(g, Gone::OwnCut | Gone::TimedCut))
+    {
+        parts.push(format!("the network to {s} is whole again"));
     }
     parts.join(" and ")
 }
@@ -2315,10 +2406,13 @@ fn after_text(on: &[(String, Gone)]) -> String {
     }
 }
 
-/// `redis was paused` (Milestone 513's words), else `postgres was unavailable`.
+/// `redis was paused` (Milestone 513's words), else `postgres was unavailable`; `the network to
+/// app was cut off` for a fault on its own port (Milestone 526).
 fn while_text(on: &[(String, Gone)]) -> String {
     let names: Vec<&str> = on.iter().map(|(n, _)| n.as_str()).collect();
-    if on.iter().all(|(_, g)| *g == Gone::Paused) {
+    if let [(n, Gone::OwnCut)] = on {
+        format!("the network to {n} was cut off")
+    } else if on.iter().all(|(_, g)| *g == Gone::Paused) {
         format!("{} was paused", names.join(" "))
     } else {
         let v = if names.len() == 1 { "was" } else { "were" };
@@ -2352,6 +2446,81 @@ struct Waiting {
     /// group waits whole.
     with: Vec<String>,
     mark: faultlog::Mark,
+    /// Milestone 526 (tentative number): its readiness check ran and failed while a fault
+    /// window could explain the failure ([`defer_failed`]); it waits for the windows of
+    /// [`explains`], not only for those of the services it needs.
+    wide: bool,
+}
+
+/// Milestone 526 (tentative number): `w` waits now ([`Host::waits`]).
+fn hold(fx: &mut F<'_>, w: &Waiting) {
+    let (s, at, until) = (w.svc.clone(), w.at, until_text(&w.svc, &w.gone));
+    fx.effect(move |h, _| {
+        h.waits.retain(|(n, _, _)| *n != s);
+        h.waits.push((s, at, until));
+        Memo::Unit
+    });
+}
+
+/// `s` no longer waits.
+fn release(fx: &mut F<'_>, s: &str) {
+    let s = s.to_string();
+    fx.effect(move |h, _| {
+        h.waits.retain(|(n, _, _)| *n != s);
+        Memo::Unit
+    });
+}
+
+/// Milestone 526 (tentative number): the note of a restart that no check judged, which the
+/// explorer turns into a warning of the run (`hydo_explore::results::unjudged_restarts`): why
+/// (`down`: a service it needs stayed down after the heal; `power-cut`: the power cut came
+/// while it waited), the services, and whether the recovery boot starts it.
+fn note_unjudged(fx: &mut F<'_>, ctx: &Ctx, s: &str, at: i64, why: &str, what: &str) {
+    let recovery = ctx.plan.service(s).is_some_and(|x| x.recovery);
+    let v = serde_json::json!({
+        "service": s,
+        "at": at,
+        "why": why,
+        "what": what,
+        "recovery": recovery,
+    });
+    fx.note(format!("{UNJUDGED_PREFIX} {v}"));
+}
+
+/// The prefix of [`note_unjudged`]'s console line.
+pub const UNJUDGED_PREFIX: &str = "HYDO-RESTART-UNJUDGED";
+
+/// Milestone 526 (tentative number): a power cut ends the boot while restarts wait for their
+/// readiness checks. The recovery boot starts every service again with its readiness check
+/// (`recovery: false` aside), which judges the service; the first boot's restart itself is not
+/// judged, and the note says so.
+fn note_unjudged_at_cut(fx: &mut F<'_>, ctx: &Ctx) {
+    let waits = fx.effect_text(|h, _| {
+        h.waits
+            .iter()
+            .map(|(s, at, until)| format!("{s}\t{at}\t{until}\n"))
+            .collect()
+    });
+    for l in waits.lines() {
+        let mut it = l.splitn(3, '\t');
+        let (Some(s), Some(at), Some(until)) = (it.next(), it.next(), it.next()) else {
+            continue;
+        };
+        let at: i64 = at.parse().unwrap_or(0);
+        let next = if ctx.plan.service(s).is_some_and(|x| x.recovery) {
+            format!("the recovery boot starts {s} again with its readiness check")
+        } else {
+            format!("the recovery boot does not start {s} (recovery: false)")
+        };
+        log(
+            fx,
+            format!(
+                "{s}: its restart before step {at} is not judged: the power cut came while its \
+                 readiness check waited until {until}; {next}"
+            ),
+        );
+        note_unjudged(fx, ctx, s, at, "power-cut", until);
+    }
 }
 
 /// [`Waiting`]'s start: the service's setup and process, without its readiness check; nothing
@@ -2382,7 +2551,9 @@ fn restart_waiting(
         gone,
         with,
         mark,
+        wide: false,
     };
+    hold(fx, &w);
     if later {
         log(
             fx,
@@ -2493,7 +2664,12 @@ fn wait_blockers(
     group.push(w.svc.clone());
     let mut out: Vec<(String, Gone)> = Vec::new();
     for s in std::iter::once(&w.svc).chain(w.with.iter()) {
-        for b in blockers(fx, ctx, s, win, &group)? {
+        let on = if w.wide {
+            explains(fx, ctx, s, win, &group)?
+        } else {
+            blockers(fx, ctx, s, win, &group)?
+        };
+        for b in on {
             if !out.iter().any(|(n, _)| *n == b.0) {
                 out.push(b);
             }
@@ -2507,8 +2683,10 @@ fn wait_blockers(
 /// in place for the end of a timed window, and its readiness check runs. A check that fails then
 /// is a failed restart, as at the restart's step: a group's members that are down come back
 /// together first (Milestone 420), and a restart at the last step of a service with
-/// `restart_may_fail` is left to the heal (M136). `last`: after the heal's restart pass, when a
-/// service still down (`restart_may_fail`) leaves the restart unjudged.
+/// `restart_may_fail` is left to the heal (M136). Milestone 526: a check that fails while another
+/// window could explain the failure waits again ([`defer_failed`]). `last`: after the heal's
+/// restart pass, when a service still down (`restart_may_fail`) leaves the restart unjudged,
+/// which a note says ([`note_unjudged`]).
 fn end_wait(
     fx: &mut F<'_>,
     ctx: &Ctx,
@@ -2522,15 +2700,16 @@ fn end_wait(
         if !last {
             return Ok(Some(w));
         }
+        let down = names_of(&on, &[Gone::Down]).join(" ");
         log(
             fx,
             format!(
-                "{}: its restart before step {} is not judged: {} stayed down after the faults",
-                w.svc,
-                w.at,
-                names_of(&on, &[Gone::Down]).join(" ")
+                "{}: its restart before step {} is not judged: {down} stayed down after the faults",
+                w.svc, w.at,
             ),
         );
+        note_unjudged(fx, ctx, &w.svc, w.at, "down", &down);
+        release(fx, &w.svc);
         return Ok(None);
     }
     if !on.is_empty() {
@@ -2562,9 +2741,17 @@ fn end_wait(
         }
     }
     if up {
+        release(fx, &w.svc);
         faultlog::record(fx, w.mark, "restart", &w.svc, &faultlog::step(w.at))?;
         return Ok(None);
     }
+    // Milestone 526: a window that began meanwhile could explain the failure
+    if !last {
+        if let Some(again) = defer_failed(fx, ctx, &w.svc, w.at, w.why.as_deref(), win, w.mark)? {
+            return Ok(Some(again));
+        }
+    }
+    release(fx, &w.svc);
     let after_faults =
         w.at == steps && ctx.plan.service(&w.svc).is_some_and(|s| s.restart_may_fail);
     if !after_faults {
@@ -2586,6 +2773,69 @@ fn end_wait(
         ),
     );
     Ok(None)
+}
+
+/// Milestone 526 (tentative number): a restart of `s` before step `at` whose readiness check
+/// failed. When a fault window of the schedule could explain the failure ([`explains`]: a
+/// service it may need is paused, down or cut off, or a network fault drops packets on its own
+/// port), the failure is not judged yet: Some(a [`Waiting`] restart) whose check runs again once
+/// the windows end, on the same process while it runs, else on a new one. None when no window
+/// explains it: the restart failed, as before. Before, such a run ended in `ERROR <svc> restart
+/// failed`, a verdict about hydo's own faults: a check that asks the service's port through
+/// hydo's loss on that port, or a server that needs a peer hydo kept down while nothing in the
+/// manifest named the peer.
+#[allow(clippy::too_many_arguments)]
+fn defer_failed(
+    fx: &mut F<'_>,
+    ctx: &Ctx,
+    s: &str,
+    at: i64,
+    why: Option<&str>,
+    win: &Windows,
+    mark: faultlog::Mark,
+) -> Step<Option<Waiting>> {
+    let on: Vec<(String, Gone)> = explains(fx, ctx, s, win, &[])?
+        .into_iter()
+        .filter(|(_, g)| g.at_a_step())
+        .collect();
+    if on.is_empty() {
+        return Ok(None);
+    }
+    fx.until(|h, _| !h.starting.contains(s))?;
+    // the same process, while it runs and the controller knows its commands' environment
+    let me = s.to_string();
+    let spawn = match fx.effect(move |h, f| match h.services.get(&me) {
+        Some(x) if !x.killed && running(h, f, &me) => match &x.env {
+            Some(e) => Memo::Text(serde_json::json!([x.spawn, e]).to_string()),
+            None => Memo::Unit,
+        },
+        _ => Memo::Unit,
+    }) {
+        Memo::Text(t) => serde_json::from_str::<(u64, Vec<String>)>(&t).ok(),
+        _ => None,
+    };
+    log(
+        fx,
+        format!(
+            "{s}: the readiness check of its restart before step {at} failed while {}; it is not \
+             judged until {} (a fault of the schedule could explain the failure)",
+            while_text(&on),
+            until_text(s, &on)
+        ),
+    );
+    let w = Waiting {
+        svc: s.to_string(),
+        spawn,
+        later: false,
+        at,
+        why: why.map(str::to_string),
+        gone: on,
+        with: Vec::new(),
+        mark,
+        wide: true,
+    };
+    hold(fx, &w);
+    Ok(Some(w))
 }
 
 /// The [`Waiting`] restarts at a point where fault windows may have ended, in their order
@@ -2682,6 +2932,7 @@ fn launch_svc(fx: &mut F<'_>, ctx: &Ctx, s: &str) -> Step<Option<Vec<String>>> {
                 spawn: id,
                 killed: false,
                 kn: react::kills_of(f, s),
+                env: Some(e.clone()),
             },
         );
         Memo::Unit
@@ -4509,6 +4760,16 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
                     let after_faults =
                         p == steps && ctx.plan.service(&ksvc).is_some_and(|s| s.restart_may_fail);
                     if !after_faults {
+                        // Milestone 526 (tentative number): a fault window that could explain the
+                        // failure leaves it unjudged until the window ends
+                        let win = Windows {
+                            paused: pnow,
+                            net: &net,
+                        };
+                        if let Some(w) = defer_failed(fx, ctx, &ksvc, p, None, &win, m)? {
+                            waiting.push(w);
+                            continue;
+                        }
                         return die_oracle(fx, format!("HYDO-ORACLE: ERROR {ksvc} restart failed"));
                     }
                     log(
@@ -4621,6 +4882,15 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
                 let after_faults =
                     p == steps && ctx.plan.service(svc).is_some_and(|s| s.restart_may_fail);
                 if !after_faults {
+                    // Milestone 526 (tentative number): as for K=
+                    let win = Windows {
+                        paused: if paused { &psvcs } else { &[] },
+                        net: &net,
+                    };
+                    if let Some(w) = defer_failed(fx, ctx, svc, p, Some(why), &win, m)? {
+                        waiting.push(w);
+                        continue;
+                    }
                     return die_oracle(
                         fx,
                         format!("HYDO-ORACLE: ERROR {svc} restart failed ({why})"),
@@ -4942,6 +5212,8 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
                 format!("POWER CUT before step {cat} (all services frozen)"),
             );
         }
+        // Milestone 526 (tentative number): the restarts that still waited are not judged
+        note_unjudged_at_cut(fx, ctx);
         cost::probe(fx, ctx, "end", true)?; // HYDO_COST=full: services frozen, before the cut
                                             // Milestone 334: a walk's filmstrip leaves the guest before the cut, which loses its /tmp
         screens::collect(fx, ctx, screens::At::Cut)?;
@@ -4990,6 +5262,13 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
     }
     const NO_RESTART: &str = "HYDO-ORACLE: ERROR restart after the faults";
     let down = restart_dead(fx, ctx, NO_RESTART, true)?;
+    // Milestone 526 (tentative number): a service that did not come back counts as down for
+    // the restarts that wait for it, also while its process runs without getting ready
+    let left = down.clone();
+    fx.effect(move |h, _| {
+        h.not_back.extend(left);
+        Memo::Unit
+    });
     // Milestone 518 (tentative number): the restarts that waited for a service that stayed down
     // until the heal (a reaction's or X='s kill), which the heal's restart pass started again
     if !waiting.is_empty() {
@@ -5119,6 +5398,7 @@ fn disk_cut(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
         fx,
         "POWER CUT at the disk flush of cf= (the workload and all services frozen)",
     );
+    note_unjudged_at_cut(fx, ctx); // Milestone 526 (tentative number)
     cost::probe(fx, ctx, "end", true)?; // HYDO_COST=full: services frozen, before the cut
                                         // Milestone 334: a walk's filmstrip leaves the guest before the cut (/tmp is not on the disk)
     screens::collect(fx, ctx, screens::At::Cut)?;
@@ -5194,6 +5474,42 @@ mod tests {
         );
         assert_eq!(needs(&plan, "db"), none);
         assert_eq!(needs(&plan, "side"), ["db", "app"]);
+    }
+
+    /// Milestone 526 (tentative number): without `depends_on:` in the manifest, a restart needs
+    /// the services before it that its commands and environment name, or every service before it
+    /// when it names none; a failed check counts every other service.
+    #[test]
+    fn without_depends_on_a_restart_needs_what_it_names() {
+        let text = "name: p\nservices:\n\
+                    \x20 - name: db\n    cmd: d\n    ready: r\n    port: 5432\n\
+                    \x20 - name: cache\n    cmd: c\n    ready: r\n    port: 6379\n\
+                    \x20 - name: app\n    cmd: app --db postgres://u@db:5432/x\n    ready: r\n\
+                    \x20 - name: worker\n    cmd: w\n    ready: r\n    env: {REDIS_URL: \"redis://127.0.0.1:6379/0\"}\n\
+                    \x20 - name: peer\n    cmd: p --join app\n    ready: r\n\
+                    \x20 - name: side\n    cmd: s\n    ready: r\n\
+                    workload:\n  steps: 2\n  run: echo x\n\
+                    invariants:\n  - id: i\n    cmd: /bin/true\n";
+        let plan = crate::agent::plan_of_embedded(text, None).unwrap();
+        assert_eq!(plan.service("app").unwrap().uses, ["db"]);
+        assert_eq!(plan.service("worker").unwrap().uses, ["cache"]);
+        assert_eq!(plan.service("peer").unwrap().uses, ["app"]);
+        assert_eq!(needs(&plan, "app"), ["db"]);
+        // the cache names nothing, so it needs every service before it, and so does the worker
+        assert_eq!(needs(&plan, "worker"), ["db", "cache"]);
+        assert_eq!(
+            needs(&plan, "peer"),
+            ["db", "app"],
+            "app, and what app needs"
+        );
+        assert_eq!(
+            needs(&plan, "side"),
+            ["db", "cache", "app", "worker", "peer"]
+        );
+        assert_eq!(
+            may_need(&plan, "db"),
+            ["cache", "app", "worker", "peer", "side"]
+        );
     }
 
     /// Milestone 518 (tentative number): the words of what a waiting restart waits for. A pause

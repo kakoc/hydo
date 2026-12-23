@@ -30,6 +30,7 @@ pub mod ci;
 pub mod composer;
 pub mod configs;
 pub mod emulators;
+pub mod hostref;
 pub mod known_findings;
 pub mod messages;
 pub mod migrate;
