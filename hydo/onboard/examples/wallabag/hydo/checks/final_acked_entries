@@ -1,0 +1,22 @@
+#!/bin/sh
+# hydo-msg: every acknowledged save (<id>) and star (s<id>) is still returned by the API
+. /hydo/workload/helper_api.sh
+T=$(token); [ -n "$T" ] || { echo "no token"; exit 2; }
+n=0; lost=0
+starred=$(C -H "Authorization: Bearer $T" "$BASE/api/entries.json?starred=1&perPage=500&detail=metadata")
+case "$starred" in *'"total":'*) ;; *) echo "no list: $starred" | head -c 300; exit 2 ;; esac
+for id in $(cat $HYDO_ACKED 2>/dev/null); do
+  n=$((n + 1))
+  case "$id" in
+    s*) echo "$starred" | grep -qF "\"url\":\"http:\\/\\/example.invalid\\/$id\"" || { echo "lost star $id"; lost=$((lost + 1)); } ;;
+    *)
+      out=$(C -G -H "Authorization: Bearer $T" --data-urlencode url=http://example.invalid/e$id $BASE/api/entries/exists.json)
+      case "$out" in
+        *'"exists":true'*) ;;
+        *'"exists":false'*) echo "lost e$id"; lost=$((lost + 1)) ;;
+        *) echo "no answer: $out"; exit 2 ;;
+      esac ;;
+  esac
+done
+echo "lost $lost of $n acknowledged writes"
+[ $lost -eq 0 ]

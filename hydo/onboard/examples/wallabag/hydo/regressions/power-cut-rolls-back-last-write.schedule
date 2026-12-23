@@ -1,0 +1,6 @@
+# A candidate in wallabag 2.6.19 (RESULTS.md, "The power cut"). A power cut before step 12 rolls
+# back the last write that the API answered 200 for: SQLite runs in its default rollback-journal
+# mode with synchronous = FULL, and the commit's delete of wallabag.sqlite-journal is not synced
+# before the cut. RESULTS.md has the fingerprints.
+# expect: violation      (change to ok when the bug is fixed)
+disk=cut | run C=12

@@ -1,0 +1,7 @@
+.git
+hydo
+.hydo
+hydo-out
+node_modules
+vendor
+tests

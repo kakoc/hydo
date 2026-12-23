@@ -1,0 +1,114 @@
+{
+ "generated_by": "hydo compose",
+ "images": {
+  "hydo/wallabag:2.6.19": {
+   "from_docker": true,
+   "index_digest": null,
+   "name": "hydo/wallabag",
+   "platforms": {
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "php",
+       "-a"
+      ],
+      "Entrypoint": [
+       "docker-php-entrypoint"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "PHPIZE_DEPS=autoconf \t\tdpkg-dev \t\tfile \t\tg++ \t\tgcc \t\tlibc-dev \t\tmake \t\tpkg-config \t\tre2c",
+       "PHP_INI_DIR=/usr/local/etc/php",
+       "PHP_CFLAGS=-fstack-protector-strong -fpic -fpie -O2 -D_LARGEFILE_SOURCE -D_FILE_OFFSET_BITS=64",
+       "PHP_CPPFLAGS=-fstack-protector-strong -fpic -fpie -O2 -D_LARGEFILE_SOURCE -D_FILE_OFFSET_BITS=64",
+       "PHP_LDFLAGS=-Wl,-O1 -pie",
+       "GPG_KEYS=528995BFEDFBA7191D46839EF9BA0ADA31CBD89E 39B641343D8C104B2B146DC3F9C39DC0B9698544 F1F692238FBC1666E5A5CCD4199F9DFEF6FFBAFD",
+       "PHP_VERSION=8.1.34",
+       "PHP_URL=https://www.php.net/distributions/php-8.1.34.tar.xz",
+       "PHP_ASC_URL=https://www.php.net/distributions/php-8.1.34.tar.xz.asc",
+       "PHP_SHA256=ffa9e0982e82eeaea848f57687b425ed173aa278fe563001310ae2638db5c251"
+      ],
+      "ExposedPorts": null,
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": "/var/www/html"
+     },
+     "digest": "sha256:b411c318cdb05a9ec9a69d1fe838e2106f681165359b86cc4c4eab98a2f568ae",
+     "variant": "",
+     "variants": []
+    }
+   },
+   "ref": "hydo/wallabag:2.6.19",
+   "registry": "docker.io",
+   "repo": "hydo/wallabag",
+   "tag": "2.6.19"
+  },
+  "redis:6-alpine": {
+   "index_digest": "sha256:3f9c6e23ed6bea3b41d0ef709fc164c1a0b7c00d5a21a60e0e9c33ada5496881",
+   "name": "redis",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "redis-server"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "REDIS_VERSION=6.2.24"
+      ],
+      "ExposedPorts": {
+       "6379/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/data": {}
+      },
+      "WorkingDir": "/data"
+     },
+     "digest": "sha256:b2a56a05598dcfe4703818149ede7248ad2f6d1b1112b6ddd462f065b4189dab",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "redis-server"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "REDIS_VERSION=6.2.24"
+      ],
+      "ExposedPorts": {
+       "6379/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/data": {}
+      },
+      "WorkingDir": "/data"
+     },
+     "digest": "sha256:6e8cfedfc77fce5f769643e28d39d60fc3e759f64b6b39f59144a9e722d42ec1",
+     "variant": "v8",
+     "variants": [
+      "v8"
+     ]
+    }
+   },
+   "ref": "redis:6-alpine",
+   "registry": "docker.io",
+   "repo": "library/redis",
+   "tag": "6-alpine"
+  }
+ }
+}

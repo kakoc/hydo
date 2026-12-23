@@ -1,0 +1,30 @@
+# docker-compose.yml with the php service replaced by the self-contained image of
+# hydo/app-image/Dockerfile (no bind-mounted source; production's prod env).
+services:
+  php:
+    image: hydo/wallabag:2.6.19
+    command: ["php", "-S", "0.0.0.0:8000", "-t", "web", "web/app.php"]
+    environment:
+      PHP_CLI_SERVER_WORKERS: "4"
+    volumes:
+      - data:/var/www/html/data
+    ports:
+      - 8000:8000
+    depends_on:
+      - redis
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8000/api/version"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+  redis:
+    image: redis:6-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+volumes:
+  data:

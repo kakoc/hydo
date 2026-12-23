@@ -1,0 +1,15 @@
+#!/bin/sh
+# hydo: timeout=40
+# POST /api/entries: save a page (title and content given, so nothing is fetched)
+. /hydo/workload/helper_api.sh
+id=$HYDO_CMD_ID
+T=$(token)
+[ -n "$T" ] || { echo "$id failed" >> $HYDO_OUTCOMES; echo "no token"; exit 1; }
+out=$(C -w '\n%{http_code}' -H "Authorization: Bearer $T" -d url=http://example.invalid/e$id \
+  -d title=title$id -d content=body$id $BASE/api/entries.json)
+code=$(echo "$out" | tail -n 1)
+if [ "$code" = 200 ] && echo "$out" | grep -q "\"title\":\"title$id\""; then
+  echo $id >> $HYDO_ACKED; echo "$id ack" >> $HYDO_OUTCOMES; echo "saved $id"
+else
+  echo "$id unknown" >> $HYDO_OUTCOMES; echo "HTTP $code"; echo "$out" | head -c 500; exit 1
+fi
