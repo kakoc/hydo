@@ -2219,3 +2219,7 @@ build machine, before 2026-10-13.
   with all of them. The Mac chooses among more than two addresses at the context switch.
   Workers whose runs spin after S1 run them again from a fresh boot. From the
   epoch 10 the guest kernels boot with `norandmaps`, and Pulsar's boot on KVM needs two runs.
+- Milestone 532 (tentative number): reliability fixes that agents reported. hydo-drive's
+  `drivers` tests no longer race on `HYDO_DRIVE_STATE`, and no folded test file may set the
+  process environment. The libraries behind `hydo compose`, `hydo k8s` and `hydo fake` return 2
+  for a stop. The tests that ask git about the tree pass in a copy without `.git`.

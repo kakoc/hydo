@@ -1048,7 +1048,9 @@ do what was asked. Only the commands that check something exit 1: `run`, `repro`
 --fail-on`, `ci run`, `ci merge`, `ci compare`, `check-history`, `fuzz`, `compare-versions`,
 `perf compare`, `doctor`, `setup --check` and `--verify`, and `migrate --check`. Every other
 command turns its status 1 into 2 (`main.rs`, `of_command`). The default status of a stop
-(`ctx::STOP`, `hydo_explore::DIE_CODE`, `hydo_history::cli::STOP_STATUS`) is 2. `hydo explore
+(`ctx::STOP`, `hydo_explore::DIE_CODE`, `hydo_history::cli::STOP_STATUS`) is 2. Since M532 the
+libraries behind `hydo compose`, `hydo k8s` and `hydo fake` return 2 for a stop themselves
+(`hydo_compose::STOP_STATUS`), and the stand-alone `hydo-compose` does too. `hydo explore
 --configs` exits 2 when a combination was not explored, and `hydo onboard --auto` exits 2 when a
 step stopped. `HYDO_STOP_STATUS=1` gives every stop the status 1 of hydo 0.14. `hydo explore
 --fail-on new[,reappeared,present]` exits 1 when the exploration found a problem that the project
@@ -3377,7 +3379,17 @@ the details are in `docs/HISTORY.md` Milestone 237.
 release. `docs.yml` runs Vale on the documents (`docs/STYLE.md`). Details: `docs/CI.md`. The
 equivalence corpora of hydo-manifest and hydo-build answer from a copy of the repository's own
 files. They leave out the one `--check` line that depends on the host's files. So they pass on
-the Mac and on the bare-metal machine (M361).
+the Mac and on the bare-metal machine (M361). Since M532 they also pass in a copy of the tree
+without `.git`, such as an rsync copy on the bare-metal machine. git then reads an empty
+repository made for the call, whose work tree is the copy, and applies the copy's
+`.gitignore` files.
+
+**Tests that share one process (M532, tentative number).** No test file that is folded into a
+crate's program `it` sets the process environment: hydo-release's
+`test_tiers::a_folded_test_file_never_sets_the_environment` fails on `env::set_var` or
+`env::remove_var` there. hydo-drive's `drivers` program sets `HYDO_DRIVE_STATE` once, to one
+folder of its process. Before, two of its tests each set the variable to their own folder, and
+11 of 400 runs failed. After the change, 0 of 400 runs failed.
 
 **hydo in a team's CI (stage 1 built, M197).** `docs/design/ci.md` designs hydo as part of a team's
 own continuous integration in stages 0 to 4; stage 1 is built. `hydo ci run` builds the image, or

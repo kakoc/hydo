@@ -66,7 +66,7 @@ Run again after a change of the Compose file, it keeps the edits of the output (
 it keeps a copy of what it wrote, .<output name>.generated beside the output, and merges the new
 import with the output against that copy. A key that only the person changed keeps the person's
 version, a key that only the import changed takes the import's, and a key that both changed is a
-conflict, written between <<<<<<< and >>>>>>> lines (exit status 1). An output without that copy
+conflict, written between <<<<<<< and >>>>>>> lines (exit status 2). An output without that copy
 (an import by hydo 0.13 or older) is not overwritten: --base FILE names the file the earlier
 import wrote; --replace writes the new import and keeps the old file as <output>.before-import.
 It cannot know the workload or the invariants: it writes a TODO skeleton for both, which the

@@ -2626,7 +2626,7 @@ pub fn main_with(a: &[String], reg: &mut dyn registry::Registry, clock_start: Op
         Ok(x) => x,
         Err(e) => {
             eprintln!("{TOOL}: {e}");
-            return 1;
+            return crate::stop_status();
         }
     };
     let kdir = Path::new(&odir).join("k8s-import");
@@ -2640,7 +2640,7 @@ pub fn main_with(a: &[String], reg: &mut dyn registry::Registry, clock_start: Op
         Ok(c) => c,
         Err(e) => {
             eprintln!("{TOOL}: {e}");
-            return 1;
+            return crate::stop_status();
         }
     };
     if let Err(e) = write_files(
@@ -2649,7 +2649,7 @@ pub fn main_with(a: &[String], reg: &mut dyn registry::Registry, clock_start: Op
         inputs.rendered.then(|| redacted(&inputs.texts)),
     ) {
         eprintln!("{TOOL}: {e}");
-        return 1;
+        return crate::stop_status();
     }
     let mut o = args.o.clone();
     if o.name.is_none() {
@@ -2690,7 +2690,7 @@ pub fn main_with(a: &[String], reg: &mut dyn registry::Registry, clock_start: Op
         Ok(t) => t,
         Err(e) => {
             eprintln!("{TOOL}: {e}");
-            return 1;
+            return crate::stop_status();
         }
     };
     crate::write_outputs(&mut imp, &text, &out, TOOL)

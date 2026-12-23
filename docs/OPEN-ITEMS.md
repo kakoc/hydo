@@ -4385,10 +4385,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Scripts outside the repository that run the pinned reproducers and read `rc=` need the
       change of `deploy-metal.sh`: the old pinned image's run exits with status 1 now.
     - Milestone 520 (tentative number) did the first part: every command that checks nothing
-      exits 2 when it stops, `hydo explore --configs` and `hydo onboard --auto` too. Left: the
-      libraries behind `hydo compose`, `hydo k8s` and `hydo fake` still return 1 for a stop,
-      and only the `hydo` command turns it into 2. A program that calls them as a library
-      reads 1.
+      exits 2 when it stops, `hydo explore --configs` and `hydo onboard --auto` too. Milestone
+      532 (tentative number) did the rest: the libraries behind `hydo compose`, `hydo k8s` and
+      `hydo fake` return 2 for a stop themselves (`hydo_compose::STOP_STATUS`).
 
 291. What Milestone 500 (tentative number) left of the speed of `hydo explore` on KVM.
     - Milestone 247 replays each problem whose runs stopped with an error after the exploration.

@@ -203,7 +203,7 @@ fn a_service_removed_from_compose_goes_unless_edited() {
     let rest = m[at..].replacen("    ready: \"true\"", "    ready: \"redis-cli ping\"", 1);
     std::fs::write(d.join("hydo.yaml"), format!("{}{rest}", &m[..at])).unwrap();
     std::fs::write(d.join("docker-compose.yml"), &gone).unwrap();
-    assert_eq!(import(&d, &[]), 1);
+    assert_eq!(import(&d, &[]), 2);
     let m = read(&d);
     assert!(
         m.contains("<<<<<<< your hydo.yaml (services[cache])"),
@@ -211,7 +211,7 @@ fn a_service_removed_from_compose_goes_unless_edited() {
     );
     assert!(m.contains("redis-cli ping"), "{m}");
     // a file with conflicts is not merged again until they are resolved
-    assert_eq!(import(&d, &[]), 1);
+    assert_eq!(import(&d, &[]), 2);
     assert_eq!(read(&d), m);
     let e = hydo_manifest::yaml::parse_yaml(&m, "hydo.yaml").unwrap_err();
     assert!(e.message.contains("conflict"), "{}", e.message);
@@ -228,7 +228,7 @@ fn an_edit_that_meets_a_change_is_a_conflict_with_both_sides() {
         COMPOSE.replace("\"8080:80\"", "\"8080:81\""),
     )
     .unwrap();
-    assert_eq!(import(&d, &[]), 1);
+    assert_eq!(import(&d, &[]), 2);
     let m = read(&d);
     let web = service(&m, "web");
     assert!(web.contains("    port: 81"), "{web}");
@@ -270,7 +270,7 @@ fn a_manifest_without_a_record_is_not_overwritten() {
         COMPOSE.replace("POSTGRES_PASSWORD: pw", "POSTGRES_PASSWORD: pw2"),
     )
     .unwrap();
-    assert_eq!(import(&d, &[]), 1);
+    assert_eq!(import(&d, &[]), 2);
     assert_eq!(read(&d), edited);
     assert!(!d.join(".hydo.yaml.generated").exists());
     // --base names the earlier import's file
@@ -305,6 +305,6 @@ fn the_skeleton_of_hydo_init_is_replaced() {
     let d = dir("own", COMPOSE);
     let own = "name: shop\nservices:\n  - name: a\n    cmd: [sleep, \"1\"]\n";
     std::fs::write(d.join("hydo.yaml"), own).unwrap();
-    assert_eq!(import(&d, &[]), 1);
+    assert_eq!(import(&d, &[]), 2);
     assert_eq!(read(&d), own);
 }

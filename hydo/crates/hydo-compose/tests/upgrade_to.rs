@@ -77,7 +77,7 @@ fn a_version_of_a_service_is_pinned_and_fetched_as_its_image() {
     );
     assert_eq!(
         import(&e, &["--upgrade-to", "web=vikunja/vikunja:2.8.0"]),
-        1
+        2
     );
     assert_eq!(import(&e, &["--upgrade-to", "vikunja"]), 2);
     // without the option the manifest has no versions

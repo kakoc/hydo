@@ -488,7 +488,8 @@ fn explorer_identity() {
 #[test]
 fn local_outputs_are_no_inputs() {
     // open item 93: the git-ignored outputs of a local run inside an example's hydo/ folder
-    // (hydo-out/, images/, .hydo/) are not pinned, so they leave the goldens as they are
+    // (hydo-out/, images/, .hydo/) are not pinned, so they leave the goldens as they are; also
+    // in a copy of the tree without .git (Milestone 532)
     let m = "hydo/onboard/examples/formance-ledger/hydo/hydo.yaml";
     let dir = top().join("hydo/onboard/examples/formance-ledger/hydo/hydo-out");
     let tag = format!("identity-test-{}", std::process::id());

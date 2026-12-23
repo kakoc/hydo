@@ -43,6 +43,7 @@ hydo-compose                             fast
 hydo-compose::docker_parity              fast
 hydo-compose::docker_start               fast
 hydo-compose::equivalence                fast
+hydo-compose::exit_status                fast
 hydo-compose::fetch_arch                 fast
 hydo-compose::guide_steps                fast
 hydo-compose::k8s                        fast

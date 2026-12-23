@@ -364,6 +364,64 @@ fn every_test_file_is_in_a_test_program() {
     );
 }
 
+/// The calls that change the environment of the whole test process, as code (not inside a
+/// string: hydo-config's inventory test names them in its list of calls).
+fn sets_the_environment(text: &str) -> Vec<usize> {
+    let mut at = Vec::new();
+    for call in ["env::set_var(", "env::remove_var("] {
+        for (i, _) in text.match_indices(call) {
+            let before = text[..i].trim_end_matches("std::");
+            let line = before.rsplit('\n').next().unwrap_or("");
+            if !before.ends_with('"') && !line.trim_start().starts_with("//") {
+                at.push(text[..i].matches('\n').count() + 1);
+            }
+        }
+    }
+    at.sort();
+    at
+}
+
+/// Milestone 532: no test file folded into a crate's program `it` sets the process environment.
+/// cargo test runs the tests of one program as threads of one process, so a variable one test
+/// sets is seen by the tests of every other file of the program at a random moment, a flake
+/// that appears about once in tens of runs. Such a file stays its own program (`SEPARATE` in
+/// ci/consolidate-tests.sh, with a lock of its own around the tests that set variables), or it
+/// passes the values to the code under test or to the program it starts (`Command::env`).
+#[test]
+fn a_folded_test_file_never_sets_the_environment() {
+    let meta = metadata();
+    let mut found = Vec::new();
+    for (pkg, _dir, targets) in member_targets(&meta) {
+        for t in &targets {
+            if !is_folded_program(t) {
+                continue;
+            }
+            let main = PathBuf::from(t["src_path"].as_str().unwrap());
+            for m in folded_modules(&main) {
+                let f = main.parent().unwrap().join(format!("{m}.rs"));
+                let text = std::fs::read_to_string(&f).unwrap();
+                for line in sets_the_environment(&text) {
+                    found.push(format!("{pkg}: {}:{line}", f.display()));
+                }
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "test files of a folded program `it` that set the process environment, which the other \
+         files' tests share: {found:#?}\nPass the value to the code or with Command::env, or keep \
+         the file its own program (SEPARATE in ci/consolidate-tests.sh) with a lock around its \
+         tests that set variables."
+    );
+    // the check finds a call, and not the name of one inside a string or a comment (the sample
+    // is spelled with SET, so that this file holds no call itself)
+    let sample = "x\n    std::env::SET(\"A\", \"1\");\n  \"env::SET(\",\n// env::SET(\n";
+    assert_eq!(
+        sets_the_environment(&sample.replace("SET", "set_var")),
+        vec![2]
+    );
+}
+
 #[test]
 fn no_unit_test_is_switched_off() {
     let meta = metadata();

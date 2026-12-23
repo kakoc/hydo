@@ -84,25 +84,66 @@ fn run_rust(argv: &[String], root: &Path) -> (i32, String, String) {
     )
 }
 
+/// The repository's own files under `repo`, as `git ls-files -z --cached --others
+/// --exclude-standard` lists them: the tracked ones and the untracked ones that git does not
+/// ignore. In a copy of the tree without `.git` (an rsync of the tracked files to the bare-metal
+/// machine, Milestone 532), git asks an empty repository made for the call, whose work tree is the
+/// copy, so that the copy's `.gitignore` files leave out the same files as in the checkout.
+fn repo_files(repo: &Path, scratch: &Path) -> Vec<u8> {
+    let git = |pre: &[std::ffi::OsString]| {
+        std::process::Command::new("git")
+            .args(pre)
+            .arg("-C")
+            .arg(repo)
+            .args([
+                "ls-files",
+                "-z",
+                "--cached",
+                "--others",
+                "--exclude-standard",
+            ])
+            .output()
+            .expect("git ls-files")
+    };
+    let top = std::process::Command::new("git")
+        .arg("-C")
+        .arg(repo)
+        .args(["rev-parse", "--show-toplevel"])
+        .stderr(std::process::Stdio::null())
+        .output()
+        .expect("git rev-parse");
+    let own = String::from_utf8_lossy(&top.stdout);
+    let out = if top.status.success()
+        && Path::new(own.trim()).canonicalize().ok() == repo.canonicalize().ok()
+    {
+        git(&[])
+    } else {
+        let empty = scratch.join("git-of-a-copy");
+        let init = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .arg(&empty)
+            .status()
+            .expect("git init");
+        assert!(init.success(), "git init {}", empty.display());
+        let mut git_dir = std::ffi::OsString::from("--git-dir=");
+        git_dir.push(empty.join(".git"));
+        let mut work_tree = std::ffi::OsString::from("--work-tree=");
+        work_tree.push(repo);
+        let out = git(&[git_dir, work_tree]);
+        let _ = std::fs::remove_dir_all(&empty);
+        out
+    };
+    assert!(out.status.success(), "git ls-files in {}", repo.display());
+    out.stdout
+}
+
 /// A copy of the repository's own files at `dest`: the tracked ones as the work tree has them and
 /// the untracked ones that git does not ignore, with their modes and symbolic links. Nothing that
 /// a checkout keeps beside them (fetched images, built binaries, secrets) is copied.
 fn clean_copy(repo: &Path, dest: &Path) {
     use std::os::unix::ffi::OsStrExt;
-    let out = std::process::Command::new("git")
-        .arg("-C")
-        .arg(repo)
-        .args([
-            "ls-files",
-            "-z",
-            "--cached",
-            "--others",
-            "--exclude-standard",
-        ])
-        .output()
-        .expect("git ls-files");
-    assert!(out.status.success(), "git ls-files in {}", repo.display());
-    for rel in out.stdout.split(|b| *b == 0).filter(|r| !r.is_empty()) {
+    let files = repo_files(repo, dest);
+    for rel in files.split(|b| *b == 0).filter(|r| !r.is_empty()) {
         let rel = Path::new(std::ffi::OsStr::from_bytes(rel));
         let src = repo.join(rel);
         // a tracked file deleted in the work tree, or a nested repository (`<dir>/`)

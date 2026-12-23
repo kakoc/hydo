@@ -8,8 +8,25 @@ use hydo_drive::{bits, kafka, nats, read_item, s3, write_item, Found, Outcome};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::{Arc, Mutex};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
+
+/// The folder of the drive's kept sessions in this test program. The drive reads
+/// `$HYDO_DRIVE_STATE` on every sign-in, and the tests run in parallel in one process: a test
+/// that set the variable to its own folder moved the sessions of the others, which then missed
+/// their session file about once in 40 runs (Milestone 532). So every test that signs in calls
+/// this first: the variable is set once, to one folder of this process, and each test signs in
+/// to a resource of its own (`r2`, `r3`, ...), so their session files differ.
+fn state() -> &'static Path {
+    static DIR: OnceLock<PathBuf> = OnceLock::new();
+    DIR.get_or_init(|| {
+        let d = std::env::temp_dir().join(format!("hydo-drive-state-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::env::set_var("HYDO_DRIVE_STATE", &d);
+        d
+    })
+}
 
 #[test]
 fn the_algorithms() {
@@ -201,8 +218,7 @@ fn find(h: &[u8], n: &[u8]) -> Option<usize> {
 
 #[test]
 fn an_upload_behind_a_sign_in() {
-    let dir = std::env::temp_dir().join(format!("hydo-drive-up-{}", std::process::id()));
-    std::env::set_var("HYDO_DRIVE_STATE", &dir);
+    let dir = state();
     let lose = Arc::new(Mutex::new(false));
     let a = app(lose.clone());
     let p = Plan::parse(&format!(
@@ -232,7 +248,6 @@ fn an_upload_behind_a_sign_in() {
     // a stale session signs in again
     std::fs::write(dir.join("r2.session"), "Authorization\tBearer old\n").unwrap();
     assert_eq!(write_item(r, "r2-3"), Outcome::Ack("f3".into()));
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 type Messages = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
@@ -386,8 +401,7 @@ fn s3_put_with_its_checksum() {
 /// `POST /api/v1/login` gives `X-User-Id` and `X-Auth-Token`.
 #[test]
 fn a_sign_in_into_named_headers() {
-    let dir = std::env::temp_dir().join(format!("hydo-drive-hdr-{}", std::process::id()));
-    std::env::set_var("HYDO_DRIVE_STATE", &dir);
+    state();
     let a = app(Arc::new(Mutex::new(false)));
     let p = Plan::parse(&format!(
         "resource r3 http {a}\n  login POST /login {{\"user\":\"u\",\"password\":\"pw\"}}\n\
@@ -408,7 +422,6 @@ fn a_sign_in_into_named_headers() {
     // the kept session (both headers) serves the next process
     assert_eq!(write_item(r, "r3-2"), Outcome::Ack("f2".into()));
     assert_eq!(read_item(r, &r.addr, "r3-1", "f1"), Found::Yes);
-    let _ = std::fs::remove_dir_all(&dir);
     // a second token line of another kind is refused
     let e = Plan::parse(&format!(
         "resource r3 http {a}\n  login POST /login {{}}\n  token json data.userId as X-User-Id\n\
@@ -422,8 +435,7 @@ fn a_sign_in_into_named_headers() {
 /// `POST /identity/connect/token` takes it, while the writes stay JSON.
 #[test]
 fn a_sign_in_with_a_form() {
-    // the session's folder is whichever HYDO_DRIVE_STATE another test set: setting it here too
-    // raced with them (each test reads its own resource's session file)
+    state();
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let a = l.local_addr().unwrap().to_string();
     thread::spawn(move || {
@@ -495,6 +507,7 @@ fn a_sign_in_with_a_form() {
 /// token of another kind.
 #[test]
 fn a_sign_in_that_redirects_with_its_cookie() {
+    state();
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let a = l.local_addr().unwrap().to_string();
     thread::spawn(move || {
