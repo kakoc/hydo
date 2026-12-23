@@ -39,6 +39,8 @@ consumer acknowledgements. It looks for bugs that nobody reported.
   delivery limit, into the dead-letter queue. The single active consumer of `k` got each key's
   messages in publish order. The stream stored no message twice and kept its offsets in publish
   order, and the reader's stored offset held: no message came again after its offset was stored.
+  The redeliveries that the search at the epoch 10 found came from the test client's start after
+  a timed-out offset query (the section "Without faults, and the regressions").
 - **What is the environment or detected damage?** A damaged metadata file of one node (the Ra
   WAL or `names.dets` of the metadata store, the feature flags file) stopped that node at every
   start: RabbitMQ detects the damage and refuses to start, and the run ends in an ERROR.
@@ -222,14 +224,41 @@ places:
 5. `rabbit1` and `rabbit3` started as its replicas with the tail `{1,6}` of epoch 1. No node
    held `s34` any more.
 
-The search also found a candidate that is not traced. After the power loss of one node while
-`rabbit1` is paused, the reader `r` got `s2` or `s16` again after it had stored its offset past
-that message: `VIOLATION [stream.after-ack] s2 was delivered again to process 70024 in group r of
-channel s after process 70004's acknowledgement of it completed at 36.052 s`. The schedule
+**The stored offset's claim failed because of the test client, not RabbitMQ.** In 16 runs of the
+search the reader `r` got `s2` or `s16` again after it had stored its offset past that message.
+One example is `VIOLATION [stream.after-ack] s2 was delivered again to process 70024 in group r
+of channel s after process 70004's acknowledgement of it completed at 36.052 s`. The schedule
 `disk=none dseed=0 | run K=rabbit2@1+3 P=rabbit1@12+11 L=rabbit3@18+3` gave `09fa6abc62cba4da`
-in two fresh runs. The exploration e4 saw the same claim fail after a power cut of the whole guest
-(finding 2), but here only one node lost its power. Open item 295 in docs/OPEN-ITEMS.md keeps
-it.
+in two fresh runs. The kept run's logs show this order of events:
+
+1. The reader stored offset 0 (`s2`) at 36.052 s and offset 2 (`s8`) at 48.099 s of the guest's
+   uptime. The writer of epoch 1 on `rabbit1` wrote each store as a tracking chunk of the
+   stream's log. These chunks took the offsets 1 and 3.
+2. `rabbit1` was paused, and `rabbit2` and `rabbit3` dropped it at 00:01:06 of the guest's clock
+   (`net_tick_timeout`). The stream had no writer until `rabbit2` started the writer of epoch 2
+   at 00:01:18.43. The replica on `rabbit3` started in epoch 2 at the next offset 4, so it held
+   both tracking chunks.
+3. The command `sread` of process 70024 failed to reach `rabbit1`. It connected to `rabbit2` at
+   00:01:15.69. Its offset query got no answer within the Go client's 5 s:
+   `timeout 5000 ms - waiting Code, operation: CommandQueryOffset` at 00:01:20. The answer came
+   at 00:01:21, and the client dropped it (`item 7 not found - details: queryOffsetFrameHandler`).
+4. `readerStart` in `client/main.go` (lines 660 to 666) starts at the stream's first offset after
+   any error of `QueryOffset`. So the reader read `s2;o=0 s8;o=2` again, and the check failed.
+5. The server kept the stored offset. The reader stored offset 2 again, and its next read began
+   after it, with `s25;o=5 s34;o=6`.
+
+The query waited on the paused node. `query_offset` in `rabbit_stream_reader.erl` (lines 2338 to
+2373 of `v4.4.1`) calls `rabbit_stream_manager:lookup_leader/2`. That function checks the
+stream's recorded writer, which was still the one on `rabbit1`, with `rpc:call(..., 10000)`
+(`rabbit_stream_manager.erl` lines 229 to 246 and 944 to 958). A late answer during a failover is
+expected, and the server lost no stored offset, so nothing here is a report for RabbitMQ. The
+fix is in the test client: start at the first offset only on `stream.OffsetNotFoundError`, and
+fail the command on any other error. The Go client does the same for its own `LastConsumed` start
+(`client.go` lines 967 to 982 of v1.10.0). The kept run of the schedule
+`K=rabbit3@1+3 P=rabbit1@12+11 L=rabbit2@18+3` shows the same timeout at 00:01:20 and the same
+reads. Without the power loss, `disk=none dseed=0 | run K=rabbit2@1+3 P=rabbit1@12+11` failed
+the same claim at the same moment with `247cfc8e9c810dcc`, so the pause alone causes it. The exploration e4's failure of this claim after a power cut (seed 5) was not checked
+again, and the same client cause can explain it.
 
 ## What was found
 

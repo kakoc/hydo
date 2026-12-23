@@ -4670,12 +4670,20 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       without any one of its three faults. 73 schedules were searched (the example's RESULTS.md).
       Left: the new schedule on KVM, and why the coordinator now chooses `rabbit2`, which was not
       traced.
-    - A candidate from that search, not traced:
+    - A candidate from that search:
       `disk=none dseed=0 | run K=rabbit2@1+3 P=rabbit1@12+11 L=rabbit3@18+3` fails
       `[stream.after-ack]` with `09fa6abc62cba4da` in two fresh runs on hvx. The reader `r` gets
-      `s2` again after it stored its offset past `s2`, after the power loss of one node. 15 of the
-      48 aimed schedules failed the same claim. Left: the trace from the nodes' logs, and whether
-      it is a new candidate or a form of the documented loss of finding 2.
+      `s2` again after it stored its offset past `s2`. 15 of the 48 aimed schedules failed the
+      same claim. The trace (the example's RESULTS.md) shows a fault of the test client, not of
+      RabbitMQ. During `rabbit1`'s pause the stream had no running writer, and the offset query
+      waited more than the Go client's 5 s on an `rpc:call` to the paused node. `readerStart` in
+      `client/main.go` then started at the first offset, as it does after any error. The server
+      kept the stored offset. Without the power loss the run failed the same way
+      (`247cfc8e9c810dcc`), so nothing goes to RabbitMQ.
+    - Left: change `readerStart` to start at the first offset only on
+      `stream.OffsetNotFoundError` and to fail the command on any other error. Without it, every
+      exploration with a pause of a node can report this false failure of the stored offset. The
+      change moves the image's inputs, so it waits for the next re-recording of the example.
 
 296. What Milestones 513, 518 and 526 (tentative numbers) left of restarts while a service they
     need is unavailable. The numbers may change at the merge.
