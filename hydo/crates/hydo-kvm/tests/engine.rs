@@ -1835,10 +1835,7 @@ fn the_epoch_10_reads_a_stale_fxsave_image_alike_on_amd_and_intel_hosts() {
     assert_eq!(ten, run(intel.0, intel.1, true, 10), "the epoch 10's view");
     assert_eq!(ten, run(intel.0, intel.1, true, 10), "twice the same");
     // without the stale block both hosts agree at both epochs
-    assert_eq!(
-        run(amd.0, amd.1, false, 9),
-        run(intel.0, intel.1, false, 9)
-    );
+    assert_eq!(run(amd.0, amd.1, false, 9), run(intel.0, intel.1, false, 9));
     assert_eq!(
         run(amd.0, amd.1, false, 10),
         run(intel.0, intel.1, false, 10)
