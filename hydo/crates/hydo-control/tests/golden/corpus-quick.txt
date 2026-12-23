@@ -159,6 +159,7 @@ input	hydo/onboard/examples/valkey/hydo/hydo.yaml	ca99ca3d6e06c3909109f423a5b614
 input	hydo/onboard/examples/vaultwarden/hydo/hydo.yaml	3fff9e683683102e402e223c6f8382d438d5cb02ed0327e642e8593dad6910a3
 input	hydo/onboard/examples/victoriametrics/hydo/hydo.yaml	b045f6ca5d93db051bc0676d0775997c9adb9ae28679948d2e8a9b23c01597e0
 input	hydo/onboard/examples/vikunja/hydo/hydo.yaml	1007f972d131dd9939a262a8022051a0ac3f77ee00472ade7d3102c2ba30a14a
+input	hydo/onboard/examples/wallabag/hydo/hydo.yaml	88b4cc48d4afc08a989e3846bd7f23e8320b1bb9e6fb4548a230eb9ead3181fe
 input	hydo/onboard/examples/weaviate/hydo/hydo.yaml	12014bf526b57f6c73533ad16fbfacc4be5127a109ad6874fd5a0f10f4ed8a6e
 input	hydo/onboard/examples/wikijs/hydo/hydo.yaml	bbdddb5a659dcca9a11658e11080fd4e3b8088a4c3c44595f90fbae8abdde556
 input	hydo/onboard/examples/windmill/hydo/hydo.yaml	251cffb492676a00ad2fbfe1b30db448b80eec13e81870589ec94cb830a512ac
@@ -17935,6 +17936,7 @@ manifest	hydo/onboard/examples/valkey/hydo/hydo.yaml	not core: restart policies:
 manifest	hydo/onboard/examples/vaultwarden/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/victoriametrics/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/vikunja/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
+manifest	hydo/onboard/examples/wallabag/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/weaviate/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/wikijs/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/windmill/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
