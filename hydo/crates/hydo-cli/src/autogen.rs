@@ -6086,7 +6086,8 @@ fn refused_resources(lines: &[String]) -> Vec<(String, String)> {
                 why.truncate(k);
             }
         }
-        let why: String = why.chars().take(240).collect();
+        // a line read from a JSON string keeps its quotes escaped
+        let why: String = why.replace("\\\"", "\"").chars().take(240).collect();
         v.push((id, why.trim().to_string()));
     }
     v
@@ -11299,6 +11300,7 @@ mod tests {
             "hydo-drive: plan: resource r1 (10.89.0.12:3000): no sign-in worked: firstuser POST /auth/register answered 404: <!DOCTYPE html>".to_string(),
             "hydo-drive: plan: resource r2: setup POST /api/x answered 422: {}; fix its `setup` line in hydo/workload/helper_drive.conf".to_string(),
             "hydo-drive: something else".to_string(),
+            "hydo-drive: plan: resource r3 (10.89.0.13:80): the write failed: POST /x: 400 {\\\"error\\\":\\\"no\\\"}; the guessed `write`".to_string(),
         ];
         let r = refused_resources(&lines);
         assert_eq!(
@@ -11313,6 +11315,10 @@ mod tests {
                     "no sign-in worked: firstuser POST /auth/register answered 404: <!DOCTYPE html>".to_string()
                 ),
                 ("r2".to_string(), "setup POST /api/x answered 422: {}".to_string()),
+                (
+                    "r3".to_string(),
+                    "the write failed: POST /x: 400 {\"error\":\"no\"}".to_string()
+                ),
             ]
         );
     }
