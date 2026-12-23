@@ -4638,9 +4638,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       51118245498). RocketMQ's boot was a SPIN only on AMD EPYC 7763 hosts.
     - Since Milestone 517 the Mac engine chooses among more than two addresses. A worker runs a
       schedule that spins after S1 again from a fresh boot.
-    - The golden `hydo/crates/hydo-explore/tests/golden/identity-quick.txt` reads the Mac
-      examples, and the new `ledger-loop` is not in it yet. It needs `HYDO_BLESS=1` in the next
-      batch of goldens.
+    - Done at the merge of batch 9: the goldens of `hydo-explore` (`identity-quick.txt`,
+      `identity-full.txt` and the corpora) and of `hydo-control` read `ledger-loop` now.
 
 299. What Milestone 519 (tentative number) left of MongoDB 8.0 on the Mac engine. The number may
     change.

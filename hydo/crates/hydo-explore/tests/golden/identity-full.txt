@@ -1380,6 +1380,7 @@ input	hydo/onboard/examples/zulip/hydo/workload/parallel_driver_hook	8aae0006fa6
 input	hydo/onboard/examples/zulip/hydo/workload/parallel_driver_move	1a5c90b2183b45539f67b39472cb7f5812d041da95b032963b43b93bf68c5d06
 input	hydo/onboard/examples/zulip/hydo/workload/parallel_driver_read	6417edb1e5dc93e83dc1245330e711eada0b38751f519c339f4c388f1e54fcb6
 input	hydo/onboard/examples/zulip/hydo/workload/parallel_driver_send	ea688d11725c6d682e840a0f233b787a19d2ab75250af4a474cda590f1975021
+input	hydo/onboard/examples-mac/ledger-loop/hydo.yaml	ad59e1d2bc9aa1a5e6ba1aceda4c767c8bc8e2f5c788ca5c9ba6cac472fe0b30
 input	hydo/onboard/examples-mac/ledger-spin/hydo.yaml	d96e52346aea16c51169e2b16307646a341f2143faabd1b9cb2d4db29c3ef65c
 input	hydo/onboard/examples-mac/ledger/hydo.yaml	01cf6c04e2c7c83d49bbca58d5c8ff4efb95539bbb472a7a2d7f649995765184
 input	hydo/onboard/examples-mac/mysql-copyup/hydo.yaml	c18f8b5d12c731a7d5daae15a15d480731c0b8110317b42e0e5e1557868a8ee4
@@ -6755,6 +6756,32 @@ chunk	hydo/onboard/examples/zulip/hydo/hydo.yaml/hvm/FalseFalse	8	256	d6c897e6b4
 chunk	hydo/onboard/examples/zulip/hydo/hydo.yaml/hvm/FalseFalse	9	256	3fdfe89001dfc9bdaa47acbe8b4b4945c1352361f29ab83f2e756170044ae4ed
 chunk	hydo/onboard/examples/zulip/hydo/hydo.yaml/hvm/FalseFalse	10	256	aa276b8762619a977cba38dfd72dec9487edfaf762b44cef4aba5426b647421b
 chunk	hydo/onboard/examples/zulip/hydo/hydo.yaml/hvm/FalseFalse	11	50	64a1f38378f7eb9b07040c17e15b24703d3cf7b25c4799907ba28f6f0482d977
+chunk	hydo/onboard/examples-mac/ledger-loop/hydo.yaml/hvx	0	256	2cce39b38c718a696e297aed0201cc015cc6f3204e7193301c0a74aec498f6df
+chunk	hydo/onboard/examples-mac/ledger-loop/hydo.yaml/hvx	1	256	b2528c883ec54e03b2e8128221805d8d34afec8420b04a9b75a569a29c289616
+chunk	hydo/onboard/examples-mac/ledger-loop/hydo.yaml/hvx	2	256	605e09423bc2245b12eae00a4b04a702e1c8d6c1450cf00e471228e442d747d4
+chunk	hydo/onboard/examples-mac/ledger-loop/hydo.yaml/hvx	3	256	bd72f4bb4724b8a71604a8f1273c797a675c529b79cd96d4ffebc91656168469
+chunk	hydo/onboard/examples-mac/ledger-loop/hydo.yaml/hvx	4	256	cb91746c5b430b234576e61b9468d20daedea5ada24f4c643127bc684efab583
+chunk	hydo/onboard/examples-mac/ledger-loop/hydo.yaml/hvx	5	256	13cc3fef7d7a84f9f24fa96efe0540ed3e2b536665c961099d2bd32dc3196401
+chunk	hydo/onboard/examples-mac/ledger-loop/hydo.yaml/hvx	6	256	b3a4a346122994a84d5c3c1bf8b1b05e8c63c61d33f1ec98fe3a6cf65a104bee
+chunk	hydo/onboard/examples-mac/ledger-loop/hydo.yaml/hvx	7	256	71d40f4508ab74621251b6922dbfdee8136b4eebe71198c8a79b8054d4d9dfbe
+chunk	hydo/onboard/examples-mac/ledger-loop/hydo.yaml/hvx	8	3	04d85370ab10eda7a160038ad80817119e88589fe96bf0f7b58d0cd371dc32a8
+chunk	hydo/onboard/examples-mac/ledger-loop/hydo.yaml/hvm/TrueTrue	0	256	15670d866984788689b82cb17915d8c8517e49de06d840b255123689a51e7a6f
+chunk	hydo/onboard/examples-mac/ledger-loop/hydo.yaml/hvm/TrueTrue	1	256	7f92228976af311b33a5490fbfc6e7e14590f116af0786d3300a491206a44cf8
+chunk	hydo/onboard/examples-mac/ledger-loop/hydo.yaml/hvm/TrueTrue	2	256	31715531d8f03f5b2f153c8a809d353b585364df2339ee8fcc9fdce07bea1ffa
+chunk	hydo/onboard/examples-mac/ledger-loop/hydo.yaml/hvm/TrueTrue	3	256	49f59a7df0d2ffa4197543a5dc0bcbfde705e2afcf78e53ed460e4eadc5b6554
+chunk	hydo/onboard/examples-mac/ledger-loop/hydo.yaml/hvm/TrueTrue	4	256	e4e3614255f0d6944bcbd1b87b7821886b111dbc55ba20aae0253b594953aef6
+chunk	hydo/onboard/examples-mac/ledger-loop/hydo.yaml/hvm/TrueTrue	5	256	7a392dbc13139a4f9284f506082b7b880d2b97e8cbe311f3894d72c5920b370c
+chunk	hydo/onboard/examples-mac/ledger-loop/hydo.yaml/hvm/TrueTrue	6	256	9c47d9de7e2fee5fed185e1ce935c65ca89b78c1a777e565f9fcb7a3c46ad830
+chunk	hydo/onboard/examples-mac/ledger-loop/hydo.yaml/hvm/TrueTrue	7	253	dd4f3bf7b55f67e2518d4c24bde673af8dbfac0eda17983e2da9f48a0744369b
+chunk	hydo/onboard/examples-mac/ledger-loop/hydo.yaml/hvm/FalseFalse	0	256	f9a835fb304c6fd1a6515dc8c509a79acd2fd00fadcf0d53e9624e2998b078dd
+chunk	hydo/onboard/examples-mac/ledger-loop/hydo.yaml/hvm/FalseFalse	1	256	3ccbc83c33017312916eef4d44eefbc47b313fbb75afe1556e22bd10424a93f2
+chunk	hydo/onboard/examples-mac/ledger-loop/hydo.yaml/hvm/FalseFalse	2	256	48c1a185c5c314114aa5e10f36daade70e97024ac3eafba43dfcb8c097232f46
+chunk	hydo/onboard/examples-mac/ledger-loop/hydo.yaml/hvm/FalseFalse	3	256	b4fa440a90653dc08bc5819a5f631ad688ae4162f4bb8796fe86096f86ded2e2
+chunk	hydo/onboard/examples-mac/ledger-loop/hydo.yaml/hvm/FalseFalse	4	256	c387a9c1d03ea729889d4e667a6e806f73bce237e8c958fe871989b2d1ced606
+chunk	hydo/onboard/examples-mac/ledger-loop/hydo.yaml/hvm/FalseFalse	5	256	b147fde9a857281fea140a9e127b7c999762a25988be4a988957de4dacb54b14
+chunk	hydo/onboard/examples-mac/ledger-loop/hydo.yaml/hvm/FalseFalse	6	256	1a45ceb033dc1c90e3aa02c3d40f8f7f3d21003e2a5f87cbfe5399c51790cda6
+chunk	hydo/onboard/examples-mac/ledger-loop/hydo.yaml/hvm/FalseFalse	7	256	fad5a8f1d2b90a2b725ddf06c051cc5250dfb8f16df95c484b4c247d7fa72eb5
+chunk	hydo/onboard/examples-mac/ledger-loop/hydo.yaml/hvm/FalseFalse	8	5	9677cd3b773906c179475c940d904a46d9bf55db632d424a52ff4c878e39f221
 chunk	hydo/onboard/examples-mac/ledger-spin/hydo.yaml/hvx	0	256	6f0929a714386d2e58714aea9c3360bf6c424a1a90636e86e69394d64aeaa03b
 chunk	hydo/onboard/examples-mac/ledger-spin/hydo.yaml/hvx	1	256	9e73ced243bad63d70d1f9984af8214b34df7099275129f88c6c1fab03531c6d
 chunk	hydo/onboard/examples-mac/ledger-spin/hydo.yaml/hvx	2	256	4cba968e59ee7150fb47eebda8c29b59f325bb6d4aaa045c4a7731266c8fd77e
