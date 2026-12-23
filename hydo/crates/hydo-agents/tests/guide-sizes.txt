@@ -2,18 +2,18 @@
 # (tests/guide_topics.rs). Written by HYDO_BLESS=1 cargo test -p hydo-agents --test it guide_topics::
 capabilities 9246
 checks 17899
-ci 24269
+ci 24354
 composer 9766
 error-logs 4220
 error-paths 11859
-faults 58648
+faults 58876
 flaky-tests 26760
 fuzz 34671
 hazards 16914
 hydo_assert.sh 3539
-inspect 25993
+inspect 26208
 invariant-patterns 5240
-manifest 377174
+manifest 382757
 messages 22064
 minimum-path 4254
 numbered-steps 2031
@@ -27,5 +27,5 @@ strategies 116743
 update 8997
 values 8665
 web-apps 41427
-workflow 72247
+workflow 73439
 workloads 7295
