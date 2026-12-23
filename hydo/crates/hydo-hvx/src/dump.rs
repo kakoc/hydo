@@ -92,9 +92,12 @@ fn cpus_json(vm: &Vm, vcpus: u32) -> Result<Vec<String>, String> {
     Ok(cpus)
 }
 
-/// The dump's header for guest RAM of `size` bytes and the vCPUs `cpus`; each range as (where
-/// it starts in [`Vm::mem`], its length, its offset in the file); the file's length.
-fn header(cpus: &[String], size: u64) -> Result<(String, Vec<(u64, u64, u64)>, u64), String> {
+/// A dump's header: its text, each range as (where it starts in [`Vm::mem`], its length, its
+/// offset in the file), and the file's length.
+type Header = (String, Vec<(u64, u64, u64)>, u64);
+
+/// The dump's [`Header`] for guest RAM of `size` bytes and the vCPUs `cpus`.
+fn header(cpus: &[String], size: u64) -> Result<Header, String> {
     let rs = ranges(size);
     // the header, then each range at a page-aligned offset
     let mut off = PAGE as u64;
@@ -123,7 +126,7 @@ pub fn write(vm: &Vm, vcpus: u32, path: &str) -> Result<u64, String> {
 
 /// [`write`] of guest RAM `mem` and the vCPUs `cpus`.
 fn write_ram(mem: &[u8], cpus: &[String], path: &str) -> Result<u64, String> {
-    let (head, place, off) = header(&cpus, mem.len() as u64).map_err(|e| format!("{path}: {e}"))?;
+    let (head, place, off) = header(cpus, mem.len() as u64).map_err(|e| format!("{path}: {e}"))?;
     let mut f = File::create(path).map_err(|e| format!("{path}: {e}"))?;
     f.write_all(head.as_bytes())
         .map_err(|e| format!("{path}: {e}"))?;
