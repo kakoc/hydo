@@ -120,6 +120,7 @@ input	hydo/onboard/examples/nats-jetstream/hydo/hydo.yaml	30e29def497af5db7bd5d9
 input	hydo/onboard/examples/navidrome/hydo/hydo.yaml	69b4366ce249549253b9bb62e5a2e2fe1294a16f87cfc43b48be34e10c0d9dff
 input	hydo/onboard/examples/nextcloud/hydo/hydo.yaml	2d5b26d6406f6a4ca55595a3dda338553b7787ecd48eb3babe40dba1c6085592
 input	hydo/onboard/examples/nocodb/hydo/hydo.yaml	785feba4e13c418cb9db8a567bfc70cf256fc6590e91fe77e256a10569fdffbf
+input	hydo/onboard/examples/novu/hydo/hydo.yaml	c5342aa5d22d0f71ce44f4acbbb171a85d97f36a543e326b315e9fc7aab20e73
 input	hydo/onboard/examples/nsq/hydo/hydo.yaml	9b4a34aff5ef94ed4676919f338000e3624068eff53824b911ee0f5742d77a6e
 input	hydo/onboard/examples/ntfy/hydo/hydo.yaml	7362da42a80822103a6b6d478c2cd3a716047f3a1ebcbd7944c66b69e7c54dc7
 input	hydo/onboard/examples/outline/hydo/hydo.yaml	f7dafdc051f245ec668b15f5bb02a3ae0f86d15b5035fdbc9cb3fe20d9131536
@@ -9260,6 +9261,7 @@ chunk	hydo/onboard/examples/nocodb/hydo/hydo.yaml	1054	500	5a8e7fee6f40cd52a1820
 chunk	hydo/onboard/examples/nocodb/hydo/hydo.yaml	1055	500	54ce6178d722d71ebecfbef0412243bde9b7569b110e16e0cecbfeca912074ae
 chunk	hydo/onboard/examples/nocodb/hydo/hydo.yaml	1056	500	cde1e87653089f34d1df25d7165ae0be6e7624f8ba888d02669c6187df26bb56
 chunk	hydo/onboard/examples/nocodb/hydo/hydo.yaml	1057	28	155616af2c24380aef819a254ee8ce160a4b9bc4497f3a04689b3717aed34c7b
+manifest	hydo/onboard/examples/novu/hydo/hydo.yaml	not core: restart policies: no shell model (their proof is tests/restart.rs)
 manifest	hydo/onboard/examples/nsq/hydo/hydo.yaml	core
 boot	hydo/onboard/examples/nsq/hydo/hydo.yaml	hydo/onboard/examples/nsq/hydo/hydo.yaml#0	snapshot	1e812ffae39061bc
 counts	hydo/onboard/examples/nsq/hydo/hydo.yaml	identity=363 recovery:ok=53 recovery:violation=33 refused=1 run:cut=86 run:error=30 run:ok=18 run:violation=240 token:C=92 token:K=185 token:N=133 token:O=34 token:P=181 token:Q=1 token:T=159 token:W=201 token:X=4 token:Z=1 written=11
