@@ -39,7 +39,12 @@ same program.
    (`RESOURCES <file>`). It runs the same reading over the guest RAM in its own memory, with the
    `System.map` and `.btf` beside its kernel, and writes only the account to the file as JSON.
    On the Mac the dump's writes and the host's delete of the file took about 100 ms of each
-   run's end. hvx and KVM refuse `RESOURCES`, and an engine that refuses it gets a `DUMP`.
+   run's end. Since Milestone 537 (tentative number) hvx reads the account itself too. It
+   parses the kernel's `System.map` once per engine. It keeps the BTF of the kernel's image after
+   the first account. On the bare-metal machine a dump of a guest of 1 GiB and the host's read of
+   it took about 0.65 s. The account in the engine takes about 0.06 s. hvx refuses `RESOURCES`
+   for guest RAM of more than 3 GiB, which is in two ranges. KVM refuses it, and an engine that
+   refuses it gets a `DUMP`.
 2. **The account comes at each service's exit and at the verdict.** The host link
    (`hydo_control::lockstep_link`) reads an account before the controller acts at a stop where
    the agent reports a service's `exit`, and at the stop where the verdict ends the
@@ -136,10 +141,10 @@ metadata take 21 of the 64 MiB.
 - Since Milestone 419 the releases ship the hvx kernel's `System.map` and both files of the KVM
   and Mac kernels of the fingerprint epoch 7, so an installed hydo reads the account. An image
   whose KVM or Mac kernel is of the epoch 6 or before gets no account (open item 220).
-- On hvx and KVM each reading writes the guest's RAM to a file. It leaves out the pages of zeros. On the loaded
-  bare-metal machine the reproducer's two readings stayed within the noise of its run time. On
+- On KVM each reading writes the guest's RAM to a file. It leaves out the pages of zeros. On
   KVM the dumps took 1.06 s of 57 Redis runs (Milestone 500). The Mac engine reads the account
-  without a dump since Milestone 511.
+  without a dump since Milestone 511, and hvx since Milestone 537, except for guest RAM of more
+  than 3 GiB.
 - The account comes at the exits and at the verdict only. Counts at chosen stops, to show a
   growth within one run, are the next step (Milestone 2b of the evidence).
 - Only ext4 file systems are read. A tmpfs, the root's read-only file system, and an ext2 data

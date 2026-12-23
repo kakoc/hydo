@@ -2238,3 +2238,8 @@ build machine, before 2026-10-13.
   not a one-shot job, and the route scan reads routers mounted in another file. `hydo-drive`
   fails a `200` answer that refuses in its body and names an install page. `--check` drops three
   false warnings, and error logs read levels in color. Nothing recorded moved (open item 303).
+- Milestone 537 (tentative number): where the recovery boot after a power cut spends its time,
+  and the resource account read in the hvx engine. On hvx a recovery boot of the stack is 87 %
+  the services' own starts. The account's dump of guest RAM was 10 % of it and 90 % of Redis's.
+  hvx now reads the account itself, as the Mac engine does. Explorations of the stack took 31 %
+  less time and of Redis 44 % less, with the same values. Nothing recorded moved (open item 291).

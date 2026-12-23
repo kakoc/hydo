@@ -2567,7 +2567,11 @@ An installed hydo reads the account on every hvx run and on the KVM and Mac runs
 the epoch 7. `HYDO_RESOURCES=0` turns it off. Since M511 (tentative number) the Mac engine reads
 the account itself from the guest RAM in its memory (`RESOURCES`) and writes no dump. An
 exploration of the release's Redis example with one worker took 13.3 s instead of 24.3 s to
-27.3 s. The fingerprints and the accounts were the same. A `hydo` built from a source tree takes the
+27.3 s. The fingerprints and the accounts were the same. Since M537 (tentative number) hvx reads
+the account itself too. It keeps the BTF of the kernel's image after the first account. On the
+bare-metal machine a dump of 1 GiB and its read took about 0.65 s. The account in the engine
+takes 0.03 s to 0.06 s. hvx still dumps guest RAM of more than 3 GiB, and KVM still dumps.
+A `hydo` built from a source tree takes the
 kernel's `System.map` and `.btf` into the install cache with the kernel. A run whose kernel has
 no `System.map` says that it takes no account. The control
 transcript does not change, and the pinned reproducers and Garnet's finding A kept their
@@ -3319,6 +3323,18 @@ workers instead of 3, which took 16 % less time and left more memory free. The v
 Redis keep their pools. The `pool:` line ends with "one VM made ahead between them" then.
 `HVX_EXPLORE_PHASES=1` prints the wait for a run's VM (`fresh`), its restore (`r_snap`), and
 `vm=ahead` or `vm=made`. The details are in `docs/HISTORY.md` Milestone 516.
+
+**The recovery boot's parts (M537, tentative number).** `HVX_EXPLORE_PHASES=1` and
+`HYDO_KVM_PHASES=1` print a `RECSTOP` line at each agent line of the recovery boot after a power
+cut, with the host seconds and the guest's clock. On hvx a recovery boot of the four-service
+stack took 6.2 s with one worker. The services' own starts took 5.4 s of it: MySQL 1.0 s, Kafka's
+`setup:` command 1.2 s, and Kafka 3.2 s. The resource account's dump took 0.65 s. The engine
+now reads the account itself (M406's section). With 4 workers each recovery boot of the stack
+took 7.2 s instead of 8.5 s. Its explorations of 40 seeds took 155 s instead of 222 s, and
+Redis's of 60 seeds 22 s instead of 39 s with 6 workers. On KVM a recovery boot of the stack
+took 12.1 s with one worker. The services' starts were 94 % of it, mostly exits for the guest's
+reads of the engine's clock, and the account's dump 2 %. The details are in `docs/HISTORY.md`
+Milestone 537.
 
 **Statistics of an exploration (M336, tentative number).** `hydo explore` and `hydo explore
 --merge` write `stats.json` beside `exploration.json` (results type `stats`, an addition). It is

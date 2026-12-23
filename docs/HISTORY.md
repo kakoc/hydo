@@ -45681,3 +45681,189 @@ layers counted 4 GiB more each. `Image::unpacked_bytes` now takes a record as wr
 is more than a thousandth below the stored size. The Linux runner's GNU tar wrote the same layers
 a little smaller than unpacked, so the test passed there. The estimate is used only by the root
 fit's warnings.
+
+## Milestone 537 (tentative number): where the recovery boot's time goes, and the account read in the hvx engine
+
+Status: done on 2026-12-23, on hvx on the bare-metal machine and on GitHub's KVM runners, on the
+branch `m537-recovery-boot` (from `main` at `b85d61b41`). Nothing recorded moved.
+
+A power cut ends a run's first boot. The recovery boot then starts a new VM from the snapshot S0,
+the state after the agent's start and before the data disk is mounted. The guest mounts the
+data disk, starts every service again, and runs the final checks. Milestone 525 measured an
+exploration of the four-service stack on hvx. Its recovery boots took 45 % of the engine's time:
+33 of 84 runs had one, of about 10.7 s each. This milestone measured where that
+time goes, part by part, and removed the largest part that hydo controls. Every time below is
+wall time. Other sessions ran tests and VMs on the bare-metal machine at the same time (load
+average 3 to 11), so each comparison alternates the two programs.
+
+**1. How the parts are measured.** With `HVX_EXPLORE_PHASES=1` the hvx engine now also profiles
+the recovery boot, as Milestone 467 profiled the first boot:
+
+- a `RECSTOP` line at each stop that brings an agent line, with the host seconds since the
+  recovery boot began, the guest's virtual TSC, and the line;
+- a `RECDUMP` or `RECRESOURCES` mark when the resource account is taken, and `RECEND` at the end;
+- a `PHASES <tag> recboot` line with the boot's total and the host's waits.
+
+On KVM, `HYDO_KVM_PHASES=1` prints the same `RECSTOP` lines with the guest's clock, and the marks
+`RECDUMP`, `RECEND-CMD` and `RECEND`. The guest's seconds on hvx are its virtual TSC over 1.6 GHz.
+Nothing of it reaches the guest or the host's answers.
+
+The images are the epoch-9 images `hvx/stack-fix` (`c375d8e7…`) and `hvx/release-redis`
+(`fe2aa1ae…`) of `hydo/onboard/recorded.json`, built by `hydo-bench rebaseline --build-only` with
+`main`'s programs and the 0.14.0 release's guest files. Both images give the guest 1 GiB of RAM.
+
+**2. Where a recovery boot of the stack goes on hvx.** The agent's lines name each step of the
+boot: the clock, the run's files, the mount, then each service's spawn, its readiness probe, and
+the checks. Before this milestone, in the one power-cut run of the seeds 1 to 10 with one worker,
+the boot took 6.2 s:
+
+| part | host s | guest s |
+|---|---|---|
+| the files, the mount, Redis's start and readiness | 0.03 | 1.2 |
+| MySQL's start and crash recovery, to its readiness | 1.00 | 9.0 |
+| Kafka's `setup:` command (`kafka-storage format --ignore-formatted`, a JVM) | 1.20 | 5.3 |
+| Kafka's start and log recovery, to its readiness | 3.20 | 17.0 |
+| the final checks | 0.13 | 0.16 |
+| the resource account: the engine's dump of 1 GiB of guest RAM | 0.42 | |
+| the resource account: the host's read and delete of the dump's file | 0.23 | |
+
+The 31 complete recovery boots of an exploration with 4 workers (seeds 1 to 40) had the same
+guest seconds per part. They took more host seconds, because 4 workers shared the CPUs: 0.04,
+1.26, 1.59, 4.32 and 0.21 s for the first five parts. The guest's restore from S0 took about 0.05 s of
+host time per boot (`rec_restore`).
+
+So the services' own starts are 87 % of the boot (5.4 s of 6.2 s). The rest is hydo's:
+
+- The resource account at the verdict took 0.65 s, 10 % of the boot. The account reads each
+  service's processes, threads, memory and open files from guest RAM (Milestone 406). hvx wrote
+  all of guest RAM to a file for it, and the host read the file back.
+- The readiness probes poll once per guest second. A probe that passes at its second try leaves
+  the guest idle for up to 1 guest second. On hvx such an idle second cost 0.026 s of host
+  time (the probe of Redis in the first part of the table). So the probes' wait is under 1 % of
+  the boot.
+- Kafka's `setup:` command runs again in every recovery boot, as at a cold boot, because S0 is
+  before the services' first start. It took 1.2 s (19 %). It is the manifest's command, and it
+  is needed in general: a `setup:` may write files outside the data disk, which S0 does not hold.
+
+**3. Redis.** The quickstart's Redis example has one service, whose append-only file replays in
+a few guest milliseconds. Its recovery boot took 0.63 s to 0.84 s on hvx with one worker. The
+guest's part, from the restore to the check's answer, took 0.03 s to 0.06 s. The account's dump
+took 0.42 s to 0.53 s, and the host's read of it 0.18 s to 0.21 s. So the account was about 90 %
+of the boot.
+
+**4. The change: hvx reads the account itself.** Since Milestone 511 the Mac engine reads the
+account from the guest RAM it maps (`RESOURCES <file>`) and writes only the account, as JSON. hvx
+now does the same:
+
+- `hydo_hvx::dump::resources` reads the dump's header and guest RAM in memory, with the same
+  header and bytes that a `DUMP` writes (`Dump::in_memory`), and runs the host's reading over
+  them;
+- the engine parses the kernel's `System.map` once per engine. hvx's kernel keeps its BTF in its
+  image, so the reading parsed it from guest RAM at every account; the engine now keeps the BTF
+  of the first account (`resources::read_keeping`). The BTF is read-only data of the kernel's
+  image, so every later account is the same;
+- the host asks hvx for `RESOURCES` (`resources::reads_in_engine`, the Mac engine and hvx). An
+  engine that refuses it gets `DUMP`s for the rest of the run, as before. An older `hydo-hvx`
+  refuses it, and so does hvx for guest RAM of more than 3 GiB, which it maps in two ranges.
+
+The command only reads guest RAM and the vCPU's registers, as `DUMP` does. Nothing reaches the
+guest, and the control transcript does not change, so no fingerprint moves. The account now
+takes about 0.03 s to 0.06 s instead of 0.65 s. The account at a service's exit (each `K=` kill,
+for example) costs the same as the one at the verdict, so the workloads gain too.
+
+**5. Before and after on hvx.** Each comparison ran `hydo explore` with `HVX_EXPLORE_PHASES=1`,
+with the `hydo` and `hydo-hvx` of `main` (before) and of this branch (after) in a copy of the
+0.14.0 release's folder:
+
+| exploration | before | after |
+|---|---|---|
+| stack, seeds 1 to 40, `--workers 4` | 227.9 s, 216.5 s | 157.0 s, 153.4 s |
+| Redis, seeds 1 to 60, `--workers 6` | 38.8 s, 38.8 s | 21.7 s, 21.6 s |
+| stack, seeds 1 to 10, `--workers 1 --no-shrink` | 94.9 s | 60.2 s |
+| Redis, seeds 1 to 40, `--workers 1 --no-shrink` | 54.4 s | 24.5 s, 23.3 s |
+
+The engine's parts of the stack's explorations with 4 workers, summed over the runs (the first
+of each pair; the second agrees within 4 %):
+
+| part | before | after |
+|---|---|---|
+| the recovery boots | 284.1 s, 8.61 s each | 231.8 s, 7.24 s each |
+| the workloads | 253.9 s | 69.9 s |
+| the checks of runs without a power cut | 32.9 s | 8.7 s |
+| the engine's time in all | 733.9 s | 476.7 s |
+
+In the Redis explorations with 6 workers each recovery boot took 1.25 s and 1.19 s before, and
+0.26 s and 0.27 s after. The engine's time fell from 185.2 s and 184.6 s to 94.2 s and 92.7 s. Within each example, every exploration gave the same runs: the same schedules,
+verdicts, `fp`, `wfp` and `ctl` values (79 runs of the stack, 98 of Redis). The resource
+accounts in the runs' records were the same too, and the 45 account files of the Redis
+explorations with one worker were the same byte for byte.
+
+**6. KVM.** A temporary workflow on the branch `tmp-m537-kvm` (deleted after its runs) built
+`main` and this branch over the 0.14.0 release on GitHub's runners. It ran `hydo explore
+--backend kvm --seeds 1-40` once with one worker and this branch. Then it ran it twice with each
+program and the runner's 4 workers. The Redis job ran on an AMD EPYC 7763 and the stack's on an Intel
+Xeon Platinum 8573C, each with 4 threads. KVM still takes `DUMP`s, because this change asks only
+hvx and the Mac engine for `RESOURCES`. So the explorations took the same time:
+
+- Redis: 13.7 s and 14.0 s before, 13.7 s and 14.0 s after;
+- the stack: 420.1 s and 421.5 s before, 406.0 s and 417.0 s after.
+
+Each example gave the same fingerprints in all five explorations. The four with 4 workers gave
+the same console files, apart from the files of shrink runs, whose number varies between runs
+of one program.
+
+The recovery boots with one worker, from the `RECSTOP` lines (21 complete boots of the stack, 19
+of Redis). KVM's guest clock differs from hvx's, so its guest seconds differ too:
+
+| part | stack: host s | guest s | Redis: host s |
+|---|---|---|---|
+| the files, the mount, Redis's readiness | 0.12 | 2.91 | 0.19 (the whole guest part) |
+| MySQL, to its readiness | 5.31 | 1.75 | |
+| Kafka's `setup:` command | 1.59 | 0.17 | |
+| Kafka, to its readiness | 4.46 | 13.30 | |
+| the final checks | 0.41 | 0.09 | |
+| the account's dump | 0.18 | | 0.02 |
+| the host's read of the dump | 0.04 | | 0.02 |
+| the recovery boot | 12.12 | 18.23 | 0.24 |
+
+On KVM the services' starts are 94 % of the stack's recovery boot, and the account is 2 %. The
+engine's parts (`HYDO_KVM_PHASES`) say where the services' starts go. The run of seed 7 spent
+15.7 s of its 18.4 s in `KVM_RUN`, with 788,416 exits that reached the engine. 670,870 of them
+were reads of the engine's clock port, mostly MySQL's and the JVM's reads of the time. A KVM
+exit to the engine costs microseconds on a runner, which is itself a VM. So on KVM the next cost
+of a recovery boot is the guest's reads of the clock, which the engine's deterministic clock
+makes exits (open item 291). The account matters more for Redis: 0.045 s of 0.24 s. Milestone
+534 (tentative number) reads it in the KVM engine.
+
+**Tests.** New tests:
+
+- `hydo-hvx`: `dump::tests::the_dump_in_memory_reads_as_the_dumps_file` writes a dump's file and
+  reads the same RAM in memory, with the same header, vCPUs and bytes, holes included;
+  `dump::tests::guest_ram_in_two_ranges_is_read_from_a_dump` checks the refusal for more than 3 GiB.
+- `hydo-contracts`:
+  `stacks::resources::tests::the_layouts_kept_from_the_first_stop_give_the_same_accounts` puts
+  the layouts into the stop's RAM between `__start_BTF` and `__stop_BTF`. The kept layouts give
+  the account of a fresh reading, and a later stop is read with them even when its RAM lost them.
+
+On the bare-metal machine, on this branch: `cargo fmt --all -- --check`, and `cargo clippy
+--release --locked -p hydo-hvx -p hydo-contracts -p hydo-control -p hydo-kvm --all-targets -- -D
+warnings` passed. These tests passed: hydo-hvx (41 and 6), hydo-contracts (31 and 92),
+hydo-control (63 and 162), hydo-kvm (79 and 37), hydo-engine-proto (32), and `hydo-agents --test
+it` (16). No setting was added, and no golden changed.
+
+**Recorded values.** Nothing moves, and the fingerprint epoch stays 9. The guest sees the same
+run calls, and the host's transcript is the same. The branch's `hydo` (`d42fa8ec…`) and
+`hydo-hvx` (`7fda4847…`) gave:
+
+- the pinned reproducers through `~/bin/hvx-run`: `a76d7fe857fdb37c` (VIOLATION) and
+  `efbde7b57264be0f` (OK) on `~/hydo/build/m204`, and `db33d71069816103` and `c421af1ccb714225`
+  on `~/hydo/build/rel080`, their recorded values. Each run read its account in the engine, also
+  on the images of the epochs 2 and 7;
+- `hydo-bench rebaseline --check --no-build` of six hvx images, with these programs in the work
+  folder's prefix: `hvx/release-redis`,
+  `hvx/stack-fix`, `hvx/stack-old`, `hvx/redis`, `hvx/redis-hist` and `hvx/redis-oci`. `main`'s
+  programs built the images (`--build-only`), each with its recorded bytes. Every one of the 41
+  schedules gave its recorded fingerprint, `ctl=` value and verdict (`0 runs with a new
+  fingerprint or ctl value`). One schedule per image ran both in the worker pool and from a
+  fresh boot, with one result;
+- open item 105: no value to re-record.

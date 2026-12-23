@@ -4426,6 +4426,22 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
           the stack, the runs waited 15 % of the engine's time for VMs made in line. In-place
           reuse (`HYDO_HVX_REUSE=1`, Milestone 138) makes none; it is off by default. The
           fingerprints of guest RAM and the disk come next (6 %).
+    - Milestone 537 (tentative number) measured the recovery boot after a power cut on hvx and
+      KVM, part by part, and hvx now reads the resource account in the engine. Left:
+      - KVM still writes guest RAM to a file for each account. Milestone 534 (tentative number)
+        reads it in the KVM engine; when both are merged, `resources::reads_in_engine` names all
+        three engines.
+      - hvx still writes guest RAM of more than 3 GiB to a file for each account, because it
+        maps such RAM in two ranges. Milestone 534's `Dump::in_memory` reads several ranges.
+      - The rest of the stack's recovery boot is the services' own work. Kafka's `setup:`
+        command runs again in every recovery boot (1.2 s of 6.2 s on hvx), because a `setup:` may
+        write files outside the data disk. A manifest key that marks a setup as needed only once
+        would let hydo skip it there. That changes what the guest does, so it needs the next
+        fingerprint epoch.
+      - On KVM a recovery boot of the stack took 12.1 s with one worker, and 94 % of it was the
+        services' starts. Its run of seed 7 made 788,416 exits to the engine, and 670,870 of them
+        were reads of the engine's clock port by MySQL and the JVM. Fewer exits per read of the
+        time would change the guest's clock, so it needs the next fingerprint epoch.
 
 292. What Milestone 498 (tentative number) left of loops through system calls. It also has what
     it left of RabbitMQ on the Mac and KVM engines.
