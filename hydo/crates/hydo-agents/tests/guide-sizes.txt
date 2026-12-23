@@ -13,7 +13,7 @@ hazards 16914
 hydo_assert.sh 3539
 inspect 26208
 invariant-patterns 5240
-manifest 385597
+manifest 386105
 messages 22064
 minimum-path 4254
 numbered-steps 2031
