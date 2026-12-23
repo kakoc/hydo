@@ -45041,3 +45041,186 @@ yet.
 - `sh ci/vale.sh` on the changed pages.
 
 **What stays open** is in open items 298 and 301.
+
+## Milestone 531 (tentative number): the failures of a failing disk apart from the failures a system has to survive
+
+Status: done on 2026-12-23, on GitHub's KVM runners and the bare-metal machine (builds, tests and
+reports only), on the branch `m531-expected-failures` from `origin/main` at `15fe31c34`. The
+number may change at the merge. No VM ran on the Mac or on the bare-metal machine. No recorded
+value moves at any fingerprint epoch.
+
+Bug campaigns S and T spent much of their time on one question. They had to tell the failures
+that are bugs of the app from the failures that follow from the fault by construction. Under `disk=ioerr` the disk keeps
+returning I/O errors. Under `disk=lying` it throws away writes that it already confirmed. Most
+apps fail there, and that is not a bug of the app. Campaign T explored 10 apps with 40 seeds
+twice. Every app failed under these disk faults. In 7 of them, once the setup faults of the
+folders were fixed, the disk faults were the only failures. `hydo explore`'s summary, `hydo report`, the web page and `hydo findings` counted them
+as any other failure:
+
+- `io-errors`, `damaged-disk`, and `corrupted-files` had the label `Worth a look`, the label of
+  a user's own check under a power cut. Only `lying-disk` had the label `Expected`.
+- The problems were ordered by that label and then by runs. In Flagsmith's first exploration,
+  "The run stopped early after disk errors" (5 runs) came before the power-cut finding "App
+  failed your check after a power cut" (3 runs). In Snipe-IT's second exploration, "The run
+  stopped early after disk errors" came first, before the clock finding.
+- The new error lines were one problem. In changedetection.io's exploration, 51 of its 63 kinds
+  of error line came only from runs with a failing disk.
+- `hydo explore --fail-on new` (Milestone 520) failed on them. Milestone 520's own proof on hvx
+  exited 1 with "6 problems of disk faults" for the fixed image of the pinned reproducer.
+
+**The classes of a failing disk.** The decision reads the fault from the schedule, never the
+app. The guide's fault table says what each fault does to the machine
+(`hydo guide faults`):
+
+| Class | Faults | What breaks |
+|---|---|---|
+| `io-errors` | `disk=ioerr` | Reads and writes fail. |
+| `lying-disk` | `disk=lying` | The disk throws away writes that it confirmed, also flushed ones. |
+| `damaged-disk` | `torn=`, `mis=`, `lse=`, `hang=`, `G=...:bad` and `:rot` | Writes tear or go elsewhere, sectors cannot be read, a request gets no answer. |
+| `corrupted-files` | `G=` | A file of a service's storage is damaged. |
+
+Each breaks what a system may assume of its machine: that its disk answers, keeps what it
+confirmed, and returns what was written. The faults that a system has to survive stay apart:
+kills, pauses, network faults, clock jumps, and power cuts on a working disk (`disk=cut`, `C=`,
+`cf=`, `L=`). A power cut with a setting that trades safety for speed keeps its own label,
+`Expected for this setting`, and stays with the problems of a working disk.
+
+**The change.**
+
+- `hydo_explore::advice::FAILING_DISK` names the four classes, and
+  `advice::only_failing_disk` says whether every class of a finding is one of them.
+  `advice::Attention` has the new level `FailingDisk`, with the label `Expected under a failing
+  disk`. It comes after `Worth a look` and `Expected for this setting`. The four classes get it; their
+  advice says that most systems stop or lose data then.
+- `hydo report`, the web page (`hydo report --html`) and the report of several explorations
+  (`hydo report A B`) list the problems with a working disk first. The problems of a failing disk
+  come after the heading "Expected under a failing disk" and one sentence that says what hydo did
+  to the disk.
+- The title counts the two apart: `hydo found 1 problem in your Hydo setup, and 4 more only with
+  a failing disk`. The lead says how many failed runs had a failing disk. The heading "Start
+  here" stays only when the first problem has a working disk.
+- The new error lines are two problems when some kinds came only from runs with a failing disk.
+  The kinds of the runs with a working disk come after the other problems of a working disk. The
+  kinds of a failing disk come after the problems of a failing disk. A kind is a failing disk's
+  when every first run in which it was new had such a class (`htmlreport::error_kind_classes`,
+  from `events.jsonl`). Without `events.jsonl` every kind stays with a working disk.
+- The end of `hydo explore` in a terminal says it in two sentences: "20 failed. 9 of them failed
+  in 1 way with a working disk: look at these first. 11 failed in 4 ways only with a failing disk,
+  which most systems do not survive."
+- The line that `hydo explore` prints at a new problem says `a new problem in seed 1, expected
+  under a failing disk`. A finding first seen with a failing disk gets its line again when a run
+  with a working disk shows it.
+- A finding seen only with a failing disk does not fail `hydo explore --fail-on`. The last line
+  counts such findings and names the switch: `not failed on: 6 new only with a failing disk`.
+  `--fail-on-failing-disk` makes them fail too. Without `--fail-on` it is a wrong option (status
+  2). `hydo explore --configs --fail-on` takes it as well. `hydo ci run` is unchanged: a finding
+  that the base commit did not have still fails it. So a change that makes the system fail under
+  a failing disk shows in its pull request.
+- `hydo findings list` puts, on each branch, the findings seen only with a failing disk after the
+  others, under the line `Expected under a failing disk (seen only while hydo made the disk
+  fail):`. `hydo findings record` gives each error kind the classes of the runs in which it was
+  new, so that the store and `--fail-on` know them.
+- A finding's route takes the class of its minimal schedule (`min_class`), not the class of the
+  run it came from (`ci::run::findings_of`). A failure found with a failing disk whose minimal
+  schedule has a working disk is not the disk's. This changes the `classes` of such a finding in
+  `ci-run.json` and in the store, and never its key.
+- `hydo explore --help`, `hydo explore --configs --help`, `hydo findings --help`, and the guide's
+  topics `workflow` ("Fail a CI job on a new problem"), `ci` and `inspect` say it.
+
+Nothing that an exploration runs changed. The explorer's runs, shrinks, verdicts, fingerprints,
+`exploration.json`, `events.jsonl` and `report.md` are the same bytes. Only the words that hydo
+prints, the pages, the store's `classes` and the exit status of `--fail-on` changed.
+
+**Real explorations of campaigns S and T.** The bare-metal machine built `hydo` of `origin/main`
+(base) and of this branch (head) in debug mode, and ran `hydo report`, `hydo report --html` and
+`hydo findings record` and `list` (into an empty store) on 7 explorations that the campaigns had
+downloaded. No VM ran. The base and head reports have the same failures and runs; only the order,
+the labels and the counts changed:
+
+| Exploration | Problem 1 with base | Problem 1 with head | Head's title |
+|---|---|---|---|
+| Wallabag, seeds 1-40 | the power-cut loss | the power-cut loss | `1 problem, and 4 more only with a failing disk` |
+| Wallabag, seeds 41-80 | the power-cut loss | the power-cut loss | `1 problem, and 3 more only with a failing disk` |
+| Flagsmith, seeds 1-40 | a power cut during a network fault | the same | `3 problems, and 5 more only with a failing disk` |
+| Flagsmith, seeds 41-80 | a kill of the task processor | the same | `7 problems, and 5 more only with a failing disk` |
+| Snipe-IT, seeds 41-80 | `The run stopped early after disk errors` | the clock-jump finding | `2 problems, and 4 more only with a failing disk` |
+| changedetection.io, seeds 1-40 | `Hydo failed your check after disk errors` | 12 kinds of new error line | `1 problem, and 4 more only with a failing disk` |
+| InvoiceShelf, seeds 1-40 | the webapp that did not start again | the same | 1 problem (no disk fault was drawn) |
+
+- Wallabag's first exploration: with base, problems 2 and 3 (disk errors) had the label `Worth a
+  look`, as the power-cut loss did. With head, problem 1 is the power-cut loss, and problems 2 to 5 follow
+  the heading `Expected under a failing disk`. With base, the first finding of `hydo findings
+  list` was `[accepts_writes]` under `disk=ioerr`. With head it is the power-cut loss
+  `f1:invariant:9454212113`, and the 4 others are under the line of a failing disk.
+- Flagsmith's first exploration: with base, "The run stopped early after disk errors" (5 runs) was
+  problem 2, before the power-cut finding (3 runs). With head the power-cut finding is problem 2.
+- changedetection.io: its 63 kinds of new error line were one problem in 21 runs. With head, 12
+  kinds in 18 runs with a working disk are problem 1. The 51 kinds that came only from 10 runs
+  with a failing disk are the last problem. The store has 12 findings with a working disk and 54
+  of a failing disk.
+
+**Real explorations on KVM.** Run 51268901262 of a temporary workflow on the branch
+`tmp-m531-proof` (deleted afterwards) built this branch's `hydo`, `hydo-kvm`, `hydo-build` and
+`hydo-fetch-image`, and `hydo` of `origin/main`. It put them over the published 0.14.0 Linux
+release. Each job built the app's image and ran `hydo explore --seeds ... --workers 2 --fail-on
+new` in a terminal (`script`), with an empty findings store:
+
+| App | Binary | Exit status | The end of `hydo explore` and `--fail-on` |
+|---|---|---|---|
+| Wallos v6.2.0, seeds 1-40 | base | 1 | "8 failed, in 4 different ways"; 5 problems failed the exploration, each a disk fault |
+| Wallos v6.2.0, seeds 1-40 | head | 0 | "8 failed in 4 ways, each only with a failing disk, which most systems do not survive. No run with a working disk failed."; `no new problem; not failed on: 5 new only with a failing disk` |
+| Wallos, again with `--fail-on-failing-disk` | head | 1 | the same 5 problems failed the exploration |
+| Wallabag 2.6.19, seeds 1-40 | base | 1 | "20 failed, in 5 different ways"; 5 problems failed the exploration |
+| Wallabag 2.6.19, seeds 1-40 | head | 1 | "20 failed. 9 of them failed in 1 way with a working disk: look at these first. 11 failed in 4 ways only with a failing disk"; only `f1:invariant:9454212113` (the power-cut loss) failed it, `not failed on: 4 new only with a failing disk` |
+| InvoiceShelf 2.4.9, seeds 1-60 | base | 1 | "9 failed, in 3 different ways"; 24 problems failed the exploration |
+| InvoiceShelf 2.4.9, seeds 1-60 | head | 1 | "9 failed. 2 of them failed in 1 way with a working disk: look at these first. 7 failed in 2 ways only with a failing disk"; only `f1:invariant:014ae881e0` (the webapp that does not start again after a kill and a power cut) failed it, `not failed on: 23 new only with a failing disk` |
+
+- InvoiceShelf's 60 seeds drew disk faults, which its first 40 had not. With base, problem 1 was
+  "database did not start again after disk errors" (6 runs), before the webapp finding (2 runs).
+  With head the webapp finding is problem 1. The database, the faulty disk, and 21 kinds of
+  error line follow the heading of a failing disk.
+- Head's line at a new problem: `a new problem in seed 8, expected under a failing disk: ... ERROR
+  restart after the faults (php)` and `a new problem in seed 11: ... VIOLATION [acked_entries] lost
+  1 of 9 acknowledged writes`.
+- Wallos pulls its images, so both jobs built the same image (`b9e12cce…`). Its 145 runs are the
+  first runs, the replays, and the shrink candidates. They have the same tags, schedules,
+  fingerprints, and verdicts with base and head, on an Intel Xeon 6975P-C and an AMD EPYC 9V45.
+- Wallabag's and InvoiceShelf's jobs each built their app's Docker image, so each job's image had
+  other bytes (`c3ea8c34…` and `61063705…`, `e449ac18…` and `e912c1ad…`). Their 40 and 60 first
+  runs have the same schedules and the same verdicts with base and head, and other fingerprints.
+
+**Tests.**
+
+- `advice::tests::a_failing_disk_is_expected_and_comes_last`: the class of 12 schedules decides
+  the failing disk, and `FailingDisk` comes after `Look` and `ExpectedForSetting`.
+  `every_class_has_advice` expects the new label for the four classes.
+- `htmlreport::tests::a_working_disk_s_problems_come_before_a_failing_disk`: a power-cut loss of
+  1 run comes before disk errors of 3 runs and a faulty disk of 1 run. This holds on the page, in
+  `hydo report`, and at the end of `hydo explore`. The test also has a case where only a failing
+  disk failed.
+- `htmlreport::tests::a_scripted_exploration` and `the_terminal_says_what_the_page_says` take the
+  new order of the scripted exploration. Its goldens `exploration.html` and `exploration.txt`
+  were re-recorded with `HYDO_BLESS=1`. The title, the labels, the heading, and the problem
+  numbers changed. The error lines are two problems: 3 types with a working disk, and 1 type of a
+  failing disk.
+- `findings::fail_on_leaves_out_a_failing_disk_unless_asked` (scripted engine): an exploration
+  whose only failures have `disk=lying` or `disk=ioerr` exits 0 with `--fail-on new` and 1 with
+  `--fail-on-failing-disk`. The switch alone exits 2. The same check failing after a power cut
+  exits 1, and `hydo findings list` puts only the failing disk's finding under its line.
+- `inspect_explore::an_exploration_is_diagnosed_by_its_problems` takes the new problem numbers.
+  `hydo inspect diagnose <exploration>` without `--problem` now takes the first problem with a
+  failing run, because the error lines of a working disk can be problem 1.
+- The golden of the command line (`equivalence::cli_matches_golden`, re-recorded with
+  `HYDO_BLESS=1`) changed in 4 answers, all `hydo report` of the scripted exploration on Linux
+  and the Mac.
+- These passed on the bare-metal machine in a tree of this branch: `cargo fmt --all --check`,
+  `cargo clippy -p hydo -p hydo-explore --all-targets -- -D warnings`, `cargo test -p
+  hydo-explore` (85 and 41), `cargo test -p hydo` (382 unit tests, 93 integration tests) and
+  `cargo test -p hydo-agents --test it` (16). `sh ci/vale.sh` finds nothing in the changed
+  guide topics and documents.
+
+**Recorded values.** No fingerprint moves at any epoch, and the fingerprint epoch stays 9. The
+change reads the results after the runs. The two binaries on the KVM runners ran the same
+schedules with the same fingerprints on the same image (Wallos, in the preceding section).
+
+**What stays open** is in open item 303.

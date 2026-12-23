@@ -2219,3 +2219,9 @@ build machine, before 2026-10-13.
   with all of them. The Mac chooses among more than two addresses at the context switch.
   Workers whose runs spin after S1 run them again from a fresh boot. From the
   epoch 10 the guest kernels boot with `norandmaps`, and Pulsar's boot on KVM needs two runs.
+- Milestone 531 (tentative number): the failures that happened only with a failing disk have the
+  label `Expected under a failing disk`. Such a disk returned errors, threw away confirmed writes,
+  or had damaged blocks or files. The summary of `hydo explore`, `hydo report`, the web page, and
+  `hydo findings list` show the problems with a working disk first, and the others after a
+  heading of their own. `hydo explore --fail-on` does not fail on them without
+  `--fail-on-failing-disk`. Nothing recorded moved (open item 303).
