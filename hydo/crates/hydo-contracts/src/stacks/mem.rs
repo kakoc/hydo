@@ -46,7 +46,7 @@ enum Src<'a> {
         file: File,
         cache: RefCell<HashMap<u64, Box<[u8; PAGE as usize]>>>,
     },
-    /// The guest RAM of the one range, in the engine's own memory (Milestone 511, tentative
+    /// The guest RAM of the ranges, in the engine's own memory (Milestone 511, tentative
     /// number): nothing is written to a file and nothing is copied.
     Mem(&'a [u8]),
 }
@@ -71,17 +71,29 @@ impl Dump<'static> {
 
 impl<'a> Dump<'a> {
     /// Milestone 511 (tentative number): the dump an engine would write with the header `head`
-    /// (the dump file's first lines), its one range of RAM being `ram`. It reads as the file
-    /// would: the same header, the same bytes at every guest-physical address.
+    /// (the dump file's first lines), its RAM being `ram`. It reads as the file would: the same
+    /// header, the same bytes at every guest-physical address. The ranges of RAM lie in `ram` as
+    /// in the file after its first range's offset, and fill it: one range on the Mac engine, and
+    /// on the KVM engine one range below the PCI hole and one above it (Milestone 534, tentative
+    /// number).
     pub fn in_memory(head: &[u8], ram: &'a [u8]) -> Result<Dump<'a>, String> {
         let d = Dump::from_header(head, Src::Mem(ram))?;
-        match d.ranges.as_slice() {
-            [(_, len, _)] if *len == ram.len() as u64 => Ok(d),
-            _ => Err(format!(
-                "a dump in memory has one range of RAM of {} bytes, not {:?}",
+        let fits = d.ranges.first().is_some_and(|&(_, _, off0)| {
+            let mut next = off0;
+            d.ranges.iter().all(|&(_, len, off)| {
+                let ok = off >= next;
+                next = off.saturating_add(len);
+                ok
+            }) && next - off0 == ram.len() as u64
+        });
+        if fits {
+            Ok(d)
+        } else {
+            Err(format!(
+                "a dump in memory has ranges of RAM that fill its {} bytes, not {:?}",
                 ram.len(),
                 d.ranges
-            )),
+            ))
         }
     }
 
@@ -161,15 +173,21 @@ impl Phys for Dump<'_> {
         let (file, cache) = match &self.src {
             Src::File { file, cache } => (file, cache),
             Src::Mem(ram) => {
-                // the one range (Dump::in_memory)
-                let Some(&(base, len, _)) = self.ranges.first() else {
+                // the ranges as Dump::in_memory laid them out in `ram`; a read stays in one
+                let Some(&(_, _, off0)) = self.ranges.first() else {
                     return false;
                 };
-                let end = gpa.checked_add(buf.len() as u64);
-                if gpa < base || end.is_none_or(|e| e > base + len) {
+                let Some(end) = gpa.checked_add(buf.len() as u64) else {
                     return false;
-                }
-                let o = (gpa - base) as usize;
+                };
+                let Some(&(base, _, off)) = self
+                    .ranges
+                    .iter()
+                    .find(|&&(b, l, _)| b <= gpa && end <= b + l)
+                else {
+                    return false;
+                };
+                let o = (off - off0 + gpa - base) as usize;
                 buf.copy_from_slice(&ram[o..o + buf.len()]);
                 return true;
             }
@@ -403,6 +421,63 @@ mod tests {
         assert!(!mem.read(base - 8, &mut b), "below RAM");
         assert!(!mem.read(base + 5 * PAGE - 4, &mut b), "across its end");
         assert!(!mem.read(u64::MAX - 3, &mut b), "past the address space");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Milestone 534 (tentative number): a dump in memory with two ranges of RAM, as the KVM
+    /// engine's RAM below and above the PCI hole, reads every byte as its file, and nothing in
+    /// the hole or across a range's end.
+    #[test]
+    fn a_dump_in_memory_of_two_ranges_reads_as_its_file() {
+        let p = PAGE as usize;
+        let hi = 0x1_0000_0000u64;
+        let mut ram = vec![0u8; 5 * p];
+        for (i, b) in ram.iter_mut().enumerate() {
+            if !(p..2 * p).contains(&i) {
+                *b = (i * 13 % 251) as u8;
+            }
+        }
+        // 3 pages at gpa 0, 2 pages at 4 GiB; in the file at 4096 and 4096 + 3 pages
+        let head = format!(
+            "HYDODUMP 1\n{{\"arch\":\"x86_64\",\"engine\":\"kvm\",\"vcpus\":[{{\"rip\":1}}],\"ram\":[{{\"gpa\":0,\"len\":{},\"off\":4096}},{{\"gpa\":{hi},\"len\":{},\"off\":{}}}]}}\n",
+            3 * p,
+            2 * p,
+            4096 + 3 * p
+        );
+        let dir = std::env::temp_dir().join(format!("hydo-mem-dump2-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("x.dump");
+        let mut f = head.clone().into_bytes();
+        f.resize(p, 0);
+        f.extend_from_slice(&ram);
+        std::fs::write(&path, f).unwrap();
+        let file = Dump::open(&path).unwrap();
+        let mem = Dump::in_memory(head.as_bytes(), &ram).unwrap();
+        for (gpa, at, len) in [
+            (0u64, 0usize, 8usize),
+            (PAGE - 4, p - 4, 12),
+            (3 * PAGE - 8, 3 * p - 8, 8),
+            (hi, 3 * p, 16),
+            (hi + 2 * PAGE - 8, 5 * p - 8, 8),
+        ] {
+            let (mut a, mut b) = (vec![1u8; len], vec![2u8; len]);
+            assert!(file.read(gpa, &mut a), "file at {gpa:#x}");
+            assert!(mem.read(gpa, &mut b), "memory at {gpa:#x}");
+            assert_eq!(a, b, "at {gpa:#x}");
+            assert_eq!(&b[..], &ram[at..at + len]);
+        }
+        let mut b = [0u8; 8];
+        assert!(
+            !mem.read(3 * PAGE - 4, &mut b),
+            "across the first range's end"
+        );
+        assert!(!mem.read(4 * PAGE, &mut b), "in the hole");
+        assert!(
+            !mem.read(hi + 2 * PAGE - 4, &mut b),
+            "across the last range's end"
+        );
+        // RAM that the ranges do not fill is refused
+        assert!(Dump::in_memory(head.as_bytes(), &ram[..4 * p]).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

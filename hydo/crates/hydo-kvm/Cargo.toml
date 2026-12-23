@@ -28,8 +28,10 @@ hydo-hvm = { workspace = true }
 hydo-engine-proto = { workspace = true }
 hydo-schedule = { workspace = true }
 hydo-config = { workspace = true }
-# function contracts: the plan it follows and the records it writes (M255)
-hydo-contracts = { workspace = true }
+# function contracts: the plan it follows and the records it writes (M255); the resource
+# account read from guest RAM in the engine (`RESOURCES`, Milestone 534, tentative number)
+hydo-contracts = { workspace = true, features = ["compile"] }
+serde_json = { workspace = true }
 hydo-image = { workspace = true }
 
 [dev-dependencies]

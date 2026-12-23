@@ -802,6 +802,7 @@ dependencies = [
  "hydo-image",
  "hydo-schedule",
  "libc",
+ "serde_json",
 ]
 
 [[package]]
