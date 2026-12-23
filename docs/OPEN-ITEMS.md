@@ -385,6 +385,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       rqlite's regression `queued-writes-lost-at-a-graceful-stop` expects a verdict only. A run
       whose `first_` command fails now reads that command's output, so its `ctl=` and
       fingerprint can move; such runs end with an error.
+    - M545 (tentative number): no value moves now, because the pin of `hydo-drive` stays. The
+      re-pin with the change of its reads, after the release 0.15.0, moves the fingerprints that
+      the RESULTS.md files of the 27 examples whose commands call `hydo-drive` give. No value of
+      `hydo/onboard/recorded.json` moves, because no recorded run calls `hydo-drive`.
     - M427 (tentative number): the re-pin of `hydo-drive` (x86_64 `3ae771fd…`, arm64
       `5caafbb8…`; docs/BUILD-PINS.md). No value of `hydo/onboard/recorded.json` moves, because
       no example's commands call `hydo-drive`. The fingerprints of the proofs of Milestone 402
@@ -4913,3 +4917,17 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       workload (Milestone 540). Its writes are not tested until a person adds a `resource`
       that the app accepts: an install step, an API key, or a sign-in route that the scan
       places wrong.
+
+310. What Milestone 545 (tentative number) left of bug campaign V's three problems. The number
+    may change at the merge.
+    - The fix of hydo-drive's reads (H3) is in the source only. Images take the pinned bytes of
+      docs/BUILD-PINS.md. The lead re-pins hydo-drive after the release 0.15.0. Until then a
+      power cut that leaves an acknowledged file empty, as Zipline's do, still ends as `ERROR
+      check could not be evaluated`.
+    - `services_answer` asks a port with `nc -z`, so a server that takes the connection and
+      answers every request with `500` passes it. Hi Events with plain base64 in `APP_KEY` (H2)
+      was such a server. An HTTP probe needs hydo-drive in every image, which a folder without a
+      plan does not stage.
+    - The import takes a port from the image's `EXPOSE` when the Compose file names none. A
+      program that does not listen on that port now fails `--auto`'s first run, with a line that
+      names the service and the port. No app of the proof showed it.

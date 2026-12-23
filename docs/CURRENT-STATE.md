@@ -1922,6 +1922,18 @@ its mount for it (`oci_tmp_copy_up`, `oci_tmpfs_overlay`). DocuSeal and Flagsmit
 first run on KVM after the change. Formbricks and Joplin Server got past these causes. The
 details are in `docs/HISTORY.md` Milestone 543; open item 309 has what stays.
 
+**Every port answers, a documented prefix stays, and hydo-drive judges short reads (M545,
+tentative number).** Every folder that `--auto` writes has the invariant `services_answer`: each
+service with an address and a port answers on it within 180 s after the heal. A port that does
+not is named with its service, and `--auto`'s failed first run prints the end of that service's
+log. Before, Hi Events passed with a dead web server, because its readiness probe asked PHP-FPM
+and its plan wrote only to Redis. The import keeps the text that the documentation glues before
+`$(openssl rand ...)`, such as Laravel's `base64:`. hydo-drive's reads judge an answer that ends
+before its `Content-Length` and follow a redirect on the same server. A file that a power cut
+emptied is then a lost write, not `ERROR check could not be evaluated`. That change waits for the
+re-pin of `hydo-drive` after 0.15.0. The details are in `docs/HISTORY.md` Milestone 545; open item
+310 has what stays.
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in

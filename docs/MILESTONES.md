@@ -2326,3 +2326,9 @@ build machine, before 2026-10-13.
   folder of an image service starts with the image's files: the own `/tmp` gets a copy, and a
   tmpfs with `copy_up` is an overlay. DocuSeal and Flagsmith pass their first run now; Formbricks
   and Joplin Server get past these causes (open item 309).
+- Milestone 545 (tentative number): three problems that bug campaign V found. Every folder that
+  `--auto` writes checks that each service's port answers after the faults, and names a silent
+  one. So the first run of Hi Events no longer passes while its web server is down. The import
+  keeps a documented prefix of a secret (`base64:` of Laravel's key). hydo-drive judges a read
+  that ends before its length and follows a redirect. A lost upload is then a lost write, not an
+  error. Its pin stays until after 0.15.0 (open item 310).
