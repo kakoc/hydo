@@ -6045,6 +6045,9 @@ const DESC_SQL: &str = "hydo-sql's acknowledged writes to the database are read 
 /// Milestone 540 (tentative number): the description of a folder without a workload.
 const DESC_NONE: &str = "the services start, stay ready and log no errors through kills, pauses, network faults, power cuts, clock steps and disk faults; no workload writes to the system yet (hydo/workload/helper_drive.conf has no resource)";
 
+/// Milestone 540 (tentative number): the `workload.run` of a folder without test commands.
+const NO_WORKLOAD_RUN: &str = "  run: \"sleep $((HYDO_TO - HYDO_FROM))\"   # hydo onboard --auto: no workload writes yet; one second of the services' own work per step, the faults between the steps";
+
 /// Milestone 540 (tentative number): what `--auto` says when its first run passed without a
 /// workload of its own.
 pub const NO_WORKLOAD: &str = "no workload writes to the system: the runs check that the services start, stay ready, come back after each fault and log no errors, and no acknowledged write is read back. To test the system's writes, add a `resource` with its `write` and `read` lines to hydo/workload/helper_drive.conf (the commented lines there say what the app refused; hydo/onboard/MANIFEST.md, \"A client without code\"), then run `hydo onboard --auto` again";
@@ -6168,6 +6171,15 @@ pub fn without_drive(yaml: &str, have: &[(String, String)]) -> (String, Vec<Stri
             continue;
         }
         out.push(l);
+        // without test commands the workload needs `run:`, which the import's placeholder
+        // was: one second of the services' own work per step, the faults between the steps
+        let has_run = lines[i + 1..]
+            .iter()
+            .take_while(|x| x.starts_with(' ') || x.trim().is_empty())
+            .any(|x| x.trim_start().starts_with("run:"));
+        if !left && *l == "workload:" && !has_run {
+            out.push(NO_WORKLOAD_RUN);
+        }
     }
     let mut t = out.join("\n");
     t.push('\n');
@@ -11325,7 +11337,7 @@ mod tests {
         );
         assert_eq!(
             t,
-            format!("format: 1\nname: x\ndescription: \"imported from compose.yml (1 services); {DESC_NONE}\"\nservices:\n  - name: app\n    ready: \"hydo-drive ready http 10.89.0.11:3000\"   # hydo-drive's probe of its protocol\nworkload:\n  steps: 20\n  timeout: 300\n\nerrors: true   # the services' ERROR lines\n")
+            format!("format: 1\nname: x\ndescription: \"imported from compose.yml (1 services); {DESC_NONE}\"\nservices:\n  - name: app\n    ready: \"hydo-drive ready http 10.89.0.11:3000\"   # hydo-drive's probe of its protocol\nworkload:\n{NO_WORKLOAD_RUN}\n  steps: 20\n  timeout: 300\n\nerrors: true   # the services' ERROR lines\n")
         );
         // with hydo-sql's commands the test block stays, and the description names them
         have.push((
@@ -11339,5 +11351,6 @@ mod tests {
         assert!(t.contains(DESC_SQL), "{t}");
         assert!(!t.contains("history: drive"), "{t}");
         assert!(!t.contains("checks:"), "{t}");
+        assert!(!t.contains("run:"), "{t}");
     }
 }
