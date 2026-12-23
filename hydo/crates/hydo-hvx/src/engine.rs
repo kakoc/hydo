@@ -4699,6 +4699,20 @@ pub fn run(
     };
     let (r, mut b) = core.agent_boot(&bsc, "boot");
     core.agent_boot_result(&mut b, "boot", r, t_start);
+    let reuse = core.o.reuse
+        && core.o.vcpus == 1
+        && core.pt.is_none()
+        && !core.o.pt_trace_vm
+        && core.e.p2_off.is_multiple_of(4096)
+        && core.e.p2_len.is_multiple_of(4096);
+    if reuse {
+        // Milestone 525 (tentative number): a worker that resets its VM in place holds one VM at
+        // a time, also at its start: the boot's VM goes before the first run's is made. When
+        // every worker of a pool held its boot's VM and made its first run's VM ahead, five
+        // workers of the four-service stack took the bare-metal machine from 30,605 MiB
+        // available to 7,176 MiB before their first runs.
+        drop(b.vm.take());
+    }
     core.teardown(&mut b);
     // Milestone 525 (tentative number): the memory this engine holds beside its VMs, so that a
     // pool sizes its other workers by what this one really holds
@@ -4709,18 +4723,10 @@ pub fn run(
         diag!(core, "PHASES held held_mib={held} rss_anon_mib={anon}");
     }
     core.emit(EngineMsg::Ready(Ready::holding(now() - t_start, held)));
-    core.prep_on = core.o.prepare;
-    core.reuse_on = core.o.reuse
-        && core.o.vcpus == 1
-        && core.pt.is_none()
-        && !core.o.pt_trace_vm
-        && core.e.p2_off.is_multiple_of(4096)
-        && core.e.p2_len.is_multiple_of(4096);
+    // the pool of kept VMs replaces the VMs made ahead
+    core.reuse_on = reuse;
+    core.prep_on = core.o.prepare && !reuse;
     core.start_prep();
-    if core.reuse_on {
-        // the pool replaces the prepared VM after the first run's, which is made ahead now
-        core.prep_on = false;
-    }
     core.serve_loop();
     0
 }

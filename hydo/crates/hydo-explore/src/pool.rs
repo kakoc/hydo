@@ -383,19 +383,19 @@ pub fn extras_that_fit(avail0: u64, now: u64, measured: usize, most: usize) -> (
 }
 
 /// Milestone 525 (tentative number): how many more workers of an hvx pool fit after `measured`
-/// workers started, at most `most`; what one of them holds; and the memory available for more.
+/// workers started, at most `most`; what one of them is counted to hold; and the memory
+/// available for more.
 ///
 /// An hvx worker's engine makes its VM of `vm` MiB (guest RAM and the image) in full, and keeps
 /// one VM that it resets in place for each run. Beside it, the engine holds S0 and S1 (`held`
-/// MiB, from its READY line) and grows by the snapshots that shrinks take. So the memory for
-/// more workers is the lower of the available memory now (`now`) and what stays of `avail0`
-/// once the first workers hold their VMs and snapshots (a worker's VM for its first run may
-/// still be in the making when the gate measures). Each more worker needs its VM, 256 MiB, and
-/// twice its snapshots; one more VM (the VM that a starting worker boots in, while it makes the
-/// VM it keeps) and [`MEM_RESERVE_MIB`] stay free. Measured on the bare-metal machine, a worker
-/// of the voting app (a VM of 4,737 MiB) held about 1,500 MiB beside its VM over a whole
-/// exploration, while the old estimate counted 3,328 MiB (twice the guest RAM and the data
-/// partition) and left the pool at 2 workers.
+/// MiB, from its READY line), its own buffers, and the snapshots that shrinks take. So each
+/// worker counts its VM once, 256 MiB, and twice its snapshots. On the bare-metal machine a
+/// worker of the voting app (a VM of 4,737 MiB, 541 MiB of snapshots) and one of the
+/// four-service stack (3,329 MiB, 609 MiB) each took about 1,040 MiB beside its VM. The
+/// memory for more workers is the lower of the memory available now (`now`) and what stays of
+/// `avail0` once the first workers hold their counts: a first worker's VM can still be in the
+/// making when the gate measures. One more VM (the VM a starting worker boots in) and
+/// [`MEM_RESERVE_MIB`] stay free.
 pub fn hvx_extras(
     avail0: u64,
     now: u64,
@@ -404,12 +404,11 @@ pub fn hvx_extras(
     vm: u64,
     held: u64,
 ) -> (usize, u64, u64) {
-    let holds = vm + 256 + held;
-    let steady = avail0.saturating_sub(measured as u64 * holds);
-    let room = now.min(steady);
     let per = vm + 256 + 2 * held;
+    let steady = avail0.saturating_sub(measured as u64 * per);
+    let room = now.min(steady);
     let k = room.saturating_sub(MEM_RESERVE_MIB + vm) / per;
-    ((k as usize).min(most), holds, room)
+    ((k as usize).min(most), per, room)
 }
 
 /// One worker's time (Milestone 336, the statistics of `stats.json`): measured by its thread on
@@ -1618,19 +1617,21 @@ mod mem_gate_tests {
         assert_eq!(extras_that_fit(4000, 5000, 1, 3), (3, 256));
     }
 
-    /// Milestone 525 (tentative number): an hvx pool's gate counts each more worker's VM once and
-    /// its engine's snapshots twice, from the lower of the memory available now and what stays
-    /// once the first workers hold their VMs.
+    /// Milestone 525 (tentative number): an hvx pool's gate counts each worker's VM once and its
+    /// engine's snapshots twice, from the lower of the memory available now and what stays once
+    /// the first workers hold theirs.
     #[test]
     fn an_hvx_gate_counts_the_vm_once_and_the_snapshots_twice() {
         // the voting app: VMs of 4,737 MiB, 1,300 MiB of snapshots; two workers started with
-        // 30,300 MiB available. What stays: 30,300 - 2 x 6,293 = 17,714 MiB; each more needs
-        // 7,593 MiB beside 5,761 MiB kept free: 1 more
-        assert_eq!(hvx_extras(30300, 18000, 2, 6, 4737, 1300), (1, 6293, 17714));
+        // 30,300 MiB available. Each counts 4,737 + 256 + 2 x 1,300 = 7,593 MiB, so 15,114 MiB
+        // stay; one more fits beside 5,761 MiB kept free
+        assert_eq!(hvx_extras(30300, 18000, 2, 6, 4737, 1300), (1, 7593, 15114));
         // a worker's first VM still in the making: what stays decides, not the memory now
         assert_eq!(hvx_extras(30300, 27000, 2, 6, 4737, 1300).0, 1);
         // another session took memory meanwhile: the memory now decides
-        assert_eq!(hvx_extras(30300, 12000, 2, 6, 4737, 1300), (0, 6293, 12000));
+        assert_eq!(hvx_extras(30300, 12000, 2, 6, 4737, 1300), (0, 7593, 12000));
+        // the four-service stack's 5 first workers (609 MiB each) leave no room for a sixth
+        assert_eq!(hvx_extras(30604, 9633, 5, 2, 3329, 609).0, 0);
         // at most `most`
         assert_eq!(hvx_extras(60000, 60000, 1, 2, 1153, 100).0, 2);
         // the gate takes the most that a first worker's engine said
