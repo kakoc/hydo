@@ -2169,3 +2169,8 @@ build machine, before 2026-10-13.
   and 504. The hvx pool keeps one more VM and 1 GiB free, so the four-service stack gets 3
   workers instead of 4, which had left 2,488 MiB free. `--workers N` prints the count the
   machine would give. hvx and the Mac gave the same fingerprints with 0.14.0 and the branch.
+- Milestone 523 (tentative number): the plan gaps of Milestone 509's sessions and campaigns S and
+  T, counted by app. The gaps of 3 or more apps are fixed. `--auto` puts the API on the server,
+  not a one-shot job, and the route scan reads routers mounted in another file. `hydo-drive`
+  fails a `200` answer that refuses in its body and names an install page. `--check` drops three
+  false warnings, and error logs read levels in color. Nothing recorded moved (open item 296).

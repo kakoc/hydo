@@ -4580,3 +4580,13 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       `stream-keeps-no-leader-after-backward-clock-step` and
       `stream-loses-confirmed-messages-at-power-cut`. The pass of the epoch 10 checks whether
       their findings still show, or whether they need new schedules.
+
+296. What Milestone 523 (tentative number) left of the plan gaps of Milestone 509's sessions and
+    bug campaigns S and T. The number may change at the merge. Each gap showed in one app only.
+    The user's rule of 2026-12-22 keeps each one open until a third app shows it.
+    - The route scan does not read PHP files that are routes (Wallos's
+      `api/subscriptions/set_subscriptions.php`).
+    - The plan cannot write a JSON-RPC API (Leantime's `/api/jsonrpc`).
+    - The plan cannot send a session token with a prefix of its own (Flagsmith's `Authorization:
+      Token <key>`, the default of Django REST framework). Pingvin Share's `403` after its sign-in could be a
+      token sent in the wrong form, but its run does not show that.

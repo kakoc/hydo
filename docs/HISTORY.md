@@ -43524,3 +43524,144 @@ pool: without --workers this machine would have 7 workers: 8 of 8 hardware threa
 **Recorded values.** Nothing moves, and the fingerprint epoch stays 9. The changes decide how
 many workers run and what the pool prints, not what a run does. Every exploration of an example
 gave the same fingerprints with each program and each number of workers.
+
+## Milestone 523 (tentative number): plan gaps seen in three or more apps, and false build warnings
+
+Status: done on 2026-12-23, on the branch `m523-plan-gaps` (from `origin/main` at
+`1e213e213`), with tests on the bare-metal machine and proofs on GitHub's KVM runners. The number
+may change at the merge. No VM ran on the Mac or on the bare-metal machine. Nothing recorded
+moved.
+
+The user's rule for this work (2026-12-22) is to fix `hydo onboard --auto` and the onboarding
+skill only for causes seen in 3 or more apps, and to invest in what makes a coding agent with the
+skill fast. The sources are the transcripts of Milestone 509's skill sessions (20 apps), the
+`--auto` outputs of Milestone 505's after run on 36 apps (51030271548), and the logs of bug
+campaigns S and T. This milestone counted the apps of each gap that those sources name. It fixed
+the gaps of 3 or more apps, and the build warnings that named a failure which did not come.
+
+**The gaps, by the apps that show them.**
+
+| gap | apps | kept |
+|---|---|---|
+| the plan's API on a service that does not serve it: a one-shot job or a store's port | Flagsmith (`migrate_db`), Formbricks (`spicedb_migrate`), Wekan (its FerretDB service, port 27017) | yes |
+| a route without the prefix of a router mounted in another file | Apache Answer (a gin group passed to a function), Unleash (class controllers mounted with `this.use`), Documenso (a Hono router mounted with `app.route`) | yes |
+| a `200` answer whose body refuses the write | Wallos (`"success": false`), Snipe-IT (`"status": "error"`), Leantime (a JSON-RPC `error`) | yes |
+| an install step before the API answers | Apache Answer (`AUTO_INSTALL`, `302` to `/install`), Leantime (`/install`), Snipe-IT (`/setup`), DocuSeal (`/setup`) | yes |
+| "writable for every user ... the service would fail at its first write" for PostgreSQL's `/var/lib/postgresql` | Fider, Joplin Server, Planka, Unleash (also DocuSeal, GrowthBook and Wakapi printed it) | yes |
+| "owned by root, which that user cannot write" for a data folder that the entrypoint gives to its user | Snipe-IT and wallabag (MariaDB, MySQL), Fider, Joplin Server and Wakapi (PostgreSQL), GrowthBook (MongoDB) | yes |
+| "The guest stops at boot with `Initramfs unpacking failed`" at a size where the guest booted | Leantime (2,048 MiB, the warning asked for 2,560), changedetection.io (3,072 MiB, asked for 3,328) | yes, as a false warning |
+| error-level lines in color that `errors: true` does not read | Apache Answer, DocuSeal, Fider (`ESC[31mERROR`), Homebox (zerolog's `ESC[31mERR`) | yes |
+| the rewritten `hydo.yaml` still names the import's placeholders, or claims hydo-drive's writes for a plan without a resource | Apache Answer, Flagsmith, Unleash | yes |
+| a route scan that does not read PHP files that are routes | Wallos | no, 1 app |
+| a JSON-RPC API | Leantime | no, 1 app |
+| a token header with a prefix of its own (`Token <key>`) | Flagsmith | no, 1 app |
+
+The last three gaps stay open (open item 296). Pingvin Share's write got `403` after its sign-in,
+which could be a token sent in the wrong form, but its run does not show that.
+
+**The changes.** Each change names a general cause, and each has a test.
+
+1. The plan's API goes to the service that serves it (`autogen::api_server`, test
+   `the_api_goes_to_the_server_not_a_job`). Among the services with a port that are no store and
+   no known app, a one-shot job (`job: true`, which the import writes for a migration) and a
+   service on a store's port come last. A service whose image is named after the repository
+   comes first. The names are the repository folder's name and the owner and repository names of
+   its `origin` remote. Without such a service the first one in service order stays the choice.
+2. The route scan gives a router mounted in another file its prefix (test
+   `routers_mounted_with_a_prefix_in_another_file`):
+   - a gin group, also with a base path from the configuration (`uiConf.APIBaseURL +
+     "/answer/api/v1"`), passed to a function that adds the routes;
+   - a class's routes (`this.route({ method: 'post', path: '/login' })`), mounted by another
+     class with `this.use('/auth/simple', new PasswordProvider(config).router)`;
+   - a chain of routes assigned to a variable (`export const filesRoute = new Hono().post(...)`),
+     mounted with `app.route('/api/files', filesRoute)`.
+3. `hydo-drive` reads a refusal in the body of a `2xx` answer (`body_refusal`, tests in
+   `tests/refusals.rs`). The write, the sign-in or the `setup` line fails on `"success": false`,
+   `"ok": false`, `"status": "error"` (or `fail`, `failed`, `failure`), a JSON-RPC answer with an
+   `error`, and GraphQL's `errors` without `data`. Before, the write was acknowledged, and the
+   read-back then reported a lost write.
+4. `hydo-drive` names an install page (`installer`). A redirect to a path whose part starts with
+   `install`, or is `setup`, `wizard` or `onboarding`, fails the write at once:
+   `the app answers 302 with its install page (/install): it needs its install step before its
+   API answers`. The line names the place to do the step. Before, `init` waited 120 s for an
+   answer that never came, and then blamed the plan's `write` line. MANIFEST.md has a new
+   section, "An app with an install step".
+5. `hydo build --check` gives no warning for a folder writable for every user that holds the
+   service's mounted data (test `a_writable_folder_around_the_mounted_data_does_not_warn`).
+   PostgreSQL's images make `/var/lib/postgresql` writable and keep their data in `$PGDATA`
+   below it, which the service mounts. A variable of the environment that names another path
+   below the folder, outside the mounts, keeps the warning: PostgreSQL 18's `PGDATA`.
+6. `hydo build --check` gives no user-switch warning for a data folder that a script of the start
+   gives to the user before the switch (`userswitch::given`, test
+   `a_folder_that_the_script_gives_needs_no_owner`). It reads `chown` and `find ... -exec chown`
+   in the scripts of the start: PostgreSQL's `find "$PGDATA" \! -user postgres -exec chown
+   postgres '{}' +` with `PGDATA` from the environment, and MongoDB's literal folders. A folder
+   that stays a variable the script computes counts as given: MariaDB's and MySQL's `DATADIR`
+   comes from the server's own settings. Dragonfly's `chown -R dfly .` gives only its working
+   directory, so its warning stays.
+7. The arm64 root fit of `hydo build --check` counts the measured tree once
+   (test `the_archive_holds_the_tree_not_every_layer`). The measure of the trees counts every
+   file in whole blocks of 4 KiB already, and the check added 8 % for the pages again. The
+   archive at boot holds the tree, so the check takes the stored layers in the share of the tree
+   in the layers' own bytes. A file that a later layer deletes or replaces counted before.
+8. Error logs read a line in color without its color codes when it does not match as it is
+   (`errlog::colourless`, test `coloured_levels_are_errors`). The line then also matches
+   zerolog's short words `ERR`, `FTL` and `PNC`, in a service of the automatic format. A line
+   without color codes is read as before, and so is a line in color that matched as it is.
+9. `--auto`'s rewritten `hydo.yaml` leaves out the import's steps for a person (test
+   `the_header_and_description_say_what_auto_wrote`). A plan without a resource gets a
+   description that says so: `no workload writes through the application's own API yet`.
+
+**The proof on the apps.** Workflow runs 51200306224 and 51205428440 of a temporary branch ran
+each app in a job of its own on a GitHub runner with KVM. Each job unpacked the published Linux
+release 0.14.0 twice, once with the programs of `origin/main` (`1e213e213`, "before") and once
+with the branch's (`51c916ef5`, and `be034b088` in the second run, "after"). Each side ran
+`HYDO_BACKEND=kvm hydo onboard <app> --auto --workers 1 --no-explore` in a fresh clone of the
+release tag, or over a kept folder of Milestone 509's sessions.
+
+| gap | app | before | after |
+|---|---|---|---|
+| the API's server | Flagsmith | `migrate_db: no resource: the write route POST /api/v1/features/feature-segments/ ...` | `flagsmith: no resource: the write route POST /api/v1/features/feature-segments/ ...`; `migrate_db: no resource (no known protocol ...)` |
+| | Formbricks | `spicedb_migrate: resource r1, the OpenAPI description's POST /api/v1/management/surveys` | `formbricks: resource r1, ...` |
+| | Wekan | `ferretdb: resource r0, the write route POST /api/attachment/upload` | `wekan: resource r0, ...` |
+| mounted routers | Apache Answer | `the write route POST /answer` | `the write route POST /answer/api/v1/answer` |
+| | Unleash | `the write route POST /`, sign-in `POST /login` | `the write route POST /api/client/metrics`, sign-in `POST /auth/simple/login`, the route that the sessions found by hand |
+| | Documenso | `the write route POST /upload-pdf` | `the write route POST /api/files/upload-pdf` |
+| refusal in a `200` | Leantime, kept folder with a plan whose JSON-RPC call lacks `values` | `the read does not show the write: No("POST /api/jsonrpc answered 200 without hydo-r0-trial")` after the trial write was acknowledged | `the write failed: POST /api/jsonrpc: 200 with a refusal in its body (a JSON-RPC error): {"jsonrpc":"2.0","error":{"code":-32602,"message":"Invalid params","data":"Required Parameter Missing: values"},"id":1}` |
+| install step | Apache Answer | `the write got no clear answer: POST /answer: 302; the guessed ... line ... needs a person` | ROUND2 |
+| writable folder | Planka, Unleash, Wakapi | `db: its image's build makes /var/lib/postgresql writable for every user ... would fail at its first write` | no warning; the runs passed as before |
+| user switch | Wakapi (PostgreSQL), Snipe-IT (MariaDB) | the warning, and `--auto` added `owner: "999:999"` from it | no warning and no `owner:`; the runs passed, and hydo-sql's workloads wrote to each database |
+| root fit (arm64, `hydo-build --check --arch arm64`) | Leantime at 2,048 MiB | `whole root about 839 MiB ... about 514 MiB ... guest.ram_mib: 2560 or more` | no warning |
+| | changedetection.io at 3,072 MiB | `whole root about 1312 MiB ... about 392 MiB ... guest.ram_mib: 3328 or more` | no warning |
+| levels in color | Homebox, `--auto`'s run | `HYDO-ERRLOG-SUM ... "lines":0,"kinds":0` | 122 lines of 2 kinds, one of them `ERR .../mid/errors.go:# > ERROR occurred error='validation error: either completedDate or scheduledDate must be set'`, the cause of the plan's `500` |
+| | Apache Answer, two schedules of campaign T on one image | `error logs: 0 new kinds` and `1 new kind` | `3 new kinds` each, among them 1,172 lines of `ERROR handler/handler.go:# code: 500, reason: base.database_error, ... unable to open database file`; the same fingerprints `db5248d44035a5a8` and `015ad7ca822f6f55` and verdicts |
+| the header | Wakapi (SQL only) | `description: "... every acknowledged write of hydo-drive is read back ..."` and the import's steps | `description: "... no workload writes through the application's own API yet ..."`, without the steps |
+
+The first run showed that Apache Answer's install server sends every unknown route to `/50x`, and
+only its top page to `/install`. So `hydo-drive` reads the top page once after a write that
+answered with another redirect (`be034b088`, test `a_redirect_elsewhere_reads_the_top_page`).
+
+**Tests.** The branch's tree was copied to the bare-metal machine, where these passed:
+
+- `cargo fmt --all --check`, and `cargo clippy -p hydo -p hydo-build -p hydo-control
+  --all-targets -- -D warnings`;
+- `cargo test -p hydo --bin hydo` (377), `cargo test -p hydo-build` (every test), `cargo test
+  -p hydo-control --lib` (59), and `cargo test -p hydo-agents --test it` (16);
+- in `hydo/crates/hydo-drive`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`
+  and `cargo test` (every test, 4 in `tests/refusals.rs`).
+
+`cargo test -p hydo --test it equivalence::cli_matches_golden` differs in two cases only, `guide
+manifest` on Linux and on the Mac, because MANIFEST.md has the new text. The golden needs a new
+record at the merge.
+
+**Recorded values.** Nothing moves, and the fingerprint epoch stays 9. No engine, guest kernel,
+agent or default of a run changed. `hydo-drive`'s bytes changed (x86_64 `b6cf2c95…` from
+`be034b088`'s predecessor; the release re-pins it), and no recorded example's commands call
+`hydo-drive`. The build's changes are warnings and `--check`'s estimates. The error-log change
+reads only lines with color codes otherwise. The recorded images with `errors:` are the Redis
+example, whose service takes Redis's own format and no zerolog word, and the stack example, whose
+MySQL, Kafka, Redis and front (`hydo/stack/main.go`) write no color codes. So their records and
+transcripts stay. The two Apache Answer schedules gave
+the same fingerprints with both programs; only their error records and transcript hashes
+(`ctl=`) differ. Images that `--auto` writes from now on get other plans and other `hydo.yaml`
+texts, which no recorded value holds.
