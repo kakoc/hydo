@@ -131,6 +131,7 @@ fn structs_and_ioctls_match_the_header() {
         hvx_cmos { index, reserved, ram }
         hvx_exitwin_ent { rip, tsc, info, aux }
         hvx_exitwin { ents, since, n, cap, events, ticks, irqs, timer_irqs, hlt, timer_due, user, tsc, hist, reserved }
+        hvx_disk_base { fd, reserved, bitmap, n_pages }
     };
     // the explicit pads of the snapshot are not fields in C: check that the next field's offset
     // is the C one (it is in the list) and leave them out
@@ -182,7 +183,8 @@ fn structs_and_ioctls_match_the_header() {
         HVX_GET_DISK_MAP,
         HVX_GET_CMOS,
         HVX_SET_CMOS,
-        HVX_GET_EXIT_WINDOW
+        HVX_GET_EXIT_WINDOW,
+        HVX_SET_DISK_BASE
     );
     let consts: Vec<(String, usize)> = vec![
         (
@@ -203,6 +205,7 @@ fn structs_and_ioctls_match_the_header() {
         ("HVX_DISK_MMAP_PGOFF".into(), HVX_DISK_MMAP_PGOFF as usize),
         ("HVX_DISK_NO_IDMAP".into(), HVX_DISK_NO_IDMAP as usize),
         ("HVX_DISK_SPARSE".into(), HVX_DISK_SPARSE as usize),
+        ("HVX_DISK_BASE".into(), HVX_DISK_BASE as usize),
         ("HVX_DISK_MAX".into(), HVX_DISK_MAX as usize),
         ("HVX_DISK_MAX_SPARSE".into(), HVX_DISK_MAX_SPARSE as usize),
         ("HVX_FAULT_ERROR".into(), HVX_FAULT_ERROR as usize),

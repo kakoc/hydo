@@ -107,6 +107,11 @@ pub struct Options {
     /// `HYDO_HVX_SPARSE=1` (M451): every VM's disk is sparse (HVX_DISK_SPARSE), as a disk
     /// above 4 GiB always is.
     pub sparse: bool,
+    /// `HYDO_HVX_DISK_BASE` (Milestone 527, tentative number): set and not `0`, every VM's disk is
+    /// sparse and reads the image file as the guest touches it (HVX_SET_DISK_BASE); `0`, never.
+    /// Unset (None), the image's epoch decides (`--disk-base on` from the epoch 10, for a disk
+    /// above 4 GiB).
+    pub disk_base: Option<bool>,
     /// `HYDO_HVX_CHECK_RESET=1`: after every in-place restore, compare all of RAM and the disk
     /// with what a fresh VM would hold, and end the run with an error on a difference.
     pub check_reset: bool,
@@ -189,6 +194,7 @@ impl Options {
             reuse: e.set_not_0(HYDO_HVX_REUSE),
             check_reset: e.set_not_0(HYDO_HVX_CHECK_RESET),
             sparse: e.set_not_0(HYDO_HVX_SPARSE),
+            disk_base: e.text(HYDO_HVX_DISK_BASE).map(|v| v != "0"),
             work_record: e.set_not_0(HYDO_WORK_RECORD),
             exit_window: e.not_0(HYDO_HVX_EXIT_WINDOW),
         }

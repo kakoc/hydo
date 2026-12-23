@@ -743,8 +743,13 @@ struct hvx_disk {
  */
 #define HVX_DISK_SPARSE		(1ULL << 1)
 #define HVX_DISK_MAX_SPARSE	(32UL << 30)	/* 32 GiB with HVX_DISK_SPARSE (M451) */
+/*
+ * A base file under a sparse image (Milestone 527, tentative number, opt-in). HVX_GET_CAPS names
+ * this bit in disk_flags when the module has HVX_SET_DISK_BASE below; HVX_SET_DISK ignores it.
+ */
+#define HVX_DISK_BASE		(1ULL << 2)
 /* every HVX_DISK_* flag this module knows (HVX_GET_CAPS) */
-#define HVX_DISK_KNOWN_FLAGS	(HVX_DISK_NO_IDMAP | HVX_DISK_SPARSE)
+#define HVX_DISK_KNOWN_FLAGS	(HVX_DISK_NO_IDMAP | HVX_DISK_SPARSE | HVX_DISK_BASE)
 #define HVX_SET_DISK	 _IOW(HVX_IOC_MAGIC, 16, struct hvx_disk)
 #define HVX_GET_DISK	 _IOWR(HVX_IOC_MAGIC, 17, struct hvx_disk)
 
@@ -1491,5 +1496,39 @@ struct hvx_exitwin {
 	__u64 reserved[4];	/* [out] 0 */
 };
 #define HVX_GET_EXIT_WINDOW _IOWR(HVX_IOC_MAGIC, 74, struct hvx_exitwin)
+
+/*
+ * HVX_SET_DISK_BASE (Milestone 527, tentative number): a base file under a sparse image
+ * (HVX_DISK_SPARSE), so that a large image costs host memory only for the pages the guest
+ * touches. Opt-in: without this request nothing changes.
+ *
+ * fd is a regular file opened for reading. The module keeps its own reference until the image is
+ * freed or replaced (HVX_SET_DISK with another size, or the VM's end), and the file must not
+ * change meanwhile. bitmap points to n_pages bits (u64 words, bit i of word i/64 = page i),
+ * and n_pages is the image's page count. A page whose bit is set and that holds no memory reads
+ * as the file's bytes at the same offset (zeros past the file's end); a page whose bit is 0
+ * reads as zero, as before. Pages that hold memory keep their bytes.
+ *
+ * The module reads such a page into memory of its own the first time anything touches it: a
+ * read or write of the guest, HVX_SET_DISK's data, HVX_GET_DISK, or a fault of the disk mmap
+ * window. The run loop runs with interrupts off and cannot read a file, so a virtio-blk kick whose
+ * requests touch such pages ends the run loop before the device runs, like a host interrupt
+ * (no guest-visible event, no count on any clock), the module reads the pages in, and the guest
+ * executes the doorbell's instruction again. So the guest sees the same bytes at the same
+ * instruction as with the file's bytes copied into the image, and a run is bit for bit the same.
+ * A page that cannot be read ends the run call with EIO (the run is lost, never different).
+ * HVX_GET_DISK_MAP sets the bit of every page the file gives, as such a page may not read as
+ * zero; its present still counts only the pages that hold memory.
+ *
+ * EINVAL: no sparse image, n_pages is not the image's page count, or reserved is not 0;
+ * EBADF: fd is not open for reading; EBUSY: the image has a base file already.
+ */
+struct hvx_disk_base {
+	__s32 fd;		/* the base file */
+	__u32 reserved;		/* 0 */
+	__u64 bitmap;		/* userspace pointer to the bitmap of the pages the file gives */
+	__u64 n_pages;		/* the bitmap's pages: the image's page count */
+};
+#define HVX_SET_DISK_BASE _IOW(HVX_IOC_MAGIC, 75, struct hvx_disk_base)
 
 #endif /* _HVX_ABI_H */

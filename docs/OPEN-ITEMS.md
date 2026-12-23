@@ -4748,3 +4748,18 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The plan cannot send a session token with a prefix of its own (Flagsmith's `Authorization:
       Token <key>`, the default of Django REST framework). Pingvin Share's `403` after its sign-in could be a
       token sent in the wrong form, but its run does not show that.
+
+304. What Milestone 527 (tentative number) left of hvx's disks read from the image file. The
+    number may change at the merge.
+    - The main module on the bare-metal machine does not have `HVX_SET_DISK_BASE`. The epoch 10
+      pass can reload it with the module of `main` after the merge, and the release ships it in
+      `module/`. Until then the engine copies the image into each VM, as before.
+    - The safety net ran the branch's module on a Xeon 6975P-C runner without a splat or a leak
+      (run 51241073717). syzkaller did not run with the new request.
+    - Each VM reads its own copy of the pages the guest touches. VMs of one image could share the
+      file's pages of the page cache instead; a write would then copy the page first.
+    - At the epoch 10 only a disk larger than 4 GiB gets a base file. A smaller disk would gain the
+      same: no copy of the root into each fresh VM. It needs its own measure of the time of the
+      extra exits against the time of the copy.
+    - `hydo explore` sizes its workers by the data partition already, but its estimate does not
+      count the pages of the root that a run reads.

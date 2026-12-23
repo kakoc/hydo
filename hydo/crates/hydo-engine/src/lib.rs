@@ -229,6 +229,13 @@ impl BootSpec {
         hydo_image::defaults(self.epoch, "x86_64").hvx_exit_tick
     }
 
+    /// Milestone 527 (tentative number): an image of the fingerprint epoch 10 or later has a disk
+    /// above 4 GiB read from its file as the guest touches it on hvx
+    /// ([`hydo_image::EpochDefaults::hvx_disk_base`]).
+    pub fn hvx_disk_base(&self) -> bool {
+        hydo_image::defaults(self.epoch, "x86_64").hvx_disk_base
+    }
+
     /// The engine options in front of the mode, as explore.py passes them: `--ram-mib N` only for a
     /// size other than 1024, `--vcpus N` only above 1 (hvx, KVM), `--cpu v3` only for v3 (hvx, KVM),
     /// `--cpu-cache on` only with `guest.cpu_cache` (hvx, KVM), and on hvx `--cmos-clock on`,
@@ -280,6 +287,12 @@ impl BootSpec {
             if self.hvx_exit_tick() {
                 a.push("--tick-landing".to_string());
                 a.push("exit".to_string());
+            }
+            // Milestone 527 (tentative number): a disk above 4 GiB read from the image file as
+            // the guest touches it, from the epoch 10
+            if self.hvx_disk_base() {
+                a.push("--disk-base".to_string());
+                a.push("on".to_string());
             }
         }
         // an image of an older fingerprint epoch runs as at its epoch (the KVM engine since M204;
@@ -1172,23 +1185,27 @@ mod epoch_nine_tests {
         for e in [9, 10] {
             assert_eq!(spec(e).hvx_epoch_options(), (true, true), "epoch {e}");
             assert!(spec(e).hvx_exit_tick(), "epoch {e}");
-            assert_eq!(
-                spec(e).engine_args(EngineKind::Hvx),
-                [
-                    "--cmos-clock",
-                    "on",
-                    "--ram-hash",
-                    "tree",
-                    "--tick-landing",
-                    "exit"
-                ]
-            );
+            // Milestone 527 (tentative number): the base file from the epoch 10
+            let mut want = vec![
+                "--cmos-clock",
+                "on",
+                "--ram-hash",
+                "tree",
+                "--tick-landing",
+                "exit",
+            ];
+            if e >= 10 {
+                want.extend(["--disk-base", "on"]);
+            }
+            assert_eq!(spec(e).hvx_disk_base(), e >= 10, "epoch {e}");
+            assert_eq!(spec(e).engine_args(EngineKind::Hvx), want);
             for k in [EngineKind::Hvm, EngineKind::Kvm] {
                 let a = spec(e).engine_args(k).join(" ");
                 assert!(
                     !a.contains("--cmos-clock")
                         && !a.contains("--ram-hash")
-                        && !a.contains("--tick-landing"),
+                        && !a.contains("--tick-landing")
+                        && !a.contains("--disk-base"),
                     "{a}"
                 );
             }

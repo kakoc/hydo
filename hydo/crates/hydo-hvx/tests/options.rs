@@ -29,3 +29,11 @@ fn sparse_disks_stay_opt_in() {
     assert!(!opts(&[("HYDO_HVX_SPARSE", "0")]).sparse);
     assert!(opts(&[("HYDO_HVX_SPARSE", "1")]).sparse);
 }
+
+#[test]
+fn the_base_file_follows_the_variable_or_the_epoch() {
+    // Milestone 527 (tentative number): unset, the image's epoch decides (`--disk-base`)
+    assert_eq!(opts(&[]).disk_base, None);
+    assert_eq!(opts(&[("HYDO_HVX_DISK_BASE", "0")]).disk_base, Some(false));
+    assert_eq!(opts(&[("HYDO_HVX_DISK_BASE", "1")]).disk_base, Some(true));
+}

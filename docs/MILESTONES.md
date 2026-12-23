@@ -2248,3 +2248,9 @@ build machine, before 2026-10-13.
   names the delay in its verdict. A check that a fault window could explain gets 10 s at first and
   is judged after the window. A restart by a service's own restart policy waits for the windows
   of the services it needs. Nothing recorded moved (open item 296)
+- Milestone 527 (tentative number): hvx reads a disk larger than 4 GiB from the image file as the
+  guest touches it (`HVX_SET_DISK_BASE`). It does so from the epoch 10, or with
+  `HYDO_HVX_DISK_BASE=1`. A VM holds host memory only for the pages the guest reads or writes. A virtio-blk kick that needs a
+  page of the file ends the run loop as a host interrupt does. The four pinned reproducers gave
+  their recorded values with it. `hydo build` no longer takes hours on a layer that writes every
+  file again.

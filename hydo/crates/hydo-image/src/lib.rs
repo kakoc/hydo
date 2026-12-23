@@ -425,6 +425,15 @@ pub struct EpochDefaults {
     /// machines of Pulsar's boot spin at the same two addresses instead of eight. Every run's
     /// values move: from epoch 10.
     pub norandmaps: bool,
+    /// The hvx engine reads a disk larger than 4 GiB from the image file as the guest touches
+    /// it (`--disk-base on`, `HVX_SET_DISK_BASE`, Milestone 527, tentative number), instead of
+    /// copying the image's bytes into every VM. The guest sees the same bytes at the same
+    /// instruction, so no fingerprint should move, and a VM costs host memory only for the pages
+    /// the guest reads or writes. It needs a module with Milestone 527 (else the engine copies
+    /// as before). Keyed to the epoch 10, so that the main module's reload and the epoch's
+    /// re-recording prove it on every recorded value at once. On x86_64 only, hvx's
+    /// architecture.
+    pub hvx_disk_base: bool,
 }
 
 /// The guest's host name, which the guest kernel of `arch` gives itself (`uname -n`): `hvm` on
@@ -511,6 +520,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         kvm_guest_debug: epoch >= 10,
         arm64_va48: arch == "arm64" && epoch >= 10,
         norandmaps: epoch >= 10,
+        hvx_disk_base: epoch >= 10 && arch == "x86_64",
     }
 }
 
@@ -1128,6 +1138,7 @@ mod tests {
                 loop_clock: true,
                 kvm_guest_debug: true,
                 norandmaps: true,
+                hvx_disk_base: true,
                 ..defaults(9, "x86_64")
             }
         );
@@ -1156,6 +1167,12 @@ mod tests {
             assert!(defaults(10, arch).syn_cookies, "{arch}");
             let d = defaults(10, arch);
             assert!(d.container_sysctls && d.oci_hostname_env, "{arch}");
+            // Milestone 527 (tentative number): hvx's disks read from the image file too, on
+            // x86_64 (hvx's architecture) only
+            for e in 0..=9 {
+                assert!(!defaults(e, arch).hvx_disk_base, "epoch {e} {arch}");
+            }
+            assert_eq!(defaults(10, arch).hvx_disk_base, arch == "x86_64");
         }
         // Milestone 519 (tentative number): 48 bits of virtual address in the Mac engine's guest
         // kernels, the same kernels as the SYN cookies; x86_64 guests always had 47 bits

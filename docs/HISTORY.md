@@ -45996,3 +45996,169 @@ both. On the bare-metal machine, without a VM:
 - `cargo test -p hydo-agents --test it` passes (16 tests).
 - `equivalence::cli_matches_golden`: the only 2 differences are the hash of `hydo guide
   manifest`, which prints `MANIFEST.md`.
+
+## Milestone 527 (tentative number): hvx reads a large disk from the image file as the guest touches it
+
+Status: done on 2026-12-23 on the branch `m527-hvx-big-disks` (from `main` at `1e213e213`,
+rebased on `15fe31c34`). The module change ran on the side module `hvxbf` of the bare-metal
+machine; the main module was not touched. Nothing recorded moved, and the fingerprint epoch stays
+9.
+
+**Why.** Milestone 505 measured three apps whose disk passes 4,096 MiB. Their disks are 5,249 MiB
+(Shiori), 7,809 MiB (Formbricks) and 6,209 MiB (Flowise). Since Milestone 451 the module maps such a
+disk as a sparse disk, whose pages take host memory at their first write. But the engine
+(`hydo-hvx`) copied every non-zero page of the image file into each VM before the guest started.
+So a VM of Flowise's image held its 4,273 MiB root in host memory. The bare-metal machine's 32 GB
+held about five such VMs at once, and each fresh VM of an exploration copied the root again.
+
+**1. The base file (module).** The new request `HVX_SET_DISK_BASE` (ioctl 75) puts a file under a
+sparse disk. `HVX_GET_CAPS` names the new bit `HVX_DISK_BASE` in `disk_flags`. Without the
+request nothing changes.
+
+- The request takes a descriptor of the image file and a bitmap of the pages that the file gives.
+  The module keeps its own reference to the file until the disk is freed or replaced.
+- A page without memory whose bit is set reads as the file's bytes at the same offset. The module
+  reads such a page into a page of its own at its first use. The guest, `HVX_SET_DISK`'s data and
+  a fault of the disk's mmap window use pages. `HVX_GET_DISK` reads such a page without giving it
+  memory.
+- The run loop runs with interrupts off and cannot read a file. At an exit on the doorbell of the
+  virtio-blk queue, the loop walks the queue's requests as the device does (`vblk_kick_base`).
+  The walk keeps the device's bounds. A request may need a page that the file gives and that
+  holds no memory. Then the loop ends as a host interrupt ends it (`HVX_EXIT_PREEMPT`), before
+  anything of the exit is done.
+- RIP stays on the doorbell's instruction, and no clock counts the exit. The guest's
+  interruptibility state goes back into the VMCS at the next entry (`carry_intr`; the module's
+  other preemptions happen only where that state is 0). The next run call reads the pages in, and
+  the guest executes the doorbell's instruction again. So the kick runs at the same instruction
+  with the same bytes as with a copy.
+- For each missing page the module reads the page's aligned window of 64 pages (256 KiB), so the
+  guest's next reads nearby need no exit of their own. Without the window, Flowise's run without
+  faults (below) took 185 s and 230 s; with it, 108 s.
+- A page that the walk missed or that the file cannot give ends the run call with `EIO`: the run
+  is lost, never different.
+- `HVX_GET_DISK_MAP` sets the bit of every page the file gives, because such a page may not read
+  as zero; its `present` still counts the pages that hold memory.
+
+**2. The engine.** `hydo-hvx` gives a disk larger than 4 GiB a base file with `--disk-base on`,
+and any disk with `HYDO_HVX_DISK_BASE=1` (`0` turns it off). hydo passes `--disk-base on` for an image of
+the fingerprint epoch 10 (`hydo_image::EpochDefaults::hvx_disk_base`, on x86_64). The bitmap names
+the pages that the engine copied before: every non-zero page for a boot, and the same without the
+data partition for a VM that a snapshot restores. The engine copies as before in three cases:
+the data partition does not start and end on a page, the module lacks the bit, or the request
+fails. The first VM that tears down prints the memory its disk held. With a base file the engine
+counts a VM's RAM and data partition, not its whole disk. It counts so when it decides whether to
+keep a VM for reuse or to make the next one ahead.
+
+**3. A build fix that Flowise needed.** `hydo build` of Flowise's image had not finished after an
+hour in Milestone 505. One layer of the image writes each file of the layers below it again (a
+`chown -R` of `/usr/local/lib/node_modules`). The tree's removal of a file before its new copy
+looked at every entry of the tree (`Tree::remove`), so the layer took time in the square of its
+files. Now only a folder's removal looks at the entries below it. The image's bytes do not change.
+
+**The proof on the side module.** `hvx.c` of the branch was built and loaded as the side module
+`hvxbf` with `SIDE_DIR=hydo-m527/mod hv/hvx/m156/side.sh hvxbf hv/hvx/hvx.c load`. Every VM went
+through `~/bin/hvx-run`, one at a time, and each run of `hydo` named the device `/dev/hvxbf`. The
+first module (srcversion `D917CFD4D59878770E6E2F5`) read only the missing pages; the final one
+(`379B6AA694B6CA42FAE5DFB`) reads each missing page's window of 64 pages.
+
+- First module: `HVX_DEV=/dev/hvxbf hv/hvx/gc/side-suite.sh off tests smp boots repro` printed
+  `ALL PASS (41 checks)`. These are the 32 hand-written tests with their recorded values, the 4
+  several-vCPU tests, and the 3 boots (`7a5559028ffbf52c`, `36583d533d7c989b`,
+  `6584c954c2839491`). They are also both pinned reproducers of the epoch 2, twice each
+  (`a76d7fe857fdb37c`, `efbde7b57264be0f`).
+- First module, `SUITE_ENV=HYDO_HVX_DISK_BASE=1` with `repro`, so with a base file under each
+  disk: `ALL PASS (2 checks)`, `a76d7fe857fdb37c` and `efbde7b57264be0f` twice each. The pinned
+  reproducers of the epoch 7 (`~/hydo/build/rel080`), each with `HYDO_HVX_DISK_BASE=0` and `=1`,
+  gave `db33d71069816103` (VIOLATION) and `c421af1ccb714225` (OK), the recorded values, with both.
+- Final module: `side-suite.sh off tests repro` printed `ALL PASS (34 checks)`, and the same with
+  `SUITE_ENV=HYDO_HVX_DISK_BASE=1` and `repro` printed `ALL PASS (2 checks)`. The epoch 7
+  reproducers with `HYDO_HVX_DISK_BASE=1` gave `db33d71069816103` and `c421af1ccb714225`. Their
+  first VM's disk held 335 MiB of the image's 2,305 MiB.
+- `hvx_basefile_test` (new, in the lists of `deploy-metal.sh`, `gc/side-suite.sh` and the debug
+  kernel's bundle) passed its 20 checks. They cover the refusals and the reads and writes through
+  each path. A hand-written guest's kick writes 512 bytes into a page of the file and reads 1,024
+  bytes across two more, on a disk of 256 pages. It gives `edc2748fe2704d2e` with the bytes copied
+  and with the base file, at 43 instructions. With the base file 63 pages hold memory (the
+  window of 64 without its one hole), against 256 with the copy. On a module without the bit the
+  test prints `SKIP`.
+
+**An app with a disk of 6 GiB, Flowise.** The hydo folder is the one that `hydo onboard --auto`
+wrote for Flowise 3.1.4 in Milestone 505 (`docker/docker-compose.yml`, one service). Two mounts
+that `--auto` added came out. They were tmpfs copies of `/usr/local/lib/node_modules` and
+`/usr/local/bin`, which would copy most of the 4,273 MiB tree into guest RAM. `hydo-fetch-image`
+fetched the image. The branch's `hydo build`, over the 0.14.0 Linux release, built a disk of
+6,209 MiB (root 5,696 MiB, data 512 MiB) in 11 minutes 39 seconds. Each run below is `hydo run "disk=none | run"` on
+`/dev/hvxbf` through `~/bin/hvx-run`. Three images ran, each a step closer to Flowise's start:
+
+| image | module | disk | run | fingerprint | host time | the first VM's disk held |
+|---|---|---|---|---|---|---|
+| as `--auto` wrote it | first | copy | 1 | `bc60b4a1513d8401` | 105 s | |
+| | first | base file | 2 | `bc60b4a1513d8401` | 185 s, 230 s | 217 MiB |
+| | final | base file | 2 | `bc60b4a1513d8401` | 108 s, 102 s | 538 MiB |
+| with `writable: overlay` (6,465 MiB) | final | base file | 2 | `7db904ec5b9617a5` | 110 s, 103 s | 540 MiB |
+| | final | copy | 1 | `7db904ec5b9617a5` | 105 s | |
+| and without the empty variables | final | base file | 2 | `fa4e7cc36253b2fd` | 80 s, 83 s | 922 MiB |
+| | final | copy | 1 | `fa4e7cc36253b2fd` | 82 s | |
+
+- The guest sees the same bytes with the base file as with the copy: each image gave one
+  fingerprint with both, at the epoch 9 with its ticks at the guest's exits.
+- With the base file a VM held 538 MiB to 922 MiB of its disk. With the copy it holds every
+  non-zero page of the image: the image file takes 4,535 MiB on the host's disk.
+- Every run ended `ERROR service start (flowise)`, with Flowise's own messages. The import turned
+  the Compose file's 108 unset variables into empty strings, as Compose does without a `.env`, and
+  Flowise stopped at `mkdir ''`. Without them it stopped at `Cannot find module
+  '@smithy/eventstream-codec'`, which none of the image's 8 layers holds, and then `this.db.exec
+  is not a function`. The base file changes neither: the copy gives the same fingerprint.
+
+**A data disk of 6 GiB: the Redis example.** The 0.14.0 release's Redis example with
+`data.size_mib: 6144` built a disk of 6,209 MiB (root 64 MiB, data 6,144 MiB). Each schedule ran
+twice with `HYDO_HVX_DISK_BASE=1` and once with `=0`, on the final module:
+
+| schedule | verdict | fingerprint, all three runs | the first VM's disk held |
+|---|---|---|---|
+| `disk=none \| run` | OK | `c10a67b9f2d11b6e` | 7 MiB |
+| `disk=cut \| run C=12 R=everysec` | VIOLATION, `k:1` lost | `efd653376b7b602c` | 7 MiB |
+
+After the power cut the engine restores the boot's snapshot with the data partition that the cut
+left (`snap_restore`), into a VM whose bitmap leaves that partition out. So the restore path ran
+with the base file too.
+
+**The safety net.** The bare-metal machine built two bundles against Milestone 465's debug kernel
+in `~/hydo-m527-safety`, without a VM: `debug` with the branch's final `hvx.c` (`hvx.ko`
+`4a07d7d44b677225`) and `debug-orig` with `main`'s (`8a8970d4903bbb8b`, with `main`'s header).
+`SAFETY_TREE=hydo-m527-safety SAFETY_BUNDLES="debug debug-orig" SAFETY_CPU=6975P-C safety.sh
+runner debug` ran them on GitHub's Intel runners (run 51241073717, a Xeon 6975P-C host):
+
+| bundle | result | splat lines | kmemleak |
+|---|---|---|---|
+| `debug` | 40 passed, 7 skipped (the PMU clock), `hvx_bigram_test` failed | 0 | 0 objects |
+| `debug-orig` | 39 passed, 8 skipped (also `hvx_basefile_test`), `hvx_bigram_test` failed | 0 | 0 objects |
+
+The job printed `compare debug with debug-orig on this host: no test fails that passes with the
+baseline`. `hvx_bigram_test` fails there with every module (Milestone 493). Under KASAN, UBSAN
+and lockdep, `hvx_basefile_test` gave `edc2748fe2704d2e` with both disks. An earlier run
+(51232378785, the first module) failed only `hvx_basefile_test`, because the debug VM has no
+`/var/tmp` for its file; the test now uses `$TMPDIR`, else `/tmp`.
+
+**Tests.** These ran on the bare-metal machine, because the Mac keeps no Rust build:
+
+- `cargo fmt --all --check`, and `cargo clippy -p hydo-hvx -p hydo-config -p hydo-engine -p
+  hydo-image -p hydo-build --all-targets -- -D warnings`;
+- `cargo test` of hydo-hvx, with the ABI test, which compares every struct, field, and ioctl number
+  with `hvx_abi.h`;
+- `cargo test` of hydo-config (its inventory written again for `HYDO_HVX_DISK_BASE`),
+  hydo-engine, hydo-image and hydo-build, and `cargo test -p hydo-agents --test it`. The test
+  `equivalence::print_and_check_outputs_match_hydo_build` of hydo-build needs `git ls-files`,
+  and the copy of the tree on the bare-metal machine has no `.git`, so it did not run there.
+
+The new tests are `the_base_file_follows_the_variable_or_the_epoch` (hydo-hvx),
+`a_layer_that_writes_the_files_again_keeps_the_entries` (hydo-build), and the epoch-10 lines of
+the epoch tests of hydo-image and hydo-engine.
+
+**Recorded values.** Nothing moves at the epoch 9: without `--disk-base` and without
+`HYDO_HVX_DISK_BASE` the engine copies as before. At the epoch 10 the base file applies to an
+image whose disk passes 4 GiB, and no recorded image has such a disk. The guest sees the same
+bytes at the same instruction, as the runs of this milestone show, so no value should move. The main module
+needs a reload to have the feature; until then the engine copies.
+
+**What stays open** is in open item 304.
