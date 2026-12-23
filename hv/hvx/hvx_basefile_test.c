@@ -20,7 +20,8 @@
  * clock): one kick writes 512 bytes into the middle of a base page and reads 1024 bytes across
  * two base pages. The same run with the bytes copied into a sparse image (HVX_SET_DISK's data)
  * and with the base file gives the same fingerprint of registers, instruction count, device
- * state, guest RAM and disk, and with the base file exactly the three touched pages hold memory.
+ * state, guest RAM and disk. With the base file only the aligned window of 64 pages around the
+ * three touched pages holds memory (63: page 5 is a hole), against all 256 with the copy.
  * A module without HVX_DISK_BASE prints SKIP and passes.
  *
  * Build: cc -O2 -Wall -o hvx_basefile_test hvx_basefile_test.c
@@ -81,13 +82,17 @@ static uint8_t pat(uint64_t pg, uint64_t i)
 	return (uint8_t)(pg * 7 + i * 13 + 1);
 }
 
-/* a temporary file of `len` bytes (unlinked at once) whose pages in `pages` hold pat() */
+/* a temporary file of `len` bytes (unlinked at once) whose pages in `pages` hold pat(); in
+ * $TMPDIR, else /tmp (the safety net's debug VM has no /var/tmp) */
 static int base_file(uint64_t len, const uint64_t *pages, int n)
 {
-	char path[] = "/var/tmp/hvx_basefile_XXXXXX";
+	char path[4096];
 	uint8_t buf[PG];
-	int fd = mkstemp(path), i;
+	int fd, i;
 	uint64_t j;
+
+	snprintf(path, sizeof(path), "%s/hvx_basefile_XXXXXX", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp");
+	fd = mkstemp(path);
 
 	if (fd < 0) { perror("mkstemp"); exit(1); }
 	unlink(path);
@@ -159,7 +164,7 @@ static int part1(void)
 	CHECK(set_base(fd, ffd, map, npages, 1) == -EINVAL, "a reserved word that is not 0 is refused");
 	CHECK(set_base(fd, -1, map, npages, 0) == -EBADF, "a closed descriptor is refused");
 	{
-		int wfd = open("/dev/null", O_WRONLY), dfd = open("/var/tmp", O_RDONLY);
+		int wfd = open("/dev/null", O_WRONLY), dfd = open("/", O_RDONLY);
 
 		CHECK(set_base(fd, wfd, map, npages, 0) == -EBADF, "a file not open for reading is refused");
 		CHECK(set_base(fd, dfd, map, npages, 0) == -EBADF, "a directory is refused");
@@ -224,7 +229,8 @@ static int part1(void)
 #define RBUF_GPA	0xB000UL
 #define ST1_GPA		0xB800UL
 #define QSIZE		8
-#define DISK_PAGES	16
+#define DISK_PAGES	256
+#define WINDOW		64	/* the module reads a miss's aligned window of 64 pages */
 #define DISK_BYTES	(DISK_PAGES * PG)
 #define WRITE_SECTOR	9	/* page 1, bytes 512..1023 */
 #define READ_SECTOR	23	/* page 2's last 512 bytes and page 3's first 512 */
@@ -315,12 +321,14 @@ static uint64_t fnv(uint64_t h, const void *p, size_t n)
 static uint64_t run_guest(int base, const uint8_t *img, int64_t *held)
 {
 	struct hvx_config cfg = { .mem_size = GUEST_MEM_BYTES };
-	uint64_t pages[DISK_PAGES], map = 0, bits = 0, h = 0xcbf29ce484222325ULL;
+	uint64_t pages[DISK_PAGES], map[DISK_PAGES / 64] = { 0 }, bits[DISK_PAGES / 64];
+	uint64_t h = 0xcbf29ce484222325ULL;
 	struct hvx_snapshot s;
 	struct hvx_disk dk;
 	struct hvx_regs regs;
 	struct hvx_run_ctl ctl;
-	uint8_t *mem, code[256], out[DISK_BYTES];
+	static uint8_t out[DISK_BYTES];
+	uint8_t *mem, code[256];
 	int fd, n = 0, i, ok = 0, throttles = 0;
 
 	fd = open(dev, O_RDWR);
@@ -336,10 +344,10 @@ static uint64_t run_guest(int base, const uint8_t *img, int64_t *held)
 		for (i = 0; i < DISK_PAGES; i++)
 			if (i != 5) {			/* page 5 stays a hole: zero */
 				pages[n++] = (uint64_t)i;
-				map |= 1ULL << i;
+				map[i / 64] |= 1ULL << (i % 64);
 			}
 		ffd = base_file(DISK_BYTES, pages, n);
-		if (set_base(fd, ffd, &map, DISK_PAGES, 0)) { perror("HVX_SET_DISK_BASE"); return 0; }
+		if (set_base(fd, ffd, map, DISK_PAGES, 0)) { perror("HVX_SET_DISK_BASE"); return 0; }
 		close(ffd);
 	}
 	memcpy(mem + HVX_GUEST_CODE_BASE, code, build_guest(code));
@@ -360,7 +368,7 @@ static uint64_t run_guest(int base, const uint8_t *img, int64_t *held)
 		break;
 	}
 	if (!ok) { printf("  guest stopped with reason %u\n", ctl.reason); return 0; }
-	*held = present(fd, DISK_PAGES, &bits);
+	*held = present(fd, DISK_PAGES, bits);
 	dk = (struct hvx_disk){ .len = DISK_BYTES, .data = (uint64_t)(uintptr_t)out };
 	if (ioctl(fd, HVX_GET_SNAPSHOT, &s) < 0 || ioctl(fd, HVX_GET_DISK, &dk) < 0) return 0;
 	if (mem[ST0_GPA] != VIRTIO_BLK_S_OK || mem[ST1_GPA] != VIRTIO_BLK_S_OK ||
@@ -395,7 +403,7 @@ static uint64_t run_guest(int base, const uint8_t *img, int64_t *held)
 
 static int part2(void)
 {
-	uint8_t img[DISK_BYTES];
+	static uint8_t img[DISK_BYTES];
 	uint64_t pg, i, a, b;
 	int64_t ha = -1, hb = -1;
 
@@ -406,8 +414,8 @@ static int part2(void)
 	b = run_guest(1, img, &hb);
 	CHECK(a && b && a == b, "a guest's kick gives the same fingerprint with the bytes copied and "
 	      "with the base file (%016" PRIx64 ")", b);
-	CHECK(hb == 3, "with the base file exactly the 3 pages the kick touched hold memory (%" PRId64 ")",
-	      hb);
+	CHECK(ha == DISK_PAGES && hb == WINDOW - 1, "with the base file only the window of the pages the "
+	      "kick touched holds memory, without its hole (%" PRId64 " of %" PRId64 ")", hb, ha);
 	return 0;
 }
 

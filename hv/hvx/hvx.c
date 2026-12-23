@@ -3385,6 +3385,9 @@ static u32 vblk_peek(struct hvx_vm *vm, struct hvx_vblk *d, u16 head, bool *in_d
  * every page the kick moves, and maybe more (a request a fault fails, a dark one): reading more
  * pages costs only memory.
  */
+/* Pages read per miss: the miss's aligned window of 256 KiB */
+#define HVX_BASE_WINDOW	64UL
+
 /* The pages of [doff, doff + len) that the base file gives and that hold no memory. fetch false
  * (the run loop): 1 when there is one, else 0. fetch true (process context): read each in; 0 or a
  * negative errno. */
@@ -3401,18 +3404,26 @@ static int vblk_base_range(struct hvx_vm *vm, u64 doff, u64 len, bool fetch)
 	for (pg = doff >> PAGE_SHIFT; pg <= last; pg++) {
 		u8 *pp;
 
+		unsigned long q, w0, w1;
+
 		if (READ_ONCE(d->disk_pages[pg]) || !test_bit(pg, d->base_map))
 			continue;
 		if (!fetch)
 			return 1;
-		pp = vblk_page_make(vm, pg);
-		if (IS_ERR(pp))
-			return (int)PTR_ERR(pp);
-		if (!(pg & 255)) {
-			cond_resched();
-			if (fatal_signal_pending(current))
-				return -EINTR;
+		/* the aligned window around the page too, so that the guest's next reads nearby
+		 * find their pages and need no exit of their own */
+		w0 = pg & ~(HVX_BASE_WINDOW - 1);
+		w1 = min_t(unsigned long, w0 + HVX_BASE_WINDOW, d->n_disk_pages);
+		for (q = w0; q < w1; q++) {
+			if (READ_ONCE(d->disk_pages[q]) || !test_bit(q, d->base_map))
+				continue;
+			pp = vblk_page_make(vm, q);
+			if (IS_ERR(pp))
+				return (int)PTR_ERR(pp);
 		}
+		cond_resched();
+		if (fatal_signal_pending(current))
+			return -EINTR;
 	}
 	return 0;
 }
