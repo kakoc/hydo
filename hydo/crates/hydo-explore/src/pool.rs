@@ -521,6 +521,11 @@ fn num(s: &str) -> Value {
 }
 
 /// explore.py `Worker.parse_result`: a RESULT line -> the result dict.
+/// The key of a run's result that holds the schedule the worker ran, when it is not the one
+/// given ([`hydo_engine::Worker::ran_as`], Milestone 524, tentative number). A failure's record
+/// takes its schedule from it, and so does the run's record in `events.jsonl`.
+pub const RAN_AS: &str = "schedule";
+
 pub fn parse_result(line: &str, worker: usize) -> Res {
     let Some(c) = result_re().captures(line.trim()) else {
         return error_result(line, worker);
@@ -1307,6 +1312,11 @@ fn worker_main(
             match r {
                 Ok(rr) => {
                     let mut got = parse_result(&rr.line, i);
+                    // Milestone 524 (tentative number): the schedule that the worker ran, when it
+                    // is not the one given (the loops of its boot in `loop=`)
+                    if let Some(ran) = wk.ran_as() {
+                        got.insert(RAN_AS.into(), json!(ran.to_string()));
+                    }
                     // Milestone 453 (tentative number): `--first-run`'s folder keeps the line
                     if job.tag == crate::run::FIRST_RUN_TAG {
                         got.insert("line".into(), json!(rr.line));

@@ -649,6 +649,15 @@ pub trait Worker {
     /// Tear the worker down (QUIT) and wait for the engine to exit.
     fn close(self: Box<Self>) -> Result<(), EngineError>;
 
+    /// The schedule that the last run ([`Worker::run`], [`Worker::run_search`],
+    /// [`Worker::run_prefix`]) ran, when it is not the one given (None: the one given). An agent
+    /// image's worker with the loop clock runs a schedule with its boot's loops in `loop=`
+    /// (Milestone 524, tentative number), and the explorer reports that schedule, so that `hydo
+    /// run` of it counts at the same addresses on any host.
+    fn ran_as(&self) -> Option<Schedule> {
+        None
+    }
+
     /// The state search's run (docs/design/state-search.md): `schedule` from S1, or with
     /// [`SearchReq::branch_from`] from that snapshot of an earlier run of this worker, taking
     /// snapshots at stops that show rare features. Workers that cannot do it say so.

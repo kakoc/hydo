@@ -815,6 +815,12 @@ pub fn explorer_consoles(outdir: &Path, tag: &str) -> Vec<(String, String)> {
 
 /// An explorer run as a record.
 pub fn explorer_run(outdir: &Path, tag: &str, text: &str, r: &Res, role: &str) -> Run {
+    // Milestone 524 (tentative number): the schedule that the worker ran, when it is not the one
+    // given (the loops of its boot in `loop=`)
+    let text = r
+        .get(crate::pool::RAN_AS)
+        .and_then(Value::as_str)
+        .unwrap_or(text);
     let mut run = run_of(tag, text, r, &explorer_consoles(outdir, tag));
     run.role = Some(role.to_string());
     // Milestone 394: the functions only on the first runs, which the live map reads; a shrink

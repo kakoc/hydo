@@ -2219,3 +2219,9 @@ build machine, before 2026-10-13.
   with all of them. The Mac chooses among more than two addresses at the context switch.
   Workers whose runs spin after S1 run them again from a fresh boot. From the
   epoch 10 the guest kernels boot with `norandmaps`, and Pulsar's boot on KVM needs two runs.
+- Milestone 524 (tentative number): a loop search run ends at the end of the phase in which it
+  found its loops. An exploration keeps the loops that its runs found, and each worker boots
+  again once with them. Runs of the state search and of shrinks retry the same way. Every reported
+  schedule carries its `loop=`, so a replay on any host counts at the same addresses. Pulsar's
+  boot on KVM took 1,625 s instead of 2,482 s, and `ledger-loop`'s explorations took a half to a
+  third of their time, with the same values.

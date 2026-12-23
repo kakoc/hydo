@@ -384,6 +384,11 @@ The next SPIN names the next loop, and so on.
   (`hydo_engine_proto::loop_clock::found_verdict`).
 - The host runs the schedule again once, with every address in `loop=`. A loop that only the
   run again reaches makes one more round.
+- Since Milestone 524 (tentative number) a search run that found a loop ends at the end of the
+  phase in which it found it. A loop of the boot ends it at S1, else it ends at the end of the
+  workload. The rest of the run cannot make it valid. A loop of a later phase makes one more
+  round. The
+  engine's log says `the search run ends here` with the addresses.
 - A SPIN at an address that the loop clock has already ends the run as before.
 - After the first loop the search run is not the run again. The loop clock counts there from the
   SPIN on, where the run again counts from the start. A process that starts after that point
@@ -399,11 +404,29 @@ The next SPIN names the next loop, and so on.
   an earlier run's search added go out, and so do the breakpoints of the clocks it made.
 
 **A worker's run that spins after S1.** The loop clock counts from the start of a conversation,
-so a loop that a worker's run finds after S1 cannot join that worker's conversation. Such a run
-goes again from a fresh boot, as `hydo run` of the schedule does
-(`AgentWorker::fresh_run`, Milestone 517). Its `loop=` holds the worker's boot loops and the new
-ones, its files take the names of the worker's run, and the worker goes on with its own boot.
-The result is the one that `hydo run` of the schedule gives.
+so a loop that a worker's run finds after S1 cannot join that worker's conversation. Since
+Milestone 524 (tentative number) the pool keeps the loops that any of its runs found
+(`AgentEngine::boot_loops`), and a worker runs every schedule on a boot that counts at them
+(`AgentWorker::run_with`):
+
+- A run that spins at a loop that the worker's boot lacks adds the loop to the pool's. The worker
+  boots again with the pool's loops and runs the schedule again from S1.
+- A worker whose boot lacks some of the pool's loops boots again before its next schedule
+  (`catch_up`). So each worker pays one boot per new loop, not a search and a fresh boot per
+  schedule.
+- The schedule that the worker ran is the given one with the boot's loops in `loop=`
+  (`Worker::ran_as`). The explorer reports that schedule, in `events.jsonl` and in a failure's
+  record. `hydo run` of it counts at the same addresses from the start, so it gives the
+  explorer's value.
+- A schedule whose own `loop=` is not the boot's runs from a fresh boot, as `hydo run` of it does
+  (`fresh_run`, Milestone 517). Its result is reported with the schedule it ran.
+- A run of the state search or of a shrink that spins at a new loop goes the same way, as a
+  plain run from S1. The snapshots of such a run go. Their states come from a run without the
+  loop clock at that loop.
+
+Milestone 517 ran such a run from a fresh boot and reported the given schedule. A schedule that
+passes a loop without a SPIN gives another value with the loop in `loop=` than without it. So the
+pool's loops can join the worker's runs only because the reported schedule names them.
 
 **Why it is deterministic.**
 
@@ -422,18 +445,33 @@ host ends as a SPIN there, and the engine names its loop. Then two hosts run the
 different `loop=`, and their values differ. The printed schedule with `loop=` gives the same value
 on every host. Raising `HYDO_KVM_SPIN_SECS` avoids such a SPIN on a slow host.
 
+Since Milestone 524 (tentative number) every printed schedule carries its `loop=`. `hydo run`
+prints the schedule of its run again, and records it in `result.json`, so `hydo repro` of the run
+folder counts at the same addresses on another host. The explorer reports the schedule that each
+worker ran. What stays host-dependent is the search itself: two hosts that run a schedule without
+`loop=` can name different loops and give different values. Pulsar's KVM values also differ
+between AMD and Intel hosts with the same `loop=` (Milestone 517).
+
 **When it applies.** The host's runs again with `loop=` are the default for an image of the
 fingerprint epoch 10 (`hydo_image::EpochDefaults::loop_clock`). `HYDO_LOOP_CLOCK=1` turns them on
 for older images. A run that ended without a SPIN never gets `loop=`, so its values do not move.
 hvx refuses `loop=`: its clock counts the guest's branches, so a loop in user code moves it.
 
 **What it costs.** Each loop costs the time to its SPIN, about 10 s to 30 s of host time. Since
-Milestone 517 all of them come in one run, and then the run again from the start. A search run
-goes on to the end of the run. Pulsar's boot on KVM needed nine runs before, about 1,110 s of
-host time on an AMD EPYC 9V74. With `norandmaps` it needs two, 1,347 s on an AMD EPYC 7763. An arrival costs a stop of the
-vCPU. The `ledger-loop` example's runs, with about 320,000 arrivals each, took 2 s to 7 s on
-KVM and 1 s to 2 s on the Mac with one loop. A worker whose runs spin after S1 pays the search
-and a fresh boot for each such schedule.
+Milestone 517 all of them come in one run, and then the run again from the start. Since
+Milestone 524 (tentative number) a search run ends at the end of the phase in which it found its
+loops. So a loop of the boot costs a boot, not a whole run. An arrival costs a stop of the vCPU.
+
+| Case | Before Milestone 524 | After | Fingerprint |
+|---|---|---|---|
+| Pulsar on KVM, `norandmaps`, Intel Xeon 6975P-C | 2,482 s | 1,625 s | `1fde906248d7f10d` both |
+| Pulsar on KVM, the epoch 9's layout, the same host | more than 6,000 s (stopped) | 3,404 s | `f0c128e8c2aad51f` after |
+| `ledger-loop` exploration of 6 seeds on KVM | 81 s, 94 s | 33 s, 41 s | the same per run |
+| `ledger-loop` exploration of 4 seeds on the Mac | 329 s (Milestone 517) | 92 s | the same per run |
+
+The `ledger-loop` example's runs, with about 320,000 arrivals each, took 2 s to 7 s on KVM and
+1 s to 4 s on the Mac. Its `hydo run` with the search took the same time before and after: 31 s
+to 34 s on KVM, and 82 s on the Mac. Its loops come in the workload, and its checks are short.
 
 ## Limits of the branch tick
 

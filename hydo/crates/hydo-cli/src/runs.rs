@@ -795,6 +795,24 @@ fn walk_script_for(
     Ok(script)
 }
 
+/// Milestone 524 (tentative number): `sched` with the `loop=` of the run that the host ran again
+/// with the loop clock (its note in the run's `engine.log`), as it ran; `sched` when there was no
+/// such run. It says so when it changes the schedule.
+fn ran_with_loops(sched: &str, outdir: &Path) -> String {
+    let log = read_text(&outdir.join("engine.log")).unwrap_or_default();
+    let (Some(l), Ok(s)) = (
+        hydo_control::agent::ran_again_loops(&log),
+        hydo_schedule::Schedule::parse(sched),
+    ) else {
+        return sched.to_string();
+    };
+    let ran = hydo_control::agent::with_loops(&s, &l).to_string();
+    if ran != sched {
+        println!("hydo: the run is recorded with the loops it counted at: {ran}");
+    }
+    ran
+}
+
 /// The lines of a run's engine output that `hydo run` prints before the RESULT line: the spin
 /// observer's notes (hvm: a run ended at a counter loop), and the host controller's note that
 /// it ran the schedule again in the engine's rewind mode. Before 0.3.1 the second was only in
@@ -1512,11 +1530,15 @@ pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
     }
     let sha = hydo_engine::image::sha256_file_once(&image)
         .unwrap_or_else(|e| die(&format!("{}: {e}", image.display())));
+    // Milestone 524 (tentative number): a run that the host ran again with the loop clock is
+    // recorded with its `loop=`, so that `hydo repro` of it on another host counts at the same
+    // addresses
+    let ran = ran_with_loops(&sched, &outdir);
     let run = run_document(
         &outdir,
         &image,
         Some(sha),
-        &sched,
+        &ran,
         &eargs,
         &res,
         ctx.backend_name(),

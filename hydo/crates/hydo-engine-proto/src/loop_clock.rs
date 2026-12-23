@@ -134,6 +134,15 @@ pub fn found_verdict(verdict: String, phase: &str, found: &[u64]) -> String {
     )
 }
 
+/// The addresses `at` as the engines' notes print them: `0x…`, separated by spaces (Milestone
+/// 524, tentative number).
+pub fn hex_list(at: &[u64]) -> String {
+    at.iter()
+        .map(|a| format!("{a:#x}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// Whether `pc` is an address of user code: the lower half of the address space on x86-64 and
 /// on arm64 (the kernel's addresses have the top bit set on both).
 pub fn is_user(pc: u64) -> bool {

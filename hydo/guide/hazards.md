@@ -152,6 +152,18 @@ Check each item and report what you found.
   guest's RAM first, as a shell loop did on the Mac. The guest kernel frees its records of each unmapped
   region only after a timer tick, which needs guest time. The run then ends as a SPIN in the kernel's
   memory reclaim, and the engine's line names the crawl before it.
+- **Threads that spin in user code.** A thread that waits for another thread in a loop without a
+  system call gives the Mac and KVM engines no point where the guest's clock moves. Such a run
+  ends as a SPIN in user code, and the engine names the loop's address. The loop clock is on with
+  `HYDO_LOOP_CLOCK=1`, and by default from the fingerprint epoch 10. Then hydo runs the schedule
+  again with the address in the schedule's `loop=`. An exploration runs every later schedule with
+  it too. The schedule that `hydo run` records and that `hydo explore` reports carries that `loop=`,
+  so a replay on any host counts at the same addresses. Which loops a run names still depends on
+  the host. A wait without an exit that ends by itself after 10 s of host time is a SPIN on a slow
+  host, and not on a fast one. So a schedule without `loop=` can get another `loop=`, and
+  another value, on another host. Replay the recorded schedule, or set `HYDO_KVM_SPIN_SECS`
+  (KVM) or `HVM_SPIN_SECS` (the Mac) higher on a slow host. Pulsar's values on KVM also differ
+  between AMD and Intel hosts. hvx counts the guest's branches and needs no `loop=`.
 - **Programs that signal their parent.** Some programs send their parent a signal when they are
   ready: gunicorn's `when_ready` hook in authentik sends SIGUSR1, and authentik's worker sends
   SIGUSR2. In a container the parent is the container's process 1, which takes the signal. In the
