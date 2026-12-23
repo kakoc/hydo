@@ -1378,7 +1378,10 @@ impl Vmm {
                 let n = self.stops;
                 let t_hook = Instant::now();
                 let marker = hook(self);
-                self.ph_add(crate::phases::Part::Host, self.ph.is_some().then_some(t_hook));
+                self.ph_add(
+                    crate::phases::Part::Host,
+                    self.ph.is_some().then_some(t_hook),
+                );
                 // Milestone 536 (tentative number): the host's work at the stop (a snapshot's
                 // file, its checks) is not the stretch's
                 self.host_time(t_hook.elapsed());

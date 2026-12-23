@@ -946,17 +946,22 @@ fn long_stretch_program(before: usize) -> Program {
 /// One run of [`long_stretch_program`] from S1 with the SPIN limit `spin`: the host waits
 /// `wait` seconds after the boot (`at_stop` false) or at the run's first stop after its resume
 /// (`at_stop` true, right before the stretch) before the run goes on.
-fn run_after_host_time(spin: f64, wait: f64, at_stop: bool) -> RunResult {
+fn run_after_host_time(spin: f64, wait: f64, at_stop: bool) -> (RunResult, String) {
     let o = KvmOptions {
         spin_secs: Some(spin.to_string()),
         ..KvmOptions::default()
     };
-    let (mut h, _) = Host::start_with(
+    let diag = DiagLines::default();
+    let (mut h, _) = Host::start_full(
         Mode::Serve {
             boot: Some(sched("rb=4 | run")),
         },
-        long_stretch_program(if at_stop { 4 } else { 0 }),
+        Script::new(long_stretch_program(if at_stop { 4 } else { 0 })),
+        1,
         o,
+        None,
+        None,
+        Box::new(diag.clone()),
     );
     boot(&mut h);
     h.recv();
@@ -982,7 +987,7 @@ fn run_after_host_time(spin: f64, wait: f64, at_stop: bool) -> RunResult {
         false
     });
     h.quit();
-    r
+    (r, diag.text())
 }
 
 #[test]
@@ -994,8 +999,11 @@ fn the_hosts_own_time_is_not_the_guests_running() {
     // snapshot, or a worker's run from S1, could end as a SPIN where a fresh boot's run did not.
     let spin = 1.0;
     for at_stop in [false, true] {
-        let r = run_after_host_time(spin, 1.5 * spin, at_stop);
-        assert_eq!(r.verdict, "HYDO-ORACLE: OK stretch", "at a stop: {at_stop}");
+        let (r, lines) = run_after_host_time(spin, 1.5 * spin, at_stop);
+        assert_eq!(
+            r.verdict, "HYDO-ORACLE: OK stretch",
+            "at a stop: {at_stop}; the engine's lines:\n{lines}"
+        );
     }
 }
 
