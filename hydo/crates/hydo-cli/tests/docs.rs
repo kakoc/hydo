@@ -277,6 +277,11 @@ const CITED_ELSEWHERE: &[(&str, &str)] = &[
          docs/HISTORY.md, the 0.5.0, 0.6.0, 0.8.0 and 0.13.0 releases, Milestones 497 and 522)",
     ),
     (
+        "17144527b62d669c",
+        "dseed of a lying-disk minimal schedule of the Redis quickstart's exploration on KVM and the \
+         Mac at the fingerprint epoch 10 (docs/REBASELINE.md section 47, Milestone 522)",
+    ),
+    (
         "e2404c90d6eb58f5",
         "fp of the messages tutorial's clean run on the Mac engine, twice, at the fingerprint \
          epoch 10 (docs/ONBOARD.md; docs/REBASELINE.md section 47, Milestone 522)",
