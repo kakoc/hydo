@@ -43628,14 +43628,20 @@ release tag, or over a kept folder of Milestone 509's sessions.
 | | Unleash | `the write route POST /`, sign-in `POST /login` | `the write route POST /api/client/metrics`, sign-in `POST /auth/simple/login`, the route that the sessions found by hand |
 | | Documenso | `the write route POST /upload-pdf` | `the write route POST /api/files/upload-pdf` |
 | refusal in a `200` | Leantime, kept folder with a plan whose JSON-RPC call lacks `values` | `the read does not show the write: No("POST /api/jsonrpc answered 200 without hydo-r0-trial")` after the trial write was acknowledged | `the write failed: POST /api/jsonrpc: 200 with a refusal in its body (a JSON-RPC error): {"jsonrpc":"2.0","error":{"code":-32602,"message":"Invalid params","data":"Required Parameter Missing: values"},"id":1}` |
-| install step | Apache Answer | `the write got no clear answer: POST /answer: 302; the guessed ... line ... needs a person` | ROUND2 |
+| install step | Apache Answer | `the write got no clear answer: POST /answer: 302; the guessed ... line ... needs a person` | `the write failed: POST /answer/api/v1/answer: 302 to /50x, and its top page answers 302 with its install page (/install): it needs its install step before its API answers.` The line names where to do the step and the guide's section. It came at once, without the wait |
 | writable folder | Planka, Unleash, Wakapi | `db: its image's build makes /var/lib/postgresql writable for every user ... would fail at its first write` | no warning; the runs passed as before |
 | user switch | Wakapi (PostgreSQL), Snipe-IT (MariaDB) | the warning, and `--auto` added `owner: "999:999"` from it | no warning and no `owner:`; the runs passed, and hydo-sql's workloads wrote to each database |
 | root fit (arm64, `hydo-build --check --arch arm64`) | Leantime at 2,048 MiB | `whole root about 839 MiB ... about 514 MiB ... guest.ram_mib: 2560 or more` | no warning |
 | | changedetection.io at 3,072 MiB | `whole root about 1312 MiB ... about 392 MiB ... guest.ram_mib: 3328 or more` | no warning |
+| | Leantime at 1,536 MiB | `guest.ram_mib: 2560 or more` | `whole root about 777 MiB ... about 296 MiB ... guest.ram_mib: 2048 or more` |
+| | changedetection.io at 2,560 MiB | `guest.ram_mib: 3328 or more` | `whole root about 1215 MiB ... guest.ram_mib: 3072 or more` |
 | levels in color | Homebox, `--auto`'s run | `HYDO-ERRLOG-SUM ... "lines":0,"kinds":0` | 122 lines of 2 kinds, one of them `ERR .../mid/errors.go:# > ERROR occurred error='validation error: either completedDate or scheduledDate must be set'`, the cause of the plan's `500` |
 | | Apache Answer, two schedules of campaign T on one image | `error logs: 0 new kinds` and `1 new kind` | `3 new kinds` each, among them 1,172 lines of `ERROR handler/handler.go:# code: 500, reason: base.database_error, ... unable to open database file`; the same fingerprints `db5248d44035a5a8` and `015ad7ca822f6f55` and verdicts |
 | the header | Wakapi (SQL only) | `description: "... every acknowledged write of hydo-drive is read back ..."` and the import's steps | `description: "... no workload writes through the application's own API yet ..."`, without the steps |
+
+Each check now asks for the size at which Milestone 509's session booted the guest: Leantime
+at 2,048 MiB and changedetection.io at 3,072 MiB. Leantime's run there also measured its archive
+and said `the root's archive needs 2048 MiB to unpack at boot`.
 
 The first run showed that Apache Answer's install server sends every unknown route to `/50x`, and
 only its top page to `/install`. So `hydo-drive` reads the top page once after a write that
@@ -43655,8 +43661,8 @@ manifest` on Linux and on the Mac, because MANIFEST.md has the new text. The gol
 record at the merge.
 
 **Recorded values.** Nothing moves, and the fingerprint epoch stays 9. No engine, guest kernel,
-agent or default of a run changed. `hydo-drive`'s bytes changed (x86_64 `b6cf2c95…` from
-`be034b088`'s predecessor; the release re-pins it), and no recorded example's commands call
+agent or default of a run changed. `hydo-drive`'s bytes changed (x86_64 `619ce513…` at `be034b088`;
+the release re-pins it), and no recorded example's commands call
 `hydo-drive`. The build's changes are warnings and `--check`'s estimates. The error-log change
 reads only lines with color codes otherwise. The recorded images with `errors:` are the Redis
 example, whose service takes Redis's own format and no zerolog word, and the stack example, whose
