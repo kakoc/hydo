@@ -1820,7 +1820,7 @@ pub fn cmd(ctx: &Ctx, rest: &[String]) -> Result<Value, Problem> {
         .join(hydo_results::EXPLORATION_DOC)
         .is_file()
     {
-        return explored(ctx, &dir, problem.unwrap_or(1), make, ev);
+        return explored(ctx, &dir, problem, make, ev);
     }
     if problem.is_some() || make {
         return Err(Problem::new(
@@ -1841,13 +1841,14 @@ fn diagnose_dir(ctx: &Ctx, dir: &str, ev: bool, notes: Vec<String>) -> Result<Va
 }
 
 /// `hydo inspect diagnose <exploration> [--problem N] [--run]` (Milestone 324): problem N as
-/// `hydo report` numbers it (default 1). An exploration keeps no run directory, so the
+/// `hydo report` numbers it (default: the first problem with a failing run; since Milestone 531,
+/// tentative number, the services' error lines can come first). An exploration keeps no run directory, so the
 /// diagnosis reads, in this order: the run directory that the problem's `hydo run ... --out
 /// <exploration>/runs/seed-<n>` made; the explorer's fresh replay of its failing run
 /// (`replays/<tag>/`, made for a run that stopped with an error); the exploration's own
 /// transcripts of the run (`consoles/<tag>.control.jsonl`). When none is there, it names the
 /// command that makes the run directory, and `--run` makes it (one VM run) and reads it.
-fn explored(ctx: &Ctx, dir: &str, n: u64, make: bool, ev: bool) -> Result<Value, Problem> {
+fn explored(ctx: &Ctx, dir: &str, n: Option<u64>, make: bool, ev: bool) -> Result<Value, Problem> {
     let p = Path::new(dir);
     let (doc, events) = match hydo_results::read_dir(p) {
         Ok(hydo_results::Results::Exploration {
@@ -1875,6 +1876,11 @@ fn explored(ctx: &Ctx, dir: &str, n: u64, make: bool, ev: bool) -> Result<Value,
             vec![format!("hydo report {dir}")],
         ));
     }
+    let n = n.unwrap_or_else(|| {
+        all.iter()
+            .position(|i| i.run_dir.is_some())
+            .map_or(1, |i| i as u64 + 1)
+    });
     let Some(it) = n.checked_sub(1).and_then(|i| all.get(i as usize)) else {
         return Err(Problem::new(
             "usage",

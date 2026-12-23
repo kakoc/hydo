@@ -26,6 +26,11 @@ fn wrap(text: &str, indent: &str) -> String {
     hang(indent, text, indent)
 }
 
+/// `text` without backquotes, wrapped to [`WIDTH`] (for the merged report).
+pub(super) fn wrapped(text: &str) -> String {
+    wrap(text, "")
+}
+
 /// `text` without backquotes, wrapped to [`WIDTH`]: `first` before the first line and `indent`
 /// before the others.
 fn hang(first: &str, text: &str, indent: &str) -> String {
