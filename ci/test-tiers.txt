@@ -40,6 +40,7 @@ hydo-build::regressions_beside           fast
 hydo-build::root_fit                     fast
 hydo-build::world_objects                fast
 hydo-compose                             fast
+hydo-compose::docker_parity              fast
 hydo-compose::docker_start               fast
 hydo-compose::equivalence                fast
 hydo-compose::fetch_arch                 fast
@@ -80,11 +81,14 @@ hydo-control::lago_gaps                  fast
 hydo-control::m123                       full
 hydo-control::m428                       fast
 hydo-control::m431                       fast
+hydo-control::m512                       fast
 hydo-control::perf                       fast
 hydo-control::react                      fast
 hydo-control::regressions_beside         fast
 hydo-control::restart                    fast
 hydo-control::restart_may_fail           fast
+hydo-control::restart_pause              fast
+hydo-control::restart_window             fast
 hydo-control::screens                    fast
 hydo-control::search                     fast
 hydo-control::storage                    fast
