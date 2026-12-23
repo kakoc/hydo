@@ -2330,4 +2330,6 @@ build machine, before 2026-10-13.
   Mac system-call clocks, the kernels with SYN cookies, `norandmaps`, the loop clock, KVM's guest
   debugging, Docker's network settings and `HOSTNAME`. The pass re-recorded hvx (43 images, 141
   runs), KVM (6, 19) and the Mac (20 of 21, 72). Six verdicts changed, the schedules of seven runs moved, and
-  KVM gives one list on AMD and Intel hosts.
+  KVM gives one list on AMD and Intel hosts. A delta pass after batch 12 re-recorded the values
+  that Milestones 528, 538 and 543 move, and the quickstarts' explorations with every listed
+  fault kind (Milestone 530).

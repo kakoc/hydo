@@ -4958,3 +4958,54 @@ exploration of the seeds 1 to 20 found 11 failures and five minimal schedules, a
 reproduced 16 of 16. On the Mac it found 11 failures and five minimal schedules, and reproduced
 16 of 16. The Mac's messages tutorial gives `e2404c90d6eb58f5` twice and the same minimal
 schedule.
+
+**The delta pass of the late defaults** (2026-12-23, on `main` after batch 12, `e9a5f8c79`). The
+pass above ran before Milestones 528, 538 and 543 were on `main`. Their defaults move values of
+images built at the epoch 10, so a second pass re-recorded what they move, with the programs of
+the rebased branch (`d91d9bff9`). M527 and M530 move no value of the list.
+
+- hvx (the bare-metal machine, the module `379B6AA694B6CA42FAE5DFB`, three VMs at a time, all 43
+  images in the eight parts above, 3,201 s). Every image was built twice with the same bytes, and
+  every run gave one result twice from fresh boots. 9 images have new bytes and 32 runs moved:
+  - the four images whose tests name files of `/tmp/hydo` (M528): `hvx/etcd-3.5.5`,
+    `hvx/etcd-3.5.6`, `hvx/miniflux` and `hvx/miniflux-read`, 18 runs;
+  - the five images with image services (M543): `hvx/redis-oci`, `hvx/restate-oci`, `hvx/voting`,
+    `hvx/voting-generated` and `hvx/voting-loopback`, 14 runs.
+
+  The other 34 images kept their bytes and their 109 runs their values. One verdict changed:
+  `hvx/etcd-3.5.5` `disk=none dseed=1 | run K=etcd2@25+1 P=etcd1@27+1` breaks
+  `client.revisions_monotonic` again (`rev.2` read revision 87 after 88), as at the epoch 9. The
+  schedule has no power cut; the image's new file `/etc/hydo/carry` moves the run's timing.
+  3.5.6 passes the same schedule. Verdict lines that differ only in their numbers: etcd 3.5.5's
+  cut before step 21 (revisions 69 69 70), Miniflux with `S=off` (it lost `c19`), and
+  `hvx/voting` `C=12` (60.06 s after the heal).
+- KVM (the one-off workflow `tmp-e10d-kvm`, run 51429806459). Six jobs re-recorded the KVM list
+  on five AMD EPYC hosts (four 7763 and a 9V45) and an Intel Xeon Platinum 8573C. All six wrote
+  the same list. No image has new bytes. All 19 runs moved to the values of Milestone 538's table
+  (`kvm_stale_fxsave`), with the same `ctl` values and verdicts.
+- The Mac (one VM at a time under the Mac VM lock, the programs of run 51429806459's macOS job).
+  `hvm/redis-oci` (M543) was built twice with the same new bytes (`4f96fe523699264a…`), and its 3
+  runs moved with the same verdicts: `455b5bf2091652a2`, `63c9e6cca8d2bb67` and
+  `9e0b61590ce617d6`. A check of `hvm/redis`, `hvm/redis-hist`, `hvm/redis-read` and
+  `hvm/redis-ram` gave their values. The check of the other 15 Mac images stopped before its
+  second part, because the Mac had under 5 GB of free disk. None of them has an image service or
+  names a file of `/tmp/hydo`, so no default of this delta moves them; they are not checked again
+  at the delta. `hvm/voting` is not re-recorded at the epoch 10 and keeps its values of the epoch
+  9: its build needs about 12 GB of free disk on the Mac, which had 5 to 6 GB.
+- The quickstarts' explorations draw pauses and clock jumps now (M530). On hvx the exploration of
+  the seeds 1 to 20 found 10 failures (io-errors 2, lying-disk 6, unsafe-knob 2), 4 problems and
+  five minimal schedules, and `hydo repro` reproduced 15 of 15. On KVM it found 9 failures and
+  five minimal schedules, and reproduced 14 of 14, the same on all six runners. On both engines
+  `disk=ioerr:2 dseed=de2648859907e743 | run K=redis@13+1 R=everysec` replaces
+  `disk=ioerr:3 dseed=281cc34161f446f4 | run K=redis@1+1`. Redis was paused in 6 runs on hvx and
+  7 on KVM, and its clock stepped in 5, and no failure came from them. The quickstart's other
+  values did not move. The Mac's exploration did not run again, for the lack of disk.
+
+**The checks of the delta.** `hydo-bench rebaseline --check --thorough` with the final list:
+hvx, all 43 images and 141 runs (3,123 s); KVM, the one-off workflow `tmp-e10c-kvm` (run
+51454840525) on AMD EPYC 9V74, 7763 and 9V45 hosts and an Intel Xeon 6975P-C, each the 19 runs.
+Every value held, and every run gave one result twice. The pinned reproducers of the epochs 2 and
+7 gave their recorded values with the final `hydo`. The test lists of the epoch pass ran on four
+runners without `HYDO_BLESS` (run 51442101318) and passed. With `HYDO_BLESS` (run 51429806459)
+they changed the list's hash and the RabbitMQ example's inputs in the two answer files, which this
+pass keeps, and the order of keys in the OCI staging answers, which it does not keep.

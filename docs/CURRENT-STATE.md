@@ -250,6 +250,12 @@ and the schedules of seven runs moved:
 - the KVM quickstart's `R=everysec` cut, to step 10;
 - Qdrant's pause on KVM, to 235 ms.
 
+A delta pass after batch 12 re-recorded what the late defaults move. On hvx that is 9 images and
+32 runs, the four images of M528 that name files of `/tmp/hydo` and the five of M543 with image
+services. It also re-recorded the 19 KVM runs (M538) and `hvm/redis-oci`. etcd 3.5.5's pause
+schedule breaks `client.revisions_monotonic` again, as at epoch 9. The check of 15 other Mac images and the Mac
+quickstart's exploration wait for disk space on the Mac.
+
 An image built at epoch 9 has the defaults that M470 to M488 kept waiting for it (docs/REBASELINE.md
 section 45):
 

@@ -285,10 +285,10 @@ how many runs passed and failed it. A program can also report properties of its 
 assertion libraries for Rust, Go, Python and JavaScript (the SDKs, `hydo guide sdks`); this
 example has none. Its invariant is marked `[the project's own check]`, as every invariant
 and check of a `hydo.yaml` is. `fault.*` properties are hydo's own: one for each fault that the guest reports when it happens
-(a pause, a clock step, a one-way network fault). `NOT EXERCISED` means that no run reached it; in
-this exploration no run paused Redis or stepped its clock, so all six show it. The explorer draws
-pauses, clock jumps and one-way network faults only with `--new-faults`, as its line `hydo
-explore: the faults it draws` says.
+(a pause, a clock step, a one-way network fault). `NOT EXERCISED` means that no run reached it.
+For an image of the fingerprint epoch 10 the explorer draws pauses, clock jumps and one-way network
+faults too, as the line in which `hydo explore` names the faults it draws says; `--no-new-faults`
+leaves them out.
 `violations=` counts the properties that failed in at least one run. The last line
 counts the runs (`runs=`). `setup-complete seen in` counts the runs whose program said through
 an SDK that its setup was done: 0 here, because the example uses no SDK. A run that stopped with an error before the

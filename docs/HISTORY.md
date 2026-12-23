@@ -48327,6 +48327,34 @@ second search on hvx found `K=rabbit2@1+3 P=rabbit1@12+11 L=rabbit2@19+3`, which
 `b5b374e5551c8576`). The image with the fixed client is `ea9a0493…` on both engines, and the
 example's RESULTS.md has its table (hydo/onboard/examples/rabbitmq/RESULTS.md).
 
+**The delta pass of the late defaults.** Milestones 527, 528, 530, 538 and 543 reached `main`
+after the first pass, with defaults of the epoch 10. The branch was rebased onto batch 12
+(`e9a5f8c79`), and a second pass re-recorded what they move (docs/REBASELINE.md section 47):
+
+- hvx: 9 of 43 images got new bytes and 32 of 141 runs moved. They are the four images whose
+  tests name files of `/tmp/hydo` (Milestone 528: etcd 3.5.5 and 3.5.6, Miniflux and its read
+  image) and the five images with image services (Milestone 543: Redis and Restate as images, and
+  the three voting images). One verdict changed: etcd 3.5.5's `K=etcd2@25+1 P=etcd1@27+1` breaks
+  `client.revisions_monotonic` again, as at the epoch 9, because the image's new file moves the
+  run's timing.
+- KVM: all 19 runs moved to the values of Milestone 538's table, on five AMD hosts and an Intel
+  host with one list. No image got new bytes, and no verdict changed.
+- The Mac: `hvm/redis-oci` (Milestone 543) got new bytes, and its 3 runs moved with the same
+  verdicts. `hvm/redis`, `hvm/redis-hist`, `hvm/redis-read` and `hvm/redis-ram` kept their values
+  in a check. The check of the other 15 Mac images stopped before its second part, because the
+  Mac had under 5 GB of free disk. None of them has an image service or names a file of
+  `/tmp/hydo`, so no default of the delta moves them.
+- The quickstarts' explorations draw pauses and clock jumps now (Milestone 530). On hvx the
+  exploration of the seeds 1 to 20 found 10 failures, 4 problems and five minimal schedules, and
+  `hydo repro` reproduced 15 of 15. On KVM it found 9 failures and five minimal schedules, and
+  reproduced 14 of 14, the same on all six runners. On both, the minimal schedule
+  `disk=ioerr:2 dseed=de2648859907e743 | run K=redis@13+1 R=everysec` replaces
+  `disk=ioerr:3 dseed=281cc34161f446f4 | run K=redis@1+1`. No failure came from a pause or a clock
+  jump. The Mac's exploration did not run again, for the same lack of disk.
+
+Milestone 527 moves no value: no disk of the list is larger than 4 GiB. The pinned reproducers
+gave their recorded values with the rebased branch's `hydo`.
+
 **The pages.** Both quickstarts, docs/ONBOARD.md, AGENTS.md and the cited values of
 `hydo/crates/hydo-cli/tests/docs.rs` give the values of the epoch 10. The Linux quickstart's KVM
 section names the kernels with SYN cookies and cuts the power before step 10.
@@ -48344,6 +48372,10 @@ runner. `sh ci/vale.sh` has no findings.
 **What stays open.**
 
 - `hvm/voting` keeps its values of the epoch 9: its build needs about 12 GB of free disk on the
-  Mac, which had 6.6 GB. The list is complete only after it is re-recorded.
+  Mac, which had 5 to 6 GB. The list is complete only after it is re-recorded.
+- The Mac's part of the delta pass: a check of 15 Mac images, and the Mac quickstart's
+  exploration with every listed fault kind. The Mac quickstart still gives the first pass's
+  exploration counts (11 failures, 16 of 16 reproduced), which were found without pauses and clock
+  jumps.
 - A release that ships the seven kernels with SYN cookies (open item 295).
 - A schedule of the RabbitMQ example's finding 1 that fails on both hvx and KVM (open item 295).

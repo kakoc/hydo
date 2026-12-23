@@ -351,7 +351,7 @@ hydo build hydo-netem.yaml
 hydo run --image hydo-out/explore-ob-redis-netem-disk.img "disk=none | run N=redis@3-6:delay,300ms"
 ```
 
-It ends `OK` with `retrans=0` (`a42d43fa162347d7`; on the KVM engine `8c34373be7750205`; image
+It ends `OK` with `retrans=0` (`a42d43fa162347d7`; on the KVM engine `bd05e7804107ebe9`; image
 sha256 `eedff647b344bf26…`): no packet was sent twice. With two images in `hydo-out`, `hydo
 run` and `hydo explore` need `--image` to know which one you mean.
 
@@ -445,8 +445,8 @@ A host power cut at the k-th disk flush (`cf=`) and inserted ticks (`pp=`, `xt�
 alone; the explorer draws the faults both engines apply. With the image of section 2, the two
 schedules end `OK` (`0d9c955dce472d0b`) and `VIOLATION … key k:1 lost` (`c2f39cb9822880bf`).
 On KVM the page cuts the power before step 10. The cut before step 12 loses nothing there.
-AMD EPYC CPUs (the 7763 and the 9V45) and Intel Xeon CPUs (the Platinum 8573C and 8370C) give
-these same values.
+AMD EPYC CPUs (the 7763, the 9V45 and the 9V74) and Intel Xeon CPUs (the 6975P-C and the Platinum
+8573C) give these same values.
 
 The exploration finds 9 failures, and its report gives five minimal schedules:
 
