@@ -10,6 +10,7 @@ mod block_faults;
 mod cluster_faults;
 mod corpus;
 mod emulators;
+mod epoch_new_faults;
 mod error_paths;
 mod fault_space_line;
 mod identity;

@@ -36,6 +36,9 @@ pub const PF_TCP_KINDS: [&str; 3] = ["delay", "drop", "reset"];
 #[derive(Clone, Debug, Default)]
 pub struct Drawn {
     pub new_faults: bool,
+    /// [`Drawn::new_faults`] is the default of the image's fingerprint epoch, not an option
+    /// (Milestone 530, tentative number): the line names `--no-new-faults`.
+    pub new_faults_default: bool,
     pub strategy: String,
     /// `--protocol-faults` or `--protocol-cover`: `H=` on the fakes and proxies.
     pub protocol: bool,
@@ -567,6 +570,7 @@ impl Space {
         let all = new_faults || matches!(strategy, "swarm-pos" | "process");
         let mut on: Vec<String> = Vec::new();
         let mut more: Vec<&str> = Vec::new();
+        let mut by_default: Vec<String> = Vec::new();
         // Milestone 401: `term`, the graceful stops, come as a share of the kills
         for k in [
             "kill", "network", "cut", "disk", "pause", "clock", "oneway", "term",
@@ -576,6 +580,9 @@ impl Space {
             }
             if all || matches!(k, "kill" | "network" | "cut" | "disk" | "term") {
                 on.push(words(k).to_string());
+                if o.new_faults_default && matches!(k, "pause" | "clock" | "oneway") {
+                    by_default.push(words(k).to_string());
+                }
             } else {
                 more.push(words(k));
             }
@@ -675,6 +682,13 @@ impl Space {
         if !more.is_empty() {
             let more: Vec<String> = more.iter().map(|m| m.to_string()).collect();
             s.push_str(&format!(" --new-faults adds {}.", list(&more)));
+        }
+        if !by_default.is_empty() {
+            s.push_str(&format!(
+                " It draws {} by default from the fingerprint epoch 10 on; --no-new-faults leaves \
+                 them out.",
+                list(&by_default)
+            ));
         }
         for (opt, w) in ask {
             s.push_str(&format!(" {opt} adds {w}."));

@@ -136,6 +136,16 @@ impl Cx {
         }
     }
 
+    /// The fingerprint epoch the image was built at ([`hydo_engine::image::image_epoch`]): the
+    /// x86_64 image in the build folder for hvx and KVM, the arm64 image for the Mac engine.
+    fn image_epoch(&self) -> u64 {
+        if self.arm() {
+            hydo_engine::image::image_epoch(&self.hvm_image()).0
+        } else {
+            hydo_engine::image::image_epoch(&self.build.join(&self.image)).0
+        }
+    }
+
     fn hvm_default_kernel(&self) -> PathBuf {
         self.hvm_dir().join("out").join("Image-explore")
     }
@@ -390,7 +400,7 @@ fn setup(a: Args, env: &Env) -> Cx {
         steer: None,
         a,
     };
-    let a = cx.a.clone();
+    let mut a = cx.a.clone();
     // Milestone 400: the known findings, read before any VM
     if let Some(f) = &a.known_findings {
         let text = std::fs::read_to_string(f)
@@ -434,6 +444,14 @@ fn setup(a: Args, env: &Env) -> Cx {
         // the stand-in image of the tests has a data disk and the network tools
         cx.ex.hvm_disk = true;
         cx.ex.hvm_tc = true;
+    }
+    // Milestone 530 (tentative number): from the fingerprint epoch 10 the strategies random and
+    // swarm draw pauses, clock jumps and one-way network faults without --new-faults
+    cx.epoch = cx.image_epoch();
+    if new_faults_by_default(&a, cx.epoch) {
+        a.new_faults = true;
+        a.new_faults_default = true;
+        cx.a = a.clone();
     }
     let base = Path::new(&a.image)
         .file_name()
@@ -612,16 +630,14 @@ fn setup(a: Args, env: &Env) -> Cx {
     }
     // M203: the CPUID cache leaves (an x86_64 key: the Mac engine's arm64 guests have no CPUID)
     // (M204: an absent key means what it meant at the epoch the image was built at)
+    // the Mac engine: the epoch decides whether its guest kernel has cgroups (M234); it was read
+    // before the fault space's line (Milestone 530, tentative number)
     if cx.ex.backend == Backend::Hvx || cx.kvm {
-        let (epoch, d) = hydo_engine::image::image_defaults(&cx.build.join(&cx.image));
-        cx.epoch = epoch;
+        let (_, d) = hydo_engine::image::image_defaults(&cx.build.join(&cx.image));
         cx.cpu_cache = match guest.and_then(|g| g.get("cpu_cache")) {
             Some(v) => v.as_bool() == Some(true),
             None => d.cpu_cache,
         };
-    } else {
-        // the Mac engine: the epoch decides whether its guest kernel has cgroups (M234)
-        cx.epoch = hydo_engine::image::image_epoch(&cx.hvm_image()).0;
     }
     if cx.cpu_cache {
         eprintln!("guest CPU: the cache leaves of CPUID (guest.cpu_cache)");
@@ -909,7 +925,13 @@ fn setup(a: Args, env: &Env) -> Cx {
     // Milestone 348: an option whose draws the explorer's own rendering drops entirely; a sweep
     // and a given schedule draw no seed's faults
     if a.sweep.is_none() && a.schedule.is_none() {
-        let (refused, warned) = crate::refuse::nothing_drawn(&cx.ex, &a.strategy);
+        let (mut refused, mut warned) = crate::refuse::nothing_drawn(&cx.ex, &a.strategy);
+        // Milestone 530 (tentative number): the epoch's default is no option the user gave
+        if a.new_faults_default {
+            let given = |l: &String| !l.contains(" --new-faults ");
+            refused.retain(given);
+            warned.retain(given);
+        }
         for w in warned {
             eprintln!("{w}");
         }
@@ -924,6 +946,19 @@ fn setup(a: Args, env: &Env) -> Cx {
         die(&lines.join("\n"));
     }
     cx
+}
+
+/// Milestone 530 (tentative number): whether the strategy draws pauses, clock jumps and one-way
+/// network faults without `--new-faults`: `random` and `swarm` do for an image built at the
+/// fingerprint epoch 10 or later ([`hydo_image::EpochDefaults::explore_new_faults`]), unless
+/// `--no-new-faults` is given. Before, campaign T explored ten apps whose `faults:` lists those
+/// kinds and drew none of them (Milestone 521). An image of an older epoch keeps the draw of every
+/// seed. `process` and `swarm-pos` draw those kinds themselves.
+pub fn new_faults_by_default(a: &Args, epoch: u64) -> bool {
+    !a.new_faults
+        && !a.no_new_faults
+        && matches!(a.strategy.as_str(), "random" | "swarm")
+        && hydo_image::defaults(epoch, "").explore_new_faults
 }
 
 /// Milestone 461 (tentative number): the line of [`test_default_applies`]'s default.
@@ -1091,6 +1126,7 @@ fn steer_source(
 fn drawn(a: &Args) -> crate::space::Drawn {
     crate::space::Drawn {
         new_faults: a.new_faults,
+        new_faults_default: a.new_faults_default,
         strategy: a.strategy.clone(),
         protocol: a.protocol_faults || a.protocol_cover,
         grpc: a.grpc_faults,

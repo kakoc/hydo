@@ -425,6 +425,15 @@ pub struct EpochDefaults {
     /// machines of Pulsar's boot spin at the same two addresses instead of eight. Every run's
     /// values move: from epoch 10.
     pub norandmaps: bool,
+    /// What `hydo explore` draws by default with the strategies `random` and `swarm`: every
+    /// fault kind of the manifest's `faults:` list, pauses, clock jumps and one-way network
+    /// faults among them, as `--new-faults` draws them (Milestone 530, tentative number). Before,
+    /// those kinds came only with `--new-faults`, a separate random stream since Milestone 46, so
+    /// that every seed kept its schedule; bug campaign T explored ten apps that list them and
+    /// drew none (Milestone 521). Every seed of such a manifest draws another schedule, so the
+    /// default waits for the next fingerprint epoch: from epoch 10. `--no-new-faults` draws as
+    /// before.
+    pub explore_new_faults: bool,
 }
 
 /// The guest's host name, which the guest kernel of `arch` gives itself (`uname -n`): `hvm` on
@@ -511,6 +520,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         kvm_guest_debug: epoch >= 10,
         arm64_va48: arch == "arm64" && epoch >= 10,
         norandmaps: epoch >= 10,
+        explore_new_faults: epoch >= 10,
     }
 }
 
@@ -1105,6 +1115,10 @@ mod tests {
             assert!(!defaults(e, "x86_64").kvm_guest_debug, "epoch {e}");
             // Milestone 517 (tentative number): and the guest kernels' fixed layout
             assert!(!defaults(e, "x86_64").norandmaps, "epoch {e}");
+            // Milestone 530 (tentative number): and the explorer's draw of every listed kind
+            for arch in ["x86_64", "arm64"] {
+                assert!(!defaults(e, arch).explore_new_faults, "epoch {e} {arch}");
+            }
         }
         // Milestone 512 (tentative number): Docker's sysctls and the variable HOSTNAME wait for
         // the epoch 10
@@ -1128,6 +1142,7 @@ mod tests {
                 loop_clock: true,
                 kvm_guest_debug: true,
                 norandmaps: true,
+                explore_new_faults: true,
                 ..defaults(9, "x86_64")
             }
         );
@@ -1144,6 +1159,7 @@ mod tests {
                 kvm_guest_debug: true,
                 arm64_va48: true,
                 norandmaps: true,
+                explore_new_faults: true,
                 ..defaults(9, "arm64")
             }
         );
