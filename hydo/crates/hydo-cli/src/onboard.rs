@@ -47,8 +47,11 @@ pub const HELP: &str =
      reads every acknowledged write back. Then it fetches the images, builds the image, runs it
      once without faults, and explores 20 seeds of the process strategy without shrinks
      (hydo guide workflow, \"The first hour of exploring\"). A guest that used far less than its
-     guest.ram_mib in the run without faults gets a smaller one first. A step that needs a person stops
-     with one line that names what to add. No skill is installed. Run it again to go on.
+     guest.ram_mib in the run without faults gets a smaller one first. A resource of the plan
+     that the app refuses in that run is left out, and the run goes on without it; a plan without
+     a resource runs without a workload, and its last line names what to add. A step that needs
+     a person stops with one line that names what to add. No skill is installed. Run it again
+     to go on.
   --seeds A-B: the seeds of --auto's exploration (default 1-20); --workers N: its workers
   --no-explore: --auto stops after the clean run
   The exit status is 0 when onboarding went as far as asked (with --auto: its run without faults
