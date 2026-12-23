@@ -5582,6 +5582,59 @@ pub fn known_findings(documented: &[(String, String)]) -> String {
     o
 }
 
+/// Milestone 545 (tentative number): the line that the invariant `services_answer` prints for
+/// a service that does not answer on its port, before the service's name.
+pub const SILENT_PORT: &str = "hydo onboard --auto: no answer on its port: ";
+
+/// Milestone 540 (tentative number), Milestone 545 (tentative number): the invariant
+/// `services_answer` of a folder that `--auto` writes, as the text of `invariants:` (empty when
+/// no service has an address and a port): each service with a port answers on it within 180 s
+/// after the faults end, and a service that does not is named with its port. A readiness probe
+/// of a service may ask another thing than its port (Hi Events's `php-fpm-healthcheck`, while
+/// its web server never started), and a plan without a resource on that service never asks
+/// the port: before, such a run without faults passed.
+pub fn services_answer(manifest: &str, why: &str) -> String {
+    let probes: Vec<String> = services(manifest)
+        .unwrap_or_default()
+        .iter()
+        .filter(|s| !s.job)
+        .filter_map(|s| {
+            let (a, p) = (s.addr.as_ref()?, s.port?);
+            Some(format!(
+                "/bin/busybox nc -z -w 2 {a} {p} || {{ echo '{SILENT_PORT}{} {p} ({a}:{p})'; f=1; }}",
+                s.name
+            ))
+        })
+        .collect();
+    if probes.is_empty() {
+        return String::new();
+    }
+    format!(
+        "invariants:   # hydo onboard --auto: {why}\n  - id: services_answer\n    msg: every service with a port answers on it after the faults end\n    type: eventually\n    cmd: \"f=0; {}; exit $f\"\n    after: heal\n    within: 180\n",
+        probes.join("; ")
+    )
+}
+
+/// Milestone 545 (tentative number): the services and ports that the invariant
+/// `services_answer` found silent in a run's verdict or logs, as `<service> <port>
+/// (<addr>:<port>)`.
+pub fn silent_ports(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for (i, _) in text.match_indices(SILENT_PORT) {
+        // the command's own text (a log that shows the invariant) is no output of it
+        if text[..i].ends_with("echo '") {
+            continue;
+        }
+        let rest = &text[i + SILENT_PORT.len()..];
+        let Some(end) = rest.find(')') else { continue };
+        let one = rest[..=end].to_string();
+        if !out.contains(&one) {
+            out.push(one);
+        }
+    }
+    out
+}
+
 /// The import's manifest with the TODO placeholders replaced.
 pub fn rewrite(
     text: &str,
@@ -5759,6 +5812,13 @@ pub fn rewrite(
             "checks:\n  - id: writes\n    type: messages\n    history: drive                 # hydo-drive records every write here\n    msg: every write that the system acknowledged is still there\n    final: hydo-drive readback     # the read-back of every acknowledged write\n    claims:\n      acked_outcome:\n        effect: recorded\n",
         );
     }
+    // Milestone 545 (tentative number): every service with a port answers on it, also where
+    // the plan and the readiness probes never ask that port (the import's own invariants are
+    // placeholders, left out above)
+    s.push_str(&services_answer(
+        &s,
+        "each service with a port answers on it",
+    ));
     s
 }
 
@@ -6187,21 +6247,7 @@ pub fn without_drive(yaml: &str, have: &[(String, String)]) -> (String, Vec<Stri
     // a build needs an invariant or a check: without a workload, each service with a port
     // answers on it within 180 s after the faults end
     if !left && !t.lines().any(|l| l.starts_with("invariants:")) {
-        let probes: Vec<String> = services(&t)
-            .unwrap_or_default()
-            .iter()
-            .filter(|s| !s.job)
-            .filter_map(|s| {
-                Some(format!(
-                    "/bin/busybox nc -z -w 2 {} {}",
-                    s.addr.as_ref()?,
-                    s.port?
-                ))
-            })
-            .collect();
-        if !probes.is_empty() {
-            t.push_str(&format!("invariants:   # hydo onboard --auto: no workload writes yet\n  - id: services_answer\n    msg: every service with a port answers on it after the faults end\n    type: eventually\n    cmd: \"{}\"\n    after: heal\n    within: 180\n", probes.join(" && ")));
-        }
+        t.push_str(&services_answer(&t, "no workload writes yet"));
     }
     let t = if left {
         t.replace(DESC_DRIVE, DESC_SQL)
@@ -8098,7 +8144,11 @@ pub fn run_auto(
                 }
             }
         }
-        let svc = verdict_service(&text, &manifest);
+        // Milestone 545 (tentative number): the services whose port never answered, though
+        // their readiness checks passed (the invariant `services_answer`). Such a verdict names
+        // the service, but no start failed, so the fixes of a failed start below do not apply
+        let silent = silent_ports(&format!("{text}\n{logs}"));
+        let svc = verdict_service(&text, &manifest).filter(|_| silent.is_empty());
         // Milestone 479 (tentative number): a program that ran out of memory at the import's
         // guess of guest RAM (Metabase's JVM takes a quarter of the RAM for its heap, where
         // Docker gives it a quarter of the host's): the services' room grows as after a SPIN,
@@ -8367,6 +8417,17 @@ pub fn run_auto(
         }
         for l in read_only_hints(&logs) {
             println!("hydo: auto: {l}");
+        }
+        // Milestone 545 (tentative number): each service whose port did not answer, by name
+        for one in &silent {
+            let name = one.split(' ').next().unwrap_or("");
+            println!(
+                "hydo: auto: {name} did not answer on its port {} after the run, though its readiness check passed: the service started, but what serves its port did not{}",
+                one[name.len()..].trim(),
+                log_end(&clean, name)
+                    .map(|e| format!(" (its log ends: {e})"))
+                    .unwrap_or_default()
+            );
         }
         // Milestone 505 (tentative number): the end of the log of the service that the verdict
         // names, where a program says why it stopped
@@ -11440,7 +11501,7 @@ mod tests {
         );
         assert_eq!(
             t,
-            format!("format: 1\nname: x\ndescription: \"imported from compose.yml (1 services); {DESC_NONE}\"\nservices:\n  - name: app\n    port: 3000\n    addr: 10.89.0.11\n    ready: \"hydo-drive ready http 10.89.0.11:3000\"   # hydo-drive's probe of its protocol\nworkload:\n{NO_WORKLOAD_RUN}\n  steps: 20\n  timeout: 300\n\nerrors: true   # the services' ERROR lines\ninvariants:   # hydo onboard --auto: no workload writes yet\n  - id: services_answer\n    msg: every service with a port answers on it after the faults end\n    type: eventually\n    cmd: \"/bin/busybox nc -z -w 2 10.89.0.11 3000\"\n    after: heal\n    within: 180\n")
+            format!("format: 1\nname: x\ndescription: \"imported from compose.yml (1 services); {DESC_NONE}\"\nservices:\n  - name: app\n    port: 3000\n    addr: 10.89.0.11\n    ready: \"hydo-drive ready http 10.89.0.11:3000\"   # hydo-drive's probe of its protocol\nworkload:\n{NO_WORKLOAD_RUN}\n  steps: 20\n  timeout: 300\n\nerrors: true   # the services' ERROR lines\ninvariants:   # hydo onboard --auto: no workload writes yet\n  - id: services_answer\n    msg: every service with a port answers on it after the faults end\n    type: eventually\n    cmd: \"f=0; /bin/busybox nc -z -w 2 10.89.0.11 3000 || {{ echo '{SILENT_PORT}app 3000 (10.89.0.11:3000)'; f=1; }}; exit $f\"\n    after: heal\n    within: 180\n")
         );
         // with hydo-sql's commands the test block stays, and the description names them
         have.push((
@@ -11456,5 +11517,42 @@ mod tests {
         assert!(!t.contains("checks:"), "{t}");
         assert!(!t.contains("run:"), "{t}");
         assert!(!t.contains("invariants:"), "{t}");
+    }
+
+    /// Milestone 545 (tentative number): every folder that `--auto` writes asks each service's
+    /// port after the faults end, and a port that does not answer is named. Hi Events's web
+    /// service passed its readiness probe (`php-fpm-healthcheck`) and its plan wrote only to
+    /// Redis, so a run without faults passed while nothing answered on its port 80.
+    #[test]
+    fn every_port_answers_and_a_silent_one_is_named() {
+        let m = "format: 1\nname: x\nservices:\n  - name: all_in_one\n    port: 80\n    addr: 10.89.0.11\n    ready: \"php-fpm-healthcheck\"\n  - name: redis\n    port: 6379\n    addr: 10.89.0.12\n    ready: \"true\"\n  - name: migrate\n    job: true\n    port: 9000\n    addr: 10.89.0.13\n  - name: worker\n    addr: 10.89.0.14\nworkload:\n  steps: 20\ninvariants:\n  - id: todo\n    cmd: |\n      exit 2\n";
+        let ready = vec![(
+            "redis".to_string(),
+            "hydo-drive ready redis 10.89.0.12:6379".to_string(),
+        )];
+        let out = rewrite(m, &ready, &[], 60, true, false, false);
+        assert!(!out.contains("id: todo"), "{out}");
+        let inv = format!(
+            "invariants:   # hydo onboard --auto: each service with a port answers on it\n  - id: services_answer\n    msg: every service with a port answers on it after the faults end\n    type: eventually\n    cmd: \"f=0; /bin/busybox nc -z -w 2 10.89.0.11 80 || {{ echo '{SILENT_PORT}all_in_one 80 (10.89.0.11:80)'; f=1; }}; /bin/busybox nc -z -w 2 10.89.0.12 6379 || {{ echo '{SILENT_PORT}redis 6379 (10.89.0.12:6379)'; f=1; }}; exit $f\"\n    after: heal\n    within: 180\n"
+        );
+        assert!(out.ends_with(&inv), "{out}");
+        assert_eq!(out.matches("invariants:").count(), 1, "{out}");
+        // M540's step without a workload keeps the invariant that is there
+        let (t, _, _) = without_drive(&out, &[]);
+        assert_eq!(t.matches("id: services_answer").count(), 1, "{t}");
+        // no service with an address and a port: no invariant
+        assert_eq!(
+            services_answer("services:\n  - name: a\n    port: 1\n", "x"),
+            ""
+        );
+        // the verdict of the run without faults names the service and its port; a log that
+        // shows the command itself names none
+        let verdict = format!("VIOLATION [services_answer] not satisfied 180.02s after heal, deadline 180s (last check rc=1: {SILENT_PORT}all_in_one 80 (10.89.0.11:80))");
+        let logs = format!("cmd: f=0; nc || {{ echo '{SILENT_PORT}redis 6379 (10.89.0.12:6379)'; f=1; }}\n{{\"out\":\"{SILENT_PORT}all_in_one 80 (10.89.0.11:80)\\nnot satisfied\"}}\n");
+        assert_eq!(
+            silent_ports(&format!("{verdict}\n{logs}")),
+            ["all_in_one 80 (10.89.0.11:80)"]
+        );
+        assert!(silent_ports("VIOLATION writes").is_empty());
     }
 }
