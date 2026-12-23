@@ -21,6 +21,8 @@ pub struct Dev {
     filters_off_at: Option<u64>,
     sent: u64,
     dropped: u64,
+    /// Milestone 526: its netem drops packets (`loss`)
+    loss: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -46,6 +48,15 @@ fn arg_after<'a>(argv: &'a [String], k: &str) -> Option<&'a str> {
         .position(|a| a == k)
         .and_then(|i| argv.get(i + 1))
         .map(String::as_str)
+}
+
+impl NetWorld {
+    /// Milestone 526: a netem qdisc that drops packets is in force (its filters still on).
+    pub(super) fn lossy(&self) -> bool {
+        self.devs
+            .values()
+            .any(|d| d.netem && d.loss && d.filters_off_at.is_none())
+    }
 }
 
 impl Dev {
@@ -145,6 +156,7 @@ impl Fake {
                 d.refuse_change = q % 11 == 5;
                 d.sent = q % 50;
                 d.dropped = if loss { q % 5 } else { 0 };
+                d.loss = loss;
                 (0, String::new())
             }
             ["filter", "add", ..] => match self.world.net.devs.get(&key) {

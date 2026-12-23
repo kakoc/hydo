@@ -54,6 +54,7 @@ pub use runner::{
 };
 pub use schedule::{
     Conversation, GuestState, RecoveryInputs, ScheduleController, DARK_AGENT_VERDICT, DARK_STOPS,
+    UNJUDGED_PREFIX,
 };
 pub use seams::{Seam, Unsupported};
 pub use transcript::{Header, Record, Transcript};

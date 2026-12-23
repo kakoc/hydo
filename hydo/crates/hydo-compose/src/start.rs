@@ -31,6 +31,10 @@
 //!    (`rs.initiate` of a replica set fails the second time).
 
 use crate::pyval::{as_list, pstr, Y};
+// Milestone 526 (tentative number): the matcher moved to hydo-manifest, where the host
+// controller reads it too (a restart's wait set in a manifest without depends_on)
+use hydo_manifest::hostref::host_key;
+pub use hydo_manifest::hostref::names_host;
 
 /// The words of a service's name that say it does its work once.
 const ONCE_WORDS: &[&str] = &[
@@ -98,18 +102,6 @@ impl Plan {
     }
 }
 
-/// The words of a key or a flag that say that its value is a host.
-const HOST_WORDS: &[&str] = &[
-    "host", "addr", "server", "endpoint", "broker", "url", "uri", "peer", "node", "join",
-    "connect", "upstream",
-];
-
-/// Whether a key (`MYSQL_HOST`) or a flag (`--retry-join`, `-h`) names a host.
-fn host_key(k: &str) -> bool {
-    let k = k.to_ascii_lowercase();
-    HOST_WORDS.iter().any(|w| k.contains(w)) || k == "-h"
-}
-
 /// One text of a service that may name another service as a host: where it is (the
 /// environment's key, `entrypoint` or `command`), the text, and whether the whole text may be a
 /// host (the value of a key such as `DB_HOST`, the item after a flag such as `--host`).
@@ -120,7 +112,7 @@ struct Text {
 }
 
 /// The texts of a service that may name another service as a host: the environment's values,
-/// and the items of `entrypoint` and `command`.
+/// the items of `entrypoint` and `command`, and the services of `links:`.
 fn texts(s: &Y) -> Vec<Text> {
     let mut out = Vec::new();
     let mut put = |from: &str, text: String, whole: bool| {
@@ -160,49 +152,14 @@ fn texts(s: &Y) -> Vec<Text> {
             _ => {}
         }
     }
+    // Milestone 526 (tentative number): Compose's `links:` (`db`, `db:alias`) name the services
+    // a service talks to, and Compose starts it after them as after depends_on
+    for ln in as_list(s.get("links")) {
+        let l = pstr(&ln);
+        let target = l.split_once(':').map_or(l.as_str(), |(t, _)| t);
+        put("links", target.to_string(), true);
+    }
     out
-}
-
-/// Whether `text` names the host `name`: the name between characters that a host name does not
-/// have, after `//` or `@`, after a key or a flag that names a host and `=` (`--host=db`), or
-/// before `:<port>`. With `whole`, a text that is just the name names it too. `mongodb://` is a
-/// scheme, not a host, and `MYSQL_DATABASE=wordpress` names a database.
-pub fn names_host(text: &str, name: &str, whole: bool) -> bool {
-    if name.is_empty() {
-        return false;
-    }
-    if whole && text.trim() == name {
-        return true;
-    }
-    let host_char = |c: u8| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-' | b'_');
-    let b = text.as_bytes();
-    let mut from = 0;
-    while let Some(i) = text[from..].find(name).map(|i| i + from) {
-        from = i + 1;
-        let end = i + name.len();
-        let prev = if i > 0 { Some(b[i - 1]) } else { None };
-        let next = b.get(end).copied();
-        if prev.is_some_and(host_char) || next.is_some_and(host_char) {
-            continue;
-        }
-        if text[end..].starts_with("://") {
-            continue;
-        }
-        let port = next == Some(b':') && b.get(end + 1).is_some_and(u8::is_ascii_digit);
-        let key = prev == Some(b'=') && {
-            let head = &text[..i - 1];
-            let k = head
-                .rfind(|c: char| c.is_whitespace() || c == ',' || c == ';')
-                .map(|k| k + 1)
-                .unwrap_or(0);
-            host_key(&head[k..])
-        };
-        let url = prev == Some(b'/') && i >= 2 && b[i - 2] == b'/';
-        if port || key || url || prev == Some(b'@') {
-            return true;
-        }
-    }
-    false
 }
 
 /// The services (Compose names, in Compose order) that `s` names as a host, each with the first
@@ -508,6 +465,21 @@ mod tests {
             .map(|(p, w)| format!("{p} {w}"))
             .collect();
         assert_eq!(got, ["db MYSQL_HOST", "c1 command"]);
+    }
+
+    /// Milestone 526 (tentative number): Compose's `links:` name the services they link to.
+    #[test]
+    fn links_name_their_services() {
+        let s = crate::yaml::safe_load("links: [db, \"cache:redis\"]\n").unwrap();
+        let peers: Vec<(String, Vec<String>)> = ["app", "db", "cache", "other"]
+            .iter()
+            .map(|n| (n.to_string(), vec![n.to_string()]))
+            .collect();
+        let got: Vec<String> = named_by("app", &s, &peers)
+            .into_iter()
+            .map(|(p, w)| format!("{p} {w}"))
+            .collect();
+        assert_eq!(got, ["db links", "cache links"]);
     }
 
     #[test]

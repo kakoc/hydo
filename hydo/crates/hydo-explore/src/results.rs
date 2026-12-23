@@ -622,6 +622,8 @@ pub fn run_of(tag: &str, text: &str, r: &Res, consoles: &[(String, String)]) -> 
             .map(|(_, w)| w),
     );
     warnings.extend(unseen);
+    // Milestone 526 (tentative number): a restart that no readiness check judged
+    warnings.extend(unjudged_restarts(consoles));
     warnings.extend(failures_of_unmatched(consoles));
     let messages: Vec<hydo_results::MessagesCheck> = match r.get(MESSAGES) {
         Some(Value::Array(a)) => a
@@ -1453,6 +1455,57 @@ pub fn unseen_events(schedule: &str, consoles: &[(String, String)]) -> Vec<Strin
     out
 }
 
+/// Milestone 526 (tentative number): the restarts that the controller noted as not judged (its
+/// `HYDO-RESTART-UNJUDGED {...}` notes), one warning in words each: a restart whose readiness
+/// check waited for a service that stayed down after the faults (`restart_may_fail`), or that a
+/// power cut ended before its check. The verdict then says nothing about that restart.
+pub fn unjudged_restarts(consoles: &[(String, String)]) -> Vec<String> {
+    let pre = format!("{} {{", hydo_control::UNJUDGED_PREFIX);
+    let mut out: Vec<String> = Vec::new();
+    for (_, c) in consoles {
+        for l in c.lines() {
+            let Some(i) = l.find(&pre) else { continue };
+            let Ok(v) = serde_json::from_str::<Value>(&l[i + pre.len() - 1..]) else {
+                continue;
+            };
+            let w = unjudged_words(&v);
+            if !out.contains(&w) {
+                out.push(w);
+            }
+        }
+    }
+    out
+}
+
+/// One [`unjudged_restarts`] note in words.
+fn unjudged_words(v: &Value) -> String {
+    let t = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("?");
+    let (s, what) = (t("service"), t("what"));
+    let at = v.get("at").and_then(Value::as_i64).unwrap_or(0);
+    let head = format!("the restart of {s} before step {at} was not judged");
+    if t("why") == "power-cut" {
+        let next = if v.get("recovery").and_then(Value::as_bool) == Some(false) {
+            format!("the recovery boot does not start {s} (recovery: false)")
+        } else {
+            format!("the recovery boot started {s} again with its readiness check")
+        };
+        format!(
+            "{head}: a power cut came while its readiness check waited until {what}; {next}, \
+             so the verdict says nothing about the restart itself"
+        )
+    } else {
+        format!(
+            "{head}: {what}, which it needs, stayed down after the faults (restart_may_fail), so \
+             the verdict says nothing about the restart"
+        )
+    }
+}
+
+/// Whether a run's warning is one of [`unjudged_restarts`].
+pub fn is_unjudged_warning(w: &str) -> bool {
+    w.starts_with("the restart of ") && w.contains(" was not judged")
+}
+
 /// Milestone 368: one warning per console that ends with a `HYDO-CONSOLE-CUT` note (hvx keeps
 /// 64 KiB of a VM's console and cut the rest). The words name the console and what is lost.
 pub fn console_cut_warnings(consoles: &[(String, String)]) -> Vec<String> {
@@ -1649,6 +1702,28 @@ mod tests {
 
     fn con(t: &str) -> Vec<(String, String)> {
         vec![("one.log".into(), t.into())]
+    }
+
+    /// Milestone 526 (tentative number): a restart that the controller noted as not judged is a
+    /// warning in words, once, and the report's text shows it.
+    #[test]
+    fn a_restart_not_judged_is_a_warning() {
+        let down = r#"HYDO-RESTART-UNJUDGED {"service":"app","at":3,"why":"down","what":"cache","recovery":true}"#;
+        let cut = r#"HYDO-RESTART-UNJUDGED {"service":"app","at":2,"why":"power-cut","what":"cache runs again","recovery":false}"#;
+        let w = unjudged_restarts(&con(&format!("hydo-ob: x\n{down}\n{down}\n{cut}\n")));
+        assert_eq!(
+            w,
+            [
+                "the restart of app before step 3 was not judged: cache, which it needs, stayed \
+                 down after the faults (restart_may_fail), so the verdict says nothing about the \
+                 restart",
+                "the restart of app before step 2 was not judged: a power cut came while its \
+                 readiness check waited until cache runs again; the recovery boot does not start \
+                 app (recovery: false), so the verdict says nothing about the restart itself",
+            ]
+        );
+        assert!(w.iter().all(|x| is_unjudged_warning(x)));
+        assert!(!is_unjudged_warning("the reaction A=x never fired"));
     }
 
     /// Milestone 264: a page check whose `watch.failures_of` matched no request warns, once.

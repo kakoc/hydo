@@ -828,11 +828,21 @@ impl Fake {
                         .and_then(|h| self.world.procs.get(h))
                         .is_some_and(|x| x.starts > 1)
                 });
-                let peers_down = match (peers_down, deps_down, again) {
-                    (None, None, None) => None,
-                    (a, b, c) => {
-                        Some(a.unwrap_or(false) || b.unwrap_or(false) || c.unwrap_or(false))
-                    }
+                // Milestone 526: `HYDO_FAKE_NET`: it passes only while no netem qdisc drops packets
+                // (a check that asks the service's own port through a network fault)
+                let net_cut = p
+                    .argv
+                    .join(" ")
+                    .contains("HYDO_FAKE_NET")
+                    .then(|| self.world.net.lossy());
+                let peers_down = match (peers_down, deps_down, again, net_cut) {
+                    (None, None, None, None) => None,
+                    (a, b, c, d) => Some(
+                        a.unwrap_or(false)
+                            || b.unwrap_or(false)
+                            || c.unwrap_or(false)
+                            || d.unwrap_or(false),
+                    ),
                 };
                 let (ok, why, tries) = if !alive {
                     (false, ProbeEnd::Died, 1)

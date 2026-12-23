@@ -30,6 +30,7 @@ mod perf;
 mod react;
 mod regressions_beside;
 mod restart;
+mod restart_edges;
 mod restart_may_fail;
 mod restart_pause;
 mod restart_window;

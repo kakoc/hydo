@@ -154,6 +154,12 @@ pub struct PlanService {
     /// (`schedule.rs` `needs`): these services, or every service before it in the start order
     /// when no service of the plan has the key.
     pub depends_on: Option<Vec<String>>,
+    /// Milestone 526 (tentative number): the other services that its commands and its
+    /// environment name as a host (their names, host names or addresses, or `127.0.0.1:<port>`
+    /// on the guest's own loopback network), in the start order ([`uses_of`]). Read only in a
+    /// plan where no service has `depends_on:`: a restart's readiness check then waits for the
+    /// services before it that it names, or for every service before it when it names none.
+    pub uses: Vec<String>,
 }
 
 /// Another version of a service (`services[].versions`, Milestone 238), its commands resolved.
@@ -617,6 +623,81 @@ fn words(v: Option<&Value>) -> Vec<String> {
     }
 }
 
+/// Milestone 526 (tentative number): for each service of `services` (in the start order), the
+/// other services that its texts name as a host: its `cmd:`, `setup:`, `ready:`, an image's
+/// `command:` and `entrypoint:`, the values of its `env:`, and the same keys of its `versions:`.
+/// A service is named by its name, its host name or its `addr:`, as the Compose import reads a
+/// connection string (`postgres://u@db:5432/x`, `DB_HOST=db`, `--peer db`), or on the guest's
+/// own loopback network (not with `network: bridge`) by `127.0.0.1:<port>` or
+/// `localhost:<port>` of a port that no other service has.
+fn uses_of(d: &Value, svcs: &[Value], services: &[PlanService]) -> Vec<Vec<String>> {
+    use hydo_manifest::hostref::{command_names_host, host_key, names_host, names_local_port};
+    let bridge = get(d, "network").map(py::str_of).as_deref() == Some("bridge");
+    let joined = |v: &Value| match v {
+        Value::Array(a) => a.iter().map(py::str_of).collect::<Vec<_>>().join(" "),
+        v => py::str_of(v),
+    };
+    // (key, text): a key that names a host makes a whole value a host (`DB_HOST: db`)
+    let texts = |o: &Value| -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        for k in ["cmd", "setup", "ready", "command", "entrypoint"] {
+            if let Some(v) = get(o, k).filter(|v| !v.is_null()) {
+                out.push((String::new(), joined(v)));
+            }
+        }
+        match get(o, "env") {
+            Some(Value::Object(m)) => {
+                for (k, v) in m {
+                    out.push((k.clone(), py::str_of(v)));
+                }
+            }
+            Some(Value::Array(a)) => {
+                for e in a.iter().map(py::str_of) {
+                    let (k, v) = e.split_once('=').unwrap_or(("", e.as_str()));
+                    out.push((k.to_string(), v.to_string()));
+                }
+            }
+            _ => {}
+        }
+        out
+    };
+    let port_once = |p: &str| services.iter().filter(|x| x.port == p).count() == 1;
+    services
+        .iter()
+        .map(|me| {
+            let Some(o) = svcs.iter().find(|x| py::str_of(&x["name"]) == me.name) else {
+                return Vec::new();
+            };
+            let mut ts = texts(o);
+            for v in get(o, "versions")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                ts.extend(texts(v));
+            }
+            services
+                .iter()
+                .filter(|other| other.name != me.name)
+                .filter(|other| {
+                    let mut names = vec![other.name.as_str(), other.hostname.as_str()];
+                    if !other.addr.is_empty() && other.addr != "127.0.0.1" {
+                        names.push(other.addr.as_str());
+                    }
+                    let port = (!bridge && port_once(&other.port)).then_some(other.port.as_str());
+                    ts.iter().any(|(k, t)| {
+                        names.iter().any(|n| {
+                            command_names_host(t, n)
+                                || (!k.is_empty() && names_host(t, n, host_key(k)))
+                        }) || port.is_some_and(|p| names_local_port(t, p))
+                    })
+                })
+                .map(|other| other.name.clone())
+                .collect()
+        })
+        .collect()
+}
+
 impl Plan {
     /// Whether the test composer runs the workload (a plan with commands to compose). A plan
     /// of only checks or regressions keeps the manifest's own `workload.run`.
@@ -708,6 +789,7 @@ impl Plan {
                         .map_err(|m| Unsupported::other(format!("services: {n}: {m}")))?,
                     None => Vec::new(),
                 },
+                uses: Vec::new(),
                 ulimits: match get(s, "ulimits") {
                     Some(u) => hydo_manifest::ulimits::shell(
                         &hydo_manifest::ulimits::parse(u)
@@ -742,6 +824,11 @@ impl Plan {
                     })
                     .collect(),
             });
+        }
+        // Milestone 526 (tentative number): the services each one names
+        let uses = uses_of(d, &svcs, &services);
+        for (sv, u) in services.iter_mut().zip(uses) {
+            sv.uses = u;
         }
         let wl = &d["workload"];
         let run = get(wl, "run").map(py::str_of).unwrap_or_default();
