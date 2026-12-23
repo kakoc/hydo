@@ -149,8 +149,8 @@ fn write_ram(mem: &[u8], cpus: &[String], path: &str) -> Result<u64, String> {
 /// kernel's `System.map` and BTF (`kernel`, parsed once per engine), and written to `path` as JSON; the
 /// file's length. It reads the bytes and the header that [`write`] would write, so the account
 /// is the one the host reads from the dump's file, without the write of guest RAM to a file and
-/// the host's read of it. It only reads, as the dump does. Guest RAM in two ranges (above
-/// [`RAM_LOW_MAX`]) is refused, and the host then takes `DUMP`s.
+/// the host's read of it. It only reads, as the dump does. Guest RAM above [`RAM_LOW_MAX`] is in
+/// two ranges, read in place too (Milestone 539, tentative number).
 pub fn resources(
     vm: &Vm,
     vcpus: u32,
@@ -166,24 +166,15 @@ pub fn resources(
     Ok(text.len() as u64)
 }
 
-/// Guest RAM of `size` bytes is in one range ([`ranges`]); else the refusal of `RESOURCES`.
-fn one_range(size: u64) -> Result<(), String> {
-    if ranges(size).len() == 1 {
-        Ok(())
-    } else {
-        Err(format!(
-            "guest RAM of {size} bytes is in two ranges; the account is read from a DUMP"
-        ))
-    }
-}
-
 /// The dump of guest RAM `mem` and the vCPUs `cpus` as [`write_ram`] would write it, read in
-/// memory: the header is [`write_ram`]'s, and guest RAM in two ranges is refused.
+/// memory: the header is [`write_ram`]'s. Guest RAM of more than [`RAM_LOW_MAX`] has two ranges,
+/// the low block and the high block above the MMIO hole. They lie in [`Vm::mem`] one after the
+/// other, as in the file after its first range's offset, so `Dump::in_memory` reads both from
+/// `mem` (Milestone 539, tentative number; Milestone 537 took `DUMP`s for them).
 fn in_memory<'a>(
     mem: &'a [u8],
     cpus: &[String],
 ) -> Result<hydo_contracts::stacks::mem::Dump<'a>, String> {
-    one_range(mem.len() as u64)?;
     let (head, _, _) = header(cpus, mem.len() as u64)?;
     hydo_contracts::stacks::mem::Dump::in_memory(head.as_bytes(), mem)
 }
@@ -230,13 +221,73 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Guest RAM in two ranges is refused, so the host takes `DUMP`s.
+    /// Milestone 539 (tentative number): guest RAM of more than 3 GiB, in two ranges, reads in
+    /// memory as in the dump's file: guest-physical `RAM_HIGH_BASE + x` from byte
+    /// `RAM_LOW_MAX + x` of the RAM, and nothing in the MMIO hole between them.
     #[test]
-    fn guest_ram_in_two_ranges_is_read_from_a_dump() {
-        assert!(one_range(1 << 30).is_ok());
-        assert!(one_range(RAM_LOW_MAX).is_ok());
-        let e = one_range(RAM_LOW_MAX + PAGE as u64).unwrap_err();
-        assert!(e.contains("two ranges"), "{e}");
+    fn guest_ram_in_two_ranges_reads_as_the_dumps_file() {
+        let size = RAM_LOW_MAX as usize + 4 * PAGE;
+        // SAFETY: an anonymous private mapping that nothing else uses; its untouched pages cost
+        // nothing and read as zeros
+        let p = unsafe {
+            libc::mmap(
+                std::ptr::null_mut(),
+                size,
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_NORESERVE,
+                -1,
+                0,
+            )
+        };
+        assert_ne!(p, libc::MAP_FAILED);
+        // SAFETY: mapped with `size` bytes until the munmap below
+        let ram = unsafe { std::slice::from_raw_parts_mut(p as *mut u8, size) };
+        let low = RAM_LOW_MAX as usize;
+        let marks: [(usize, u8); 5] = [
+            (0, 1),
+            (low - 8, 2),
+            (low, 3),
+            (low + PAGE + 5, 4),
+            (size - 8, 5),
+        ];
+        for (at, v) in marks {
+            ram[at..at + 8].fill(v);
+        }
+        let cpus = vec!["{\"rip\":7,\"cr3\":4096}".to_string()];
+        let (_, place, off) = header(&cpus, size as u64).unwrap();
+        // the high block lies in the file right after the low one, one page past its place in RAM
+        assert_eq!(
+            place,
+            vec![
+                (0, RAM_LOW_MAX, PAGE as u64),
+                (RAM_LOW_MAX, 4 * PAGE as u64, RAM_LOW_MAX + PAGE as u64)
+            ]
+        );
+        assert_eq!(off, size as u64 + PAGE as u64);
+        let mem = in_memory(ram, &cpus).unwrap();
+        for (gpa, at) in [
+            (0u64, 0usize),
+            (RAM_LOW_MAX - 8, low - 8),
+            (RAM_HIGH_BASE, low),
+            (RAM_HIGH_BASE + PAGE as u64 + 5, low + PAGE + 5),
+            (RAM_HIGH_BASE + 4 * PAGE as u64 - 8, size - 8),
+        ] {
+            let mut b = [0u8; 8];
+            assert!(mem.read(gpa, &mut b), "at {gpa:#x}");
+            assert_eq!(&b[..], &ram[at..at + 8], "at {gpa:#x}");
+        }
+        let mut b = [0u8; 8];
+        assert!(!mem.read(RAM_LOW_MAX, &mut b), "in the MMIO hole");
+        assert!(
+            !mem.read(RAM_LOW_MAX - 4, &mut b),
+            "across the low block's end"
+        );
+        assert!(
+            !mem.read(RAM_HIGH_BASE + 4 * PAGE as u64 - 4, &mut b),
+            "across the high block's end"
+        );
+        // SAFETY: the mapping above; `ram` and `mem` are not used after this
+        unsafe { libc::munmap(p, size) };
     }
 
     #[test]
