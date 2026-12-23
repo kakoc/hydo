@@ -795,8 +795,13 @@ impl Image {
                     .map_err(|e| format!("{}: layer {name}: {e}", self.path))?
             } else if head.len() >= 2 && head[..2] == [0x1f, 0x8b] && tail.len() == 4 {
                 let mut n = u32::from_le_bytes([tail[0], tail[1], tail[2], tail[3]]) as u64;
-                // a layer of more than 4 GiB unpacked: its record wrapped around
-                while n < size {
+                // a layer of more than 4 GiB unpacked: its record wrapped around. A layer that
+                // gzip cannot shrink is a little larger stored than unpacked (deflate's stored
+                // blocks and gzip's header), so only a record well below the stored size wrapped
+                // (merge batch 10: macOS tar's layer of 40 MiB of noise was 10,595 bytes larger
+                // stored, and counted 4 GiB more)
+                let floor = size.saturating_sub(size / 1024 + 1024);
+                while n < floor {
                     n += 1 << 32;
                 }
                 n

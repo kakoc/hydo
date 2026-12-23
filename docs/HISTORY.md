@@ -45672,3 +45672,12 @@ transcripts stay. The two Apache Answer schedules gave
 the same fingerprints with both programs; only their error records and transcript hashes
 (`ctl=`) differ. Images that `--auto` writes from now on get other plans and other `hydo.yaml`
 texts, which no recorded value holds.
+
+**At the merge (merge batch 10).** CI's macOS job failed the test
+`the_archive_holds_the_tree_not_every_layer`: the compressed root was about 6 MiB instead of 41 to
+48. macOS's tar writes a layer of 40 MiB of noise 10,595 bytes larger than its unpacked size, and
+the layer's size record then looked like one of a layer over 4 GiB that wrapped around, so the
+layers counted 4 GiB more each. `Image::unpacked_bytes` now takes a record as wrapped only when it
+is more than a thousandth below the stored size. The Linux runner's GNU tar wrote the same layers
+a little smaller than unpacked, so the test passed there. The estimate is used only by the root
+fit's warnings.
