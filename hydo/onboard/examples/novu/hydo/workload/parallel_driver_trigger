@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# one trigger of the workflow hydo for one subscriber: POST /v1/events/trigger with the client's transactionId
+exec /bin/nvc op trigger

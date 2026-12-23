@@ -1,0 +1,250 @@
+# Novu 3.21.0 (the newest release with published images, 2026-12), the notification
+# infrastructure, as docker/community/docker-compose.yml deploys it: the API, the worker, the
+# WebSocket service, MongoDB 8.0.17 and Redis. No dashboard: the test client drives the API.
+#
+#   sh ../build.sh            # bin/nvc-amd64, the test client (../client)
+#   sh fetch-images.sh        # the images by digest
+#   hydo build hydo.yaml
+#   hydo run "disk=none | run"
+#
+# Made with hydo compose from the Compose file and .env.example (its secrets filled in, ../.env),
+# with the images of 3.21.0: the Compose file on the main branch names 3.22.0, which is not
+# published yet. The import writes MONGO_URL out from the .env's lines above it (Milestone 535).
+# Two values were changed by hand: the API's API_ROOT_URL is http://api:3000, the API's address
+# in the guest, as the worker's (the .env's ${HOST_NAME}:3000 is localhost), and FRONT_BASE_URL is
+# one origin instead of the .env's pattern ${HOST_NAME}:(4000|4200).
+format: 1
+name: novu
+description: "Novu 3.21.0 with MongoDB 8.0.17 and Redis: every trigger that the API acknowledged reaches its subscriber's in-app inbox exactly once, and a new trigger is delivered after the faults, under kills, graceful stops, pauses, network faults, one service's power loss, power cuts and clock steps"
+
+params:
+  arch: amd64
+
+network: bridge   # each service in its own network namespace at its addr: (MANIFEST.md "Service networks")
+
+guest:
+  ram_mib: 4096
+  clock_start: 1797984000   # 2026-12-23 00:00 UTC, the day of the import
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut
+  cpu: v3                   # MongoDB 8 needs AVX
+  violation_logs: true
+  faults_file: true
+
+data:
+  size_mib: 1536
+  dirs: [vol/anon-redis-data, vol/mongodb, vol/anon-mongodb-data-configdb, nvc]
+
+client:
+  partition: true
+  files:
+    - {src: "../bin/nvc-{{arch}}", dst: /bin/nvc, mode: "0755"}
+
+root:
+  text:
+    /etc/hosts: |   # Compose service names -> each service's addr:
+      127.0.0.1 localhost
+      ::1 localhost ip6-localhost ip6-loopback
+      127.0.1.1 hvm (none)
+      10.89.0.11 redis
+      10.89.0.12 mongodb
+      10.89.0.13 api
+      10.89.0.14 worker
+      10.89.0.15 ws
+
+services:
+  # image redis:alpine = docker.io/library/redis@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+  - name: redis
+    image: {x86_64: images/redis-alpine-amd64.docker.tar, arm64: images/redis-alpine-arm64-oci}
+    image_ref: "redis:alpine"
+    port: 6379
+    addr: 10.89.0.11
+    ready: "timeout 5 hydo-oci redis redis-cli ping"
+    ready_timeout: 120
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {src: /data/vol/anon-redis-data, dst: /data, copy_up: true}
+  # image mongo:8.0.17 = docker.io/library/mongo@sha256:9814652e33f0cf8b9fddea8b46dfc9d8e19b130dcfdd7b510ca58bb0d40c8b71
+  - name: mongodb
+    image: {x86_64: images/mongo-8.0.17-amd64.docker.tar, arm64: images/mongo-8.0.17-arm64-oci}
+    image_ref: "mongo:8.0.17"
+    env:
+      MONGO_INITDB_ROOT_USERNAME: "root"
+      MONGO_INITDB_ROOT_PASSWORD: "secret"
+    port: 27017
+    addr: 10.89.0.12
+    ready: "timeout 5 hydo-oci mongodb mongosh --quiet --username root --password secret --eval 'db.adminCommand(\"ping\").ok'"
+    ready_timeout: 180
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {src: /data/vol/mongodb, dst: /data/db, copy_up: true}
+      - {src: /data/vol/anon-mongodb-data-configdb, dst: /data/configdb, copy_up: true}
+  # image ghcr.io/novuhq/novu/api:3.21.0 = ghcr.io/novuhq/novu/api@sha256:849137f729c8695d4f280c0ddc1166ef6a337fab1ecda6914b2f400e566c1d78
+  - name: api
+    image: {x86_64: images/ghcr.io-novuhq-novu-api-3.21.0-amd64.docker.tar, arm64: images/ghcr.io-novuhq-novu-api-3.21.0-arm64-oci}
+    image_ref: "ghcr.io/novuhq/novu/api:3.21.0"
+    env:
+      NODE_ENV: "local"
+      API_ROOT_URL: "http://api:3000"
+      PORT: "3000"
+      FRONT_BASE_URL: "http://localhost:4000"
+      MONGO_URL: "mongodb://root:secret@mongodb:27017/novu-db?authSource=admin"
+      MONGO_MIN_POOL_SIZE: "5"
+      MONGO_MAX_POOL_SIZE: "10"
+      REDIS_HOST: "redis"
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ""
+      REDIS_DB_INDEX: "2"
+      REDIS_CACHE_SERVICE_HOST: ""
+      REDIS_CACHE_SERVICE_PORT: "6379"
+      S3_LOCAL_STACK: "http://localhost:4566"
+      S3_BUCKET_NAME: "novu-local"
+      S3_REGION: "us-east-1"
+      AWS_ACCESS_KEY_ID: "test"
+      AWS_SECRET_ACCESS_KEY: "test"
+      JWT_SECRET: "hydo-jwt-secret-0123456789abcdef0123456789abcdef"
+      STORE_ENCRYPTION_KEY: "0123456789abcdef0123456789abcdef"
+      NOVU_SECRET_KEY: "hydo-novu-secret-0123456789abcdef0123456789ab"
+      SUBSCRIBER_WIDGET_JWT_EXPIRATION_TIME: "15d"
+      NOVU_TOKEN_SIGNING_KEYS: ""
+      SENTRY_DSN: ""
+      NEW_RELIC_ENABLED: "false"
+      NEW_RELIC_APP_NAME: "NEW_RELIC_APP_NAME"
+      NEW_RELIC_LICENSE_KEY: "NEW_RELIC_LICENSE_KEY"
+      API_CONTEXT_PATH: ""
+      MONGO_AUTO_CREATE_INDEXES: "true"
+      IS_API_IDEMPOTENCY_ENABLED: "false"
+      IS_API_RATE_LIMITING_ENABLED: "false"
+      IS_API_ACCESS_LOG_ENABLED: "true"
+      IS_NEW_MESSAGES_API_RESPONSE_ENABLED: "true"
+      IS_V2_ENABLED: "true"
+      IS_SELF_HOSTED: "true"
+      IS_SUBSCRIBER_TOKENS_ENABLED: "false"
+    port: 3000
+    addr: 10.89.0.13
+    depends_on: [mongodb, redis]
+    setup: "touch \"$HYDO_LOG\" && chmod 0666 \"$HYDO_LOG\""
+    ready: "timeout 10 /bin/nvc ready"
+    ready_timeout: 300
+    ready_while_output: 600
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {tmpfs: true, dst: "~", copy_up: true}
+  # image ghcr.io/novuhq/novu/worker:3.21.0 = ghcr.io/novuhq/novu/worker@sha256:6a7ab6d340ce29b4f6ea2df9d39a2c1f98008570dc55e9a89bfdabfa46ac956f
+  - name: worker
+    image: {x86_64: images/ghcr.io-novuhq-novu-worker-3.21.0-amd64.docker.tar, arm64: images/ghcr.io-novuhq-novu-worker-3.21.0-arm64-oci}
+    image_ref: "ghcr.io/novuhq/novu/worker:3.21.0"
+    env:
+      NODE_ENV: "local"
+      PORT: "3004"
+      MONGO_URL: "mongodb://root:secret@mongodb:27017/novu-db?authSource=admin"
+      MONGO_MIN_POOL_SIZE: "5"
+      MONGO_MAX_POOL_SIZE: "10"
+      REDIS_HOST: "redis"
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ""
+      REDIS_DB_INDEX: "2"
+      REDIS_CACHE_SERVICE_HOST: ""
+      REDIS_CACHE_SERVICE_PORT: "6379"
+      S3_LOCAL_STACK: "http://localhost:4566"
+      S3_BUCKET_NAME: "novu-local"
+      S3_REGION: "us-east-1"
+      AWS_ACCESS_KEY_ID: "test"
+      AWS_SECRET_ACCESS_KEY: "test"
+      STORE_ENCRYPTION_KEY: "0123456789abcdef0123456789abcdef"
+      SUBSCRIBER_WIDGET_JWT_EXPIRATION_TIME: "15d"
+      SENTRY_DSN: ""
+      NEW_RELIC_ENABLED: "false"
+      NEW_RELIC_APP_NAME: "NEW_RELIC_APP_NAME"
+      NEW_RELIC_LICENSE_KEY: "NEW_RELIC_LICENSE_KEY"
+      BROADCAST_QUEUE_CHUNK_SIZE: "100"
+      MULTICAST_QUEUE_CHUNK_SIZE: "100"
+      API_ROOT_URL: "http://api:3000"
+      IS_EMAIL_INLINE_CSS_DISABLED: "false"
+      IS_USE_MERGED_DIGEST_ID_ENABLED: "false"
+    addr: 10.89.0.14
+    depends_on: [mongodb, redis]
+    setup: "touch \"$HYDO_LOG\" && chmod 0666 \"$HYDO_LOG\""
+    ready: "timeout 10 hydo-oci worker /bin/sh -c 'wget --no-verbose --tries=1 --spider http://localhost:3004/v1/health-check || exit 1'"
+    ready_timeout: 300
+    ready_while_output: 600
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {tmpfs: true, dst: "~", copy_up: true}
+  # image ghcr.io/novuhq/novu/ws:3.21.0 = ghcr.io/novuhq/novu/ws@sha256:78a04324595f83a4d9aa1590e8d851fba10e89f8ade154724f3357436a64e706
+  - name: ws
+    image: {x86_64: images/ghcr.io-novuhq-novu-ws-3.21.0-amd64.docker.tar, arm64: images/ghcr.io-novuhq-novu-ws-3.21.0-arm64-oci}
+    image_ref: "ghcr.io/novuhq/novu/ws:3.21.0"
+    env:
+      PORT: "3002"
+      NODE_ENV: "local"
+      MONGO_URL: "mongodb://root:secret@mongodb:27017/novu-db?authSource=admin"
+      MONGO_MIN_POOL_SIZE: "5"
+      MONGO_MAX_POOL_SIZE: "10"
+      REDIS_HOST: "redis"
+      REDIS_PORT: "6379"
+      REDIS_PASSWORD: ""
+      JWT_SECRET: "hydo-jwt-secret-0123456789abcdef0123456789abcdef"
+      API_ROOT_URL: "http://api:3000"
+      WS_CONTEXT_PATH: ""
+      IS_SUBSCRIBER_TOKENS_ENABLED: "false"
+      NEW_RELIC_ENABLED: "false"
+      NEW_RELIC_APP_NAME: "NEW_RELIC_APP_NAME"
+      NEW_RELIC_LICENSE_KEY: "NEW_RELIC_LICENSE_KEY"
+    port: 3002
+    addr: 10.89.0.15
+    depends_on: [mongodb, redis]
+    setup: "touch \"$HYDO_LOG\" && chmod 0666 \"$HYDO_LOG\""
+    ready: "timeout 10 hydo-oci ws /bin/sh -c 'wget --no-verbose --tries=1 --spider http://localhost:3002/v1/health-check || exit 1'"
+    ready_timeout: 300
+    ready_while_output: 600
+    restart: "unless-stopped"
+    mounts:
+      - {src: /etc/hosts, dst: /etc/hosts}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+      - {tmpfs: true, dst: /var/tmp, copy_up: true}
+      - {tmpfs: true, dst: "~", copy_up: true}
+
+# 30 rounds of 1 s with up to 3 commands each: about 60 triggers.
+workload:
+  steps: 30
+  timeout: 1200
+
+test:
+  parallel: 3
+  per_round: 3
+  round_ms: 1000
+  command_timeout: 120
+  drain_timeout: 900
+
+checks:
+  # Each subscriber's inbox is a channel of the history n (group "-"). The drain reads every
+  # in-app message of the three subscribers through the API once the counts stop changing, and
+  # names each by its trigger's transactionId.
+  - id: inbox
+    type: messages
+    history: n
+    msg: every trigger that Novu acknowledged reaches its subscriber's in-app inbox, once
+    final: /bin/nvc drain
+    acknowledgement: none
+    claims:
+      delivery: at-least-once
+      duplicates: forbidden
+
+faults: [kill, term, pause, network, oneway, cut, clock, powerloss]
