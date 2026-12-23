@@ -45399,3 +45399,87 @@ change reads the results after the runs. The presentation goldens that changed a
 Tests.
 
 **What stays open** is in open item 303.
+
+## Milestone 542 (tentative number): the classes of the findings on the history page
+
+Status: done on 2026-12-23, on the bare-metal machine (builds, tests and the page only), on the
+branch `m542-ci-page-classes` from Milestone 533's branch `m533-ci-failing-disk` at `49217ea34`.
+The number may change at the merge. No VM ran. No recorded value moves at any fingerprint epoch.
+
+Milestones 531 and 533 put the findings seen only with a failing disk apart from the findings that
+a system has to survive. They left one point in open item 303. The page of the history store,
+`hydo ci page`, listed such findings with the others. It did not read the classes that the store
+keeps. The same rule as in Milestones 531 and 533 decides: the fault classes of the
+schedule (`hydo_explore::advice::only_failing_disk`), never the app.
+
+**The change** (`hydo/crates/hydo-cli/src/htmlreport/history.rs`).
+
+- Each finding of a branch line keeps the fault classes of the runs that saw it failing, in the
+  order first seen. `hydo findings list` keeps the same classes.
+- A finding is one of a failing disk when, on every branch line that saw it failing, each of its
+  classes is one of a failing disk (`history::disk_keys`). A finding without classes, or one seen
+  with a working disk on any line, stays with the others.
+- Each finding card has the row `Fault classes`. A finding of a failing disk also has the label
+  `Expected under a failing disk`.
+- The cards of a failing disk come after the others, under the heading `Expected under a failing
+  disk` with the sentence of `hydo report` (`hydo_explore::md::DISK_LEAD`). The sentence adds that
+  `hydo ci run` and `hydo explore --fail-on` fail on them only with `--fail-on-failing-disk`.
+- Each timeline lists the rows of a failing disk last, with the same label.
+- The title counts the open findings of a failing disk apart, in the words of Milestone 531's
+  page: `1 open problem in hydo, and 4 more only with a failing disk`, or `5 open problems in app,
+  each only with a failing disk`.
+- The lead counts them on each line: `Open and not accepted: 5 on main (4 of them only with a
+  failing disk) and 5 on pull/1 (4 of them only with a failing disk).` In a store with several
+  projects each line names its project (`5 on main of app`). Before, such a store said `5 on main,
+  5 on pull/1, 5 on main and 5 on pull/1`.
+- The table of runs says how many of a run's findings had only a failing disk, for example `5
+  new; 4 only with a failing disk`.
+- The guide's topic `ci`, section 14 ("The history page"), says it.
+
+**The proof on a real store.** The inputs are the four `ci-run.json` files of Milestone 533's
+proof, run 51307461600 of a temporary workflow on GitHub's KVM runners. They are the pull request
+and the push without a base of Wallos v6.2.0 and of Wallabag 2.6.19, from Milestone 533's binary. All four
+runs have the id `github:51307461600`, so each copy got its own id before `hydo ci record`. The
+runs were recorded with `hydo ci record FILE --store DIR --branch pull/1` and `--branch main`
+into two stores: `wallabag` (Wallabag's two runs) and `both` (all four). `hydo ci page --store
+DIR` then wrote each page, once with this branch's parent and once with this branch. The
+projects' names in the runs are `hydo` (Wallabag) and `app` (Wallos).
+
+| Store | Before | After |
+|---|---|---|
+| `wallabag` | `5 open problems in hydo` | `1 open problem in hydo, and 4 more only with a failing disk` |
+| `both` | `10 open problems across the projects` | `1 open problem across the projects, and 9 more only with a failing disk` |
+
+- Before, the cards of `wallabag` came in the order of the runs. The power-cut loss of a working
+  disk, `VIOLATION [acked_entries] lost # of # acknowledged writes`, was the fourth of five cards.
+- After, it is the first card, with the classes `durable-defaults`. The heading `Expected under a
+  failing disk` follows, then the four findings of `disk=ioerr` and `disk=lying`. Their classes
+  are `io-errors, lying-disk`, `lying-disk`, `io-errors` and `lying-disk`.
+- On `both`, every finding of Wallos is a failing disk's: its findings section has only the
+  heading `Expected under a failing disk` and the five cards.
+- The runs say `5 new; 4 only with a failing disk` (Wallabag's push) and `1 new, 4 present; 5
+  only with a failing disk` (Wallos's pull request).
+- `hydo findings list --store wallabag` groups the same four findings under `Expected under a
+  failing disk`, so the page and the list agree.
+
+**Tests.**
+
+- New tests:
+  - `htmlreport::history::tests::the_findings_of_a_failing_disk_come_last_and_apart` has four
+    findings on two lines. One is of a failing disk, one of a power cut, and one has no classes.
+    The fourth is of a failing disk on `main`, and of power cuts on `pull/7`. The test checks the
+    title, the lead, the order of the cards, the heading, the classes, the timeline, and the
+    runs.
+  - `htmlreport::history::tests::a_store_with_only_findings_of_a_failing_disk`, with a second
+    project that names each line's project.
+- No presentation golden changed. `equivalence::cli_matches_golden` passed without a change.
+- These passed on the bare-metal machine in a tree of this branch: `cargo fmt --all --check`,
+  `cargo clippy -p hydo --all-targets -- -D warnings`, `cargo test -p hydo` (389 unit tests, 93
+  integration tests), `cargo test -p hydo --test it equivalence::cli_matches_golden` and `cargo
+  test -p hydo-agents --test it` (16). `sh ci/vale.sh` finds nothing in the changed guide topic
+  and in this section.
+
+**Recorded values.** No fingerprint moves at any epoch, and the fingerprint epoch stays 9. The
+change reads the store after the runs. No presentation golden changed.
+
+**What stays open.** Nothing of open item 303, which this milestone removes.

@@ -2231,3 +2231,7 @@ build machine, before 2026-10-13.
   `fail_on_failing_disk: true` in `hydo/ci.yaml` makes it fail. Error kinds get their classes,
   `report.md` lists the failing disk last, and `hydo report A B` splits its error lines. Nothing
   recorded moved (open item 303).
+- Milestone 542 (tentative number): the page of the history store, `hydo ci page`, shows each
+  finding's fault classes. It lists the findings seen only with a failing disk after the others,
+  under `Expected under a failing disk`, and its title counts them apart. Shown on the stores of
+  Milestone 533's Wallos and Wallabag runs. Nothing recorded moved. This closes open item 303.
