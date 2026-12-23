@@ -425,6 +425,15 @@ pub struct EpochDefaults {
     /// machines of Pulsar's boot spin at the same two addresses instead of eight. Every run's
     /// values move: from epoch 10.
     pub norandmaps: bool,
+    /// The KVM engine's portable fingerprint reads the x87 pointers of a stale FXSAVE image as
+    /// zeros too (Milestone 538, tentative number; `hydo_kvm::portable::stale_image_at`): a block
+    /// that an FXSAVE wrote, whose MXCSR_MASK a later write covered, and whose x87 control word,
+    /// tag byte, reserved byte, last opcode and top pointer bytes remain. glibc's lazy binding saves an FXSAVE image on the
+    /// thread's stack, the stack's next frames cover its mask, and Intel's last-instruction
+    /// pointer stays where AMD writes zeros. The voting app's .NET worker gave other
+    /// fingerprints on Intel and AMD hosts by one such word. Data blocks of the same shape are
+    /// in every guest's RAM, so every KVM run's value moves: from epoch 10.
+    pub kvm_stale_fxsave: bool,
 }
 
 /// The guest's host name, which the guest kernel of `arch` gives itself (`uname -n`): `hvm` on
@@ -511,6 +520,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         kvm_guest_debug: epoch >= 10,
         arm64_va48: arch == "arm64" && epoch >= 10,
         norandmaps: epoch >= 10,
+        kvm_stale_fxsave: epoch >= 10,
     }
 }
 
@@ -1105,6 +1115,8 @@ mod tests {
             assert!(!defaults(e, "x86_64").kvm_guest_debug, "epoch {e}");
             // Milestone 517 (tentative number): and the guest kernels' fixed layout
             assert!(!defaults(e, "x86_64").norandmaps, "epoch {e}");
+            // Milestone 538 (tentative number): the portable view of stale FXSAVE images
+            assert!(!defaults(e, "x86_64").kvm_stale_fxsave, "epoch {e}");
         }
         // Milestone 512 (tentative number): Docker's sysctls and the variable HOSTNAME wait for
         // the epoch 10
@@ -1128,6 +1140,7 @@ mod tests {
                 loop_clock: true,
                 kvm_guest_debug: true,
                 norandmaps: true,
+                kvm_stale_fxsave: true,
                 ..defaults(9, "x86_64")
             }
         );
@@ -1144,6 +1157,7 @@ mod tests {
                 kvm_guest_debug: true,
                 arm64_va48: true,
                 norandmaps: true,
+                kvm_stale_fxsave: true,
                 ..defaults(9, "arm64")
             }
         );
