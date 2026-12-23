@@ -59,6 +59,51 @@ pub fn vcpu_json(r: &kvm_regs, sr: &kvm_sregs, exits: u64) -> String {
     format!("{{{}}}", body.join(","))
 }
 
+/// The dump's header for guest RAM of `len` bytes (laid out by [`ram_blocks`]) and the vCPUs
+/// `cpus`; with each block's (offset in RAM, length, offset in the file), and the file's length.
+/// A block's file offset is [`PAGE`] past its offset in RAM.
+#[allow(clippy::type_complexity)]
+fn header(len: u64, cpus: &[String]) -> Result<(String, Vec<(u64, u64, u64)>, u64), String> {
+    let mut off = PAGE as u64;
+    let mut ranges = Vec::new();
+    let mut place = Vec::new();
+    for (gpa, at, len) in ram_blocks(len) {
+        ranges.push(format!("{{\"gpa\":{gpa},\"len\":{len},\"off\":{off}}}"));
+        place.push((at, len, off));
+        off += len.div_ceil(PAGE as u64) * PAGE as u64;
+    }
+    let head = format!(
+        "HYDODUMP 1\n{{\"arch\":\"x86_64\",\"engine\":\"kvm\",\"vcpus\":[{}],\"ram\":[{}]}}\n",
+        cpus.join(","),
+        ranges.join(",")
+    );
+    if head.len() > PAGE {
+        return Err(format!("a header of {} bytes", head.len()));
+    }
+    Ok((head, place, off))
+}
+
+/// Milestone 534 (tentative number): the resource account of the stop of guest RAM `ram` and the
+/// vCPUs `cpus`, read from the RAM in this process with the guest kernel's `System.map` and BTF
+/// (`kernel`, parsed once per engine) and written to `path` as JSON; the file's length. It reads
+/// the bytes that [`write`] would write, at the same guest-physical addresses, so the account is
+/// the one the host reads from the dump file (the Mac engine's `RESOURCES` of Milestone 511).
+/// Nothing is written but the account. It reads only the pages that the account's walk through
+/// the kernel's structures reaches; a page the guest never touched reads as zeros, as in the file.
+pub fn resources(
+    ram: &[u8],
+    cpus: &[String],
+    kernel: &hydo_contracts::stacks::Parsed,
+    path: &str,
+) -> Result<u64, String> {
+    let (head, _, _) = header(ram.len() as u64, cpus)?;
+    let d = hydo_contracts::stacks::mem::Dump::in_memory(head.as_bytes(), ram)?;
+    let a = hydo_contracts::stacks::resources::read_parsed(&d, kernel)?;
+    let text = serde_json::to_string(&a).map_err(|e| format!("the account: {e}"))?;
+    std::fs::write(path, &text).map_err(|e| format!("{path}: {e}"))?;
+    Ok(text.len() as u64)
+}
+
 /// Write the dump of guest RAM `ram` (the engine's buffer, laid out by [`ram_blocks`]) and of the
 /// vCPUs `cpus` (vCPU 0 first, as JSON objects of [`vcpu_json`]) to `path`; the file's length.
 pub fn write(ram: &[u8], cpus: &[String], path: &str) -> Result<u64, String> {
@@ -75,22 +120,7 @@ pub fn write_some(
     path: &str,
     maybe: &dyn Fn(usize) -> bool,
 ) -> Result<u64, String> {
-    let mut off = PAGE as u64;
-    let mut ranges = Vec::new();
-    let mut place = Vec::new();
-    for (gpa, at, len) in ram_blocks(ram.len() as u64) {
-        ranges.push(format!("{{\"gpa\":{gpa},\"len\":{len},\"off\":{off}}}"));
-        place.push((at, len, off));
-        off += len.div_ceil(PAGE as u64) * PAGE as u64;
-    }
-    let head = format!(
-        "HYDODUMP 1\n{{\"arch\":\"x86_64\",\"engine\":\"kvm\",\"vcpus\":[{}],\"ram\":[{}]}}\n",
-        cpus.join(","),
-        ranges.join(",")
-    );
-    if head.len() > PAGE {
-        return Err(format!("{path}: a header of {} bytes", head.len()));
-    }
+    let (head, place, off) = header(ram.len() as u64, cpus).map_err(|e| format!("{path}: {e}"))?;
     let mut f = File::create(path).map_err(|e| format!("{path}: {e}"))?;
     f.write_all(head.as_bytes())
         .map_err(|e| format!("{path}: {e}"))?;
@@ -216,6 +246,46 @@ mod tests {
         assert_eq!(n, (PAGE + ram.len()) as u64);
         assert_eq!(std::fs::read(&a).unwrap(), std::fs::read(&b).unwrap());
         assert!(is_zero(&[0; 13]) && !is_zero(&[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Milestone 534 (tentative number): the dump in memory that `RESOURCES` reads has the
+    /// file's header and reads the file's bytes, and every block of RAM lies in the file one page
+    /// past its place in RAM (the layout `Dump::in_memory` reads), also with RAM above the hole.
+    #[test]
+    fn the_dump_in_memory_reads_as_the_file() {
+        let d = std::env::temp_dir().join(format!("hydo-kvm-dump-mem-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&d);
+        let p = d.join("x.dump");
+        let mut ram = vec![0u8; 6 * PAGE];
+        for (i, b) in ram.iter_mut().enumerate() {
+            if !(2 * PAGE..3 * PAGE).contains(&i) {
+                *b = (i * 11 % 253) as u8;
+            }
+        }
+        let cpus = vec![vcpu_json(&kvm_regs::default(), &kvm_sregs::default(), 9)];
+        write(&ram, &cpus, p.to_str().unwrap()).unwrap();
+        let file = Dump::open(&p).unwrap();
+        let (head, _, _) = header(ram.len() as u64, &cpus).unwrap();
+        let mem = Dump::in_memory(head.as_bytes(), &ram).unwrap();
+        assert_eq!(mem.vcpus[0].get("exits"), 9);
+        for (at, len) in [
+            (0u64, 8usize),
+            (PAGE as u64 - 3, 9),
+            (2 * PAGE as u64, 16),
+            (6 * PAGE as u64 - 8, 8),
+        ] {
+            let (mut a, mut b) = (vec![1u8; len], vec![2u8; len]);
+            assert!(file.read(at, &mut a) && mem.read(at, &mut b), "at {at}");
+            assert_eq!(a, b, "at {at}");
+        }
+        let big = crate::layout::RAM_LOW_TOP + 64 * PAGE as u64;
+        let (_, place, end) = header(big, &cpus).unwrap();
+        assert_eq!(place.len(), 2);
+        for (at, _, off) in &place {
+            assert_eq!(*off, at + PAGE as u64);
+        }
+        assert_eq!(end, big + PAGE as u64);
         let _ = std::fs::remove_dir_all(&d);
     }
 }

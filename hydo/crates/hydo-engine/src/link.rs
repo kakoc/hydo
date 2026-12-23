@@ -13,6 +13,7 @@
 
 use crate::protocol::{EngineMsg, HostMsg};
 use crate::EngineError;
+use hydo_engine_proto::HostCmd;
 use std::io::{BufRead, Write};
 use std::sync::mpsc::{Receiver, Sender};
 
@@ -137,26 +138,52 @@ impl<R: BufRead + Send, W: Write + Send> Link for TextLink<R, W> {
 pub struct ChanLink {
     tx: Sender<HostMsg>,
     rx: Receiver<EngineMsg>,
+    /// Milestone 534 (tentative number): the last message sent lets the guest run (a `CONT`, or
+    /// a request that starts a run), so the next report comes after the guest's own work.
+    running: bool,
 }
 
 impl ChanLink {
     pub fn new(tx: Sender<HostMsg>, rx: Receiver<EngineMsg>) -> ChanLink {
-        ChanLink { tx, rx }
+        ChanLink {
+            tx,
+            rx,
+            running: false,
+        }
     }
+}
+
+/// Milestone 534 (tentative number): whether the engine's answer to `m` comes only after the
+/// guest ran: a `CONT`, or a request that starts or resumes a run.
+pub fn lets_the_guest_run(m: &HostMsg) -> bool {
+    matches!(m, HostMsg::Request(_) | HostMsg::Cmd(HostCmd::Cont))
 }
 
 impl Link for ChanLink {
     fn send(&mut self, m: HostMsg) -> Result<(), EngineError> {
+        self.running = lets_the_guest_run(&m);
         self.tx
             .send(m)
             .map_err(|_| EngineError::Protocol("the engine exited".into()))
     }
 
     fn recv(&mut self) -> Result<EngineMsg, EngineError> {
-        // Milestone 472 (tentative number): the engine's next report usually comes within
-        // microseconds of a command; a sleeping thread's wake-up costs more in a virtual machine
-        hydo_hvx::port::recv_soon(&self.rx, hydo_hvx::port::chan_spin())
-            .map_err(|_| EngineError::Protocol("the engine exited".into()))
+        // Milestone 472 (tentative number): the engine's answer to a command usually comes
+        // within microseconds; a sleeping thread's wake-up costs more in a virtual machine.
+        // Milestone 534 (tentative number): after a CONT or a run's request the next report
+        // comes after the guest's own work, usually milliseconds later, so the thread sleeps at
+        // once. A spin there took a CPU from the other workers' engines: on a runner whose 4
+        // threads ran 4 workers it was 3 % to 8 % of all the CPU's time.
+        let spin = if self.running {
+            std::time::Duration::ZERO
+        } else {
+            hydo_hvx::port::chan_spin()
+        };
+        let got = hydo_hvx::port::recv_soon(&self.rx, spin)
+            .map_err(|_| EngineError::Protocol("the engine exited".into()));
+        // an event line comes before its stop: the stop follows at once
+        self.running = false;
+        got
     }
 }
 
@@ -193,5 +220,54 @@ mod tests {
         .join()
         .unwrap();
         assert!(r);
+    }
+}
+
+#[cfg(test)]
+mod spin_tests {
+    use super::*;
+    use hydo_engine_proto::Request;
+    use std::sync::mpsc::channel;
+
+    /// Milestone 534 (tentative number): only a CONT and a run's request let the guest run, so
+    /// only after them does the host's receive sleep at once; a receive gives the same values
+    /// in the same order either way.
+    #[test]
+    fn the_host_sleeps_at_once_only_while_the_guest_runs() {
+        assert!(lets_the_guest_run(&HostMsg::Cmd(HostCmd::Cont)));
+        assert!(lets_the_guest_run(&HostMsg::Request(Request::Quit)));
+        assert!(!lets_the_guest_run(&HostMsg::Cmd(HostCmd::Quiet)));
+        assert!(!lets_the_guest_run(&HostMsg::Cmd(HostCmd::Dump(
+            "/x".into()
+        ))));
+        let (htx, hrx) = channel::<HostMsg>();
+        let (etx, erx) = channel::<EngineMsg>();
+        let mut l = ChanLink::new(htx, erx);
+        let engine = std::thread::spawn(move || {
+            let mut n = 0;
+            while let Ok(m) = hrx.recv() {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+                etx.send(EngineMsg::parse(&format!("ERR {n} {}", m.line())))
+                    .unwrap();
+                n += 1;
+            }
+        });
+        for (i, m) in [
+            HostMsg::Cmd(HostCmd::Cont),
+            HostMsg::Cmd(HostCmd::Quiet),
+            HostMsg::Cmd(HostCmd::Cont),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let line = m.line();
+            l.send(m).unwrap();
+            assert!(!l.running || line == "CONT");
+            let got = l.recv().unwrap();
+            assert_eq!(got.line(), format!("ERR {i} {line}"));
+            assert!(!l.running);
+        }
+        drop(l);
+        engine.join().unwrap();
     }
 }

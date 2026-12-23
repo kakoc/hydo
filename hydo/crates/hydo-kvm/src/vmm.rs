@@ -666,6 +666,27 @@ impl Vmm {
         r
     }
 
+    /// `RESOURCES <path>` (Milestone 534, tentative number; the Mac engine's of Milestone 511):
+    /// the resource account of this stop, read from guest RAM in this process as the host reads
+    /// it from a [`Vmm::dump`], written to `path` as JSON; the file's length. It only reads, as
+    /// the dump does; its host time counts as the `dump` part.
+    pub fn resources(
+        &self,
+        kernel: &hydo_contracts::stacks::Parsed,
+        path: &str,
+    ) -> Result<u64, String> {
+        let x = self.m.exits;
+        let cpus: Vec<String> = self
+            .cpus
+            .iter()
+            .map(|c| crate::dump::vcpu_json(&c.regs(), &c.sregs(), x))
+            .collect();
+        let t = self.ph.is_some().then(Instant::now);
+        let r = crate::dump::resources(self.ram.bytes(), &cpus, kernel, path);
+        self.ph_add(crate::phases::Part::Dump, t);
+        r
+    }
+
     /// The vCPU that runs now (0 with one vCPU).
     pub fn current(&self) -> usize {
         self.cur

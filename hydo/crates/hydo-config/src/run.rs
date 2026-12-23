@@ -100,7 +100,8 @@ pub struct Control {
     pub quiet_stops: bool,
     /// `HYDO_CHAN_SPIN_US`: microseconds a receive on the channels between an engine in this
     /// process and its host looks for the next value before its thread sleeps (Milestone 472,
-    /// tentative number). None: the engine crate's default.
+    /// tentative number); the host's receive after a CONT or a run's request sleeps at once
+    /// (Milestone 534, tentative number). None: the engine crate's default.
     pub chan_spin_us: Option<u64>,
     /// `HYDO_LOOP_CLOCK`: whether a SPIN at a loop of user code runs again with the loop's
     /// address in `loop=` (Milestone 514, tentative number). None: the image's fingerprint epoch

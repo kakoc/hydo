@@ -30,6 +30,11 @@ hydo-config = { workspace = true }
 libc = "0.2"
 hydo-schedule = { workspace = true }
 hydo-engine-proto = { workspace = true }
+# the stacks' reader for the resource account the engine reads itself (RESOURCES, Milestone 537,
+# tentative number, as the Mac engine since Milestone 511), which `compile` builds; written as
+# JSON
+hydo-contracts = { workspace = true, features = ["compile"] }
+serde_json = { workspace = true }
 
 [build-dependencies]
 cc = { version = "1", optional = true }

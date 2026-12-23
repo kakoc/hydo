@@ -4451,6 +4451,54 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
           gets 3 or 4 workers. Left: the waits for VMs fell to 1 % of the stack's engine time.
           The next cost is the guest's recovery boot after a power cut: 33 of 84 runs had one,
           10.7 s each, 45 % of the engine's time. On the host the fingerprints come next (3 %).
+    - Milestone 534 (tentative number) measured where an exploration's host time goes on KVM.
+      The KVM engine now reads the resource account itself, and the host's receive sleeps while
+      the guest runs. Left on KVM:
+      - The guest's own work in `KVM_RUN` is 69 % to 70 % of the engine's time. The second
+        `KVM_RUN` that completes each I/O exit is 4 % to 6 %, and the spin observer's
+        full-state looks are up to 11 % (the stack). A change of either changes what the
+        engine does at an exit, so it needs a proof that no fingerprint moves.
+      - The engine's receive of the host's next command still loops for up to 200 µs. It was
+        0.8 % to 3.1 % of the CPU's samples.
+      - The fingerprints are 2 % to 3 %, and the restores of S1 into a new KVM VM 1 % to 3 %.
+      - A run whose guest loops without exits ends as a SPIN after some host time. So a loaded
+        runner ended 1 of the voting app's 70 schedules, or 1 of the stack's 60, that another
+        exploration finished.
+        Such a run counts as not run.
+      - The shrinks' runs differ from one exploration to the next with one program. The
+        stack's explorations made 93 to 102 runs, and the 60 schedules they had in common
+        gave the same values.
+      - hvx still takes `DUMP`s for the account, and its host parses the kernel's BTF at each
+        one. Done in Milestone 537 (tentative number), and for guest RAM of more than 3 GiB in
+        Milestone 539 (tentative number).
+      - The voting app's image gave other `fp` and `wfp` values on an Intel Xeon 6975P-C than on
+        AMD EPYC 7763 and 9V74 runners, for 65 of its 70 schedules. The verdicts and `ctl`
+        values were the same. This was so with `main`'s program too. The portable fingerprints of the
+        epoch 9 should give one value on both.
+    - Milestone 537 (tentative number) measured the recovery boot after a power cut on hvx and
+      KVM, part by part, and hvx now reads the resource account in the engine. Left:
+      - KVM still writes guest RAM to a file for each account. Milestone 534 (tentative number)
+        reads it in the KVM engine; when both are merged, `resources::reads_in_engine` names all
+        three engines. Done in Milestone 539 (tentative number), which merged both.
+      - hvx still writes guest RAM of more than 3 GiB to a file for each account, because it
+        maps such RAM in two ranges. Milestone 534's `Dump::in_memory` reads several ranges.
+        Done in Milestone 539 (tentative number): hvx reads both ranges in place.
+      - The rest of the stack's recovery boot is the services' own work. Kafka's `setup:`
+        command runs again in every recovery boot (1.2 s of 6.2 s on hvx), because a `setup:` may
+        write files outside the data disk. A manifest key that marks a setup as needed only once
+        would let hydo skip it there. That changes what the guest does, so it needs the next
+        fingerprint epoch.
+      - On KVM a recovery boot of the stack took 12.1 s with one worker, and 94 % of it was the
+        services' starts. Its run of seed 7 made 788,416 exits to the engine, and 670,870 of them
+        were reads of the engine's clock port by MySQL and the JVM. Fewer exits per read of the
+        time would change the guest's clock, so it needs the next fingerprint epoch.
+    - Milestone 539 (tentative number) joined Milestones 534 and 537, so every engine reads the
+      account itself, and hvx also reads guest RAM of more than 3 GiB in place. Left:
+      - A KVM runner's exploration with the joined branch. It needs a temporary branch on
+        GitHub, which was not pushed in that session. The KVM part is Milestone 534's code
+        unchanged.
+      - The hvx numbers were measured against `main` without Milestone 525 (tentative number),
+        which reuses hvx VMs in place. They may change when both are merged.
 
 292. What Milestone 498 (tentative number) left of loops through system calls. It also has what
     it left of RabbitMQ on the Mac and KVM engines.

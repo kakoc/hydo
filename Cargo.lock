@@ -773,9 +773,11 @@ version = "0.14.0"
 dependencies = [
  "cc",
  "hydo-config",
+ "hydo-contracts",
  "hydo-engine-proto",
  "hydo-schedule",
  "libc",
+ "serde_json",
  "sha2",
 ]
 
@@ -802,6 +804,7 @@ dependencies = [
  "hydo-image",
  "hydo-schedule",
  "libc",
+ "serde_json",
 ]
 
 [[package]]

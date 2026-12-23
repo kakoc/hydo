@@ -251,6 +251,17 @@ pub fn is_full(size: u64, used: u64, inodes: u64, inodes_used: u64) -> bool {
     (size > 0 && used * 100 >= size * 95) || (inodes > 0 && inodes_used >= inodes)
 }
 
+/// Whether the host asks the engine `kind` to read each account itself (`RESOURCES`): the Mac
+/// engine since Milestone 511, hvx since Milestone 537 and the KVM engine since Milestone 534
+/// (tentative numbers). An engine that refuses (an older program, or one whose reading fails)
+/// gets `DUMP`s for the rest of the run, so an older engine keeps working.
+pub fn reads_in_engine(kind: hydo_engine::EngineKind) -> bool {
+    matches!(
+        kind,
+        hydo_engine::EngineKind::Hvm | hydo_engine::EngineKind::Hvx | hydo_engine::EngineKind::Kvm
+    )
+}
+
 /// The accounts of one engine run, taken at its stops.
 pub struct Taker {
     setup: Arc<Setup>,
@@ -293,7 +304,8 @@ impl Taker {
     }
 
     /// Milestone 511 (tentative number): ask the engine to read each account from the guest RAM
-    /// it maps (`RESOURCES`, the Mac engine) instead of writing the RAM to a file (`DUMP`) that
+    /// it maps (`RESOURCES`, every engine: [`reads_in_engine`]) instead of writing the RAM to a
+    /// file (`DUMP`) that
     /// this host reads and deletes. On the Mac those writes and deletes were about half of a
     /// short run. The reading is the same code over the same bytes, so every account is the
     /// same. An engine that refuses (one without it, or a reading that fails) gets `DUMP`s from

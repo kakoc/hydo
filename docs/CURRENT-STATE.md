@@ -2678,7 +2678,13 @@ An installed hydo reads the account on every hvx run and on the KVM and Mac runs
 the epoch 7. `HYDO_RESOURCES=0` turns it off. Since M511 (tentative number) the Mac engine reads
 the account itself from the guest RAM in its memory (`RESOURCES`) and writes no dump. An
 exploration of the release's Redis example with one worker took 13.3 s instead of 24.3 s to
-27.3 s. The fingerprints and the accounts were the same. A `hydo` built from a source tree takes the
+27.3 s. The fingerprints and the accounts were the same. The KVM engine does the same since M534
+(tentative number). Since M537 (tentative number) hvx reads
+the account itself too. It keeps the BTF of the kernel's image after the first account. On the
+bare-metal machine a dump of 1 GiB and its read took about 0.65 s. The account in the engine
+takes 0.03 s to 0.06 s. Since M539 (tentative number) every engine reads the account itself,
+hvx also for guest RAM of more than 3 GiB.
+A `hydo` built from a source tree takes the
 kernel's `System.map` and `.btf` into the install cache with the kernel. A run whose kernel has
 no `System.map` says that it takes no account. The control
 transcript does not change, and the pinned reproducers and Garnet's finding A kept their
@@ -3455,6 +3461,36 @@ four-service stack 29 % less, and the voting app with 2 workers 24 % less. With 
 gets 3 or 4 workers and took 39 % to 43 % less time than with its 2 before. The waits for VMs fell
 from 15 % of the engine's time to 1 %. The next cost is the guest's recovery boot after a power
 cut (45 % of the stack's engine time). The details are in `docs/HISTORY.md` Milestone 525.
+**The KVM engine's accounts and the host's waits (M534, tentative number).** The KVM engine reads
+each run's resource account from guest RAM itself (`RESOURCES`), as the Mac engine does. The host
+no longer writes, reads, and deletes a dump of guest RAM at each account. The host thread of an
+in-process engine sleeps at once after a `CONT` or a run's request, instead of looking for the
+next report for up to 200 µs. On GitHub runners of 4 threads, an exploration of 40 seeds took
+these times before and after:
+
+| example | before | after |
+|---|---|---|
+| the quickstart's Redis example, Intel | 11.9 s to 12.0 s | 10.8 s |
+| the quickstart's Redis example, AMD | 13.7 s to 14.1 s | 12.1 s to 12.3 s |
+| the voting app | 377 s to 385 s | 357 s to 363 s |
+| the four-service stack, AMD EPYC 9V74 | 478 s to 490 s | 438 s to 482 s |
+| the four-service stack, AMD EPYC 7763 | 632 s to 637 s | 599 s to 603 s |
+
+Every run gave the same verdict, fingerprints, accounts, and console files with each program.
+The guest's own work is about 70 % of the engine's time. The details are in `docs/HISTORY.md`
+Milestone 534.
+
+**The recovery boot's parts (M537, tentative number).** `HVX_EXPLORE_PHASES=1` and
+`HYDO_KVM_PHASES=1` print a `RECSTOP` line at each agent line of the recovery boot after a power
+cut, with the host seconds and the guest's clock. On hvx a recovery boot of the four-service
+stack took 6.2 s with one worker. The services' own starts took 5.4 s of it: MySQL 1.0 s, Kafka's
+`setup:` command 1.2 s, and Kafka 3.2 s. The resource account's dump took 0.65 s. The engine
+now reads the account itself (M406's section). With 4 workers each recovery boot of the stack
+took 7.2 s instead of 8.5 s. Its explorations of 40 seeds took 155 s instead of 222 s, and
+Redis's of 60 seeds 22 s instead of 39 s with 6 workers. On KVM a recovery boot of the stack
+took 12.1 s with one worker. The services' starts were 94 % of it, mostly exits for the guest's
+reads of the engine's clock, and the account's dump 2 %. The details are in `docs/HISTORY.md`
+Milestone 537.
 
 **Statistics of an exploration (M336, tentative number).** `hydo explore` and `hydo explore
 --merge` write `stats.json` beside `exploration.json` (results type `stats`, an addition). It is

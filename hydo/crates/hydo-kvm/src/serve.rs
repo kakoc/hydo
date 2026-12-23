@@ -278,6 +278,14 @@ struct Host {
     /// Milestone 462 (tentative number): the guest's clock (ns) where the current phase or its
     /// current boot started, and the guest seconds of its earlier boots
     ph_clock: (u64, f64),
+    /// Milestone 534 (tentative number): the guest kernel this engine booted, and its
+    /// `System.map` and `.btf` beside it once a `RESOURCES` read them (Err: why there is none).
+    kernel: std::path::PathBuf,
+    kernel_syms: Option<Result<hydo_contracts::stacks::Parsed, String>>,
+    /// Milestone 537 (tentative number), `HYDO_KVM_PHASES`: the host time, the guest's clock
+    /// (ns) and the exits where the recovery boot after a power cut began, for its `RECSTOP`
+    /// lines; None outside a recovery boot.
+    rec_prof: Option<(Instant, u64, u64)>,
 }
 
 /// The engine: one VM and the host side around it.
@@ -295,6 +303,29 @@ fn lossy(b: &[u8]) -> String {
 }
 
 impl Host {
+    /// Milestone 534 (tentative number), as the Mac engine's of Milestone 511: the guest
+    /// kernel's `System.map` and `.btf` beside it (`<kernel>.System.map`, `<kernel>.btf`, where
+    /// the host's account looks too), read and parsed once.
+    fn kernel_syms(&mut self) -> &Result<hydo_contracts::stacks::Parsed, String> {
+        let k = self.kernel.clone();
+        self.kernel_syms.get_or_insert_with(|| {
+            let beside = |ext: &str| {
+                let mut p = k.as_os_str().to_owned();
+                p.push(ext);
+                std::path::PathBuf::from(p)
+            };
+            let map = beside(".System.map");
+            let text = std::fs::read_to_string(&map).map_err(|e| {
+                format!(
+                    "the guest kernel's symbols are not beside it ({}: {e})",
+                    map.display()
+                )
+            })?;
+            let btf = std::fs::read(beside(".btf")).ok();
+            hydo_contracts::stacks::Parsed::new(&text, btf.as_deref())
+        })
+    }
+
     fn emit(&mut self, m: EngineMsg) {
         self.told += 1;
         self.port.emit(m);
@@ -308,6 +339,17 @@ impl Host {
     }
     fn say(&self, s: &str) {
         say(&self.diag, s);
+    }
+    /// Milestone 537 (tentative number), `HYDO_KVM_PHASES`: a mark of the recovery boot with
+    /// its host seconds so far.
+    fn rec_mark(&self, vm: &Vmm, what: &str) {
+        if let Some((t0, v0, _)) = self.rec_prof {
+            self.say(&format!(
+                "hydo-kvm: {what} t={:.3} guest={:.3}",
+                t0.elapsed().as_secs_f64(),
+                vm.m.vtime.wrapping_sub(v0) as f64 / 1e9
+            ));
+        }
     }
     fn result_err(&mut self, tag: &str, v: &str) {
         if let Some(r) = RunResult::new(tag, "0", "0", "0", "", v) {
@@ -623,6 +665,7 @@ impl Host {
         let mut p = self.c.k.evfrom;
         let len = vm.m.console_len as usize;
         let mut q = p;
+        let mut rec_lines = 0usize;
         while q < len {
             if vm.console[q] == b'\n' {
                 let mut e = q;
@@ -639,6 +682,20 @@ impl Host {
                     },
                 };
                 self.emit(m);
+                if let Some((t0, v0, x0)) = self.rec_prof {
+                    // Milestone 537: where the recovery boot's host time goes, line by line
+                    let mut l = lossy(&vm.console[p..e]);
+                    l.truncate(120);
+                    let kind = if rec_lines == 0 { "RECSTOP" } else { "RECLINE" };
+                    self.say(&format!(
+                        "hydo-kvm: {kind} t={:.3} guest={:.3} exits={} n={} line={l:?}",
+                        t0.elapsed().as_secs_f64(),
+                        vm.m.vtime.wrapping_sub(v0) as f64 / 1e9,
+                        vm.m.exits.wrapping_sub(x0),
+                        self.c.k.nstop + 1,
+                    ));
+                    rec_lines += 1;
+                }
                 p = q + 1;
             }
             q += 1;
@@ -695,6 +752,7 @@ impl Host {
                     self.answer(Answer::Quiet { at });
                 }
                 HostCmd::End(v) => {
+                    self.rec_mark(vm, "RECEND-CMD");
                     self.c.endv = lossy(&ccap(v.unwrap_or_default().into_bytes(), 256));
                     return true;
                 }
@@ -751,14 +809,28 @@ impl Host {
                 // hvx's format; it only reads the vCPUs and guest RAM
                 HostCmd::Dump(path) => match vm.dump(&path) {
                     Ok(bytes) => {
+                        self.rec_mark(vm, "RECDUMP");
                         let at = self.c.at;
                         self.answer(Answer::Dump { at, bytes });
                     }
                     Err(e) => self.refuse(format!("dump {e}")),
                 },
-                // Milestone 511 (tentative number): the Mac engine's account read in the engine;
-                // the host takes a DUMP here
-                HostCmd::Resources(_) => self.refuse("resources not built in this engine".into()),
+                // Milestone 534 (tentative number), as the Mac engine's of Milestone 511: the
+                // resource account read here from guest RAM, instead of a DUMP of the RAM to a
+                // file that the host reads and deletes
+                HostCmd::Resources(path) => {
+                    let r = match self.kernel_syms() {
+                        Ok(k) => vm.resources(k, &path),
+                        Err(e) => Err(e.clone()),
+                    };
+                    match r {
+                        Ok(bytes) => {
+                            let at = self.c.at;
+                            self.answer(Answer::Resources { at, bytes });
+                        }
+                        Err(e) => self.refuse(format!("resources {e}")),
+                    }
+                }
                 HostCmd::Reboot => {
                     let no = if !matches!(self.c.phase, Phase::Workload | Phase::Recovery) {
                         Some("only in the workload and recovery phases")
@@ -1539,8 +1611,19 @@ impl Engine {
                 self.h.c.start = 1;
                 self.h.c.k.evfrom = from;
             }
+            if self.vm.ph.is_some() {
+                self.h.rec_prof = Some((Instant::now(), self.vm.m.vtime, self.vm.m.exits));
+            }
             self.phase_limit();
             r = self.run_to(&mut why);
+            if let Some((t0, v0, x0)) = self.h.rec_prof.take() {
+                self.h.say(&format!(
+                    "hydo-kvm: RECEND {tag} wall={:.3} guest={:.3} exits={}",
+                    t0.elapsed().as_secs_f64(),
+                    self.vm.m.vtime.wrapping_sub(v0) as f64 / 1e9,
+                    self.vm.m.exits.wrapping_sub(x0),
+                ));
+            }
             // Milestone 263: reboots the guest asks for in the recovery boot
             let (r2, rc) = self.reboots(r, &mut why, &mut from, &tag, (0, 0, 0));
             r = r2;
@@ -2056,6 +2139,9 @@ fn engine_main(
             g_s0: None,
             told: 0,
             ph_clock: (0, 0.0),
+            kernel: start.kernel.clone(),
+            kernel_syms: None,
+            rec_prof: None,
         },
     };
     let one = matches!(start.mode, Mode::One(_));

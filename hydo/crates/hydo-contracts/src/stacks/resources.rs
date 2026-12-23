@@ -155,6 +155,19 @@ pub fn read_parsed(d: &Dump<'_>, p: &Parsed) -> Result<Account, String> {
     read_kernel(d, kernel_parsed(d, p)?)
 }
 
+/// [`read_parsed`] that keeps the layouts of a kernel with its BTF in its image (Milestone 537,
+/// tentative number: hvx's guest kernel): the first stop's are parsed from its RAM, as
+/// [`read_parsed`] parses them at every stop, and kept in `p` for the next stops of the same
+/// kernel. The BTF is a part of the kernel's image that does not change while it runs, so every
+/// account is the one [`read_parsed`] gives.
+pub fn read_keeping(d: &Dump<'_>, p: &mut Parsed) -> Result<Account, String> {
+    let kn = kernel_parsed(d, p)?;
+    if p.btf.is_none() {
+        p.btf = Some(kn.btf.clone());
+    }
+    read_kernel(d, kn)
+}
+
 fn read_kernel(d: &Dump<'_>, kn: Kernel<'_>) -> Result<Account, String> {
     let cpus = cpu_offsets(&kn.k, &kn.syms, d.vcpus.len());
     let mut out = Account {
@@ -713,6 +726,53 @@ mod tests {
                 available_kib: (280 + 130 + 20) * 4,
             })
         );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Milestone 537 (tentative number): a kernel with its BTF in its image (hvx's) gives the
+    /// same account when the layouts of the first stop are kept for the next ones, and the next
+    /// ones no longer read them from the stop's RAM.
+    #[test]
+    fn the_layouts_kept_from_the_first_stop_give_the_same_accounts() {
+        let d = std::env::temp_dir().join(format!("hydo-res-keep-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&d);
+        let (dump, map) = stop(&d);
+        let want = read(&dump, &map, Some(&layouts())).unwrap();
+        let bytes = std::fs::read(&dump).unwrap();
+        let head_len = bytes.iter().position(|&b| b == 0).unwrap();
+        let mut ram = bytes[4096..].to_vec();
+        let old_len = ram.len();
+        // the layouts in the kernel's image, between __start_BTF and __stop_BTF
+        let btf = layouts();
+        let at = ram.len() as u64;
+        ram.extend_from_slice(&btf);
+        ram.resize(ram.len().div_ceil(4096) * 4096, 0);
+        let head = String::from_utf8(bytes[..head_len].to_vec())
+            .unwrap()
+            .replace(
+                &format!("\"len\":{old_len}"),
+                &format!("\"len\":{}", ram.len()),
+            );
+        let map = format!(
+            "{map}{:016x} D __start_BTF\n{:016x} D __stop_BTF\n",
+            KM + at,
+            KM + at + btf.len() as u64
+        );
+        let m = Dump::in_memory(head.as_bytes(), &ram).unwrap();
+        assert_eq!(
+            read_parsed(&m, &Parsed::new(&map, None).unwrap()).unwrap(),
+            want
+        );
+        let mut p = Parsed::new(&map, None).unwrap();
+        assert!(p.btf.is_none());
+        assert_eq!(read_keeping(&m, &mut p).unwrap(), want);
+        assert!(p.btf.is_some());
+        // a next stop: the kept layouts are read, not the RAM's (here zeroed)
+        let mut ram2 = ram.clone();
+        ram2[at as usize..at as usize + btf.len()].fill(0);
+        let m2 = Dump::in_memory(head.as_bytes(), &ram2).unwrap();
+        assert!(read_parsed(&m2, &Parsed::new(&map, None).unwrap()).is_err());
+        assert_eq!(read_keeping(&m2, &mut p).unwrap(), want);
         let _ = std::fs::remove_dir_all(&d);
     }
 

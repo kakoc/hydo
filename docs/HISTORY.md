@@ -47673,3 +47673,465 @@ that `--auto` writes for an app it imports; no engine, image, guest program, or 
 changed. A folder that `--auto` wrote before keeps its files, and a person's own folder is never
 changed: `--auto` starts only a folder that it imports, and a kept folder loses hydo-drive's
 commands only when its plan has no resource, which those commands cannot run.
+
+## Milestone 534 (tentative number): the KVM engine reads the resource account itself, and the host sleeps while the guest runs
+
+Status: done on 2026-12-23 on GitHub's KVM runners, on the branch `m534-kvm-speed` (from `main`
+at `b85d61b41`). The runs used the one-off branches `tmp-m534-measure`, `tmp-m534-ab`,
+`tmp-m534-stack`, and `tmp-m534-stack2`, deleted after them. No VM ran on the bare-metal machine or on the Mac. Nothing
+recorded moved, and the fingerprint epoch stays 9.
+
+KVM is the engine of most users: any Linux machine without the hvx module, and the runners of
+continuous integration. Milestone 500 gave `hydo explore` on KVM the runner's threads. This
+milestone measured where the host time of an exploration on KVM goes now, and removed the two
+largest costs that change no run.
+
+**1. What was measured.** A temporary workflow built `hydo` from `main` over the 0.14.0 Linux
+release's guest files on a runner of 4 threads. It built one example's image and ran `hydo
+explore --backend kvm --seeds 1-40` with the default workers three times. The stack is the
+four-service example `hydo/onboard/examples/stack` (MySQL, Kafka, and Redis behind a gRPC order
+service). `hydo-bench rebaseline --build-only` built its recorded image `kvm/stack-fix`. Its
+column comes from the first exploration of the workflow of section 3. `HYDO_KVM_PHASES=1`
+(Milestone 472) wrote the engine's parts into each `worker-<n>.err`. `stats.json` gave each
+worker's busy, starting, and idle seconds. The third exploration ran under `perf record -a -g`.
+
+| part | Redis, Intel Xeon 6975P-C | the voting app, AMD EPYC 7763 | the stack, AMD EPYC 9V74 |
+|---|---|---|---|
+| workers, wall time | 4, 11.7 s | 3 and 1 more, 498 s | 4, 478 s |
+| runs; the engine's time of the runs | 58; 35.2 s | 109; 1,857 s | 102; 1,603 s |
+| `run`: the guest's own work in `KVM_RUN` | 24.5 s (69 %) | 1,302 s (70 %) | 1,102 s (69 %) |
+| `complete`: the second `KVM_RUN` of each I/O exit | 1.4 s (4 %) | 118 s (6 %) | 85 s (5 %) |
+| `state`: the spin observer's full-state looks | 0.03 s | 127 s (7 %) | 181 s (11 %) |
+| `stop`: the conversation with the host at the stops | 5.4 s (15 %) | 137 s (7 %) | 115 s (7 %) |
+| of it `wait`: the host's turn | 3.2 s (9 %) | 53 s (3 %) | 41 s (3 %) |
+| of it `dump`: the resource account's `DUMP`s | 1.3 s (4 %) | 21 s (1 %) | 24 s (1.5 %) |
+| `restore`: the snapshot S1 into a new KVM VM, its RAM mapped again | 0.9 s (3 %) | 12 s (1 %) | 10 s (1 %) |
+| `fp`: the fingerprints of RAM and the disks | 0.9 s (3 %) | 41 s (2 %) | 34 s (2 %) |
+| the workers' boots to S1 | 4.0 s | 53 s | 149 s |
+| the pool: busy, starting, idle seconds | 34.1, 4.1, 2.5 | 1,788, 67, 80 | 1,569, 149, 63 |
+
+- A run on KVM makes no new process. Each worker's engine is a thread of the `hydo` process. A
+  restore makes a new KVM VM and maps the snapshot's RAM again; that is the whole cost of a VM.
+- The workers waited for work (`idle`) 3 % to 5 % of their time. The explorer's checks of each
+  run and the writing of its results are part of a worker's busy time. `perf` gave all the
+  explorer's own threads, outside the loop named below, about 7 % of Redis's samples.
+- `perf` named two costs that the parts do not show. The host thread of each worker waited for
+  its engine's next report in a loop for up to 200 µs before it slept (`HYDO_CHAN_SPIN_US`,
+  Milestone 472). That loop was 7.7 % of all the CPU's samples for Redis and 3.2 % for the voting
+  app. The engine's own loop for the host's next command was 3.1 % and 0.8 %. With 4 workers
+  on 4 threads no CPU is idle, so each loop took a CPU from another worker's engine.
+- The host's reading of each `DUMP` parsed the guest kernel's BTF again (`Btf::parse_on`, 0.6 %
+  of Redis's samples), and wrote and deleted a file of the guest's RAM.
+
+A change of the guest's own work, the full-state looks, or the I/O completions changes what the
+guest does or when the engine looks at it. Such a change could move fingerprints. The stops'
+cost, the dumps, and the loop are host work only.
+
+**2. The changes.**
+
+- The KVM engine reads each resource account itself (`RESOURCES <file>`), as the Mac engine
+  does since Milestone 511. It reads the account from the guest RAM it maps, with the guest
+  kernel's `System.map` and `.btf` parsed once per engine, and writes only the account as JSON.
+  The host no longer writes a dump of guest RAM, reads it, and deletes it. The reading is the
+  same code (`hydo_contracts::stacks::resources::read_parsed`) over the same bytes, so each
+  account is the same. An older `hydo-kvm` refuses the command, and the host takes `DUMP`s as
+  before (`hydo_control::resources::reads_in_engine`).
+- `Dump::in_memory` reads several ranges of RAM. A KVM guest of more than 3 GiB has its RAM on
+  both sides of the PCI hole, as two ranges of the dump.
+- The host's receive on an in-process engine's channel (`hydo_engine::link::ChanLink`) sleeps at
+  once after a `CONT` or a request that starts a run. The engine's next report then comes after
+  the guest's own work, usually milliseconds later. After any other command it still looks for
+  the answer for up to 200 µs. The engine's own receive is unchanged.
+
+**3. Before and after.** A second workflow built `main`'s `hydo` (before) and this branch's
+(after) on each runner. It ran the same exploration eight times, alternately: before, after,
+before with `HYDO_CHAN_SPIN_US=0`, after with it, and the four again. Three more runners ran the
+stack four times each: before, after, before, and after. Five runners for the stack were all AMD
+ones.
+
+| example | runner | before | after | before, spin 0 | after, spin 0 |
+|---|---|---|---|---|---|
+| Redis | Intel Xeon 6975P-C | 11.9 s, 12.0 s | 10.8 s, 10.8 s | 11.7 s, 11.6 s | 10.8 s, 10.7 s |
+| Redis | AMD EPYC 7763 | 13.7 s, 14.1 s | 12.1 s, 12.3 s | 13.2 s, 13.4 s | 12.4 s, 12.5 s |
+| the voting app | Intel Xeon 6975P-C | 382.6 s, 381.6 s | 362.8 s, 356.7 s | 369.3 s, 363.6 s | 362.0 s, 358.9 s |
+| the voting app | AMD EPYC 9V74 | 385.0 s, 376.5 s | 362.6 s, 357.2 s | 362.8 s, 353.3 s | 349.6 s, 352.1 s |
+| the stack | AMD EPYC 9V74 | 478.5 s, 484.9 s | 451.1 s, 438.3 s | 459.0 s, 465.1 s | 450.3 s, 450.6 s |
+| the stack | AMD EPYC 9V74 | 485.4 s, 489.6 s | 468.3 s, 458.7 s | 483.6 s, 463.7 s | 453.7 s, 473.6 s |
+| the stack | AMD EPYC 9V45 | 464.5 s, 480.5 s | 456.5 s, 457.0 s | | |
+| the stack | AMD EPYC 9V74 | 482.7 s, 485.7 s | 442.4 s, 481.6 s | | |
+| the stack | AMD EPYC 7763 | 632.1 s, 636.8 s | 602.8 s, 599.1 s | | |
+
+The times are each command's wall time, its replays included. "spin 0" is `HYDO_CHAN_SPIN_US=0`.
+Redis took 9.5 % and 12.2 % less time, the voting app 5.8 % and 5.5 % less, and the stack 3.3 %
+to 7.2 % less. One exploration of the stack after took 481.6 s, because its shrinks made 101 runs
+instead of 96. Redis and the stack ran 4 workers, and the voting app 3 workers and 1 more.
+
+In the engine's parts, the stops went from 15.4 % of Redis's engine time to 4.0 %. They went
+from 7.4 % of the voting app's to 2.5 % on Intel, and from 7.2 % of the stack's to 2.1 %. The
+`dump` part went to 0.
+
+`HYDO_CHAN_SPIN_US=0` turns off both loops, the host's and the engine's. Before with it took
+2.7 % to 5.9 % less time than before. After with it took from 2.5 % less to 1.7 % more time than
+after. So the engine's own loop stays as it is.
+
+**4. The same runs.** Each exploration's `events.jsonl` has every run's schedule, verdict,
+`fp`, `wfp`, `ctl`, resource accounts, and its conversations' hashes. A script compared every
+schedule of each exploration with the first exploration on the same runner. It also compared
+each console file of the runs with the same tag and schedule. These are the console, the agent's
+log and events, the control transcript, and each service's log.
+
+- Redis: on each runner the 8 explorations had the same 43 schedules. Each had the same
+  verdict, fingerprints, accounts and conversations, and the 402 console files were the same.
+  The Intel and AMD runners gave the same values too.
+- The voting app: on each runner the 8 explorations had the same 70 schedules. Every part of
+  each was the same, except for 1 schedule in one exploration of `before` with spin 0 on each
+  runner. That run ended as a SPIN, and the others finished it (the last section). The 865 to
+  868 console files of the other runs were the same. The explorations made 106 to 109 runs.
+- Both runners built the same voting image (`71cc298b…`). The Intel and AMD runners gave the same
+  verdicts and `ctl` values, but other `fp` and `wfp` values for 65 of the 70 schedules, with
+  both programs. The recorded KVM values are the same on both since the epoch 9 (Milestone
+  497), and this example has no recorded KVM value (open item 291).
+- The stack: on each runner the explorations had the same 60 schedules. Every part of each was
+  the same, except for 1 schedule in one exploration after on the EPYC 7763. That run ended
+  as a SPIN, and the others finished it. The 599 console files were the same. Every runner built
+  the recorded image (`c375d8e7…`) and gave the same values. The explorations made 93 to 102 runs. Two
+  explorations of one program differed as much, because the shrinks' runs differ from one
+  exploration to the next (the last section).
+
+**Tests.** `stacks::mem::tests::a_dump_in_memory_of_two_ranges_reads_as_its_file` reads every
+byte of two ranges as the file does, and nothing in the hole between them.
+`dump::tests::the_dump_in_memory_reads_as_the_file` in `hydo-kvm` checks that the engine's dump
+in memory has the file's header and bytes. It also checks that each range of RAM lies in the
+file one page past its place in RAM, for RAM on both sides of the hole too. `link::spin_tests::the_host_sleeps_at_once_only_while_the_guest_runs`
+checks which messages let the guest run and that the receive gives the same values.
+
+On the bare-metal machine, in a copy of this branch, `cargo fmt --all --check` passed, and so did
+`cargo clippy -p hydo-engine -p hydo-contracts -p hydo-kvm -p hydo-control --all-targets -- -D
+warnings`. The tests of the same crates passed: `hydo-contracts` (31 and 92), `hydo-control` (63
+and 162), `hydo-engine` (29, 3, and 1), and `hydo-kvm` (80 and 37). That machine has no
+`/dev/kvm`, so the tests that boot a KVM guest skipped their guests there. The explorations of
+sections 3 and 4 ran the engine on the runners. `cargo test -p hydo-agents --test it` (16) and
+`cargo test -p hydo-config` (2 and 6) passed in a git checkout of the tree there.
+
+**Recorded values.** Nothing moves, and the fingerprint epoch stays 9. The account is read from
+the same bytes, and the channel's wait changes only when a thread sleeps.
+
+**What did not change** (open item 291):
+
+- The guest's own work is 69 % to 70 % of the engine's time. The I/O completions and the spin
+  observer's full-state looks are 4 % to 16 % more. Changing either changes what the engine does
+  at an exit.
+- The engine's own receive still loops for up to 200 µs for the host's next command.
+- hvx still takes `DUMP`s, and its host parses the kernel's BTF at each account.
+- A schedule of the voting app or the stack ended as a SPIN in one exploration and passed in
+  another, with one program on one runner. This happened with each program (section 4) and in
+  the first workflow with `main`'s alone. The spin observer's end of a run counts host time, so a
+  loaded runner can end a run that a quiet one finishes. Such a run counts as not run.
+- The shrinks' runs differ from one exploration to the next with one program. The stack's
+  explorations made 93 to 102 runs, and the 60 schedules they had in common gave the same
+  values.
+- The voting app's fingerprints differ between Intel and AMD hosts (section 4).
+
+## Milestone 537 (tentative number): where the recovery boot's time goes, and the account read in the hvx engine
+
+Status: done on 2026-12-23, on hvx on the bare-metal machine and on GitHub's KVM runners, on the
+branch `m537-recovery-boot` (from `main` at `b85d61b41`). Nothing recorded moved.
+
+A power cut ends a run's first boot. The recovery boot then starts a new VM from the snapshot S0,
+the state after the agent's start and before the data disk is mounted. The guest mounts the
+data disk, starts every service again, and runs the final checks. Milestone 525 measured an
+exploration of the four-service stack on hvx. Its recovery boots took 45 % of the engine's time:
+33 of 84 runs had one, of about 10.7 s each. This milestone measured where that
+time goes, part by part, and removed the largest part that hydo controls. Every time below is
+wall time. Other sessions ran tests and VMs on the bare-metal machine at the same time (load
+average 3 to 11), so each comparison alternates the two programs.
+
+**1. How the parts are measured.** With `HVX_EXPLORE_PHASES=1` the hvx engine now also profiles
+the recovery boot, as Milestone 467 profiled the first boot:
+
+- a `RECSTOP` line at each stop that brings an agent line, with the host seconds since the
+  recovery boot began, the guest's virtual TSC, and the line;
+- a `RECDUMP` or `RECRESOURCES` mark when the resource account is taken, and `RECEND` at the end;
+- a `PHASES <tag> recboot` line with the boot's total and the host's waits.
+
+On KVM, `HYDO_KVM_PHASES=1` prints the same `RECSTOP` lines with the guest's clock, and the marks
+`RECDUMP`, `RECEND-CMD` and `RECEND`. The guest's seconds on hvx are its virtual TSC over 1.6 GHz.
+Nothing of it reaches the guest or the host's answers.
+
+The images are the epoch-9 images `hvx/stack-fix` (`c375d8e7…`) and `hvx/release-redis`
+(`fe2aa1ae…`) of `hydo/onboard/recorded.json`, built by `hydo-bench rebaseline --build-only` with
+`main`'s programs and the 0.14.0 release's guest files. Both images give the guest 1 GiB of RAM.
+
+**2. Where a recovery boot of the stack goes on hvx.** The agent's lines name each step of the
+boot: the clock, the run's files, the mount, then each service's spawn, its readiness probe, and
+the checks. Before this milestone, in the one power-cut run of the seeds 1 to 10 with one worker,
+the boot took 6.2 s:
+
+| part | host s | guest s |
+|---|---|---|
+| the files, the mount, Redis's start and readiness | 0.03 | 1.2 |
+| MySQL's start and crash recovery, to its readiness | 1.00 | 9.0 |
+| Kafka's `setup:` command (`kafka-storage format --ignore-formatted`, a JVM) | 1.20 | 5.3 |
+| Kafka's start and log recovery, to its readiness | 3.20 | 17.0 |
+| the final checks | 0.13 | 0.16 |
+| the resource account: the engine's dump of 1 GiB of guest RAM | 0.42 | |
+| the resource account: the host's read and delete of the dump's file | 0.23 | |
+
+The 31 complete recovery boots of an exploration with 4 workers (seeds 1 to 40) had the same
+guest seconds per part. They took more host seconds, because 4 workers shared the CPUs: 0.04,
+1.26, 1.59, 4.32 and 0.21 s for the first five parts. The guest's restore from S0 took about 0.05 s of
+host time per boot (`rec_restore`).
+
+So the services' own starts are 87 % of the boot (5.4 s of 6.2 s). The rest is hydo's:
+
+- The resource account at the verdict took 0.65 s, 10 % of the boot. The account reads each
+  service's processes, threads, memory and open files from guest RAM (Milestone 406). hvx wrote
+  all of guest RAM to a file for it, and the host read the file back.
+- The readiness probes poll once per guest second. A probe that passes at its second try leaves
+  the guest idle for up to 1 guest second. On hvx such an idle second cost 0.026 s of host
+  time (the probe of Redis in the first part of the table). So the probes' wait is under 1 % of
+  the boot.
+- Kafka's `setup:` command runs again in every recovery boot, as at a cold boot, because S0 is
+  before the services' first start. It took 1.2 s (19 %). It is the manifest's command, and it
+  is needed in general: a `setup:` may write files outside the data disk, which S0 does not hold.
+
+**3. Redis.** The quickstart's Redis example has one service, whose append-only file replays in
+a few guest milliseconds. Its recovery boot took 0.63 s to 0.84 s on hvx with one worker. The
+guest's part, from the restore to the check's answer, took 0.03 s to 0.06 s. The account's dump
+took 0.42 s to 0.53 s, and the host's read of it 0.18 s to 0.21 s. So the account was about 90 %
+of the boot.
+
+**4. The change: hvx reads the account itself.** Since Milestone 511 the Mac engine reads the
+account from the guest RAM it maps (`RESOURCES <file>`) and writes only the account, as JSON. hvx
+now does the same:
+
+- `hydo_hvx::dump::resources` reads the dump's header and guest RAM in memory, with the same
+  header and bytes that a `DUMP` writes (`Dump::in_memory`), and runs the host's reading over
+  them;
+- the engine parses the kernel's `System.map` once per engine. hvx's kernel keeps its BTF in its
+  image, so the reading parsed it from guest RAM at every account; the engine now keeps the BTF
+  of the first account (`resources::read_keeping`). The BTF is read-only data of the kernel's
+  image, so every later account is the same;
+- the host asks hvx for `RESOURCES` (`resources::reads_in_engine`, the Mac engine and hvx). An
+  engine that refuses it gets `DUMP`s for the rest of the run, as before. An older `hydo-hvx`
+  refuses it, and so does hvx for guest RAM of more than 3 GiB, which it maps in two ranges.
+
+The command only reads guest RAM and the vCPU's registers, as `DUMP` does. Nothing reaches the
+guest, and the control transcript does not change, so no fingerprint moves. The account now
+takes about 0.03 s to 0.06 s instead of 0.65 s. The account at a service's exit (each `K=` kill,
+for example) costs the same as the one at the verdict, so the workloads gain too.
+
+**5. Before and after on hvx.** Each comparison ran `hydo explore` with `HVX_EXPLORE_PHASES=1`,
+with the `hydo` and `hydo-hvx` of `main` (before) and of this branch (after) in a copy of the
+0.14.0 release's folder:
+
+| exploration | before | after |
+|---|---|---|
+| stack, seeds 1 to 40, `--workers 4` | 227.9 s, 216.5 s | 157.0 s, 153.4 s |
+| Redis, seeds 1 to 60, `--workers 6` | 38.8 s, 38.8 s | 21.7 s, 21.6 s |
+| stack, seeds 1 to 10, `--workers 1 --no-shrink` | 94.9 s | 60.2 s |
+| Redis, seeds 1 to 40, `--workers 1 --no-shrink` | 54.4 s | 24.5 s, 23.3 s |
+
+The engine's parts of the stack's explorations with 4 workers, summed over the runs (the first
+of each pair; the second agrees within 4 %):
+
+| part | before | after |
+|---|---|---|
+| the recovery boots | 284.1 s, 8.61 s each | 231.8 s, 7.24 s each |
+| the workloads | 253.9 s | 69.9 s |
+| the checks of runs without a power cut | 32.9 s | 8.7 s |
+| the engine's time in all | 733.9 s | 476.7 s |
+
+In the Redis explorations with 6 workers each recovery boot took 1.25 s and 1.19 s before, and
+0.26 s and 0.27 s after. The engine's time fell from 185.2 s and 184.6 s to 94.2 s and 92.7 s. Within each example, every exploration gave the same runs: the same schedules,
+verdicts, `fp`, `wfp` and `ctl` values (79 runs of the stack, 98 of Redis). The resource
+accounts in the runs' records were the same too, and the 45 account files of the Redis
+explorations with one worker were the same byte for byte.
+
+**6. KVM.** A temporary workflow on the branch `tmp-m537-kvm` (deleted after its runs) built
+`main` and this branch over the 0.14.0 release on GitHub's runners. It ran `hydo explore
+--backend kvm --seeds 1-40` once with one worker and this branch. Then it ran it twice with each
+program and the runner's 4 workers. The Redis job ran on an AMD EPYC 7763 and the stack's on an Intel
+Xeon Platinum 8573C, each with 4 threads. KVM still takes `DUMP`s, because this change asks only
+hvx and the Mac engine for `RESOURCES`. So the explorations took the same time:
+
+- Redis: 13.7 s and 14.0 s before, 13.7 s and 14.0 s after;
+- the stack: 420.1 s and 421.5 s before, 406.0 s and 417.0 s after.
+
+Each example gave the same fingerprints in all five explorations. The four with 4 workers gave
+the same console files, apart from the files of shrink runs, whose number varies between runs
+of one program.
+
+The recovery boots with one worker, from the `RECSTOP` lines (21 complete boots of the stack, 19
+of Redis). KVM's guest clock differs from hvx's, so its guest seconds differ too:
+
+| part | stack: host s | guest s | Redis: host s |
+|---|---|---|---|
+| the files, the mount, Redis's readiness | 0.12 | 2.91 | 0.19 (the whole guest part) |
+| MySQL, to its readiness | 5.31 | 1.75 | |
+| Kafka's `setup:` command | 1.59 | 0.17 | |
+| Kafka, to its readiness | 4.46 | 13.30 | |
+| the final checks | 0.41 | 0.09 | |
+| the account's dump | 0.18 | | 0.02 |
+| the host's read of the dump | 0.04 | | 0.02 |
+| the recovery boot | 12.12 | 18.23 | 0.24 |
+
+On KVM the services' starts are 94 % of the stack's recovery boot, and the account is 2 %. The
+engine's parts (`HYDO_KVM_PHASES`) say where the services' starts go. The run of seed 7 spent
+15.7 s of its 18.4 s in `KVM_RUN`, with 788,416 exits that reached the engine. 670,870 of them
+were reads of the engine's clock port, mostly MySQL's and the JVM's reads of the time. A KVM
+exit to the engine costs microseconds on a runner, which is itself a VM. So on KVM the next cost
+of a recovery boot is the guest's reads of the clock, which the engine's deterministic clock
+makes exits (open item 291). The account matters more for Redis: 0.045 s of 0.24 s. Milestone
+534 (tentative number) reads it in the KVM engine.
+
+**Tests.** New tests:
+
+- `hydo-hvx`: `dump::tests::the_dump_in_memory_reads_as_the_dumps_file` writes a dump's file and
+  reads the same RAM in memory, with the same header, vCPUs and bytes, holes included;
+  `dump::tests::guest_ram_in_two_ranges_is_read_from_a_dump` checks the refusal for more than 3 GiB.
+- `hydo-contracts`:
+  `stacks::resources::tests::the_layouts_kept_from_the_first_stop_give_the_same_accounts` puts
+  the layouts into the stop's RAM between `__start_BTF` and `__stop_BTF`. The kept layouts give
+  the account of a fresh reading, and a later stop is read with them even when its RAM lost them.
+
+On the bare-metal machine, on this branch: `cargo fmt --all -- --check`, and `cargo clippy
+--release --locked -p hydo-hvx -p hydo-contracts -p hydo-control -p hydo-kvm --all-targets -- -D
+warnings` passed. These tests passed: hydo-hvx (41 and 6), hydo-contracts (31 and 92),
+hydo-control (63 and 162), hydo-kvm (79 and 37), hydo-engine-proto (32), and `hydo-agents --test
+it` (16). No setting was added, and no golden changed.
+
+**Recorded values.** Nothing moves, and the fingerprint epoch stays 9. The guest sees the same
+run calls, and the host's transcript is the same. The branch's `hydo` (`d42fa8ec…`) and
+`hydo-hvx` (`7fda4847…`) gave:
+
+- the pinned reproducers through `~/bin/hvx-run`: `a76d7fe857fdb37c` (VIOLATION) and
+  `efbde7b57264be0f` (OK) on `~/hydo/build/m204`, and `db33d71069816103` and `c421af1ccb714225`
+  on `~/hydo/build/rel080`, their recorded values. Each run read its account in the engine, also
+  on the images of the epochs 2 and 7;
+- `hydo-bench rebaseline --check --no-build` of six hvx images, with these programs in the work
+  folder's prefix: `hvx/release-redis`,
+  `hvx/stack-fix`, `hvx/stack-old`, `hvx/redis`, `hvx/redis-hist` and `hvx/redis-oci`. `main`'s
+  programs built the images (`--build-only`), each with its recorded bytes. Every one of the 41
+  schedules gave its recorded fingerprint, `ctl=` value and verdict (`0 runs with a new
+  fingerprint or ctl value`). One schedule per image ran both in the worker pool and from a
+  fresh boot, with one result;
+- open item 105: no value to re-record.
+
+## Milestone 539 (tentative number): every engine reads the resource account itself
+
+Status: done on 2026-12-23, on the bare-metal machine, on the branch `m539-accounts-all` (from
+Milestone 534's branch `m534-kvm-speed` at `4f3dcc81d`, with Milestone 537's branch
+`m537-recovery-boot` at `b38ae0ef7` merged into it). Nothing recorded moved, and the fingerprint
+epoch stays 9.
+
+Milestone 534 (tentative number) made the KVM engine read each run's resource account from guest
+RAM itself (`RESOURCES`), as the Mac engine has done since Milestone 511. Milestone 537
+(tentative number) did the same for hvx, and kept the parsed BTF of the kernel's image after the
+first account. The two branches were made side by side, so each said that the other engine still
+wrote guest RAM to a file for each account. Milestone 537 also left hvx guests of more than
+3 GiB on `DUMP`s, because hvx maps such RAM in two ranges. This milestone joins both and reads
+those guests in place too.
+
+**1. The merge.** `m537-recovery-boot` merged into `m534-kvm-speed` with conflicts in two source
+files and six documents:
+
+- `hydo_control::resources::reads_in_engine` names all three engines: the Mac engine, hvx, and
+  KVM. An engine that refuses `RESOURCES`, such as an older engine program, still gets `DUMP`s
+  for the rest of the run.
+- The KVM engine's host (`hydo-kvm` `serve.rs`) keeps Milestone 534's kernel files for the
+  account and Milestone 537's record of the recovery boot.
+- The documents keep both milestones' text.
+
+**2. hvx guests of more than 3 GiB.** hvx maps the low block of guest RAM (up to 3 GiB) and the
+block past the MMIO hole (from 4 GiB) one after the other in the engine's memory. The dump's
+file has the same two ranges one after the other, one page past their places in that memory.
+Milestone 534's `Dump::in_memory` reads several ranges laid out that way. So
+`hydo_hvx::dump::resources` now reads both blocks in place, and Milestone 537's refusal is gone.
+The test `dump::tests::guest_ram_in_two_ranges_reads_as_the_dumps_file` replaces Milestone 537's
+`guest_ram_in_two_ranges_is_read_from_a_dump`. It maps 3 GiB and 4 pages of anonymous memory and
+checks the header's two ranges and the reads at both ends of each block. It also checks that
+nothing reads in the MMIO hole or across a block's end.
+
+**3. How it was measured.** The bare-metal machine has 8 hardware threads and 31,780 MiB, with
+the main module `0A6E3C6949244C0115815E0`. Two programs ran each exploration, over the 0.14.0
+Linux release's guest files, whose kernel has its `System.map` beside it, so every run took its
+accounts:
+
+- `main`: `hydo` and `hydo-hvx` built from `origin/main` at `c175f1113`;
+- `branch`: this branch's `hydo` and `hydo-hvx`.
+
+`hydo-bench rebaseline --build-only` built the images `hvx/release-redis` and `hvx/stack-fix`,
+each with its recorded bytes. The guest of more than 3 GiB is the release's Redis example with
+`guest: {ram_mib: 4096}` added to its manifest. No recorded hvx image has more than 3 GiB of
+guest RAM. Each exploration ran `hydo explore --backend hvx --seeds 1-40` with fixed workers. It
+started only when the 1-minute load was under 3 and at least 20 GiB were available. The order
+alternated: `main` first in the first pass, `branch` first in the second.
+
+**4. Results.** "Exploration" is `total_wall_s` of `exploration.json`.
+
+| example, workers, seeds | runs | `main` | this branch |
+|---|---|---|---|
+| the release's Redis example, 4 workers, 1-40 | 78 | 36.0 s, 39.7 s | 21.6 s, 19.7 s |
+| the four-service stack, 3 workers, 1-40 | 79 | 289.5 s, 207.7 s | 175.6 s, 149.8 s |
+| the release's Redis example with 4 GiB of guest RAM, 2 workers, 1-20 | 36 | 85.5 s | 31.6 s |
+
+Other sessions' tests kept the 1-minute load between 5 and 11 during the explorations, so the
+start waited for a load under 5, not under 3. The two passes of one program differ by up to 28 %
+for that reason. On the mean of the two passes, the branch took 45 % less time for Redis and 35 %
+less for the stack. The guest of 4 GiB took 63 % less: `main` wrote 4 GiB of guest RAM to a file
+at each account.
+
+These numbers include Milestone 537's change, which `origin/main` does not have yet. Milestone 537
+measured 44 % for Redis and 31 % for the stack on its own. Milestone 534's other change, the host
+thread that sleeps while the guest runs, does not change these runs. On the bare-metal machine the
+user cannot open `/dev/hvx`, so `hydo` runs the `hydo-hvx` program under `hvx-run` and talks to
+it over a pipe, not over the in-process channels that Milestone 534 changed.
+
+`HVX_EXPLORE_PHASES=1` showed where the time went on the guest of 4 GiB. One worker ran seeds 1-6
+(5 runs) with each program. The engine's time of the runs was 21.3 s with `main` and 6.1 s with
+the branch. The parts that hold the accounts were `workload` 9.2 s against 0.7 s, and `check`
+8.9 s against 0.3 s. So the branch read every account of the two ranges in place: a `DUMP` of
+4 GiB takes seconds.
+
+Every exploration of an example gave the same values with both programs. A script compared the two
+explorations of each pair schedule by schedule. It compared the verdict, every fingerprint (`fp`,
+`wfp`, `ffp`, `rfp`, and the others), the run's resource accounts (`resources` of each run's record
+in `events.jsonl`), and the control records without their transcripts. It also compared each
+console file of the runs whose tag has the same schedule on both sides:
+
+| example | schedules with the same values | accounts on each side | console files identical |
+|---|---|---|---|
+| Redis | 45 of 45 | 114 | 467 of 467 |
+| the stack | 53 of 53 | 168 | 541 of 541 |
+| Redis with 4 GiB | 24 of 24 | 60 | 197 of 197 |
+
+Both passes of each program agree too. No run ended as a SPIN or at the host's time limit.
+
+**5. The pinned reproducers.** `hydo run` of `disk=none dseed=4d5cb825dfaab05b | run K=redis@11+1 C=24`
+through `~/bin/hvx-run`, with each program, and with the 0.14.0 guest kernel and its
+`System.map`. So each run read 2 accounts:
+
+| image | `main` | this branch |
+|---|---|---|
+| `m204/explore-ob-stack-old-disk.img` | `a76d7fe857fdb37c` (VIOLATION) | the same |
+| `m204/explore-ob-stack-fix-disk.img` | `efbde7b57264be0f` (OK) | the same |
+| `rel080/explore-ob-stack-old-disk.img` | `db33d71069816103` (VIOLATION) | the same |
+| `rel080/explore-ob-stack-fix-disk.img` | `c421af1ccb714225` (OK) | the same |
+
+The `ctl=` values and the accounts of `result.json` were the same with both programs too.
+
+**Tests.** On the bare-metal machine, on this branch: `cargo fmt --all --check`, and `cargo
+clippy --locked -p hydo-contracts -p hydo-hvx -p hydo-control -p hydo-kvm -p hydo-engine -p
+hydo-config --all-targets -- -D warnings` passed. These tests passed: hydo-contracts (32 and 92),
+hydo-hvx (41 and 6), hydo-control (63 and 162), hydo-kvm (80 and 37), hydo-engine (29, 3 and 1),
+hydo-config (2 and 6), and `hydo-agents --test it` (16). No setting was added, and no golden
+changed.
+
+**Left.** The KVM runner's exploration of Redis with the merged branch did not run here. It
+needs a temporary branch pushed to GitHub, and that push was not allowed in this session. The KVM
+half of the merge is Milestone 534's code unchanged, which its runners proved. Open item 291 has
+the rest. The numbers of hvx may change when Milestone 525 (tentative number), which reuses hvx
+VMs in place, is merged too.
+
+**Recorded values.** Nothing moves. Open item 105: no value to re-record.
