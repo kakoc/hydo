@@ -57,11 +57,17 @@ pub fn read_text(p: &str) -> Result<String, ComposeError> {
 
 /// A Docker/Compose env file: KEY=VALUE lines, # comments, optional `export `, quotes stripped.
 /// Returns the values in order and the keys that have no `=`.
+///
+/// Milestone 535 (tentative number): with each value, whether Compose uses it literally, a
+/// value in single quotes (`VAR='${OTHER}'` is the text `${OTHER}`). Compose interpolates the
+/// others, unquoted and in double quotes ([`expand_env_value`]). A literal `$` is `$$` in the
+/// values, as [`Interp::sub`] keeps it: each `$` of a value in single quotes, and `\$` in double
+/// quotes.
 #[allow(clippy::type_complexity)]
 pub fn parse_env_file(
     path: &str,
     required: bool,
-) -> Result<(Vec<(String, String)>, Vec<String>), ComposeError> {
+) -> Result<(Vec<(String, String, bool)>, Vec<String>), ComposeError> {
     if !std::path::Path::new(path).is_file() {
         if required {
             return Err(ComposeError(format!("env file {path} does not exist")));
@@ -69,7 +75,7 @@ pub fn parse_env_file(
         return Ok((Vec::new(), Vec::new()));
     }
     let text = read_text(path)?;
-    let mut out: Vec<(String, String)> = Vec::new();
+    let mut out: Vec<(String, String, bool)> = Vec::new();
     let mut bare = Vec::new();
     for ln in splitlines(&text) {
         let mut s = py::strip(ln);
@@ -88,21 +94,29 @@ pub fn parse_env_file(
         };
         let mut v = py::strip(v).to_string();
         let cs: Vec<char> = v.chars().collect();
+        let mut literal = false;
         if cs.len() >= 2 && cs[0] == cs[cs.len() - 1] && (cs[0] == '\'' || cs[0] == '"') {
             v = cs[1..cs.len() - 1].iter().collect();
             // the original line's value part decides (as the Python did)
             let orig = py::strip(ln);
             let after = orig.split_once('=').map(|x| x.1).unwrap_or("");
             if py::strip(after).starts_with('"') {
-                v = v.replace("\\n", "\n").replace("\\\"", "\"");
+                v = v
+                    .replace("\\n", "\n")
+                    .replace("\\\"", "\"")
+                    .replace("\\$", "$$");
+            } else {
+                literal = true;
+                v = v.replace('$', "$$");
             }
         } else if let Some(i) = v.find(" #") {
             v = py::rstrip(&v[..i]).to_string();
         }
-        if let Some(e) = out.iter_mut().find(|(x, _)| *x == k) {
+        if let Some(e) = out.iter_mut().find(|(x, _, _)| *x == k) {
             e.1 = v;
+            e.2 = literal;
         } else {
-            out.push((k, v));
+            out.push((k, v, literal));
         }
     }
     Ok((out, bare))
@@ -244,6 +258,30 @@ impl Interp {
             w.warn("interpolation", format!("${{{k}}} is set only in your shell environment; it was NOT used (the manifest must not depend on who runs the importer). Put it in .env or pass --use-env"));
         }
         None
+    }
+
+    /// Milestone 535 (tentative number): a value of an env file as Compose reads it. A value in
+    /// single quotes (`literal`) stays as written. Any other has its `${VAR}`, `${VAR:-default}`
+    /// and the other forms of [`Interp::sub`] replaced from the variables of [`Interp::env`],
+    /// which the caller fills with the lines above it, and from the shell's as [`Interp::get`]
+    /// takes them (Compose takes the shell's first; hydo only with `--use-env`). Novu's
+    /// `.env.example` builds `MONGO_URL=mongodb://${MONGO_INITDB_ROOT_USERNAME}:...@mongodb`
+    /// and `API_ROOT_URL=${HOST_NAME}:3000` so; before, the services got the text `${...}`. A
+    /// value that Compose would refuse (`${` without a name) stays as written, with a warning.
+    pub fn expand_env_value(&mut self, v: &str, literal: bool, wh: &str, w: &mut Warn) -> String {
+        if literal || !v.contains('$') {
+            return v.to_string();
+        }
+        match self.sub(v, wh, w) {
+            Ok(x) => x,
+            Err(e) => {
+                w.warn(
+                    "interpolation",
+                    format!("{}; the value was kept as written", e.0),
+                );
+                v.to_string()
+            }
+        }
     }
 
     pub fn sub(&mut self, s: &str, wh: &str, w: &mut Warn) -> Result<String, ComposeError> {
@@ -830,6 +868,43 @@ mod tests {
             i.sub("${ENCRYPTION_KEY}|${FALLBACK_ENCRYPTION_KEY}", "w", &mut w)
                 .unwrap(),
             "hydo-test-secret-encryption-key-0123456789abcdef0123456789abcdef|"
+        );
+    }
+
+    /// Milestone 535 (tentative number): a `.env` value takes a shell variable only with
+    /// `--use-env` (Compose takes the shell's first; hydo's import must not depend on who runs
+    /// it), and a value in single quotes or one that Compose refuses stays as written.
+    #[test]
+    fn a_dot_env_value_takes_the_shell_only_with_use_env() {
+        let shell = vec![("FROM_SHELL".to_string(), "s".to_string())];
+        let env = vec![("A".to_string(), "a".to_string())];
+        let mut w = Warn::default();
+        let mut i = Interp::new(env.clone(), shell.clone(), false);
+        assert_eq!(
+            i.expand_env_value("${A}-${FROM_SHELL}", false, "e", &mut w),
+            "a-"
+        );
+        assert!(
+            w.list.iter().any(|(_, t)| t.contains("FROM_SHELL")),
+            "{:?}",
+            w.list
+        );
+        let mut i = Interp::new(env, shell, true);
+        assert_eq!(
+            i.expand_env_value("${A}-${FROM_SHELL}", false, "e", &mut w),
+            "a-s"
+        );
+        assert_eq!(i.expand_env_value("$${A}", true, "e", &mut w), "$${A}");
+        assert_eq!(
+            i.expand_env_value("$${A}-$A", false, "e", &mut w),
+            "$${A}-a"
+        );
+        assert_eq!(i.expand_env_value("x${", false, "e", &mut w), "x${");
+        assert_eq!(i.expand_env_value("${:-x}", false, "e", &mut w), "${:-x}");
+        assert!(
+            w.list.iter().any(|(_, t)| t.contains("kept as written")),
+            "{:?}",
+            w.list
         );
     }
 
