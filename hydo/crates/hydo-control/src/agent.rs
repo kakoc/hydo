@@ -2246,7 +2246,7 @@ impl Worker for AgentWorker {
     }
 
     fn held_mib(&self) -> Option<u64> {
-        self.inner.held_mib()
+        self.inner.as_ref().and_then(|w| w.held_mib())
     }
 
     fn run(&mut self, tag: &str, schedule: &Schedule) -> Result<RunResult, EngineError> {
