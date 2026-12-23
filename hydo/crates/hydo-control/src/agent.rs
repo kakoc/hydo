@@ -1612,7 +1612,9 @@ impl AgentWorker {
                 return Ok(self.fresh_run(tag, &again).unwrap_or(r));
             }
             tries += 1;
-            if tries > hydo_schedule::LOOP_MAX {
+            if tries > hydo_schedule::LOOP_MAX || !self.pool_has(&found) {
+                // no room for the new loops: the SPIN stands, as at a full `loop=`
+                self.ran_as = self.with_boot_loops(schedule);
                 return Ok(r);
             }
             let at: Vec<String> = found.iter().map(|a| format!("{a:#x}")).collect();
@@ -1721,6 +1723,17 @@ impl AgentWorker {
                 *l = all;
             }
         }
+    }
+
+    /// Whether the pool's loops ([`AgentEngine::boot_loops`]) hold every address of `l`.
+    fn pool_has(&self, l: &[u64]) -> bool {
+        self.fresh.as_ref().is_some_and(|f| {
+            f.engine
+                .boot_loops
+                .lock()
+                .map(|p| l.iter().all(|a| p.contains(a)))
+                .unwrap_or(false)
+        })
     }
 
     /// Milestone 524 (tentative number): a worker whose boot lacks loops that the pool knows
