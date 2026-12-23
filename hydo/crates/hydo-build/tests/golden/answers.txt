@@ -379,7 +379,7 @@ I	hydo/onboard/examples/python-kv/hydo-mac.yaml	19ae1d6b5ec2705e9583e9d81d211586
 I	hydo/onboard/examples/qdrant-flaky-10200/hydo.yaml	7a0715a35c8a4209da18621151fa894f1796efde4ae2742014f82f62d5c07667
 I	hydo/onboard/examples/rabbitmq/docker-compose.yaml	38fb533b8db96c2f6ed3c57d8b131bdb3adf064c84278b1c363b2f3522f7ff10
 I	hydo/onboard/examples/rabbitmq/hydo/hydo-compose.lock.json	5bf61021fa901ad1f48504be473b586955fac4ef49317c9f11c022801e66bcf0
-I	hydo/onboard/examples/rabbitmq/hydo/hydo.yaml	c42663d8d7c6b749057a4c3226d2c9cc0001488906ba3bd963a6f37dde47cffa
+I	hydo/onboard/examples/rabbitmq/hydo/hydo.yaml	9f30bf23e80c5bbee0df6b9f044a4833cc1ed703f0a6b297a44c6c9ac55ca67b
 I	hydo/onboard/examples/rauc/hydo.yaml	4ce15eaa8337453ab5315f73d2a8978fec897f77a86c63e04166762ec0b16111
 I	hydo/onboard/examples/redis-bridge/hydo.yaml	30da2c5ff1a49e0399e076cbda5bb3d62df316dcdc337a81077b3b24fc4003f6
 I	hydo/onboard/examples/redis-composed-hist/hydo/hydo.yaml	4b6b8b1a93f59f5591de4a3e1a52329853a4d12ddc0d78d24238de5eaee0835d
@@ -526,7 +526,7 @@ I	hydo/onboard/examples/yugabyte/docker-compose.yaml	bff78dc0085f9c3cd9a420ae0e1
 I	hydo/onboard/examples/yugabyte/hydo/hydo-compose.lock.json	1e110be98e1441c646ccbeae82e3e640f2628d71f1fc52c4c288e546c0e7ff9d
 I	hydo/onboard/examples/yugabyte/hydo/hydo.yaml	8c82003d875efd2b21f00223d1c569e8efc4ab52e42695e8435790b19587e483
 I	hydo/onboard/examples/zulip/hydo/hydo.yaml	a76243f615168d17120fed5fc6d5026b21f54db14d40847fd51392984d872315
-I	hydo/onboard/recorded.json	53be99c1f2c49cafca886b2a278cd62cf0e6d59e4b33bac963ed4401e8b4f4fe
+I	hydo/onboard/recorded.json	b0d34ad480b87c6893843e7715373e863c87f95ef40d66c77f2be9bd22423b4b
 I	hydo/stack/grpc-hints.yaml	14affe885365284f669ce608060c39376e7f7a6ee42df7ad4f1f46334ee465c9
 I	plugin/.claude-plugin/plugin.json	845b887895f61df4781e4388a6c715b4a930a26c44e43cf9dcfdc5cfbc729cdd
 I	sdk/cases/assert/always.json	60ca493f4722fd2400e8f95141732ee6eb470e1807e815733c103f41493d2de1
@@ -5386,16 +5386,16 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant125.9.json --arch x86_64 --check	run	1	""	"hydo-build: data.dirs: invalid type: string \"kill\", expected…#8e7c68bb30537a10"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant125.10.json --arch x86_64 --check	run	0	#110e240356ea796f/591	""
+R	^	<tmp>/mutant125.10.json --arch x86_64 --check	run	0	#b2963be55825def0/382	""
 R	^	^ --arch x86_64 --print-shell	run	0	#bff0cdb9979db6e9/5081	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
-R	^	<tmp>/mutant125.11.json --arch x86_64 --check	run	0	#9e63fb8608a503a0/591	^
+R	^	<tmp>/mutant125.11.json --arch x86_64 --check	run	0	#114f84269ff9c16f/382	^
 R	^	^ --arch x86_64 --print-shell	run	0	#497d26f0831af963/5125	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant125.12.json --arch arm64 --check	run	1	""	"hydo-build: invariants[1]: missing required field 'cmd'\n"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant125.13.json --arch x86_64 --check	run	0	#91035c3a97fb0e5c/591	""
+R	^	<tmp>/mutant125.13.json --arch x86_64 --check	run	0	#7462381e589cd282/382	""
 R	^	^ --arch x86_64 --print-shell	run	0	#e9822d9dd30a3b6a/5122	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant125.14.json --arch x86_64 --check	run	1	""	"hydo-build: invariants[2]: type must be always, always_or_un…#21cc43b69eff8366"
@@ -8335,7 +8335,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant206.0.json --arch arm64 --check	run	1	""	"hydo-build: services[2].versions[1]: field 'name' must be a str\n"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant206.1.json --arch x86_64 --check	run	0	#2df9a2a30124c1c7/757	""
+R	^	<tmp>/mutant206.1.json --arch x86_64 --check	run	0	#3f19850b86989d69/548	""
 R	^	^ --arch x86_64 --print-shell	run	0	#fd6ab6c3aff03a15/7238	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant206.2.json --arch x86_64 --check	run	1	""	"hydo-build: services[2]: field 'name' must be a str\n"
@@ -8347,7 +8347,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant206.4.json --arch arm64 --check	run	1	""	"hydo-build: root.files[1]: missing field `dst` (project form…#4e2f68b324a83f03"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant206.5.json --arch x86_64 --check	run	0	#d177d1286599021c/757	""
+R	^	<tmp>/mutant206.5.json --arch x86_64 --check	run	0	#84a5799a3014fafc/548	""
 R	^	^ --arch x86_64 --print-shell	run	0	#f9da94a6eebd1800/7185	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant206.6.json --arch x86_64 --check	run	1	""	"hydo-build: root.files[1].mode: a string (or a whole number)…#48c5d0e9d37960eb"
@@ -8356,22 +8356,22 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant206.7.json --arch x86_64 --check	run	1	""	"hydo-build: the manifest cannot be read: 'bool' object has no attribute 'get'\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant206.8.json --arch arm64 --check	run	0	#377fff061387d30b/757	""
+R	^	<tmp>/mutant206.8.json --arch arm64 --check	run	0	#3ebeacc8a5845e6f/548	""
 R	^	^ --arch arm64 --print-shell	run	0	#7a3dc741c877b33b/7230	^
 R	^	^ --arch arm64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant206.9.json --arch x86_64 --check	run	1	""	"hydo-build: root.files[2].dst: a string (or a whole number),…#514bc26305136387"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant206.10.json --arch x86_64 --check	run	0	#6e9407b9a4d68e0f/758	""
+R	^	<tmp>/mutant206.10.json --arch x86_64 --check	run	0	#9a34b6ed8d129778/549	""
 R	^	^ --arch x86_64 --print-shell	run	0	#fd6ab6c3aff03a15/7238	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
-R	^	<tmp>/mutant206.11.json --arch x86_64 --check	run	0	#9946e3d6a1295eaf/758	^
+R	^	<tmp>/mutant206.11.json --arch x86_64 --check	run	0	#12801b31e15554b4/549	^
 R	^	^ --arch x86_64 --print-shell	run	0	#15abb2ff35aa3464/7218	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant206.12.json --arch arm64 --check	run	1	""	"hydo-build: env.IPR: a string, a number or true/false, not {…#ac156d03f91d2105"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant206.13.json --arch x86_64 --check	run	0	#84bb3cc1b4b25c80/758	""
+R	^	<tmp>/mutant206.13.json --arch x86_64 --check	run	0	#ca9bad19523d24e2/549	""
 R	^	^ --arch x86_64 --print-shell	run	0	#fd6ab6c3aff03a15/7238	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant206.14.json --arch x86_64 --check	run	1	""	"hydo-build: root.files[0]: invalid type: string \"x\", expecte…#cc592b065c729165"
@@ -8434,7 +8434,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant208.1.json --arch x86_64 --check	run	1	""	"hydo-build: root.text./etc/etcd-member: a string (or a whole…#e87c502858d3a082"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant208.2.json --arch x86_64 --check	run	0	#f3ec57090c6a194d/733	""
+R	^	<tmp>/mutant208.2.json --arch x86_64 --check	run	0	#c675e1ff5d6ed262/524	""
 R	^	^ --arch x86_64 --print-shell	run	0	#efb244d05b0e65d3/7150	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant208.3.json --arch x86_64 --check	run	1	""	"hydo-build: root.files[0].bogus: {{version}} is not a declared parameter\n"
@@ -8443,7 +8443,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant208.4.json --arch arm64 --check	run	1	""	"hydo-build: the manifest cannot be read: 'float' object is not iterable\n"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant208.5.json --arch x86_64 --check	run	0	#625a6c0ebe9278c8/733	""
+R	^	<tmp>/mutant208.5.json --arch x86_64 --check	run	0	#917c9f276291b1d4/524	""
 R	^	^ --arch x86_64 --print-shell	run	0	#486c037deb540763/7157	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant208.6.json --arch x86_64 --check	run	1	""	"hydo-build: the manifest cannot be read: 'list' object has no attribute 'get'\n"
@@ -8461,19 +8461,19 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant208.10.json --arch x86_64 --check	run	1	""	"hydo-build: services[1]: missing required field 'name'\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant208.11.json --arch x86_64 --check	run	0	#b3510f88621acb49/734	""
+R	^	<tmp>/mutant208.11.json --arch x86_64 --check	run	0	#b3dc4adfb5da1ccf/525	""
 R	^	^ --arch x86_64 --print-shell	run	0	#5aaad1f261177682/7164	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant208.12.json --arch arm64 --check	run	1	""	"hydo-build: invariants[2]: unknown field(s) bogus (known: af…#d966b129a98c03b4"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant208.13.json --arch x86_64 --check	run	0	#6d03f4da8991a60b/734	""
+R	^	<tmp>/mutant208.13.json --arch x86_64 --check	run	0	#cb4642c9d7b7290d/525	""
 R	^	^ --arch x86_64 --print-shell	run	0	#208054ff9e8e9413/7141	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
-R	^	<tmp>/mutant208.14.json --arch x86_64 --check	run	0	#038fb4c97795d03b/734	^
+R	^	<tmp>/mutant208.14.json --arch x86_64 --check	run	0	#3fed348f5a438a2f/525	^
 R	^	^ --arch x86_64 --print-shell	run	0	#e11d56ce731677b8/7077	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
-R	^	<tmp>/mutant208.15.json --arch x86_64 --check	run	0	#8f08bcc59dade7fd/734	^
+R	^	<tmp>/mutant208.15.json --arch x86_64 --check	run	0	#1daa6c48ed5fe584/525	^
 R	^	^ --arch x86_64 --print-shell	run	0	#4ee44ed4a2b78c0e/6804	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant209.0.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
@@ -10594,7 +10594,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant304.1.json --arch x86_64 --check	run	1	""	"hydo-build: data.dirs: invalid type: integer `-1`, expected …#0a396e6c7ec4d51d"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant304.2.json --arch x86_64 --check	run	0	#af8d8759fa39791b/584	""
+R	^	<tmp>/mutant304.2.json --arch x86_64 --check	run	0	#8f20fb07e2ae5644/375	""
 R	^	^ --arch x86_64 --print-shell	run	0	#c89d839d613a8fdf/5172	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant304.3.json --arch x86_64 --check	run	1	""	"hydo-build: root.files[0].bogus: unknown field `bogus`, expe…#fd9a461e72675b71"
@@ -10618,7 +10618,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant304.9.json --arch x86_64 --check	run	1	""	"hydo-build: workload: required (steps + run)\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant304.10.json --arch x86_64 --check	run	0	#e6a8aad95eb512f2/585	""
+R	^	<tmp>/mutant304.10.json --arch x86_64 --check	run	0	#80ed7b66c881eb06/376	""
 R	^	^ --arch x86_64 --print-shell	run	0	#761097c39993da95/4663	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant304.11.json --arch x86_64 --check	run	1	""	"hydo-build: services[0].setup: a string (or a whole number),…#3f8a869fdbed92d0"
@@ -10639,7 +10639,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant305.0.json --arch arm64 --check	run	1	""	"hydo-build: services[2]: duplicate service name 'postgres'\n"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant305.1.json --arch x86_64 --check	run	0	#5aca7d93d92285a3/584	""
+R	^	<tmp>/mutant305.1.json --arch x86_64 --check	run	0	#f4b0ceaf60eef4f8/375	""
 R	^	^ --arch x86_64 --print-shell	run	0	#4d3711a10b46fd64/5283	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant305.2.json --arch x86_64 --check	run	1	""	"hydo-build: knobs[0]: field 'set' must be a str\n"
@@ -10654,10 +10654,10 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant305.5.json --arch x86_64 --check	run	1	""	"hydo-build: root.files[0]: missing field `src` (project form…#7120c3032438ee2e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant305.6.json --arch x86_64 --check	run	0	#f382913d17cbbaca/584	""
+R	^	<tmp>/mutant305.6.json --arch x86_64 --check	run	0	#f439a2f393b0cb96/375	""
 R	^	^ --arch x86_64 --print-shell	run	0	#b7c84e75f85cfa64/5334	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
-R	^	<tmp>/mutant305.7.json --arch x86_64 --check	run	0	#bc658a13046ed783/584	^
+R	^	<tmp>/mutant305.7.json --arch x86_64 --check	run	0	#9fafe4b551339531/375	^
 R	^	^ --arch x86_64 --print-shell	run	0	#44166a4eb814e0a9/4820	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant305.8.json --arch arm64 --check	run	1	""	"hydo-build: services[1]: missing required field 'ready'\n"
@@ -10666,10 +10666,10 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant305.9.json --arch x86_64 --check	run	1	""	"hydo-build: invariants[0]: missing required field 'id'\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant305.10.json --arch x86_64 --check	run	0	#04dcb063ca8115e4/585	""
+R	^	<tmp>/mutant305.10.json --arch x86_64 --check	run	0	#9e805ef92caf0879/376	""
 R	^	^ --arch x86_64 --print-shell	run	0	#b7c84e75f85cfa64/5334	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
-R	^	<tmp>/mutant305.11.json --arch x86_64 --check	run	0	#3176484ced1e0199/585	^
+R	^	<tmp>/mutant305.11.json --arch x86_64 --check	run	0	#88fa574411d9bd9c/376	^
 R	^	^ --arch x86_64 --print-shell	run	0	#b7c84e75f85cfa64/5334	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant305.12.json --arch arm64 --check	run	1	""	"hydo-build: data: unknown field(s) a (known: description, di…#cafdc14fdac219c1"
@@ -10678,7 +10678,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant305.13.json --arch x86_64 --check	run	1	""	"hydo-build: invariants[2].final: invalid type: integer `5000…#244e9fa72cccda76"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant305.14.json --arch x86_64 --check	run	0	#6120a44b31b22fab/585	""
+R	^	<tmp>/mutant305.14.json --arch x86_64 --check	run	0	#3d8d653cf752e50f/376	""
 R	^	^ --arch x86_64 --print-shell	run	0	#b7c84e75f85cfa64/5334	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant305.15.json --arch x86_64 --check	run	1	""	"hydo-build: faults: unknown kind 4096 (known: clock, corrupt…#4ab914bcd88c5310"
@@ -16474,10 +16474,10 @@ R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	^ --arch arm64 --check	run	0	#d07d12490fc4ef2f/319	^
 R	^	^ --arch arm64 --print-shell	run	0	#aa69bf9b2e6a2a43/1921	^
 R	^	^ --arch arm64 --print-world	run	0	"{}\n"	^
-R	^	<root>/hydo/guide/examples/example-miniflux.yaml --arch x86_64 --check	run	0	#7448c7d3d3512ff4/616	^
+R	^	<root>/hydo/guide/examples/example-miniflux.yaml --arch x86_64 --check	run	0	#89de503d5b26d85c/407	^
 R	^	^ --arch x86_64 --print-shell	run	0	#e9822d9dd30a3b6a/5122	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
-R	^	^ --arch arm64 --check	run	0	#7448c7d3d3512ff4/616	^
+R	^	^ --arch arm64 --check	run	0	#89de503d5b26d85c/407	^
 R	^	^ --arch arm64 --print-shell	run	0	#e9822d9dd30a3b6a/5122	^
 R	^	^ --arch arm64 --print-world	run	0	"{}\n"	^
 R	^	<root>/hydo/guide/examples/example-redis-composed/hydo/hydo.yaml --arch x86_64 --check	run	0	#e6b18b99b0d6e247/394	^
@@ -16960,10 +16960,10 @@ R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	^ --arch arm64 --check	run	0	#2bbb0c44d2bb7177/288	^
 R	^	^ --arch arm64 --print-shell	run	0	#9abaae8a155cda7b/2375	^
 R	^	^ --arch arm64 --print-world	run	0	"{}\n"	^
-R	^	<root>/hydo/onboard/examples/etcd-upgrade/hydo.yaml --arch x86_64 --check	run	0	#3ad12b05ff8b6e1a/786	^
+R	^	<root>/hydo/onboard/examples/etcd-upgrade/hydo.yaml --arch x86_64 --check	run	0	#3d4b2c22e188ccb4/577	^
 R	^	^ --arch x86_64 --print-shell	run	0	#fd6ab6c3aff03a15/7238	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
-R	^	^ --arch arm64 --check	run	0	#3ad12b05ff8b6e1a/786	^
+R	^	^ --arch arm64 --check	run	0	#3d4b2c22e188ccb4/577	^
 R	^	^ --arch arm64 --print-shell	run	0	#fd6ab6c3aff03a15/7238	^
 R	^	^ --arch arm64 --print-world	run	0	"{}\n"	^
 R	^	<root>/hydo/onboard/examples/etcd/hydo-hist.yaml --arch x86_64 --check	run	0	#3b6e5e07f0adae0a/314	^
@@ -16972,10 +16972,10 @@ R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	^ --arch arm64 --check	run	0	#3b6e5e07f0adae0a/314	^
 R	^	^ --arch arm64 --print-shell	run	0	#ec6ab23a62b0f5be/8122	^
 R	^	^ --arch arm64 --print-world	run	0	"{}\n"	^
-R	^	<root>/hydo/onboard/examples/etcd/hydo.yaml --arch x86_64 --check	run	0	#9a7710465f34295e/754	^
+R	^	<root>/hydo/onboard/examples/etcd/hydo.yaml --arch x86_64 --check	run	0	#9cf277680440ab0f/545	^
 R	^	^ --arch x86_64 --print-shell	run	0	#5aaad1f261177682/7164	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
-R	^	^ --arch arm64 --check	run	0	#9a7710465f34295e/754	^
+R	^	^ --arch arm64 --check	run	0	#9cf277680440ab0f/545	^
 R	^	^ --arch arm64 --print-shell	run	0	#5aaad1f261177682/7164	^
 R	^	^ --arch arm64 --print-world	run	0	"{}\n"	^
 R	^	<root>/hydo/onboard/examples/fips-entropy/hydo-nojitter.yaml --arch x86_64 --check	run	0	#99a66fa8b3a29ea3/288	^
@@ -17548,16 +17548,16 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	"hydo-build: services[0] (metabase): image: has no entry for arm64\n"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/miniflux/hydo-read.yaml --arch x86_64 --check	run	0	#e53001e67b422b76/614	""
+R	^	<root>/hydo/onboard/examples/miniflux/hydo-read.yaml --arch x86_64 --check	run	0	#58d1937b31c9797d/405	""
 R	^	^ --arch x86_64 --print-shell	run	0	#c89d839d613a8fdf/5172	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
-R	^	^ --arch arm64 --check	run	0	#e53001e67b422b76/614	^
+R	^	^ --arch arm64 --check	run	0	#58d1937b31c9797d/405	^
 R	^	^ --arch arm64 --print-shell	run	0	#c89d839d613a8fdf/5172	^
 R	^	^ --arch arm64 --print-world	run	0	"{}\n"	^
-R	^	<root>/hydo/onboard/examples/miniflux/hydo.yaml --arch x86_64 --check	run	0	#e6eeb30404c9eb61/609	^
+R	^	<root>/hydo/onboard/examples/miniflux/hydo.yaml --arch x86_64 --check	run	0	#2a77e7341a6814c7/400	^
 R	^	^ --arch x86_64 --print-shell	run	0	#b7c84e75f85cfa64/5334	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
-R	^	^ --arch arm64 --check	run	0	#e6eeb30404c9eb61/609	^
+R	^	^ --arch arm64 --check	run	0	#2a77e7341a6814c7/400	^
 R	^	^ --arch arm64 --print-shell	run	0	#b7c84e75f85cfa64/5334	^
 R	^	^ --arch arm64 --print-world	run	0	"{}\n"	^
 R	^	<root>/hydo/onboard/examples/n8n/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) volumes (known: brow…#80db38c255239d3e"
@@ -17926,16 +17926,16 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/rabbitmq/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: warning: regression stream-keeps-no-leader-after…#f2cca146def146e5"
+R	^	<root>/hydo/onboard/examples/rabbitmq/hydo/hydo-compose.lock.json --arch x86_64 --check	run	1	""	"hydo-build: warning: regression stream-keeps-no-leader-after…#d86790bbfbe28ac4"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/rabbitmq/hydo/hydo.yaml --arch x86_64 --check	run	1	""	"hydo-build: warning: regression stream-keeps-no-leader-after…#4153b1d9f3563b55"
+R	^	<root>/hydo/onboard/examples/rabbitmq/hydo/hydo.yaml --arch x86_64 --check	run	1	""	"hydo-build: warning: regression stream-keeps-no-leader-after…#2b5e08687d68a12f"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	^ --arch arm64 --check	run	1	""	"hydo-build: warning: regression stream-keeps-no-leader-after…#7eacef52d8a515a1"
+R	^	^ --arch arm64 --check	run	1	""	"hydo-build: warning: regression stream-keeps-no-leader-after…#032ae4ad6d377bf0"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<root>/hydo/onboard/examples/rauc/hydo.yaml --arch x86_64 --check	run	0	#3414684f28d34351/373	""
@@ -18436,28 +18436,28 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<root>/hydo/onboard/examples/tigerbeetle/hydo/hydo-single-storage.yaml --arch x86_64 --check	run	0	#f530aebb933eea55/920	""
+R	^	<root>/hydo/onboard/examples/tigerbeetle/hydo/hydo-single-storage.yaml --arch x86_64 --check	run	0	#c2649a59773b0c72/711	""
 R	^	^ --arch x86_64 --print-shell	run	0	#0118f0906488567e/3003	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
-R	^	^ --arch arm64 --check	run	0	#f530aebb933eea55/920	"hydo-build: warning: guest.cpu: v3 (AVX/AVX2) is an x86_64 s…#dc4f44ea9678df6f"
+R	^	^ --arch arm64 --check	run	0	#c2649a59773b0c72/711	"hydo-build: warning: guest.cpu: v3 (AVX/AVX2) is an x86_64 s…#dc4f44ea9678df6f"
 R	^	^ --arch arm64 --print-shell	run	0	#0118f0906488567e/3003	^
 R	^	^ --arch arm64 --print-world	run	0	"{}\n"	^
-R	^	<root>/hydo/onboard/examples/tigerbeetle/hydo/hydo-single.yaml --arch x86_64 --check	run	0	#5724218240445fbb/912	""
+R	^	<root>/hydo/onboard/examples/tigerbeetle/hydo/hydo-single.yaml --arch x86_64 --check	run	0	#d740e0a919970d24/703	""
 R	^	^ --arch x86_64 --print-shell	run	0	#648cc10017930839/2997	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
-R	^	^ --arch arm64 --check	run	0	#5724218240445fbb/912	"hydo-build: warning: guest.cpu: v3 (AVX/AVX2) is an x86_64 s…#dc4f44ea9678df6f"
+R	^	^ --arch arm64 --check	run	0	#d740e0a919970d24/703	"hydo-build: warning: guest.cpu: v3 (AVX/AVX2) is an x86_64 s…#dc4f44ea9678df6f"
 R	^	^ --arch arm64 --print-shell	run	0	#648cc10017930839/2997	^
 R	^	^ --arch arm64 --print-world	run	0	"{}\n"	^
-R	^	<root>/hydo/onboard/examples/tigerbeetle/hydo/hydo.yaml --arch x86_64 --check	run	0	#0411dc948d282495/905	""
+R	^	<root>/hydo/onboard/examples/tigerbeetle/hydo/hydo.yaml --arch x86_64 --check	run	0	#4617ac3911439673/696	""
 R	^	^ --arch x86_64 --print-shell	run	0	#bd29a0306cd3b853/4641	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
-R	^	^ --arch arm64 --check	run	0	#0411dc948d282495/905	"hydo-build: warning: guest.cpu: v3 (AVX/AVX2) is an x86_64 s…#dc4f44ea9678df6f"
+R	^	^ --arch arm64 --check	run	0	#4617ac3911439673/696	"hydo-build: warning: guest.cpu: v3 (AVX/AVX2) is an x86_64 s…#dc4f44ea9678df6f"
 R	^	^ --arch arm64 --print-shell	run	0	#bd29a0306cd3b853/4641	^
 R	^	^ --arch arm64 --print-world	run	0	"{}\n"	^
-R	^	<root>/hydo/onboard/examples/tigerbeetle/tie/hydo.yaml --arch x86_64 --check	run	0	#5d22243d5260e2f3/906	""
+R	^	<root>/hydo/onboard/examples/tigerbeetle/tie/hydo.yaml --arch x86_64 --check	run	0	#4dd2fe1c7ea11139/697	""
 R	^	^ --arch x86_64 --print-shell	run	0	#b9726ed92cffb981/2422	^
 R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
-R	^	^ --arch arm64 --check	run	0	#5d22243d5260e2f3/906	"hydo-build: warning: guest.cpu: v3 (AVX/AVX2) is an x86_64 s…#dc4f44ea9678df6f"
+R	^	^ --arch arm64 --check	run	0	#4dd2fe1c7ea11139/697	"hydo-build: warning: guest.cpu: v3 (AVX/AVX2) is an x86_64 s…#dc4f44ea9678df6f"
 R	^	^ --arch arm64 --print-shell	run	0	#b9726ed92cffb981/2422	^
 R	^	^ --arch arm64 --print-world	run	0	"{}\n"	^
 R	^	<root>/hydo/onboard/examples/tikv/docker-compose.yaml --arch x86_64 --check	run	1	""	"hydo-build: docker-compose.yaml:10: unterminated [\n"

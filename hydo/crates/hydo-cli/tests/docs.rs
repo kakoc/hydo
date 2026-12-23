@@ -277,6 +277,12 @@ const CITED_ELSEWHERE: &[(&str, &str)] = &[
          docs/HISTORY.md, the 0.5.0, 0.6.0, 0.8.0 and 0.13.0 releases, Milestones 497 and 522)",
     ),
     (
+        "de2648859907e743",
+        "dseed of the Redis quickstart exploration's minimal schedule for a restart after disk \
+         errors with R=everysec (seed 17 of 1-20, swarm, on hvx and KVM at the fingerprint epoch \
+         10 with every listed fault kind; docs/REBASELINE.md section 47, Milestone 522)",
+    ),
+    (
         "17144527b62d669c",
         "dseed of a lying-disk minimal schedule of the Redis quickstart's exploration on KVM and the \
          Mac at the fingerprint epoch 10 (docs/REBASELINE.md section 47, Milestone 522)",

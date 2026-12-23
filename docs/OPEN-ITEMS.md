@@ -356,13 +356,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     coordination rules"). Each change that moves recorded values adds a line here with its
     milestone and the values it moves; the pass removes the lines. The pass of Milestone
     522 (docs/REBASELINE.md section 47) recorded every value of `recorded.json` at the fingerprint
-    epoch 10. Those values include the ones of Milestones 498, 507, 510, 512, 514, 515, 517 and
-    519, and the pass of Milestone 497 (section 45) those of the epoch 9. The
+    epoch 10. Those values include the ones of Milestones 498, 507, 510, 512, 514, 515, 517, 519,
+    528, 538 and 543, and the pass of Milestone 497 (section 45) those of the epoch 9. The
     lines below stay open for the values of the examples' RESULTS.md files:
-    - M538 (tentative number): every KVM value of the fingerprint epoch 10 moves. The 19 runs of
-      Milestone 522's KVM list get a new `fp`. Their images, `ctl` values and verdicts stay.
-      The new values are in Milestone 538's section of docs/HISTORY.md. The voting app's KVM
-      values, which the list does not hold, are one list on AMD and Intel hosts at the epoch 10.
     - M413 (tentative number): no value of `hydo/onboard/recorded.json` moves, because no
       recorded image has a restart policy. Values that the examples' RESULTS.md files give can
       move where a service with `restart: always`, `unless-stopped` or `on-failure` exits during
@@ -421,15 +417,6 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       milestone recorded the new values of the runs without faults and of the saved
       regressions. The values of the explorations and of the other single runs there are the
       older client's.
-    - M528 (tentative number): nothing recorded moves at the epoch 9. From the epoch 10 a power
-      cut carries the files of `/tmp/hydo` that the test names (`EpochDefaults::files_after_cut`).
-      Four recorded images name such files in their invariants: `hvx/etcd-3.5.5` and
-      `hvx/etcd-3.5.6` (`kv`, `rev.0`, `rev.1`, `rev.2`, one power-cut run each), `hvx/miniflux`
-      (`cats`, two power-cut runs) and `hvx/miniflux-read` (`cats`, one power-cut run). Their
-      images get the file `/etc/hydo/carry`, so every run of the four can move, and the control
-      transcripts of their power-cut runs move with the reads at the cut. The etcd check
-      `client.revisions_monotonic` then also sees the first boot's revisions in the recovery boot.
-      An image whose test names no such file keeps its bytes and its commands.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.

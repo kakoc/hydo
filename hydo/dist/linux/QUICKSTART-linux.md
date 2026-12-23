@@ -220,7 +220,7 @@ hydo run "disk=cut | run C=12"
 ```
 
 It ends `OK` with `acked=12 all present` (`de6de8a3d165f830`; with `--backend kvm`
-`95afce319cfba621`).
+`ad824fa1d5e55bc0`).
 
 `hydo run` exits with the status of its verdict: 0 for OK, 1 for a VIOLATION, and 2 for an
 ERROR or a run that could not start. A script tells a pass from a failure by this status, or by
@@ -314,9 +314,10 @@ For this example expect only these classes in `hydo report --details`:
   system that a guest token changes, here `R=`).
 
 With the default settings and an honest disk, Redis loses nothing (the `disk=cut | run C=12`
-run of section 2). On the machine of section 2 it found 11 failures (io-errors 3, lying-disk 6,
+run of section 2). On the machine of section 2 it found 10 failures (io-errors 2, lying-disk 6,
 unsafe-knob 2). hydo replayed 5 of them, one for each finding and fault class, and each replay
-failed again the same way. `hydo report` names 4 problems. The five minimal schedules were these:
+failed again the same way. `hydo report` names 4 problems. The exploration also paused Redis and
+stepped its clock, and no run failed by them. The five minimal schedules were these:
 
 - `disk=cut dseed=0 | run C=9 R=no` (`unsafe-knob`);
 - `disk=lying:3 dseed=eac0b527c5ac67d9 | run C=20` (`lying-disk`, a lost key);
@@ -324,8 +325,8 @@ failed again the same way. `hydo report` names 4 problems. The five minimal sche
   again);
 - `disk=ioerr:3 dseed=fd403ef8d08fa636 | run K=redis@16+1` (`io-errors`: Redis did not start
   again after a kill);
-- `disk=ioerr:3 dseed=281cc34161f446f4 | run K=redis@1+1` (`io-errors`: Redis did not start again
-  after the faults).
+- `disk=ioerr:2 dseed=de2648859907e743 | run K=redis@13+1 R=everysec` (`io-errors`: Redis did not
+  start again after the faults).
 
 The number after `lying:` or `ioerr:` is the fault's rate (`hydo guide faults`). `dseed=0` means
 that the disk's seed decides nothing in that schedule.
@@ -336,7 +337,7 @@ To re-run every failure of an exploration from a fresh boot and compare the fing
 hydo repro hydo-out/explore
 ```
 
-It ends `hydo: 16 of 16 reproduced with the recorded fingerprint` (the 11 failures and the 5
+It ends `hydo: 15 of 15 reproduced with the recorded fingerprint` (the 10 failures and the 5
 minimal schedules).
 
 ## 4. Network faults
@@ -442,21 +443,21 @@ the same verdicts as with hvx, but they are counted differently:
 
 A host power cut at the k-th disk flush (`cf=`) and inserted ticks (`pp=`, `xt…`) are hvx's
 alone; the explorer draws the faults both engines apply. With the image of section 2, the two
-schedules end `OK` (`e2a6f07399cf33d5`) and `VIOLATION … key k:1 lost` (`0134b27dc147409f`).
+schedules end `OK` (`0d9c955dce472d0b`) and `VIOLATION … key k:1 lost` (`c2f39cb9822880bf`).
 On KVM the page cuts the power before step 10. The cut before step 12 loses nothing there.
-AMD EPYC CPUs (the 7763, the 9V45 and the 9V74) and Intel Xeon CPUs (the 6975P-C and the Platinum
-8573C) give these same values.
+AMD EPYC CPUs (the 7763 and the 9V45) and Intel Xeon CPUs (the Platinum 8573C and 8370C) give
+these same values.
 
-The exploration finds 10 failures, and its report gives five minimal schedules:
+The exploration finds 9 failures, and its report gives five minimal schedules:
 
 - `disk=lying:3 dseed=eac0b527c5ac67d9 | run C=20` and
   `disk=lying:4 dseed=17144527b62d669c | run C=17 R=everysec` (`lying-disk`, a lost key);
 - `disk=cut dseed=0 | run C=9 R=no` (`unsafe-knob`);
 - `disk=ioerr:3 dseed=fd403ef8d08fa636 | run K=redis@16+1` and
-  `disk=ioerr:3 dseed=281cc34161f446f4 | run K=redis@1+1` (`io-errors`, Redis did not start
-  again).
+  `disk=ioerr:2 dseed=de2648859907e743 | run K=redis@13+1 R=everysec` (`io-errors`, Redis did
+  not start again).
 
-`hydo repro hydo-out/explore` ends `hydo: 15 of 15 reproduced with the recorded fingerprint`.
+`hydo repro hydo-out/explore` ends `hydo: 14 of 14 reproduced with the recorded fingerprint`.
 `hydo repro` of a run or an exploration uses the engine that recorded it, so it needs no
 `--backend`.
 

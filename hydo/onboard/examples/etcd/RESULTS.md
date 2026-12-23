@@ -395,3 +395,16 @@ from a fresh boot:
 | 3.5.6 | `disk=none dseed=1 \| run K=etcd2@25+1 P=etcd1@27+1` | OK, acked=90, every invariant holds | `0b6ae9c03dc937b8` |
 | 3.5.5, `hydo-hist.yaml` | `disk=none dseed=1 \| run K=etcd2@25+1 P=etcd1@27+1` | history VIOLATION `etcd.kv_linearizable`: a read of `k75` that no order of the operations explains | `6c727642e02d8020` |
 | 3.5.6, `hydo-hist.yaml` | `disk=none dseed=1 \| run K=etcd2@25+1 P=etcd1@27+1` | history OK, 187 operations on 90 keys linearizable | `a1c8e6be2c1c5422` |
+
+Milestone 528 (tentative number) made a power cut carry the files of `/tmp/hydo` that a test
+names, from the epoch 10. This example's invariants name `kv`, `rev.0`, `rev.1` and `rev.2`, so
+its images of the epoch 10 hold the new file `/etc/hydo/carry`, and every run moved again
+(docs/REBASELINE.md section 47). The pause schedule breaks `client.revisions_monotonic` on 3.5.5
+again, as at the epoch 9, and 3.5.6 passes. Each run gave one fingerprint twice from a fresh boot:
+
+| image | schedule | verdict | fingerprint |
+|---|---|---|---|
+| 3.5.5 | `disk=cut dseed=1 \| run C=21` | VIOLATION `etcd.members_agree`: members disagree, revisions 69 69 70 | `5e6bd5243a03402f` |
+| 3.5.6 | `disk=cut dseed=1 \| run C=21` | OK, acked=63, every invariant holds | `b29cdba0bef3ec87` |
+| 3.5.5 | `disk=none dseed=1 \| run K=etcd2@25+1 P=etcd1@27+1` | VIOLATION `client.revisions_monotonic`: `rev.2` read revision 87 after 88 | `182e33204ec85f03` |
+| 3.5.6 | `disk=none dseed=1 \| run K=etcd2@25+1 P=etcd1@27+1` | OK, acked=90, every invariant holds | `fc17b81bc8973738` |
