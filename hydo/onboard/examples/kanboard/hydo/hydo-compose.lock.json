@@ -1,0 +1,159 @@
+{
+ "generated_by": "hydo compose",
+ "images": {
+  "kanboard/kanboard:latest": {
+   "index_digest": "sha256:b6f8947d588fdb71e2bd7bca22cd9f07ca8b04366265fa20b81ca41b2cd628ce",
+   "name": "kanboard/kanboard",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": null,
+      "Entrypoint": [
+       "/usr/local/bin/entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      ],
+      "ExposedPorts": {
+       "443/tcp": {},
+       "80/tcp": {}
+      },
+      "Healthcheck": {
+       "StartPeriod": 3000000000,
+       "Test": [
+        "CMD-SHELL",
+        "curl -f http://localhost/healthcheck.php || exit 1"
+       ],
+       "Timeout": 5000000000
+      },
+      "User": null,
+      "Volumes": {
+       "/etc/nginx/ssl": {},
+       "/var/www/app/data": {},
+       "/var/www/app/plugins": {}
+      },
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:73d574f7c21ea41e6880a47614521eee5cb661729d94bc70da5fd7c9e7b692c3",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": null,
+      "Entrypoint": [
+       "/usr/local/bin/entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      ],
+      "ExposedPorts": {
+       "443/tcp": {},
+       "80/tcp": {}
+      },
+      "Healthcheck": {
+       "StartPeriod": 3000000000,
+       "Test": [
+        "CMD-SHELL",
+        "curl -f http://localhost/healthcheck.php || exit 1"
+       ],
+       "Timeout": 5000000000
+      },
+      "User": null,
+      "Volumes": {
+       "/etc/nginx/ssl": {},
+       "/var/www/app/data": {},
+       "/var/www/app/plugins": {}
+      },
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:2b75b5a7f4cb94d2bc415bd18fbaca865eb79349f1ff6cac8478378410e59bc9",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    }
+   },
+   "ref": "kanboard/kanboard:latest",
+   "registry": "docker.io",
+   "repo": "kanboard/kanboard",
+   "tag": "latest"
+  },
+  "postgres:latest": {
+   "index_digest": "sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8",
+   "name": "postgres",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "postgres"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/lib/postgresql/19/bin",
+       "GOSU_VERSION=1.20",
+       "LANG=en_US.utf8",
+       "PG_MAJOR=19",
+       "PG_VERSION=19.0-2.pgdg13+1",
+       "PGDATA=/var/lib/postgresql/19/docker"
+      ],
+      "ExposedPorts": {
+       "5432/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/var/lib/postgresql": {}
+      },
+      "WorkingDir": null
+     },
+     "digest": "sha256:d455254c50c665d80688ad9e17f061fcb1ce9c317a213ef8a3816022f10efd81",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "postgres"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/lib/postgresql/19/bin",
+       "GOSU_VERSION=1.20",
+       "LANG=en_US.utf8",
+       "PG_MAJOR=19",
+       "PG_VERSION=19.0-2.pgdg13+1",
+       "PGDATA=/var/lib/postgresql/19/docker"
+      ],
+      "ExposedPorts": {
+       "5432/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/var/lib/postgresql": {}
+      },
+      "WorkingDir": null
+     },
+     "digest": "sha256:d6722b8662a98955c4eb365a393854d23568af3b2fc2d7ebfbbaaceddb013f12",
+     "variant": "v8",
+     "variants": [
+      "v8"
+     ]
+    }
+   },
+   "ref": "postgres:latest",
+   "registry": "docker.io",
+   "repo": "library/postgres",
+   "tag": "latest"
+  }
+ }
+}

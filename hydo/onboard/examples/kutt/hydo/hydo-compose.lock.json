@@ -1,0 +1,44 @@
+{
+ "generated_by": "hydo compose",
+ "images": {
+  "after-app-server": {
+   "index_digest": null,
+   "local_build": true,
+   "name": "after-app-server",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "/bin/sh",
+       "-c",
+       "npm run migrate && npm start"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "NODE_VERSION=22.24.0",
+       "YARN_VERSION=1.22.22",
+       "NODE_ENV=production"
+      ],
+      "ExposedPorts": {
+       "3000/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": "/kutt"
+     },
+     "digest": "sha256:86ec3145804fd13f64b143a22d3a402eb24c43237d518cfa299b098bc83caab6",
+     "variant": "",
+     "variants": []
+    }
+   },
+   "ref": "after-app-server",
+   "registry": "docker.io",
+   "repo": "library/after-app-server",
+   "tag": "latest"
+  }
+ }
+}
