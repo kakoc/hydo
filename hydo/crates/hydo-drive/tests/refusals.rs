@@ -39,6 +39,11 @@ fn server() -> String {
                 ),
                 "/api/ok" => ("200 OK", r#"{"success":true,"id":7}"#, ""),
                 "/answer/api/v1/question" => ("302 Found", "", "Location: /install\r\n"),
+                // an install server that sends unknown routes to an error page, and its top
+                // page to the install page
+                "/answer/api/v1/answer" => ("302 Found", "", "Location: /50x\r\n"),
+                "/" => ("302 Found", "", "Location: /install\r\n"),
+                "/api/moved" => ("301 Moved Permanently", "", "Location: /api/v2/moved\r\n"),
                 _ => ("404 Not Found", "{}", ""),
             };
             let _ = s.write_all(
@@ -87,6 +92,20 @@ fn a_redirect_to_the_install_page_names_the_install_step() {
         Outcome::Fail(e) => assert!(
             e.contains(
                 "the app answers 302 with its install page (/install): it needs its install step"
+            ),
+            "{e}"
+        ),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_redirect_elsewhere_reads_the_top_page() {
+    let a = server();
+    match write(&a, "/answer/api/v1/answer") {
+        Outcome::Fail(e) => assert!(
+            e.contains(
+                "302 to /50x, and its top page answers 302 with its install page (/install)"
             ),
             "{e}"
         ),

@@ -703,6 +703,27 @@ pub fn installer(a: &net::Answer) -> Option<String> {
     })
 }
 
+/// Milestone 523 (tentative number): after a write that answered with a redirect elsewhere,
+/// the app's top page: an app that is not installed yet may send an API request to an error page
+/// (Apache Answer's install server sends every unknown route to `/50x`) and its top page to the
+/// install page (`/install`).
+fn root_installer(r: &Resource, a: &net::Answer) -> Option<String> {
+    if a.status / 100 != 3 {
+        return None;
+    }
+    match net::http(&r.addr, "GET", "/", &r.headers, "") {
+        Net::Answer(top) => installer(&top).map(|i| {
+            format!(
+                "{} to {}, and {}",
+                a.status,
+                a.header("location").unwrap_or("?"),
+                i.replacen("the app answers", "its top page answers", 1)
+            )
+        }),
+        _ => None,
+    }
+}
+
 fn http_write(r: &Resource, item: &str) -> Outcome {
     let w = r.write.as_ref().expect("checked by the parser");
     let path = tpl(&w.path, item, "");
@@ -752,7 +773,7 @@ fn http_write(r: &Resource, item: &str) -> Outcome {
             a.status,
             a.text().chars().take(120).collect::<String>()
         )),
-        Net::Answer(a) => match installer(&a) {
+        Net::Answer(a) => match installer(&a).or_else(|| root_installer(r, &a)) {
             // the redirect is no effect of the write: the app is not installed yet
             Some(i) => Outcome::Fail(format!("{} {path}: {i}", w.method)),
             None => Outcome::Unknown(format!("{} {path}: {}", w.method, a.status)),
