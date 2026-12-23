@@ -2238,3 +2238,8 @@ build machine, before 2026-10-13.
   not a one-shot job, and the route scan reads routers mounted in another file. `hydo-drive`
   fails a `200` answer that refuses in its body and names an install page. `--check` drops three
   false warnings, and error logs read levels in color. Nothing recorded moved (open item 303).
+- Milestone 538 (tentative number): the voting app's KVM fingerprints differed between Intel and AMD
+  hosts by one word. It was Intel's x87 pointer in what glibc's lazy binding left of an FXSAVE
+  image on the .NET worker's stack. From the fingerprint epoch 10 the portable view reads such blocks alike,
+  and the voting app's exploration gives one list on both vendors. Every recorded KVM value of the
+  epoch 10 moves; no value of the epoch 9 moves (open items 105 and 261).

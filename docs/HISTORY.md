@@ -45681,3 +45681,153 @@ layers counted 4 GiB more each. `Image::unpacked_bytes` now takes a record as wr
 is more than a thousandth below the stored size. The Linux runner's GNU tar wrote the same layers
 a little smaller than unpacked, so the test passed there. The estimate is used only by the root
 fit's warnings.
+
+## Milestone 538 (tentative number): KVM fingerprints of the voting app across CPU vendors
+
+Status: done on 2026-12-23, on the branch `m538-kvm-vendor-fp` (from `origin/main` at
+`b85d61b41`), with tests on the bare-metal machine and every VM run on GitHub's KVM runners. The
+number may change at the merge. No VM ran on the Mac or on the bare-metal machine. No value of the
+epoch 9 moved. The new rule waits for the fingerprint epoch 10, and it moves every recorded KVM
+value of that epoch (open item 105).
+
+**Why.** Since the epoch 9 a KVM fingerprint is promised to be one value on AMD and Intel hosts
+(Milestones 474 and 497). Milestone 534 (tentative number) explored the voting app's image with the
+seeds 1 to 40 on GitHub's runners, at `origin/main` `b85d61b41`. The voting app is Docker's example
+voting app: a Python service, a Node.js service, a .NET worker, Redis, and PostgreSQL. An Intel Xeon
+6975P-C gave other `fp` and `wfp` values than AMD EPYC 7763 and 9V74 hosts for 65 of 70 schedules.
+The verdicts and `ctl` were the same, and the Redis example and the stack gave the same values on
+both vendors. `hydo/onboard/recorded.json` has no KVM value of the voting app. Its KVM list holds the
+Redis example, its netem image, the stack's two images, and Qdrant's two images. The pass of Milestone
+497 ran that list on three AMD EPYC 7763, two 9V45, and one Intel Xeon 6975P-C (docs/REBASELINE.md
+section 45). The voting app never ran there.
+
+**Where the runs diverge** (the one-off branches `tmp-m538-diag` and `tmp-m538-diag2`, runs
+51348836252 and 51352571172, deleted after). Each job built the voting app's image from the
+published 0.14.0 release with the branch's programs: `71cc298bc4aac823…`, the recorded hvx bytes.
+It ran `disk=none dseed=0 | run` twice, once with `HYDO_KVM_DIAG=1` and the guest's RAM at S0, S1,
+the workload's end and the run's end. A temporary variable hashed the portable RAM and vCPU state at
+each stop.
+
+- Every Intel runner gave `fp=71b1a705ea4a08aa wfp=4f32cb1ddccddbd8`. They were a Xeon 6975P-C
+  (twice), a 6973P-C, a Platinum 8370C, and a Platinum 8573C. Every AMD runner gave
+  `fp=02ac631a54258e9f wfp=82307cf157ffd8e1`. They were EPYC 9V45 (three times) and 9V74 (four
+  times). Both runs of each job gave
+  their job's value. All gave `ctl=ba0805273ec602d2` with 4,179 stops.
+- The portable RAM hash first differed at stop 3,307, at the exit 211,584, and differed at every
+  stop after it. The portable vCPU hash never differed.
+- After the portable view, the RAM at stop 3,307, at the workload's end and at the run's end
+  differed in one 8-byte word: byte `0xce8` of the page `0x17b5f000`. It held `0x51cfe74b` on
+  Intel and 0 on AMD. The RAM at S0 and S1 did not differ.
+
+The word was FIP in the first 24 bytes of an FXSAVE image in the 32-bit format. Bytes 0 to 7 were
+`7f03 0000 0000 0000`: the x87 control word `0x037f`, an empty register stack, and no last opcode.
+Bytes 24 to 31, where MXCSR and MXCSR_MASK were, held `0x7f4751983e4c`, a return address into the
+C library. The view of Milestone 457 finds an image by its mask, so it did not find this one. A walk
+of the guest's page tables in the RAM at the workload's end (CR3 `0x161ea000`) named the writer:
+
+- The process was the .NET worker. Its program needs `libstdc++.so.6`, and `libcoreclr.so` was
+  loaded.
+- The page was a thread's stack, and the frame was glibc's `_dl_runtime_resolve_fxsave`. The code
+  before the return address `0x7f4751e40503` in `ld-linux-x86-64.so.2` saves seven registers, runs
+  `fxsave 0x40(%rsp)` and calls `_dl_fixup`. glibc takes this trampoline for lazy binding on a CPU
+  without XSAVE, which the guest's x86-64-v2 CPU is.
+- FIP pointed at `libstdc++.so.6` plus `0xcd74b`: `fistp` after `fldcw`, an x87 conversion that the
+  worker ran before the call.
+
+Intel's FXSAVE stores the last x87 instruction's address, and AMD's stores zeros unless an x87
+exception is pending (Milestone 457). The next frames on the stack covered the mask and left FIP.
+This is the stale copy of open item 261. The Redis example and the stack run no x87 instruction
+before a lazy binding, so their FIP stays 0 on both vendors.
+
+**What was built.**
+
+- `hydo_kvm::portable::stale_image_at` finds what is left of such an image. It is a 16-byte aligned
+  block with these parts:
+  - an x87 control word that masks every exception, at double or extended precision;
+  - an empty register stack, a zero reserved byte, and an 11-bit last opcode;
+  - zeros in bytes 14, 15, 22, and 23, the top of both pointers.
+
+  With the rule the view reads bytes 6 to 23 of such a block as zeros, as it reads an FXSAVE
+  image's.
+- `hydo_image::EpochDefaults::kvm_stale_fxsave` turns the rule on for an image of the fingerprint
+  epoch 10 or later. An image of the epoch 9 or before keeps its view.
+- The view's rules are one value, `portable::Rules` (a v3 guest's XSAVE headers and the stale
+  images). A RAM base keeps its portable leaves for each of the four combinations.
+- The scripted vCPU can write a stale image (`Script::host_stale`) for the engine's test, as an AMD
+  or an Intel host leaves it.
+
+The first form of the rule had no condition on the tag byte and the pointers' top bytes. A scan of an
+AMD runner's RAM of the voting app found 576 blocks of that shape at S1 and 596 at the workload's end.
+Most were code bytes and tables. With the two conditions it found 80 and 88. The rule cannot see a
+change in bytes 6 to 23 of such a data block.
+
+**The proof** (the one-off branches `tmp-m538p-1` to `tmp-m538p-5`, deleted after). The branch's
+programs ran with `hydo_image::EPOCH` raised to 10 and the epoch-10 KVM kernels of Milestone 510 in
+the release's `guest/`, as Milestone 522's pass ran them. The raise was in the one-off branches only.
+
+- The voting app at the epoch 10 (image `da121767a9723357…`): `hydo explore --seeds 1-40` gave the
+  same 99 runs on four runners (run 51362821587). Every tag, schedule, verdict, `fp`, `wfp`, and
+  `ctl` was equal. The runners were AMD EPYC 9V45 (twice), AMD EPYC 9V74, and an Intel Xeon 6975P-C. `disk=none dseed=0 | run` gave
+  `fp=059e72c0f4f10de9 wfp=0ef8916a2ef95ca6`, twice on each runner. The first form of the rule gave
+  one list on Intel Xeon 6975P-C and Platinum 8573C and on AMD EPYC 7763 (twice) too (run
+  51355206687).
+- The voting app at the epoch 9 (the recorded bytes `71cc298b…`, built by 0.14.0) ran on four
+  runners. Each seed's `fp`, `wfp`, and `ctl` were Milestone 534's of the same vendor, 40 of 40.
+  Two or three shrink runs differed from Milestone 534's. The host's timing ended one side as a
+  SPIN, as in Milestone 534 itself.
+- The Redis example at the epoch 10 (image `1fc0643cc31f…`, Milestone 522's): the explorations of the
+  seeds 1 to 40 gave one list of 74 runs. Three cited schedules gave one value each, twice. With the
+  rule the runners were AMD EPYC 9V74 and 7763. With its first form they were AMD EPYC 9V74 (twice)
+  and an Intel Xeon Platinum 8370C.
+- The voting app also ran at the epoch 10 without the rule, by a temporary variable of the one-off
+  branch (run 51361335438). Four Intel runners gave one list: a Xeon 6975P-C (twice), a 6973P-C,
+  and a Platinum 8573C. Four AMD runners gave another list. They were EPYC 9V45, 7763, and 9V74
+  (twice). Of the 40 seeds, 37 had
+  another `fp` on the two vendors and 22 another `wfp`, with the same `ctl` and verdicts. So the
+  epoch 10's other defaults do not make the vendors agree; the rule does. One shrink run ended as
+  a SPIN on the EPYC 9V45 only, a host-timed end that the rule does not change.
+- Milestone 522's KVM list ran at the epoch 10 with the rule, as the next paragraph says. Four
+  runners wrote the same list. They were an AMD EPYC 7763 and Intel Xeon Platinum 8573C (twice) and
+  8370C. Every image was built twice to the same bytes, and every run was twice identical. It holds the Redis example, its netem image, the stack's two
+  images and Qdrant's two images.
+
+**Fingerprints.** No value of the epoch 9 moves: an image of the epoch 9 keeps its view, and the
+voting app's epoch-9 runs gave Milestone 534's values. At the epoch 10, every recorded KVM
+value moves, because blocks of the rule's shape with nonzero bytes 6 to 23 are in every guest's RAM.
+`hydo-bench rebaseline --platform kvm --write --thorough --accept-verdicts` of Milestone 522's
+epoch-10 list ran with the branch's programs. Without the rule (a temporary variable of the one-off
+branch) it wrote Milestone 522's list unchanged, on two runners (run 51357655642). With the rule, all
+19 runs got a new `fp`, and every image, `ctl` and verdict stayed. An AMD EPYC 7763 and three Intel
+runners, two Xeon Platinum 8573C and one 8370C, wrote the same list (run 51362821587). The lead's
+epoch-10 pass re-records these values:
+
+| image | schedule | epoch 10, Milestone 522 | with the rule |
+|---|---|---|---|
+| `kvm/release-redis` | `disk=none \| run` | `e2a6f07399cf33d5` | `0d9c955dce472d0b` |
+| `kvm/release-redis` | `disk=cut \| run C=10 R=everysec` | `0134b27dc147409f` | `c2f39cb9822880bf` |
+| `kvm/release-redis` | `disk=cut \| run C=12` | `95afce319cfba621` | `ad824fa1d5e55bc0` |
+| `kvm/release-redis` | `disk=none \| run K=redis@5+2` | `b93b24a8ca575fcc` | `f7c3faa7dc17a5e7` |
+| `kvm/release-redis` | `disk=none \| run P=redis@4+3` | `11ecad1db722dcb4` | `6793b2e12f954b2c` |
+| `kvm/release-redis` | `disk=none \| run T=6:3600` | `7f00af9b172554cf` | `c70a657283675fc8` |
+| `kvm/release-redis` | `disk=ioerr:20 dseed=7 \| run` | `ca0e31154baa010b` | `971854937897a6ea` |
+| `kvm/release-redis` | `disk=none tj=99 tjpm=900 tjmax=900 \| run` | `670829c2591c5423` | `66e23480268f42ed` |
+| `kvm/release-redis` | `disk=none pct=99 pctn=4 \| run` | `741ab3e95cc76c18` | `82df3210e73b7933` |
+| `kvm/release-redis` | `disk=lying:6 dseed=b3c3d806a5d34604 \| run C=5` | `5704fce5cbd370d7` | `4d9bccdc5b7439e5` |
+| `kvm/release-redis` | `disk=lying:3 dseed=eac0b527c5ac67d9 \| run C=20` | `64b256764c41adf1` | `5e3a7c881afc462e` |
+| `kvm/release-redis` | `disk=cut dseed=1f16055b6d41c6d9 \| run C=9 R=no` | `eb01fadc3c9c57a0` | `87ab1c70c2e97d36` |
+| `kvm/release-redis-netem` | `disk=none \| run N=redis@3-6:delay,300ms` | `8c34373be7750205` | `bd05e7804107ebe9` |
+| `kvm/stack-old` | `disk=none dseed=4d5cb825dfaab05b \| run K=redis@11+1 C=24` | `42b7972732f0867b` | `b80b10d5c0ffcef9` |
+| `kvm/stack-fix` | `disk=none dseed=4d5cb825dfaab05b \| run K=redis@11+1 C=24` | `47a5cb1780774c90` | `c0610b7f05845ff3` |
+| `kvm/qdrant-flaky-buggy` | `disk=none \| run P=workload/tests::wal_reco@0~236:500` | `0eeab5567279c4ff` | `6e4709eaa5e610be` |
+| `kvm/qdrant-flaky-buggy` | `disk=none \| run P=workload/tests::wal_reco@0~235:500` | `d4ebcece38142718` | `e3474d0e80e6c886` |
+| `kvm/qdrant-flaky-buggy` | `disk=none \| run` | `ff41368bca362d9b` | `91bd3fd24e4c9af6` |
+| `kvm/qdrant-flaky-fixed` | `disk=none \| run P=workload/tests::wal_reco@0~235:500` | `8c3f7a27836c5ab4` | `6d75cdd423ca6679` |
+
+**Tests.** On the bare-metal machine: `cargo fmt --all --check`, `cargo clippy -p hydo-kvm -p
+hydo-image --all-targets -- -D warnings`, and the tests of hydo-image (13 and 11) and hydo-kvm (82
+and 38) passed, and `cargo test -p hydo-agents --test it` (16) passed. New tests: `portable::tests::a_stale_image_reads_alike_with_the_epoch_10s_rule`,
+`only_a_block_with_an_x87_control_word_is_a_stale_image` and `a_stale_image_across_two_pages`; the
+memory test for every rule; and
+`engine::the_epoch_10_reads_a_stale_fxsave_image_alike_on_amd_and_intel_hosts`.
+
+**What stays open** is in open item 261.

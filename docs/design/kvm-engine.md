@@ -875,7 +875,9 @@ Not covered (docs/OPEN-ITEMS.md, open item 261):
 
 - a stale copy of an FXSAVE image whose mask was written over and whose x87 pointers were not.
   Without the mask nothing marks the pointers, which are ordinary 8-byte words, so no rule of the
-  view can find them without hiding differences in pointers everywhere in RAM;
+  view can find them without hiding differences in pointers everywhere in RAM. Milestone 538
+  (tentative number) found such a copy and reads the common kind alike from the fingerprint epoch
+  10 ("Stale FXSAVE images from the epoch 10");
 - CF and OF after DIV, BSF or BSR, which leave them undefined. No run showed a difference there;
 - a guest program that reads its own FXSAVE image or XSAVE header and branches on MXCSR_MASK,
   FIP or XSTATE_BV. It would run otherwise on the two vendors; no such program is known.
@@ -927,6 +929,76 @@ fingerprint of a base makes its portable leaves. The stack's image took 70 ms to
 host's form, and 180 ms to 290 ms in the portable form with or without the change. That image's runs write
 most of the pages that they hash, so the view reads them either way. In both images a whole
 `hydo run` took as long at the epoch 9 as at the epoch 8, within the runners' noise.
+
+## Stale FXSAVE images from the epoch 10 (Milestone 538, tentative number)
+
+Milestone 534 (tentative number) explored the voting app's image (Docker's example voting app:
+Python, Node.js, .NET, Redis and PostgreSQL) with the seeds 1 to 40 on GitHub's runners. An Intel
+Xeon 6975P-C gave other `fp` and `wfp` values than AMD EPYC 7763 and 9V74 hosts for 65 of 70
+schedules. The verdicts and the control transcripts were the same. The voting app has no KVM value
+in `hydo/onboard/recorded.json`, so the pass of Milestone 497 never ran it.
+
+**Where the runs diverge.** `disk=none dseed=0 | run` gave `71b1a705ea4a08aa` on four Intel models
+(Xeon 6975P-C, 6973P-C, Platinum 8370C and 8573C) and `02ac631a54258e9f` on AMD EPYC 9V45 and 9V74,
+twice on each runner. A temporary hash of the portable RAM and vCPU at each of the run's 4,179 stops
+found the first difference at stop 3,307, at the exit 211,584. From there the RAM differed in one
+8-byte word to the end of the run, and the vCPU's portable state never differed. The word was at
+byte `0xce8` of the guest page `0x17b5f000`:
+
+| | bytes `0xce0` to `0xcff` of the page |
+|---|---|
+| Intel | `7f03 0000 0000 0000` `4be7 cf51 0000 0000` `0000 0000 0000 0000` `4c3e 9851 477f 0000` |
+| AMD | `7f03 0000 0000 0000` `0000 0000 0000 0000` `0000 0000 0000 0000` `4c3e 9851 477f 0000` |
+
+These are the first 32 bytes of an FXSAVE image in the 32-bit format: the x87 control word
+`0x037f` and, on Intel, FIP `0x51cfe74b`. Bytes 24 to 31, where MXCSR and MXCSR_MASK were, hold a
+return address into the C library. A walk of the guest's page tables at the workload's end named
+the writer:
+
+- The process was the .NET worker: its program needs `libstdc++.so.6`, and `libcoreclr.so` was
+  loaded.
+- The page was a thread's stack. The frame was glibc's `_dl_runtime_resolve_fxsave`, the
+  lazy-binding trampoline that glibc uses on a CPU without XSAVE (the guest's x86-64-v2 CPU). It
+  saves seven argument registers and then runs `fxsave 0x40(%rsp)`, and its return address from
+  `_dl_fixup` was 72 bytes below the image.
+- FIP was `libstdc++.so.6` plus `0xcd74b`, a `fistp` after an `fldcw`: an x87 conversion that
+  the worker had run before the call.
+
+The stack's next frames wrote over the image from byte 24 on. The portable view of Milestone 457
+finds an image by its mask, so it no longer found this one, and Intel's FIP stayed where AMD wrote
+zeros. This is the stale copy that open item 261 named. The Redis example and the stack have no
+x87 instruction before a lazy binding, so their FIP stayed 0 on both vendors.
+
+**The rule.** The rule holds from the fingerprint epoch 10 (`hydo_image::EpochDefaults::kvm_stale_fxsave`).
+The view then reads bytes 6 to 23 as zeros in every 16-byte aligned block with the shape of what is
+left of such an image (`portable::stale_image_at`):
+
+- an x87 control word with the six exception masks set, the reserved bit 6 set, and the bits 7
+  and 12 to 15 clear. The precision is double or extended, and the rounding is any. FNINIT and the
+  C libraries leave `0x037f`;
+- the tag byte 0, an empty register stack, as the calling convention leaves it at every call;
+- the reserved byte 5 zero and a last opcode of 11 bits;
+- the bytes 14, 15, 22, and 23 zero. In the 64-bit format they are the top of the two pointers,
+  which a program's addresses below 2^47 leave zero. In the 32-bit format they are reserved.
+
+An image of the epoch 9 or before keeps the view that its values were recorded with. The rule cannot
+see a change in bytes 6 to 23 of a data block with that shape. An example is the number 895
+(`0x37f`) followed by two pointers. A scan of the voting app's RAM at S1 and at the workload's end
+found 80 and 88 such blocks in 2 GiB. A rule without the tag byte and the top bytes took 576 and 596.
+
+**Measured** (GitHub's runners, with `hydo_image::EPOCH` raised to 10 in a one-off branch). The
+voting app's exploration of the seeds 1 to 40 gave one list of 99 runs on AMD EPYC 9V45 (twice) and
+9V74 and on an Intel Xeon 6975P-C. Without the rule, four Intel runners gave one list and four AMD
+runners another: 37 of the 40 seeds had another `fp`. Milestone 522's KVM list of the epoch 10 gave
+one list on an AMD EPYC 7763 and three Intel Xeon Platinum runners. Each of its 19 values moved
+with the rule (docs/HISTORY.md, Milestone 538).
+
+**What it does not cover.** These still read otherwise on the two vendors (open item 261):
+
+- a stale image whose tag byte is not 0, such as a kernel's copy of a task preempted inside x87
+  code;
+- a stale image whose control word was written over too;
+- FIP or FDP that a program copies to another place.
 
 ## The protocol
 
