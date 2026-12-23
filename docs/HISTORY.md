@@ -48315,6 +48315,16 @@ regression passes on both engines, and an aimed sweep of 21 schedules on hvx fou
 `hydo/crates/hydo-cli/tests/docs.rs` give the values of the epoch 10. The Linux quickstart's KVM
 section names the kernels with SYN cookies and cuts the power before step 10.
 
+**Checks.** The bare-metal machine had 23 GB to 42 GB of free disk, and a test build of the
+workspace there takes about 43 GB, so the test lists ran on GitHub's runners (the one-off
+workflow `tmp-epoch10-check`, four jobs). They are the lists of the epoch-9 pass's check: every
+crate's tests, the second set of goldens, `cargo fmt --check`, `cargo clippy -D warnings` and
+`ci/consolidate-tests.sh --check`. With `HYDO_BLESS=1` (run 51254015531) they changed only the
+goldens of the epoch: the fake engine's 55 exploration files, 16 launcher sizes of the OCI
+staging answers, and the list's hash in two answer files. Without it (run 51262499291) every list
+passed and changed nothing. `ci` on the same commit passed but for its macOS job, which got no
+runner. `sh ci/vale.sh` has no findings.
+
 **What stays open.**
 
 - `hvm/voting` keeps its values of the epoch 9: its build needs about 12 GB of free disk on the
