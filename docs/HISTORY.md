@@ -48266,3 +48266,116 @@ Sentry fixture's eight cases of `hydo-compose`'s `golden.json` change (`--days` 
 milestone re-records them. The launcher's changes take effect from the epoch 10. They change the
 bytes of every image with an image service built at that epoch, whose values move on every engine
 anyway. An image built before keeps its launcher.
+
+## Milestone 522 (tentative number): the fingerprint epoch 10, and its re-recording pass
+
+Milestones 498 to 543 made defaults keyed on the fingerprint epoch 10: the KVM and Mac engines'
+system-call clocks, their guest kernels with SYN cookies (with 48 bits of virtual address on the
+Mac and `norandmaps`), the loop clock, KVM's guest debugging between breakpoints, Docker's two
+network settings in every namespace, the variable `HOSTNAME` of each image service, hvx's disks
+over 4 GiB read from the image file (Milestone 527), `hydo explore` drawing every listed fault
+kind (Milestone 530), the files that a test names carried across a power cut (Milestone 528), the
+KVM fingerprint's view of stale FXSAVE images (Milestone 538), and an image service's writable
+folders that start with the image's files (Milestone 543). This milestone raises `hydo_image::EPOCH` to 10 and re-records `hydo/onboard/recorded.json` at the
+epoch 10 on hvx, the Mac and KVM. docs/REBASELINE.md section 47 has every value and decision.
+
+**The raise.** `hydo_image::EPOCH` is 10, and the KVM engine's current kernels
+(`hydo_kvm::kernel::CURRENT`, `CURRENT_SMP`) are `bzImage-kvm-io-sc` and `bzImage-kvm-smp-io-sc`.
+The tests that named this hydo's epoch as 9 now name the epoch 9: the KVM engine's tests of the
+loop search and of the system-call clock run an image of the epoch 9, whose defaults leave both
+clocks to the test. The scripted KVM guest's pinned values got an epoch-10 list, which differs
+from the epoch 9's by the kernel command line's `norandmaps` in guest RAM. The arm64 records name
+the Mac kernels with SYN cookies.
+
+**What moved.** Every image of the list has new bytes, because its record says epoch 10, and
+every run moved: hvx 43 images and 141 runs, KVM 6 and 19, the Mac 20 of 21 images and their 72
+runs. On hvx the controller's two settings per namespace moved every `ctl=` too. Six verdicts
+changed, each explained in section 47:
+
+- hvx: the lying disk of `hvx/release-redis` `disk=lying:2 dseed=17144527b62d669c | run C=17`
+  dropped other writes and passed; the quickstart exploration's new minimal schedule
+  `disk=lying:8 dseed=b3c71c31800079a2 | run C=4` replaces it.
+- hvx: etcd 3.5.5's power cut before step 20 passed; a sweep of 30 cuts found the cut before step
+  21, which replaces it for both releases.
+- hvx: etcd 3.5.5's `K=etcd2@25+1 P=etcd1@27+1` passed; 43 more schedules in the same shape gave
+  no `client.revisions_monotonic`, and the history image still shows the symptom with it.
+- KVM: the Redis quickstart's `C=11 R=everysec` kept `k:1` (Milestone 498); the cut before step
+  10 replaces it.
+- KVM: `disk=ioerr:20 dseed=7 | run` ends `OK` with nothing acknowledged instead of `ERROR restart
+  after the faults (redis)`; the restart after the workload passes now.
+- KVM: Qdrant's pause at 243 ms passed (Milestone 498); `pause-check.sh` found 235 ms.
+
+No recorded run ended as a SPIN, so no SPIN turned into a verdict. KVM gave one list on AMD and
+Intel hosts. The pinned reproducers of the epochs 2 and 7 gave their recorded values.
+
+**RabbitMQ (open item 295).** Run 51119296978 of Milestone 510 read the guest's `RESULT` line
+only. With the host's checks, the power-cut regression still loses `s34` at the epoch 10, on hvx
+and KVM. The clock-step regression still fails on hvx, where it was found. The one-node power-loss
+regression passes on both engines with its old schedule. At the epoch 10 `rabbit2`, not `rabbit3`,
+becomes the stream's writer during the pause, so that power loss hits a replica. A search of 73
+schedules on hvx found the new schedule `K=rabbit2@1+3 P=rabbit1@16+11 L=rabbit2@24+3`, which
+loses `s34` with `8e34e3cb5577facf` in three fresh runs.
+
+The other failures of that search, of the reader's stored offset, came from the example's test
+client. After a timed-out offset query during the pause, `readerStart` started at the first
+offset. It now does so only on `stream.OffsetNotFoundError`, asks again for 12 s after another
+error, and then fails the command. With it the pause alone passes on hvx (`b2cad797e3dd147a`) and
+KVM (`bebf66bf3ed53298`). The fixed client also moved finding 1, and that schedule passes. A
+second search on hvx found `K=rabbit2@1+3 P=rabbit1@12+11 L=rabbit2@19+3`, which loses `s25` with
+`60ea4379b6fd07c0` in three fresh runs, and the regression file has it now. On KVM it passes
+(`cee094f9f1b9d8e0`), and finding 1 shows there with the old schedule (`s30`,
+`b5b374e5551c8576`). The image with the fixed client is `ea9a0493…` on both engines, and the
+example's RESULTS.md has its table (hydo/onboard/examples/rabbitmq/RESULTS.md).
+
+**The delta pass of the late defaults.** Milestones 527, 528, 530, 538 and 543 reached `main`
+after the first pass, with defaults of the epoch 10. The branch was rebased onto batch 12
+(`e9a5f8c79`), and a second pass re-recorded what they move (docs/REBASELINE.md section 47):
+
+- hvx: 9 of 43 images got new bytes and 32 of 141 runs moved. They are the four images whose
+  tests name files of `/tmp/hydo` (Milestone 528: etcd 3.5.5 and 3.5.6, Miniflux and its read
+  image) and the five images with image services (Milestone 543: Redis and Restate as images, and
+  the three voting images). One verdict changed: etcd 3.5.5's `K=etcd2@25+1 P=etcd1@27+1` breaks
+  `client.revisions_monotonic` again, as at the epoch 9, because the image's new file moves the
+  run's timing.
+- KVM: all 19 runs moved to the values of Milestone 538's table, on five AMD hosts and an Intel
+  host with one list. No image got new bytes, and no verdict changed.
+- The Mac: `hvm/redis-oci` (Milestone 543) got new bytes, and its 3 runs moved with the same
+  verdicts. `hvm/redis`, `hvm/redis-hist`, `hvm/redis-read` and `hvm/redis-ram` kept their values
+  in a check. The check of the other 15 Mac images stopped before its second part, because the
+  Mac had under 5 GB of free disk. None of them has an image service or names a file of
+  `/tmp/hydo`, so no default of the delta moves them.
+- The quickstarts' explorations draw pauses and clock jumps now (Milestone 530). On hvx the
+  exploration of the seeds 1 to 20 found 10 failures, 4 problems and five minimal schedules, and
+  `hydo repro` reproduced 15 of 15. On KVM it found 9 failures and five minimal schedules, and
+  reproduced 14 of 14, the same on all six runners. On both, the minimal schedule
+  `disk=ioerr:2 dseed=de2648859907e743 | run K=redis@13+1 R=everysec` replaces
+  `disk=ioerr:3 dseed=281cc34161f446f4 | run K=redis@1+1`. No failure came from a pause or a clock
+  jump. The Mac's exploration did not run again, for the same lack of disk.
+
+Milestone 527 moves no value: no disk of the list is larger than 4 GiB. The pinned reproducers
+gave their recorded values with the rebased branch's `hydo`.
+
+**The pages.** Both quickstarts, docs/ONBOARD.md, AGENTS.md and the cited values of
+`hydo/crates/hydo-cli/tests/docs.rs` give the values of the epoch 10. The Linux quickstart's KVM
+section names the kernels with SYN cookies and cuts the power before step 10.
+
+**Checks.** The bare-metal machine had 23 GB to 42 GB of free disk, and a test build of the
+workspace there takes about 43 GB, so the test lists ran on GitHub's runners (the one-off
+workflow `tmp-epoch10-check`, four jobs). They are the lists of the epoch-9 pass's check: every
+crate's tests, the second set of goldens, `cargo fmt --check`, `cargo clippy -D warnings` and
+`ci/consolidate-tests.sh --check`. With `HYDO_BLESS=1` (run 51254015531) they changed only the
+goldens of the epoch: the fake engine's 55 exploration files, 16 launcher sizes of the OCI
+staging answers, and the list's hash in two answer files. Without it (run 51262499291) every list
+passed and changed nothing. `ci` on the same commit passed but for its macOS job, which got no
+runner. `sh ci/vale.sh` has no findings.
+
+**What stays open.**
+
+- `hvm/voting` keeps its values of the epoch 9: its build needs about 12 GB of free disk on the
+  Mac, which had 5 to 6 GB. The list is complete only after it is re-recorded.
+- The Mac's part of the delta pass: a check of 15 Mac images, and the Mac quickstart's
+  exploration with every listed fault kind. The Mac quickstart still gives the first pass's
+  exploration counts (11 failures, 16 of 16 reproduced), which were found without pauses and clock
+  jumps.
+- A release that ships the seven kernels with SYN cookies (open item 295).
+- A schedule of the RabbitMQ example's finding 1 that fails on both hvx and KVM (open item 295).

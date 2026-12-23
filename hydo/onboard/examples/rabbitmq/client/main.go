@@ -657,12 +657,25 @@ func storeOffset(env *stream.Environment, off int64) error {
 	return errors.New("the stored offset did not come back within 3 s")
 }
 
-func readerStart(env *stream.Environment) stream.OffsetSpecification {
-	off, err := env.QueryOffset(reader, sStream)
-	if err != nil {
-		return stream.OffsetSpecification{}.First()
+// readerStart starts r after its stored offset. Only OffsetNotFoundError (r stored none yet)
+// starts it at the first offset. It asks again after any other error, such as a timeout while a
+// node is paused, for up to 12 s, and then fails: a start at the first offset would read
+// acknowledged messages again. 12 s and a query's 5 s fit sread's limit of 30 s.
+func readerStart(env *stream.Environment) (stream.OffsetSpecification, error) {
+	deadline := time.Now().Add(12 * time.Second)
+	for {
+		off, err := env.QueryOffset(reader, sStream)
+		if err == nil {
+			return stream.OffsetSpecification{}.Offset(off + 1), nil
+		}
+		if errors.Is(err, stream.OffsetNotFoundError) {
+			return stream.OffsetSpecification{}.First(), nil
+		}
+		if time.Now().After(deadline) {
+			return stream.OffsetSpecification{}, fmt.Errorf("the stored offset of %s could not be read within 12 s: %v", reader, err)
+		}
+		time.Sleep(time.Second)
 	}
-	return stream.OffsetSpecification{}.Offset(off + 1)
 }
 
 func sread(p int) int {
@@ -674,7 +687,13 @@ func sread(p int) int {
 		return 1
 	}
 	defer env.Close()
-	ms, co, err := readStream(env, reader, readerStart(env), 4, 3*time.Second)
+	start, err := readerStart(env)
+	if err != nil {
+		op.Info()
+		fmt.Println("sread:", err)
+		return 1
+	}
+	ms, co, err := readStream(env, reader, start, 4, 3*time.Second)
 	if co != nil {
 		defer co.Close()
 	}
@@ -810,7 +829,13 @@ func drainStream(proc int, group string) bool {
 		var spec stream.OffsetSpecification
 		name := ""
 		if group == reader {
-			spec, name = readerStart(env), reader
+			if spec, err = readerStart(env); err != nil {
+				fmt.Println("drain:", err)
+				env.Close()
+				time.Sleep(time.Second)
+				continue
+			}
+			name = reader
 		} else if next < 0 {
 			spec = stream.OffsetSpecification{}.First()
 		} else {

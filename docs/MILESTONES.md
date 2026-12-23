@@ -2326,3 +2326,10 @@ build machine, before 2026-10-13.
   folder of an image service starts with the image's files: the own `/tmp` gets a copy, and a
   tmpfs with `copy_up` is an overlay. DocuSeal and Flagsmith pass their first run now; Formbricks
   and Joplin Server get past these causes (open item 309).
+- Milestone 522 (tentative number): the fingerprint epoch 10. Its defaults are on: the KVM and
+  Mac system-call clocks, the kernels with SYN cookies, `norandmaps`, the loop clock, KVM's guest
+  debugging, Docker's network settings and `HOSTNAME`. The pass re-recorded hvx (43 images, 141
+  runs), KVM (6, 19) and the Mac (20 of 21, 72). Six verdicts changed, the schedules of seven runs moved, and
+  KVM gives one list on AMD and Intel hosts. A delta pass after batch 12 re-recorded the values
+  that Milestones 528, 538 and 543 move, and the quickstarts' explorations with every listed
+  fault kind (Milestone 530).

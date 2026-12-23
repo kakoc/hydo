@@ -2,7 +2,7 @@
   "v": 1,
   "type": "exploration",
   "hydo_version": "0.14.0",
-  "epoch": 9,
+  "epoch": 10,
   "mode": "schedule",
   "config": {
     "strategy": "random",

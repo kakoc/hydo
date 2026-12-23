@@ -75,14 +75,15 @@ fn records() {
     assert_eq!(x.kernel.file, "bzImage");
     assert_eq!(x.initrd.as_ref().unwrap().file, "initramfs-kafka.cpio.gz");
     // since the fingerprint epoch 3 (M234) the arm64 images get the kernels with cgroups, and
-    // since epoch 7 (M376) with /proc/<pid>/io too; the x86_64 record still names hvx's kernel,
-    // which has always had both
+    // since epoch 7 (M376) with /proc/<pid>/io too, and since epoch 10 (M522) with SYN cookies
+    // and 48 bits of virtual address (M510, M519); the x86_64 record still names hvx's kernel,
+    // which has always had them
     let a = kernels::record_for("arm64", false);
-    assert_eq!(a.kernel.file, "Image-explore-io");
-    assert_eq!(a.kernel.sha256, kernels::ARM64_KERNEL_IO.sha256);
+    assert_eq!(a.kernel.file, "Image-explore-io-sc");
+    assert_eq!(a.kernel.sha256, kernels::ARM64_KERNEL_IO_SC.sha256);
     let n = kernels::record_for("arm64", true);
-    assert_eq!(n.kernel.file, "Image-explore-netns-io");
-    assert_eq!(n.kernel.sha256, kernels::ARM64_NETNS_KERNEL_IO.sha256);
+    assert_eq!(n.kernel.file, "Image-explore-netns-io-sc");
+    assert_eq!(n.kernel.sha256, kernels::ARM64_NETNS_KERNEL_IO_SC.sha256);
     assert!(n.initrd.is_none());
     assert_eq!(a.epoch, hydo_image::EPOCH);
     assert!(hydo_image::defaults(a.epoch, "arm64").cgroups);
@@ -208,8 +209,11 @@ fn the_containers_variant() {
     // arm64: the record names the variant's kernel, with or without service networks
     for netns in [false, true] {
         let c = kernels::record_with("arm64", netns, Some(kernels::CONTAINERS));
-        assert_eq!(c.kernel.file, "Image-explore-containers-io");
-        assert_eq!(c.kernel.sha256, kernels::ARM64_KERNEL_CONTAINERS_IO.sha256);
+        assert_eq!(c.kernel.file, "Image-explore-containers-io-sc");
+        assert_eq!(
+            c.kernel.sha256,
+            kernels::ARM64_KERNEL_CONTAINERS_IO_SC.sha256
+        );
         assert_eq!(c.kernel_variant.as_deref(), Some("containers"));
         assert_eq!(c.epoch, hydo_image::EPOCH);
         let t = hydo_image::canonical(&c);

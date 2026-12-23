@@ -440,7 +440,7 @@ fn overlay_root_and_dropped_paths() {
         hydo_build::record::record_of(&m, &svcs, "arm64", false)
             .kernel
             .file,
-        "Image-explore-containers-io"
+        "Image-explore-containers-io-sc"
     );
     let exact = svcs[0].img.tree_bytes().unwrap();
     let without = svcs[0].img.tree_bytes_without(&svcs[0].drop).unwrap();

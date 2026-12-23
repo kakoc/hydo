@@ -130,7 +130,7 @@ twice, so the example's `hydo-out/` holds about 160 MB after the build. The 512 
 the `hydo init` skeleton (section 5) takes about 1 GB.
 
 Building the same `hydo.yaml` again gives the same bytes:
-`shasum -a 256 hydo-out/explore-ob-redis-arm64.cpio.gz` prints `2b98c2771e3602d7…` before and after
+`shasum -a 256 hydo-out/explore-ob-redis-arm64.cpio.gz` prints `3b87754fbdd504be…` before and after
 a second `hydo build hydo.yaml`. `appendfsync` is the Redis setting that
 decides when Redis writes its log to the disk: `always` (the example's default) after every
 write, `everysec` once a second.
@@ -149,14 +149,14 @@ is such a setting of the system that a guest token changes; the example's `hydo.
 knobs under `knobs:`. Each command prints a `RESULT` line. Its `verdict=` field is the outcome,
 and `HYDO-ORACLE:` marks the verdict of the invariants. `fp=` is the fingerprint; the other
 fields are hydo's own counters and hashes. The first ends `verdict=HYDO-ORACLE: OK invariants=1
-held (redis.acked_writes_survive: acked=20 all present)` (fingerprint `82233d670b839842`). The second prints a violation: an acknowledged key is gone after the power
-cut (`key k:0 lost`, fingerprint `36128498fc8e9f2a`; the check stops at the first lost key).
+held (redis.acked_writes_survive: acked=20 all present)` (fingerprint `c187440b427caabe`). The second prints a violation: an acknowledged key is gone after the power
+cut (`key k:0 lost`, fingerprint `ea33f2946b86a023`; the check stops at the first lost key).
 That is the window of `appendfsync everysec` that Redis documents
 (https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/), and the run
 reproduces it every time. Run either command again and the fingerprint
 (`fp=`) is the same. With the default `appendfsync always`, the same cut loses nothing:
 `hydo run "disk=cut | run C=12"` ends `OK` with `acked=12 all present` (fingerprint
-`f44cba1aa5c2c958`).
+`08de9485aca6909d`).
 
 `hydo run` exits with the status of its verdict: 0 for OK, 1 for a VIOLATION, and 2 for an
 ERROR or a run that could not start. A script tells a pass from a failure by this status, or by
@@ -173,7 +173,7 @@ hydo run "disk=none | run O=redis@5-10:resp:loss,100%"
 ```
 
 It ends `OK ... acked=15 all present`: the 15 writes the client saw acknowledged are all there.
-Again, a second run gives the same fingerprint (`133cbc2ed1b3779e`).
+Again, a second run gives the same fingerprint (`3b755936124481b3`).
 
 hydo can also vary thread timing. The host part of a schedule can delay the guest's timer
 interrupts by a seeded number of VM exits. That changes where the guest switches threads. In the
@@ -186,8 +186,8 @@ hydo run "disk=none tj=7 tjpm=500 tjmax=500 | run"
 
 The `RESULT` line gains `tjk=` (the first and last tick period touched) and `tjn=` (how many
 ticks were delayed). The fingerprint differs from the untimed run, because the timing changed
-the guest's state, and it is the same on every run of this schedule (`0947531a5ea51e74`, with
-`tjk=7-24 tjn=3`). `hydo explore --timing`
+the guest's state, and it is the same on every run of this schedule (`bd62693f1d26df04`, with
+`tjk=18-29 tjn=5`). `hydo explore --timing`
 adds such timing to the schedules it generates.
 
 ### A program that busy-waits
@@ -215,7 +215,7 @@ can compute. hydo switches to it on its own. The second pauses the example's web
 `front`, for two requests (`P=front@10+2`: a pause before step 10 that lasts two steps). The
 client's retry stores entry 10 twice, and the invariant catches it
 (`entry 10 stored 2 times`). This example's server is deliberately not idempotent. Each command
-gives the same fingerprint every time: `76953376364bc733` and `05bde92c993954b4`. A busy-wait run takes several times as long as a run
+gives the same fingerprint every time: `cd37ff29a404e6c6` and `657c372a7a764e7c`. A busy-wait run takes several times as long as a run
 without counter loops: about eight seconds instead of two on an idle M2 Pro. A failing run takes
 longer again, because `hydo run` replays it once more for its diagnosis.
 
@@ -272,7 +272,9 @@ lists them in this order:
 - Redis lost data it had confirmed after a power cut, with `appendfsync` set to a relaxed value
   (`unsafe-knob`: a knob such as `R=` set to a relaxed value);
 - Redis lost data it had confirmed, with a faulty disk that loses acknowledged writes
-  (`lying-disk`).
+  (`lying-disk`);
+- Redis failed your check with a faulty disk (`lying-disk` too): after the power cut the data
+  disk did not mount again.
 
 After the problems, the report says what held, how much was explored, and what to run next.
 
@@ -283,10 +285,10 @@ how many runs passed and failed it. A program can also report properties of its 
 assertion libraries for Rust, Go, Python and JavaScript (the SDKs, `hydo guide sdks`); this
 example has none. Its invariant is marked `[the project's own check]`, as every invariant
 and check of a `hydo.yaml` is. `fault.*` properties are hydo's own: one for each fault that the guest reports when it happens
-(a pause, a clock step, a one-way network fault). `NOT EXERCISED` means that no run reached it; in
-this exploration no run paused Redis or stepped its clock, so all six show it. The explorer draws
-pauses, clock jumps and one-way network faults only with `--new-faults`, as its line `hydo
-explore: the faults it draws` says.
+(a pause, a clock step, a one-way network fault). `NOT EXERCISED` means that no run reached it.
+For an image of the fingerprint epoch 10 the explorer draws pauses, clock jumps and one-way network
+faults too. The line in which `hydo explore` names the faults it draws says so, and
+`--no-new-faults` leaves them out.
 `violations=` counts the properties that failed in at least one run. The last line
 counts the runs (`runs=`). `setup-complete seen in` counts the runs whose program said through
 an SDK that its setup was done: 0 here, because the example uses no SDK. A run that stopped with an error before the
@@ -304,7 +306,7 @@ hydo run "disk=lying:3 dseed=eac0b527c5ac67d9 | run C=20"
 
 `disk=lying:3` is a disk that drops some writes it acknowledged, at the rate 3 (larger drops
 more), with the seed `dseed=`. It ends with the same verdict and the same fingerprint
-(`ec1e72d71bc8d78b`) every time.
+(`d6e8489e72c41e2c`) every time.
 The run's folder under `hydo-out/runs/` keeps the console, `one.log`, so you can read what the
 software printed, and the engine's log, `engine.log`. To run every failure of
 the exploration again and compare each fingerprint with the recorded one:
@@ -313,9 +315,9 @@ the exploration again and compare each fingerprint with the recorded one:
 hydo repro hydo-out/explore
 ```
 
-It ends `hydo: 15 of 15 reproduced with the recorded fingerprint` (the 11 failures and the 4
-minimal schedules). One of the 3 problems covers two kinds of failure, each with a minimal
-schedule of its own; `hydo report --details` lists all four.
+It ends `hydo: 16 of 16 reproduced with the recorded fingerprint` (the 11 failures and the 5
+minimal schedules). One of the 4 problems covers two kinds of failure, each with a minimal
+schedule of its own; `hydo report --details` lists all five.
 
 ## 5. Onboard your own project
 

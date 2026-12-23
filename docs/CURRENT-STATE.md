@@ -224,9 +224,39 @@ dry-runs the packages on every pull request that changes one. The details are in
 
 ## Fingerprints and epochs
 
-**Fingerprints.** The fingerprint epoch is 9 (M497, tentative number). It was 8 from M447, 7
-from M376, 6 from M353, 5 from M317, 4 from M269, 3 from M234, 2 from M204, and 1 from M155. An
-image built at epoch 9 has the defaults that M470 to M488 kept waiting for it (docs/REBASELINE.md
+**Fingerprints.** The fingerprint epoch is 10 (M522, tentative number). It was 9 from M497, 8
+from M447, 7 from M376, 6 from M353, 5 from M317, 4 from M269, 3 from M234, 2 from M204, and 1
+from M155. An image built at epoch 10 has the defaults that M498 to M543 kept waiting for it
+(docs/REBASELINE.md section 47):
+
+- the KVM and Mac engines' system-call clocks;
+- the KVM and Mac guest kernels with SYN cookies, with 48 bits of virtual address on the Mac, and
+  booted with `norandmaps`;
+- the loop clock, and KVM's guest debugging between breakpoints;
+- Docker's two network settings in every network namespace, and `HOSTNAME` for each image
+  service;
+- hvx's disks over 4 GiB read from the image file (M527);
+- `hydo explore` drawing pauses, clock jumps and one-way network faults by default (M530);
+- the files of `/tmp/hydo` that a test names, carried across a power cut (M528);
+- the KVM fingerprint's view of stale FXSAVE images, so that AMD and Intel hosts agree (M538);
+- an image service's `/tmp` and `copy_up` tmpfs folders that start with the image's files (M543).
+
+The pass of M522 re-recorded the list at epoch 10 on hvx, KVM, and the Mac. The Mac's voting
+image waits for disk space on the Mac. Every other image and run moved. Six verdicts changed,
+and the schedules of seven runs moved:
+
+- etcd 3.5.5's power cut, to step 21;
+- the lying disk of the hvx quickstart;
+- the KVM quickstart's `R=everysec` cut, to step 10;
+- Qdrant's pause on KVM, to 235 ms.
+
+A delta pass after batch 12 re-recorded what the late defaults move. On hvx that is 9 images and
+32 runs, the four images of M528 that name files of `/tmp/hydo` and the five of M543 with image
+services. It also re-recorded the 19 KVM runs (M538) and `hvm/redis-oci`. etcd 3.5.5's pause
+schedule breaks `client.revisions_monotonic` again, as at epoch 9. The check of 15 other Mac images and the Mac
+quickstart's exploration wait for disk space on the Mac.
+
+An image built at epoch 9 has the defaults that M470 to M488 kept waiting for it (docs/REBASELINE.md
 section 45):
 
 - the hvx engine's CMOS clock, RAM tree hash and ticks at the guest's exits;
@@ -939,8 +969,9 @@ epoch 7: `bzImage-kvm-io-sc`, `bzImage-kvm-smp-io-sc`, `bzImage-kvm-containers-i
 `bzImage-kvm-smp-containers-io-sc`, `Image-explore-io-sc`, `Image-explore-netns-io-sc` and
 `Image-explore-containers-io-sc`. Each was built twice to the same bytes, and docs/BUILD-PINS.md
 "The guest kernels with SYN cookies" has the pins. `hydo_image::EpochDefaults::syn_cookies`
-chooses them for an image of the epoch 10 or later. `hydo_image::EPOCH` stays 9, so nothing
-recorded moves. hvx's kernel has the option already. On KVM and on the Mac, an image of the epoch
+chooses them for an image of the epoch 10 or later, and M522 raised `hydo_image::EPOCH` to 10.
+The 0.14.0 release does not ship them; the release after it does. hvx's kernel has the option
+already. On KVM and on the Mac, an image of the epoch
 10 gave a stream its three replicas on three RabbitMQ nodes. The RabbitMQ example's provisioning
 passed too. At the epoch 9 both failed with `Possible SYN flooding` in the guest's log.
 The milestone also listed the options of a Docker host that the KVM and Mac kernels lack. It

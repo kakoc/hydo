@@ -261,25 +261,36 @@ const USER_PAGES: &[&str] = &[
 /// where it is recorded. Add a value here only with its source.
 const CITED_ELSEWHERE: &[(&str, &str)] = &[
     (
-        "e79d4de1a921a100",
-        "wfp of the Redis example's clean run on hvx at the fingerprint epoch 9, recorded with fp \
-         e3937494e1a3165c (docs/REBASELINE.md section 45, Milestone 497)",
+        "0ec07bb21cb02f57",
+        "wfp of the Redis example's clean run on hvx at the fingerprint epoch 10, recorded with fp \
+         da4ffac0d3946b84 (docs/REBASELINE.md section 47, Milestone 522)",
     ),
     (
-        "349406636372080d",
-        "wfp of the Redis power cut on hvx at the fingerprint epoch 9, recorded with fp \
-         24cb6663a84b5802 (docs/REBASELINE.md section 45, Milestone 497)",
+        "3bc0eb918f3cdb20",
+        "wfp of the Redis power cut on hvx at the fingerprint epoch 10, recorded with fp \
+         0f340119b2c98f5d (docs/REBASELINE.md section 47, Milestone 522)",
     ),
     (
         "fd403ef8d08fa636",
         "dseed of the Redis quickstart exploration's minimal schedule for a restart after disk \
-         errors (seed 12 of 1-20, swarm, on hvx and KVM at the fingerprint epochs 5 to 9; \
-         docs/HISTORY.md, the 0.5.0, 0.6.0, 0.8.0 and 0.13.0 releases, Milestone 497)",
+         errors (seed 12 of 1-20, swarm, on hvx, KVM and the Mac at the fingerprint epochs 5 to 10; \
+         docs/HISTORY.md, the 0.5.0, 0.6.0, 0.8.0 and 0.13.0 releases, Milestones 497 and 522)",
     ),
     (
-        "e33a51c6c6fe9484",
+        "de2648859907e743",
+        "dseed of the Redis quickstart exploration's minimal schedule for a restart after disk \
+         errors with R=everysec (seed 17 of 1-20, swarm, on hvx and KVM at the fingerprint epoch \
+         10 with every listed fault kind; docs/REBASELINE.md section 47, Milestone 522)",
+    ),
+    (
+        "17144527b62d669c",
+        "dseed of a lying-disk minimal schedule of the Redis quickstart's exploration on KVM and the \
+         Mac at the fingerprint epoch 10 (docs/REBASELINE.md section 47, Milestone 522)",
+    ),
+    (
+        "e2404c90d6eb58f5",
         "fp of the messages tutorial's clean run on the Mac engine, twice, at the fingerprint \
-         epoch 9 (docs/ONBOARD.md; docs/REBASELINE.md section 45, Milestone 497)",
+         epoch 10 (docs/ONBOARD.md; docs/REBASELINE.md section 47, Milestone 522)",
     ),
 ];
 

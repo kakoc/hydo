@@ -173,7 +173,7 @@ This writes `hydo-out/explore-ob-redis-disk.img`, and next to it the steps of th
 and `hydo-agent`, plus a data partition. `hydo-agent` is a small program that is the guest's first
 process and only carries out what the host tells it. Every decision (when to start Redis, when to
 inject a fault, when to check the invariant) is made by `hydo` on the host, which also records it.
-Building the same `hydo.yaml` again gives the same bytes (sha256 `fe2aa1ae5ab5c1ec…`).
+Building the same `hydo.yaml` again gives the same bytes (sha256 `1fc0643cc31fe7f1…`).
 
 Run one schedule with no faults. Then run one with a power cut before step 12, while Redis is set
 to sync its log only once a second. The workload's 20 steps count from 0, and step 5, for
@@ -191,8 +191,8 @@ fingerprints of this page were recorded on a Xeon E3-1270 v6 with the PMU branch
 CPU, or the exit-count clock, gives other fingerprints with the same verdicts.
 
 ```
-RESULT one fp=e3937494e1a3165c wfp=e79d4de1a921a100 secs=0.7 stops=9419 typed=22 … inh=… ctl=e9db4a519530e919 verdict=HYDO-ORACLE: OK invariants=1 held (redis.acked_writes_survive: acked=20 all present)
-RESULT one fp=24cb6663a84b5802 wfp=349406636372080d secs=1.2 stops=9626 typed=35 … inh=… ctl=1c864f3282fce8e7 verdict=HYDO-ORACLE: VIOLATION [redis.acked_writes_survive] key k:1 lost
+RESULT one fp=da4ffac0d3946b84 wfp=0ec07bb21cb02f57 secs=0.8 stops=9439 typed=23 … inh=… ctl=072b9a4abaa7b57a verdict=HYDO-ORACLE: OK invariants=1 held (redis.acked_writes_survive: acked=20 all present)
+RESULT one fp=0f340119b2c98f5d wfp=3bc0eb918f3cdb20 secs=1.3 stops=9613 typed=36 … inh=… ctl=c506079766fd1fe2 verdict=HYDO-ORACLE: VIOLATION [redis.acked_writes_survive] key k:1 lost
 ```
 
 - `verdict=` is the outcome. `HYDO-ORACLE: OK` means every invariant held; `VIOLATION` names the
@@ -219,8 +219,8 @@ With this example's default setting, `appendfsync always`, the same cut loses no
 hydo run "disk=cut | run C=12"
 ```
 
-It ends `OK` with `acked=12 all present` (`63fd0eea5f93197e`; with `--backend kvm`
-`e5c8e2e0e2a18107`).
+It ends `OK` with `acked=12 all present` (`de6de8a3d165f830`; with `--backend kvm`
+`ad824fa1d5e55bc0`).
 
 `hydo run` exits with the status of its verdict: 0 for OK, 1 for a VIOLATION, and 2 for an
 ERROR or a run that could not start. A script tells a pass from a failure by this status, or by
@@ -244,7 +244,7 @@ Run either command again: the fingerprint is the same. Each run leaves a directo
 
 ```
 $ hydo repro hydo-out/runs/run-…
-REPRODUCED   run  fp=24cb6663a84b5802 (recorded 24cb6663a84b5802)  disk=cut | run C=12 R=everysec
+REPRODUCED   run  fp=0f340119b2c98f5d (recorded 0f340119b2c98f5d)  disk=cut | run C=12 R=everysec
              HYDO-ORACLE: VIOLATION [redis.acked_writes_survive] key k:1 lost
 hydo: 1 of 1 reproduced with the recorded fingerprint (consoles under hydo-out/runs/run-…/repro-…)
 ```
@@ -314,16 +314,19 @@ For this example expect only these classes in `hydo report --details`:
   system that a guest token changes, here `R=`).
 
 With the default settings and an honest disk, Redis loses nothing (the `disk=cut | run C=12`
-run of section 2). On the machine of section 2 it found 9 failures (io-errors 4, lying-disk 3,
-unsafe-knob 2). hydo replayed 4 of them, one for each finding and fault class, and each replay
-failed again the same way. `hydo report` names 3 problems. The four minimal schedules were these:
+run of section 2). On the machine of section 2 it found 10 failures (io-errors 2, lying-disk 6,
+unsafe-knob 2). hydo replayed 5 of them, one for each finding and fault class, and each replay
+failed again the same way. `hydo report` names 4 problems. The exploration also paused Redis and
+stepped its clock, and no run failed by them. The five minimal schedules were these:
 
 - `disk=cut dseed=0 | run C=9 R=no` (`unsafe-knob`);
-- `disk=lying:2 dseed=17144527b62d669c | run C=17` (`lying-disk`, `4ab88ed8e7ba9180`);
-- `disk=ioerr:1 dseed=fd403ef8d08fa636 | run K=redis@16+1` (`io-errors`: Redis did not start
+- `disk=lying:3 dseed=eac0b527c5ac67d9 | run C=20` (`lying-disk`, a lost key);
+- `disk=lying:8 dseed=b3c71c31800079a2 | run C=4` (`lying-disk`, a data disk that does not mount
+  again);
+- `disk=ioerr:3 dseed=fd403ef8d08fa636 | run K=redis@16+1` (`io-errors`: Redis did not start
   again after a kill);
-- `disk=ioerr:1 dseed=ce2af709f01aac0 | run` (`io-errors`: Redis did not start again after the
-  faults).
+- `disk=ioerr:2 dseed=de2648859907e743 | run K=redis@13+1 R=everysec` (`io-errors`: Redis did not
+  start again after the faults).
 
 The number after `lying:` or `ioerr:` is the fault's rate (`hydo guide faults`). `dseed=0` means
 that the disk's seed decides nothing in that schedule.
@@ -334,7 +337,7 @@ To re-run every failure of an exploration from a fresh boot and compare the fing
 hydo repro hydo-out/explore
 ```
 
-It ends `hydo: 13 of 13 reproduced with the recorded fingerprint` (the 9 failures and the 4
+It ends `hydo: 15 of 15 reproduced with the recorded fingerprint` (the 10 failures and the 5
 minimal schedules).
 
 ## 4. Network faults
@@ -348,8 +351,8 @@ hydo build hydo-netem.yaml
 hydo run --image hydo-out/explore-ob-redis-netem-disk.img "disk=none | run N=redis@3-6:delay,300ms"
 ```
 
-It ends `OK` with `retrans=0` (`97ce59f3ed0c09dd`; on the KVM engine `0c7f67b82a636450`; image
-sha256 `947d88526904215c…`): no packet was sent twice. With two images in `hydo-out`, `hydo
+It ends `OK` with `retrans=0` (`a42d43fa162347d7`; on the KVM engine `bd05e7804107ebe9`; image
+sha256 `eedff647b344bf26…`): no packet was sent twice. With two images in `hydo-out`, `hydo
 run` and `hydo explore` need `--image` to know which one you mean.
 
 ## 5. Onboard your own project
@@ -410,7 +413,7 @@ hydo doctor --backend kvm
 cp -R ~/.hydo/examples/redis ~/hydo-redis && cd ~/hydo-redis
 hydo build hydo.yaml                           # the same image as in section 2
 hydo run --backend kvm --image hydo-out/explore-ob-redis-disk.img "disk=none | run"
-hydo run --backend kvm --image hydo-out/explore-ob-redis-disk.img "disk=cut | run C=11 R=everysec"
+hydo run --backend kvm --image hydo-out/explore-ob-redis-disk.img "disk=cut | run C=10 R=everysec"
 hydo explore --backend kvm --image hydo-out/explore-ob-redis-disk.img --seeds 1-20 --strategy swarm --workers 2
 hydo repro hydo-out/explore
 ```
@@ -421,10 +424,10 @@ image, because section 4 left a second one in `hydo-out`.
 
 `HYDO_BACKEND=kvm` selects it for every command instead of `--backend kvm`. The engine runs inside
 `hydo` (or as `bin/hydo-kvm` with `HYDO_KVM=process`) and boots its own build of the guest kernel,
-`guest/bzImage-kvm-io`, which takes all its time from the engine's clock. An image built by an
-older hydo boots the build it was made for. Before the fingerprint epoch 7 (hydo 0.7.0 and
-earlier) that is `guest/bzImage-kvm-cg`, and before the epoch 3 (hydo 0.3.3 and earlier)
-`guest/bzImage-kvm`. Runs are deterministic, with
+`guest/bzImage-kvm-io-sc`, which takes all its time from the engine's clock. An image built by an
+older hydo boots the build it was made for. Before the fingerprint epoch 10 (hydo 0.14.0 and
+earlier) that is `guest/bzImage-kvm-io`. Before the epoch 7 (hydo 0.7.0 and earlier) it is
+`guest/bzImage-kvm-cg`, and before the epoch 3 (hydo 0.3.3 and earlier) `guest/bzImage-kvm`. Runs are deterministic, with
 the same verdicts as with hvx, but they are counted differently:
 
 - Guest time advances with the virtual machine's exits to the engine; there is no PMU branch
@@ -432,7 +435,7 @@ the same verdicts as with hvx, but they are counted differently:
 - A guest has one virtual CPU, or 2 to 8 with `--vcpus N` (`hydo run --backend kvm --vcpus 2
   …`). Several vCPUs take turns: one vCPU runs until it has made a fixed number of VM exits,
   then the next one runs. They boot the kernel's build for several CPUs,
-  `guest/bzImage-kvm-smp-io` (`hydo guide flaky-tests`). The vCPUs run at the x86-64-v2 level (the
+  `guest/bzImage-kvm-smp-io-sc` (`hydo guide flaky-tests`). The vCPUs run at the x86-64-v2 level (the
   x86_64 instruction set with SSE4.2 and POPCNT, no AVX), or with `guest.cpu: v3` at x86-64-v3
   (AVX2) on a host that has it.
 - The fingerprints are this engine's own. `hydo repro` of an hvx run with `--backend kvm` (or the
@@ -440,21 +443,21 @@ the same verdicts as with hvx, but they are counted differently:
 
 A host power cut at the k-th disk flush (`cf=`) and inserted ticks (`pp=`, `xt…`) are hvx's
 alone; the explorer draws the faults both engines apply. With the image of section 2, the two
-schedules end `OK` (`c11a8f65e19f8a71`) and `VIOLATION … key k:1 lost` (`69340308380d36c1`).
-On KVM the page cuts the power before step 11. The cut before step 12 also loses `k:1` there.
-AMD EPYC CPUs (the 7763, the 9V45 and the 9V74) and Intel Xeon 6975P-C CPUs give these same
-values.
+schedules end `OK` (`0d9c955dce472d0b`) and `VIOLATION … key k:1 lost` (`c2f39cb9822880bf`).
+On KVM the page cuts the power before step 10. The cut before step 12 loses nothing there.
+AMD EPYC CPUs (the 7763, the 9V45 and the 9V74) and Intel Xeon CPUs (the 6975P-C and the Platinum
+8573C) give these same values.
 
-The exploration finds 11 failures, and its report gives five minimal schedules:
+The exploration finds 9 failures, and its report gives five minimal schedules:
 
-- `disk=lying:3 dseed=eac0b527c5ac67d9 | run C=20` (`lying-disk`, a lost key);
+- `disk=lying:3 dseed=eac0b527c5ac67d9 | run C=20` and
+  `disk=lying:4 dseed=17144527b62d669c | run C=17 R=everysec` (`lying-disk`, a lost key);
 - `disk=cut dseed=0 | run C=9 R=no` (`unsafe-knob`);
-- `disk=ioerr:1 dseed=fd403ef8d08fa636 | run K=redis@16+1` and
-  `disk=ioerr:1 dseed=ce2af709f01aac0 | run` (`io-errors`, Redis did not start again);
-- `disk=lying:6 dseed=b3c3d806a5d34604 | run C=5` (`lying-disk`, a data disk that does not mount
-  again).
+- `disk=ioerr:3 dseed=fd403ef8d08fa636 | run K=redis@16+1` and
+  `disk=ioerr:2 dseed=de2648859907e743 | run K=redis@13+1 R=everysec` (`io-errors`, Redis did
+  not start again).
 
-`hydo repro hydo-out/explore` ends `hydo: 16 of 16 reproduced with the recorded fingerprint`.
+`hydo repro hydo-out/explore` ends `hydo: 14 of 14 reproduced with the recorded fingerprint`.
 `hydo repro` of a run or an exploration uses the engine that recorded it, so it needs no
 `--backend`.
 

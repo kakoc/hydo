@@ -4797,3 +4797,215 @@ fresh boots. `hvm/voting` built twice with its recorded bytes.
 `tmp-rel0140-kvm` (run 50989287210) checked it with the Linux candidate: on three AMD EPYC 7763,
 two Intel Xeon 6975P-C and one Intel Xeon Platinum 8573C, `--check --thorough` built all 6 images
 twice with their recorded bytes and gave all 19 runs as recorded, twice. No KVM value moves.
+
+## 47. The fingerprint epoch 10, and its re-recording pass (M522, 2026-12-23)
+
+Milestones 498 to 543 made defaults that change an image's bytes or its runs. Each waited for the
+next fingerprint epoch (docs/OPEN-ITEMS.md open items 105 and 295). Milestone 522 (tentative
+number) raises `hydo_image::EPOCH` to 10 and turns them on together, and this section records the
+pass that re-records the list at the epoch 10 before the 0.15.0 release.
+
+**The fingerprint epoch is 10.** An image built at epoch 10 or later has these defaults
+(`hydo_image::defaults`):
+
+- Its record `/etc/hydo/image.json` says epoch 10.
+- `kvm_syscall_clock` and `hvm_syscall_clock`: on the KVM and Mac engines, every 64th system call
+  of a stretch without a VM exit moves the guest's clock by 8 steps (Milestones 498 and 507).
+- `syn_cookies`: the KVM and Mac engines boot guest kernels with SYN cookies, the `-sc` builds
+  of docs/BUILD-PINS.md (Milestone 510).
+- `arm64_va48`: the Mac's kernels of the epoch 10 give a program 48 bits of virtual address
+  (Milestone 519).
+- `norandmaps`: the KVM and Mac guest kernels boot with `norandmaps` (Milestone 517).
+- `loop_clock`: a run on KVM or the Mac that ends as a SPIN in user code runs again with `loop=`
+  (Milestones 514 and 517).
+- `kvm_guest_debug`: the KVM engine keeps KVM's guest debugging on between its breakpoints
+  (Milestone 515).
+- `container_sysctls`: the host controller sets `net.ipv4.ip_unprivileged_port_start=0` and
+  `net.ipv4.ping_group_range=0 2147483647` in every network namespace before the services start
+  (Milestone 512).
+- `oci_hostname_env`: each image service's launcher gives its programs the variable `HOSTNAME`
+  (Milestone 512).
+- `hvx_disk_base`: on hvx, an x86_64 disk larger than 4 GiB is read from the image file as the
+  guest touches it, instead of a copy in each VM (Milestone 527). It needs a main module with
+  `HVX_DISK_BASE` (`379B6AA694B6CA42FAE5DFB`, loaded on 2026-12-23); with an older module the
+  engine copies the disk as before. The guest reads the same bytes either way, and no disk of the
+  list is larger than 4 GiB, so no recorded value moves by it.
+- `explore_new_faults`: `hydo explore` with the `random` and `swarm` strategies draws pauses,
+  clock jumps and one-way network faults without `--new-faults` (Milestone 530). It changes
+  which schedule a seed draws, not the run of a given schedule, so no value of the list moves
+  by it. The quickstarts' explorations move.
+- `files_after_cut`: a power cut carries the files of `/tmp/hydo` that the test names, and the
+  image holds their names in `/etc/hydo/carry` (Milestone 528). Four images of the list name
+  such files: `hvx/etcd-3.5.5`, `hvx/etcd-3.5.6`, `hvx/miniflux` and `hvx/miniflux-read`.
+- `kvm_stale_fxsave`: the KVM engine's portable fingerprint reads the x87 pointers of a stale
+  FXSAVE image as zeros, so that AMD and Intel hosts give one value for the voting app too
+  (Milestone 538). Every KVM value moves by it.
+- `oci_tmp_copy_up` and `oci_tmpfs_overlay`: an image service's own `/tmp` starts with the files
+  of the image's `/tmp`, and a tmpfs with `copy_up` is an overlay on the image's folder where the
+  guest kernel has overlayfs (Milestone 543). They change the launcher bytes of every image with
+  an image service.
+
+An image built at epoch 9 or before keeps the defaults of its own epoch, so it runs as it did.
+The KVM engine's current kernels are `bzImage-kvm-io-sc` and `bzImage-kvm-smp-io-sc`.
+
+**What moves.** Every image of the list built at epoch 10 has new bytes, because its record says
+epoch 10. So every run of the list moves on all three engines.
+
+- hvx: no default of the epoch 10 needs the kernel module, and the guest kernel does not change.
+  Each run moves by the record's bytes in guest RAM and by the two settings, which are two more
+  commands in each network namespace, so its `ctl=` moves too. The images with image services get
+  other launcher bytes.
+- KVM and the Mac: each run moves by the new guest kernel, the kernel's command line and the
+  system-call clock, as well as by the changes of hvx.
+
+**What it needs.** An image of the epoch 10 runs on hvx with the main module of 0.14.0
+(`0A6E3C6949244C0115815E0`). On KVM and the Mac it needs the seven kernels with SYN cookies, which
+the 0.14.0 release does not ship: the pass put them beside the release's guest files, from their
+pinned builds (Milestones 510 and 519). A release that raises the epoch to 10 ships them.
+
+**The pinned reproducers** keep their images and values: the images in `~/hydo/build/m204`
+(epoch 2) and `~/hydo/build/rel080` (epoch 7) boot with the defaults of their own epochs.
+
+**The pass.** It ran `hydo-bench rebaseline --write --thorough --accept-verdicts` with the
+programs of the branch of Milestone 522 (commit `06bed0103`, on `main` after Milestone 520), over
+the guest files of the published 0.14.0 release as `--release`. The release examples are
+0.14.0's, whose sources have not changed since.
+
+**hvx** (the bare-metal machine, the module `0A6E3C6949244C0115815E0`, three VMs at a time, in
+eight parts whose builds were deleted after their runs, 5,284 s). All 43 images were built twice
+with the same bytes and have new bytes. All 141 runs moved, their fingerprints and their `ctl=`
+values both, and each gave one result twice from fresh boots. Three verdicts changed, each
+explained below, and the schedules of three runs moved:
+
+- `hvx/release-redis` `disk=lying:2 dseed=17144527b62d669c | run C=17` passes now (`acked=17`).
+  The lying disk drops writes at seeded places in the guest's order of writes, and that order
+  moved. The quickstart's exploration of the epoch 10 gave a new minimal schedule of the same
+  class, `disk=lying:8 dseed=b3c71c31800079a2 | run C=4`, which replaces it: `VIOLATION data disk
+  unmountable` (`d902a85b78dafbb1`).
+- `hvx/etcd-3.5.5` `disk=cut dseed=1 | run C=20` passes now (`acked=60`). A sweep of the cut
+  before each step from 1 to 30 broke `etcd.members_agree` before the steps 11 to 14, 16 to 19,
+  21, 22, 25 and 26. The cut before step 21 replaces it for both releases: 3.5.5 breaks it
+  (`0e8fb677519498cc`, revisions 70 69 70) and 3.5.6 passes (`f9e3372cafc465a7`, `acked=63`),
+  as at the epoch 6.
+- `hvx/etcd-3.5.5` `disk=none dseed=1 | run K=etcd2@25+1 P=etcd1@27+1` passes now (`acked=90`)
+  instead of breaking `client.revisions_monotonic`. No schedule of 43 more in the same shape gave
+  that symptom on the plain image (hydo/onboard/examples/etcd/RESULTS.md). The history image
+  still shows the symptom with this schedule, so the list keeps it, with the new verdict.
+
+The other verdict lines differ only in their numbers: the uptime and retransmissions of
+`hvx/redis-netem` and `hvx/release-redis-netem` (2.02 s to 1.99 s, 4.56 s to 4.47 s, 10 and 8 to
+8 and 6), the times of `hvx/redis-live`, `hvx/redis-composed-hist` and `hvx/etcd-hc-3.5.5`, the
+records of `hvx/shop-buggy` (23 and 26 instead of 22 and 26), the key that `hvx/release-redis`
+lost with `disk=lying:3` (`k:6` instead of `k:15`), the category that Miniflux lost (`c15`
+instead of `c12`), and `hvx/voting` `C=12` (60.99 s after the heal instead of 60.05 s). The
+NATS turn lengths and the disk errors of `hvx/stack-errors-fix` keep their verdicts.
+
+The release Redis image is `1fc0643cc31fe7f1…`, the KVM engine's too. It gives `da4ffac0d3946b84`
+without faults, `0f340119b2c98f5d` at `C=12 R=everysec` (`k:1` lost) and `de6de8a3d165f830` at
+`C=12`. The netem image `eedff647b344bf26…` gives `a42d43fa162347d7`.
+
+**The Mac** (this Mac, one VM at a time under the Mac VM lock, `HVM_RAM_SHARE` unset, in three
+parts, 450 s). The programs were the branch's, built on a GitHub macOS runner. 20 of the 21 images
+were built twice with the same bytes and have new bytes. All 72 runs of those images moved, and
+each gave one result twice from fresh boots. No verdict changed. Verdict lines that differ only
+in their numbers: the writes acknowledged under `hvm/redis` `N=redis@5-10:loss,60%` (17 instead
+of 16), the sum of `hvm/redis-composed-racy` (502 instead of 512), the entries that `hvm/ledger`
+stored twice, and the times of two history checks. `hvm/voting` was not built: its build needs
+about 12 GB of free disk, and this Mac had 6.6 GB. The release Redis image is
+`3b87754fbdd504be…`. It gives `c187440b427caabe` without faults, `ea33f2946b86a023` at `C=12
+R=everysec` (`k:0` lost) and `08de9485aca6909d` at `C=12`.
+
+**KVM** (GitHub's runners, the one-off workflows `tmp-epoch10-kvm`, run 51231585227, and
+`tmp-epoch10-kvm2`, run 51237186105). Six jobs re-recorded the KVM list on three AMD EPYC (one
+9V45, two 7763) and three Intel Xeon 6975P-C hosts. Each built all 6 images twice with the same
+bytes and ran all 19 schedules twice from fresh boots with the same values. All six wrote the same
+list. Every image and every run moved. Three verdicts changed, and the schedules of four runs moved:
+
+- `kvm/release-redis` `disk=cut | run C=11 R=everysec` keeps `k:1` now, as Milestone 498 found
+  with the system-call clock. The quickstart's power cuts with `R=everysec` lose `k:1` before the
+  steps 3, 9, 10, 15, 16 and 18. The cut before step 10 replaces it (`0134b27dc147409f`).
+- `kvm/release-redis` `disk=ioerr:20 dseed=7 | run` ends `OK` with `acked=0` instead of `ERROR
+  restart after the faults (redis)`. The disk errors land on other reads and writes: Redis exits
+  during the workload, and its restart after the workload now passes. The workload acknowledged
+  nothing, and `hydo run` warns that the check checked nothing. The schedule stays, because it
+  covers disk errors on KVM.
+- `kvm/qdrant-flaky-buggy` `P=workload/tests::wal_reco@0~243:500` passes now, as Milestone 498
+  found. The Qdrant example's `pause-check.sh` on two runners found the failing starts 235 and 238
+  ms. The pause at 235 ms and its neighbour at 236 ms replace the pair, and the fixed test's run
+  moves to 235 ms (hydo/onboard/examples/qdrant-flaky-10200/RESULTS.md).
+
+The second workflow re-recorded the three images with the moved schedules on three more hosts
+(an AMD EPYC 9V74 and a 7763, and an Intel Xeon Platinum 8573C), with the same list on all three.
+`disk=lying:6 dseed=b3c3d806a5d34604 | run C=5` still ends in a VIOLATION, now `key k:1 lost`
+instead of a data disk that does not mount. The quickstart section of each job gave the same
+values: `e2a6f07399cf33d5` without faults, `0134b27dc147409f` at `C=10 R=everysec` (`k:1` lost)
+and `95afce319cfba621` at `C=12`. Its exploration of the seeds 1 to 20 found 10 failures and five
+minimal schedules, and `hydo repro` reproduced 15 of 15. `kvm-check.sh`, `smp-check.sh` and the
+Qdrant example's `pause-check.sh` passed.
+
+No recorded run ended as a SPIN at the epoch 9, so the system-call clocks and the loop clock turn
+no recorded SPIN into a verdict. The Mac's spin example still ends at its counter loop, and `hydo
+run` still runs it again in rewind mode: `hvm/ledger-spin` and `hvm/release-ledger-spin` keep
+their verdicts.
+
+**The pinned reproducers.** With the branch's `hydo`, the images of the epoch 2
+(`~/hydo/build/m204`) gave `a76d7fe857fdb37c` (VIOLATION, order 11) and `efbde7b57264be0f` (OK),
+and those of the epoch 7 (`rel080`) `db33d71069816103` and `c421af1ccb714225`.
+
+**The pages.** The quickstarts, docs/ONBOARD.md and the tests' list of values cited elsewhere
+(`hydo/crates/hydo-cli/tests/docs.rs`) cite the values of this pass. On hvx the Redis quickstart's
+exploration of the seeds 1 to 20 found 11 failures and five minimal schedules, and `hydo repro`
+reproduced 16 of 16. On the Mac it found 11 failures and five minimal schedules, and reproduced
+16 of 16. The Mac's messages tutorial gives `e2404c90d6eb58f5` twice and the same minimal
+schedule.
+
+**The delta pass of the late defaults** (2026-12-23, on `main` after batch 12, `e9a5f8c79`). The
+pass above ran before Milestones 528, 538 and 543 were on `main`. Their defaults move values of
+images built at the epoch 10, so a second pass re-recorded what they move, with the programs of
+the rebased branch (`d91d9bff9`). M527 and M530 move no value of the list.
+
+- hvx (the bare-metal machine, the module `379B6AA694B6CA42FAE5DFB`, three VMs at a time, all 43
+  images in the eight parts above, 3,201 s). Every image was built twice with the same bytes, and
+  every run gave one result twice from fresh boots. 9 images have new bytes and 32 runs moved:
+  - the four images whose tests name files of `/tmp/hydo` (M528): `hvx/etcd-3.5.5`,
+    `hvx/etcd-3.5.6`, `hvx/miniflux` and `hvx/miniflux-read`, 18 runs;
+  - the five images with image services (M543): `hvx/redis-oci`, `hvx/restate-oci`, `hvx/voting`,
+    `hvx/voting-generated` and `hvx/voting-loopback`, 14 runs.
+
+  The other 34 images kept their bytes and their 109 runs their values. One verdict changed:
+  `hvx/etcd-3.5.5` `disk=none dseed=1 | run K=etcd2@25+1 P=etcd1@27+1` breaks
+  `client.revisions_monotonic` again (`rev.2` read revision 87 after 88), as at the epoch 9. The
+  schedule has no power cut; the image's new file `/etc/hydo/carry` moves the run's timing.
+  3.5.6 passes the same schedule. Verdict lines that differ only in their numbers: etcd 3.5.5's
+  cut before step 21 (revisions 69 69 70), Miniflux with `S=off` (it lost `c19`), and
+  `hvx/voting` `C=12` (60.06 s after the heal).
+- KVM (the one-off workflow `tmp-e10d-kvm`, run 51429806459). Six jobs re-recorded the KVM list
+  on five AMD EPYC hosts (four 7763 and a 9V45) and an Intel Xeon Platinum 8573C. All six wrote
+  the same list. No image has new bytes. All 19 runs moved to the values of Milestone 538's table
+  (`kvm_stale_fxsave`), with the same `ctl` values and verdicts.
+- The Mac (one VM at a time under the Mac VM lock, the programs of run 51429806459's macOS job).
+  `hvm/redis-oci` (M543) was built twice with the same new bytes (`4f96fe523699264a…`), and its 3
+  runs moved with the same verdicts: `455b5bf2091652a2`, `63c9e6cca8d2bb67` and
+  `9e0b61590ce617d6`. A check of `hvm/redis`, `hvm/redis-hist`, `hvm/redis-read` and
+  `hvm/redis-ram` gave their values. The check of the other 15 Mac images stopped before its
+  second part, because the Mac had under 5 GB of free disk. None of them has an image service or
+  names a file of `/tmp/hydo`, so no default of this delta moves them; they are not checked again
+  at the delta. `hvm/voting` is not re-recorded at the epoch 10 and keeps its values of the epoch
+  9: its build needs about 12 GB of free disk on the Mac, which had 5 to 6 GB.
+- The quickstarts' explorations draw pauses and clock jumps now (M530). On hvx the exploration of
+  the seeds 1 to 20 found 10 failures (io-errors 2, lying-disk 6, unsafe-knob 2), 4 problems and
+  five minimal schedules, and `hydo repro` reproduced 15 of 15. On KVM it found 9 failures and
+  five minimal schedules, and reproduced 14 of 14, the same on all six runners. On both engines
+  `disk=ioerr:2 dseed=de2648859907e743 | run K=redis@13+1 R=everysec` replaces
+  `disk=ioerr:3 dseed=281cc34161f446f4 | run K=redis@1+1`. Redis was paused in 6 runs on hvx and
+  7 on KVM, and its clock stepped in 5, and no failure came from them. The quickstart's other
+  values did not move. The Mac's exploration did not run again, for the lack of disk.
+
+**The checks of the delta.** `hydo-bench rebaseline --check --thorough` with the final list:
+hvx, all 43 images and 141 runs (3,123 s); KVM, the one-off workflow `tmp-e10c-kvm` (run
+51454840525) on AMD EPYC 9V74, 7763 and 9V45 hosts and an Intel Xeon 6975P-C, each the 19 runs.
+Every value held, and every run gave one result twice. The pinned reproducers of the epochs 2 and
+7 gave their recorded values with the final `hydo`. The test lists of the epoch pass ran on four
+runners without `HYDO_BLESS` (run 51442101318) and passed. With `HYDO_BLESS` (run 51429806459)
+they changed the list's hash and the RabbitMQ example's inputs in the two answer files, which this
+pass keeps, and the order of keys in the OCI staging answers, which it does not keep.

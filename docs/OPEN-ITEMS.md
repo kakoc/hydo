@@ -355,13 +355,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
 105. Recorded values waiting for the next re-recording pass (the batch rule in "Safety and
     coordination rules"). Each change that moves recorded values adds a line here with its
     milestone and the values it moves; the pass removes the lines. The pass of Milestone
-    497 (docs/REBASELINE.md section 45) recorded every value of `recorded.json` at the fingerprint
-    epoch 9. Those values include the ones of Milestones 470, 473, 474, 476, 482, and 488. The
+    522 (docs/REBASELINE.md section 47) recorded every value of `recorded.json` at the fingerprint
+    epoch 10. They include the values that Milestones 498, 507, 510, 512, 514, 515, 517, 519,
+    528, 538, and 543 moved. The pass of Milestone 497 (section 45) recorded those of the epoch 9. The
     lines below stay open for the values of the examples' RESULTS.md files:
-    - M538 (tentative number): every KVM value of the fingerprint epoch 10 moves. The 19 runs of
-      Milestone 522's KVM list get a new `fp`. Their images, `ctl` values and verdicts stay.
-      The new values are in Milestone 538's section of docs/HISTORY.md. The voting app's KVM
-      values, which the list does not hold, are one list on AMD and Intel hosts at the epoch 10.
     - M413 (tentative number): no value of `hydo/onboard/recorded.json` moves, because no
       recorded image has a restart policy. Values that the examples' RESULTS.md files give can
       move where a service with `restart: always`, `unless-stopped` or `on-failure` exits during
@@ -420,35 +417,6 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       milestone recorded the new values of the runs without faults and of the saved
       regressions. The values of the explorations and of the other single runs there are the
       older client's.
-    - M498 (tentative number): nothing recorded moves at the epoch 9; the 19 KVM values of
-      `recorded.json` gave their values on four AMD hosts. The KVM engine's system-call clock is
-      the default from the epoch 10. With it all 19 KVM values move, and two verdicts change.
-      Qdrant's flaky test `P=workload/tests::wal_reco@0~243:500` passes, so its regression needs a
-      new pause point. The Redis quickstart's `disk=cut | run C=11 R=everysec` keeps `k:1`. The
-      next pass re-records them with the epoch 10.
-    - M507 (tentative number): nothing recorded moves at the epoch 9. The Mac quickstart's image
-      gave its three recorded values without the variable. The Mac engine's system-call clock is
-      the default from the epoch 10 too. With it the Mac values move: the three runs of the Mac
-      quickstart's image that were checked moved, with their verdicts. The next pass re-records
-      the Mac list with the epoch 10.
-    - M510 (tentative number): nothing recorded moves at the epoch 9; the 19 KVM values and the
-      Mac quickstart's three values gave their recorded values with the new programs. From the
-      epoch 10 the KVM and Mac engines boot the kernels with SYN cookies, so every Mac and KVM
-      value moves. hvx's values do not move with this change.
-    - M515 (tentative number): nothing recorded moves at the epoch 9. From the epoch 10 the KVM
-      engine keeps KVM's guest debugging on (`EpochDefaults::kvm_guest_debug`). The checked runs
-      kept their values with it: the Redis quickstart's `disk=cut | run C=11 R=everysec` gave
-      `69340308380d36c1` without the system-call clock and `f4a847027479d5d1` with it. A run
-      whose guest reads DR6 can move, because DR6 then reads as KVM models it.
-    - M528 (tentative number): nothing recorded moves at the epoch 9. From the epoch 10 a power
-      cut carries the files of `/tmp/hydo` that the test names (`EpochDefaults::files_after_cut`).
-      Four recorded images name such files in their invariants: `hvx/etcd-3.5.5` and
-      `hvx/etcd-3.5.6` (`kv`, `rev.0`, `rev.1`, `rev.2`, one power-cut run each), `hvx/miniflux`
-      (`cats`, two power-cut runs) and `hvx/miniflux-read` (`cats`, one power-cut run). Their
-      images get the file `/etc/hydo/carry`, so every run of the four can move, and the control
-      transcripts of their power-cut runs move with the reads at the cut. The etcd check
-      `client.revisions_monotonic` then also sees the first boot's revisions in the recovery boot.
-      An image whose test names no such file keeps its bytes and its commands.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
@@ -4675,10 +4643,45 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       lines then.
     - Milestone 519 (tentative number) replaced the pins of the three Mac kernels with kernels that
       also have 48 bits of virtual address (item 299). The KVM kernels stay Milestone 510's.
-    - At the epoch 10 on KVM, two regressions of the RabbitMQ example end `OK` (run 51119296978):
-      `stream-keeps-no-leader-after-backward-clock-step` and
-      `stream-loses-confirmed-messages-at-power-cut`. The pass of the epoch 10 checks whether
-      their findings still show, or whether they need new schedules.
+    - Milestone 522 (tentative number) raised the epoch to 10. What stays is a release that
+      ships the kernels; the release index takes their lines then.
+    - The RabbitMQ example's regressions at the epoch 10 (Milestone 522, the example's
+      RESULTS.md). Run 51119296978 read the guest's `RESULT` line only, so its note that
+      `stream-loses-confirmed-messages-at-power-cut` ends `OK` was wrong: with the host's checks
+      it still loses `s34`, on hvx and KVM. `stream-keeps-no-leader-after-backward-clock-step`
+      still fails on hvx, where it was found, and passes on KVM.
+    - `stream-message-lost-after-one-node-power-loss` (finding 1) has a new schedule from the
+      epoch 10: `K=rabbit2@1+3 P=rabbit1@16+11 L=rabbit2@24+3`. At the epoch 10 the coordinator
+      makes `rabbit2` the writer of epoch 2, so the old power loss of `rabbit3` hit a replica. On
+      hvx the new schedule lost `s34` with `8e34e3cb5577facf` in three fresh runs, and it passes
+      without any one of its three faults. 73 schedules were searched (the example's RESULTS.md).
+      That was with the earlier test client (the next bullets).
+    - A candidate from that search:
+      `disk=none dseed=0 | run K=rabbit2@1+3 P=rabbit1@12+11 L=rabbit3@18+3` fails
+      `[stream.after-ack]` with `09fa6abc62cba4da` in two fresh runs on hvx. The reader `r` gets
+      `s2` again after it stored its offset past `s2`. 15 of the 48 aimed schedules failed the
+      same claim. The trace (the example's RESULTS.md) shows a fault of the test client, not of
+      RabbitMQ. During `rabbit1`'s pause the stream had no running writer, and the offset query
+      waited more than the Go client's 5 s on an `rpc:call` to the paused node. `readerStart` in
+      `client/main.go` then started at the first offset, as it does after any error. The server
+      kept the stored offset. Without the power loss the run failed the same way
+      (`247cfc8e9c810dcc`), so nothing goes to RabbitMQ.
+    - Done: `readerStart` starts at the first offset only on `stream.OffsetNotFoundError`. After
+      another error it asks again for 12 s, and then `sread` fails. With it the pause alone passes
+      (`b2cad797e3dd147a` on hvx, `bebf66bf3ed53298` on KVM), and so does the schedule of
+      `09fa6abc62cba4da` on hvx. The drain's group `all` does not use `readerStart`, and it read
+      every confirmed message in the hvx runs but the one that finding 1 lost.
+    - The fixed client moved finding 1 again. `K=rabbit2@1+3 P=rabbit1@16+11 L=rabbit2@24+3`
+      passes with it on hvx and KVM. A second search on hvx aimed the power loss at `rabbit2`, the
+      writer of epoch 2. Its tenth schedule, `K=rabbit2@1+3 P=rabbit1@12+11 L=rabbit2@19+3`, lost
+      `s25` with `60ea4379b6fd07c0` in three fresh runs, and the regression file has it now.
+    - On KVM that schedule passes (`cee094f9f1b9d8e0`, four runs), because `rabbit3`, not
+      `rabbit2`, is the writer of epoch 2 there. Finding 1 shows on KVM with two other schedules,
+      the same values on Intel and AMD hosts: the schedule before the epoch 10 loses `s30`
+      (`b5b374e5551c8576`), and `K=rabbit2@1+3 P=rabbit1@12+11 L=rabbit3@18+3` loses `s20`
+      (`e3c00558c29c50f3`, verdict `[stream.order]`, with `fan_out` failed too).
+    - Left: one schedule of finding 1 that fails on both engines, and why the coordinator chooses
+      `rabbit2` on hvx and `rabbit3` on KVM.
 
 296. What Milestones 513, 518 and 526 (tentative numbers) left of restarts while a service they
     need is unavailable. The numbers may change at the merge.
