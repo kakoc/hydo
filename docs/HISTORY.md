@@ -45041,3 +45041,167 @@ yet.
 - `sh ci/vale.sh` on the changed pages.
 
 **What stays open** is in open items 298 and 301.
+
+## Milestone 526 (tentative number): no restart verdict that only hydo's own faults explain
+
+Status: done on 2026-12-23, on the branch `m526-restart-edges` (from Milestone 518's branch at
+`b696f1dba`). The number may change at the merge. The proof ran on a GitHub KVM runner, and the
+scripted guest's transcripts were compared on the bare-metal machine without a VM. No VM ran on
+the Mac. Nothing recorded moved.
+
+**What Milestones 513 and 518 left.** Open item 296 named four gaps of the rule that a restart's
+readiness check waits while a service it needs is paused, down or cut off:
+
+1. A network fault on the restarted service's own port did not hold its check. A check that asks
+   that port, such as `redis-cli ping`, went through hydo's loss and failed.
+2. In a manifest without `depends_on:`, a restart waited for every service before it in the start
+   order, also for services it does not use.
+3. A restart that waited for a service that stayed down after the heal (`restart_may_fail`) was not
+   judged, and only a console line said so.
+4. A power cut while a restart waited ended the boot before the check, and nothing said so.
+
+**The documented semantics decide item 1.** `N=` and `O=` on a service act on its `port:`, "on
+traffic from every client to that service" (`MANIFEST.md`, "Link faults"). hydo's readiness check
+is not one of the system's clients, but it cannot be routed around the fault: on the shared
+loopback network it asks the same port. So hydo does not judge a check that the fault could have
+failed. A check that passes under the fault is a pass, because the service answered. A check that
+fails is judged again when the fault ends.
+
+**The new rule.** A restart's readiness check that runs at once and fails is not judged while a
+fault window of the schedule could explain the failure. These windows count:
+
+- the windows of Milestones 513 and 518, of the services it needs;
+- in a manifest without `depends_on:`, the windows of every other service, because hydo cannot see
+  every service that a program uses (a peer named only inside the image's own files);
+- an `N=` or `O=` fault with `loss` or `corrupt` on its own `port:` (`Net::cuts_own`).
+
+The check then runs again on the same process, once no such window is left. The controller keeps
+the environment of each process it starts (`Svc::env`) for that. A process that ended meanwhile is
+started again with its check. A check that fails with no window left is a failed restart, `ERROR
+<svc> restart failed`, as before. Group retries (Milestone 420) and `restart_may_fail` at the last
+step keep their order: the deferral comes only where the run used to end in that ERROR. So a run
+whose restart passed takes exactly the path it took before.
+
+**The wait set without `depends_on:` (item 2).** The plan now keeps, for each service, the other
+services that its texts name (`PlanService::uses`). The texts are its `cmd:`, `setup:`, `ready:`,
+an image's `command:` and `entrypoint:`, the values of its `env:`, and the same of its `versions:`.
+A text names a service by its name, its host name or its `addr:`, with the Compose import's
+matcher (`postgres://u@db:5432/x`, `DB_HOST=db`, `--peer db`). On the guest's own loopback network
+it also names a service by `127.0.0.1:<port>`, `localhost:<port>`, or the two words `127.0.0.1
+6379` (Redis's `--replicaof`), for a port that no other service has. A restart waits for the
+services before it that it names, or for every service before it when it names none, as before.
+Waiting too long only delays a check. A service that a program uses without naming it is covered
+by the first rule: its window can explain a failed check. The matcher moved from `hydo-compose`
+to `hydo-manifest` (`hostref.rs`), unchanged. The Compose import also reads `links:` as names, as
+Compose orders a service after the services it links to.
+
+**The restarts that no check judged (items 3 and 4).** The controller writes a console note
+`HYDO-RESTART-UNJUDGED {...}` with the service, the step, the reason, and what it waited for. The
+explorer's results turn it into a warning of the run, which `hydo run` prints after the verdict and
+the report page shows beside the run's story:
+
+```text
+hydo: warning: the restart of replica before step 3 was not judged: redis, which it needs, stayed down after the faults (restart_may_fail), so the verdict says nothing about the restart
+hydo: warning: the restart of replica before step 2 was not judged: a power cut came while its readiness check waited until redis is no longer paused; the recovery boot started replica again with its readiness check, so the verdict says nothing about the restart itself
+```
+
+The verdict line itself stays as it was. Every parser of the explorer, the report and `hydo
+inspect` reads the service from it (`ERROR restart after the faults (redis)`), and the service
+that stayed down is the true failure. A power cut ends the boot whatever waits, so the recovery
+boot, which starts every service with its readiness check, judges the service. A service with
+`recovery: false` is not started there, and the warning says so. The waiting restarts are kept in
+the controller's shared state (`Host::waits`), so the power cut of `cf=` notes them too. A service
+that the heal's restart pass left down now counts as down also while its process runs without
+getting ready (`Host::not_back`). Before, the restart of a service that needed it was checked and
+could fail against a dependency that never came back.
+
+**The proof.** The one-off workflow `tmp-m526` (run 51218745740, an AMD EPYC 7763) built two
+images from the published 0.14.0 release's Redis example. One is `hydo-netem.yaml`. The other is
+a variant of `hydo.yaml` with a cache and a replica and no `depends_on:`. Its replica runs
+`redis-server --port 6381 --replicaof 127.0.0.1 6379`, is ready once its link to the primary is
+up, and is the only one that names the primary. Its primary does not start a second time in a
+boot, and has `restart_may_fail: true`. Each schedule ran once with the published 0.14.0, once
+with Milestone 518's head and twice with this branch, with the same fingerprint both times:
+
+| schedule | 0.14.0 | Milestone 518 | this branch |
+|---|---|---|---|
+| `K=redis@1+1 N=redis@1-3:loss,100%` (netem) | `ERROR redis restart failed` | the same | `ef11c6bdd6808715` `VIOLATION [net.no_retransmission]` |
+| `K=replica@1+1 N=replica@1-3:loss,100%` | `ERROR replica restart failed` | the same | `f42d308645d3a04b` `OK` |
+| `K=replica@2+1 P=cache@2+4` | `eded774d4ea531fe` `OK` | `9a1f6893543eb108` `OK`, waited for the cache | `eded774d4ea531fe` `OK`, no wait |
+| `K=replica@2+1 P=redis@2+4` | `ERROR replica restart failed` | `2c0925aaead5b0a0` `OK`, waited | the same as Milestone 518 |
+| `X=redis@1~1 K=replica@2+1` | `ERROR replica restart failed` | `419b0c0299e0d29f` `ERROR restart after the faults (redis)` | the same, with the warning |
+| `disk=cut \| run P=redis@1+6 K=replica@1+1 C=4` | `ERROR replica restart failed` | `e27f0022411e0155` `OK` | the same, with the warning |
+| `disk=none \| run` | `f7a268fd8461e35d` `OK` | the same | the same |
+
+Why the verdicts changed:
+
+- The two own-port schedules: the check of the restart before step 2 failed after 120 s, and the
+  console says `replica: the readiness check of its restart before step 2 failed while the network
+  to replica was cut off; it is not judged until the network to replica is whole again`. After the
+  heal before step 3 the same process was `ready after 0 polls`. The netem image keeps the
+  system's own verdict: its invariant counts TCP retransmissions, which the loss made.
+- The pause of the cache: the replica names only the primary, so its check ran at once. The run
+  has the fingerprint of 0.14.0 again. A pause of the primary still holds it.
+- The primary that stays down and the power cut: the verdict and the fingerprint are Milestone
+  518's, because a note sends no command to the guest. `hydo run` now prints the two warnings
+  of the preceding section.
+
+The variant's manifest was only on the temporary branch, which was deleted after the run.
+
+
+**The scripted guest's transcripts.** A copy of the corpus, network-corpus and feature tests of
+hydo-control wrote one line per schedule. It ran on Milestone 518's head and on this branch, in one
+tree on the bare-metal machine. The feature test draws a few of its schedules anew in each run. So
+only the schedules of both runs are compared. With the hash that leaves out the notes, 2 of
+28,459 schedules have another transcript. With every note and the recovery boot included, the
+same 2 of 28,370 differ, and no other schedule has a note that a restart was not judged:
+
+- etcd, `disk=none dseed=0 tj=e3244fa8cdb2034c tjpm=50 tjmax=1000 pct=699c12178b8a18b7 pctn=40
+  pctk=3000 | run K=etcd1@9+3 P=etcd2@10+2`. The scripted guest failed `etcd1`'s check before
+  step 12 while `etcd2` was paused. The manifest has no `depends_on:`, so the pause could explain
+  it: the check ran again after the pause and failed again. The verdict is `ERROR etcd1 restart
+  failed` on both branches.
+- postgres-sql, `disk=cut dseed=0 xt=acc2f57dcccca669 xtr=16 xtpm=500 | run K=db@20+3
+  N=db@18-30:loss,10%,delay,20ms,reorder,25% C=38 W=5adcef29,p5,q1,r300`. The check of `db`
+  before step 23 failed under 10% loss on its own port. Milestone 518 ended in `ERROR db restart
+  failed`; this branch judged it after the heal before step 30, where it passed, and the run went
+  on to its power cut at step 38.
+
+The goldens `tests/golden/corpus-quick.txt` and `tests/golden/features-quick.txt` move with these
+two, as they move for Milestones 513 and 518, and are left for the lead's batch. So is the
+command-line golden that `MANIFEST.md` moves.
+
+
+**Fingerprints.** Every change acts only where a run used to end in `ERROR <svc> restart failed`,
+where a restart's check waited (Milestones 513 and 518), or at a power cut while one waited.
+Milestones 513 and 518 checked that no run of `hydo/onboard/recorded.json` restarts a service
+inside a fault window. Its only restart verdicts are two `ERROR restart after the faults (redis)`
+of the heal's restart pass after disk errors, which this milestone does not change. A note on the
+console sends no command to the guest. So the change needs no epoch, and nothing recorded moves.
+The new state (`Svc::env`, `Host::waits`, `Host::not_back`, `PlanService::uses`) is read without
+a command to the guest.
+
+**Tests.** `cargo test -p hydo-control` has eight new tests in `tests/restart_edges.rs`. The
+scripted guest has a new word for a readiness check: `HYDO_FAKE_NET` passes only while no netem
+qdisc drops packets. The tests check these cases:
+
+- a check that fails through loss on its own port is judged after the heal, on the same process;
+- one that still fails then is `ERROR app restart failed`, and a fault of delays changes nothing;
+- without `depends_on:`, a restart waits only for the services it names;
+- a service it uses without naming it, and a peer after it that the same `K=` restarts, still
+  explain a failed check;
+- a dependency that stays down, and a power cut while a restart waits, write the note.
+
+Seven of the eight fail on Milestone 518's controller; the test of a delay passes on both. New
+unit tests cover the wait set (`without_depends_on_a_restart_needs_what_it_names`), the matcher
+(`hostref`), Compose's `links:` (`links_name_their_services`) and the warning's words
+(`a_restart_not_judged_is_a_warning`). On the bare-metal machine, without a VM:
+
+- `cargo fmt --all --check` and `cargo clippy -D warnings` of hydo-control, hydo-manifest,
+  hydo-compose, hydo-explore and hydo pass.
+- hydo-control: 220 tests pass, and 3 fail only on their goldens. These are `corpus-quick.txt`,
+  `features-quick.txt` and `groups.txt`, which Milestones 513 and 518 already move.
+- hydo-manifest, hydo-compose, hydo-explore, hydo-config and `hydo-agents --test it` pass.
+- hydo: every test passes but `equivalence::cli_matches_golden`, whose only 2 differences are the
+  hash of `hydo guide manifest`, which prints `MANIFEST.md`.
+
