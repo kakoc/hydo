@@ -32,6 +32,7 @@ use crate::report::{self, assert_failures, same_outcome, sig_key, verdict_kind};
 use crate::results::{self, Events};
 use crate::sched::S;
 use crate::space::{grpc_targets, Space};
+use hydo_config::registry::HYDO_HVX_REUSE;
 use hydo_engine::{hvm, hvx, BootSpec, ControlledEngine, CpuLevel, Engine, SnapshotStore};
 use hydo_results::{
     role, Config, End, ErrorKinds, ErrorShrink, Exploration, ExplorationArtifacts, Failure, Image,
@@ -1225,10 +1226,16 @@ fn make_pool(cx: &Cx) -> Pool {
                     img,
                     data,
                     cx.a.workers,
+                    hvx_reuses(&cx.env.config.env, cx.vcpus),
                 )
             });
     if plan.is_some_and(|p| p.one_ahead) {
         extra.push(hvx_ahead_word(&cx.out));
+    }
+    // Milestone 525 (tentative number): `sudo` resets the environment, so a configured
+    // HYDO_HVX_REUSE=0 reaches the engine program only as a word
+    if plan.is_some_and(|p| !p.reuse) && !cx.env.config.env.not_0(HYDO_HVX_REUSE) {
+        extra.push(format!("{HYDO_HVX_REUSE}=0"));
     }
     let (engine, spec): (Arc<dyn ControlledEngine + Send + Sync>, BootSpec) = if cx.kvm {
         let mut e = hydo_engine::kvm::Kvm::for_release(&cx.env.root, cx.env.config.env.clone());
@@ -1723,7 +1730,9 @@ fn size_pool(
     // and its S0 and S1 once, and keeps two more VMs free
     let (per_one, keep_one) = (per_files + ram + data, 2 * (ram + img_mib) + 1024);
     let keep_each = ram + img_mib + 1024;
-    if plan.is_some_and(|p| p.one_ahead) {
+    // Milestone 525 (tentative number): a worker that resets its VM in place holds one VM, and
+    // S0 and S1 once; one more VM and 1 GiB stay free
+    if plan.is_some_and(|p| p.one_ahead || p.reuse) {
         per_mem = per_one;
     }
     let avail = hydo_engine::available_mib();
@@ -1732,10 +1741,11 @@ fn size_pool(
     let free = threads.free();
     // what the machine line names: the estimate of the pool the machine would have
     let machine_one = plan.is_some_and(|p| p.machine_one_ahead);
+    let reuse = plan.is_some_and(|p| p.reuse);
     let estimate = if hvx {
         hydo_engine::WorkerMemory {
             shared: 0,
-            per_worker: if machine_one {
+            per_worker: if machine_one || reuse {
                 per_one
             } else {
                 per_files + 2 * (ram + data)
@@ -1755,6 +1765,8 @@ fn size_pool(
     // Milestone 500 (tentative number): on KVM the workers past the engine's estimate start when
     // the memory the first ones use leaves room for them, up to the free hardware threads
     let scripted = cx.env.config.pool.scripted_engine.is_some();
+    // Milestone 525 (tentative number): on hvx with in-place reuse, from what the first ones'
+    // engines say they hold beside their VMs ([`pool::hvx_extras`])
     let (mem, gated) = match avail {
         Some(av)
             if cx.a.workers.is_none()
@@ -1763,6 +1775,9 @@ fn size_pool(
                 && free > n =>
         {
             (pool::MemGate::new(n, free - n, av), free)
+        }
+        Some(av) if cx.a.workers.is_none() && !scripted && hvx && reuse && free > n => {
+            (pool::MemGate::hvx(n, free - n, av, ram + img_mib), free)
         }
         _ => (pool::MemGate::default(), n),
     };
@@ -1872,7 +1887,7 @@ fn size_pool(
                     (true, true) => keep_one,
                     (true, false) => keep_each,
                 },
-                if kvm && free > machine {
+                if (kvm || reuse) && free > machine {
                     free - machine
                 } else {
                     0
@@ -1892,6 +1907,21 @@ struct HvxPlan {
     machine_one_ahead: bool,
     /// This pool's workers make one VM ahead between them ([`hvx_ahead_word`]), not one each.
     one_ahead: bool,
+    /// The workers' engines keep one VM each and reset it in place for every run (Milestone
+    /// 525, tentative number; [`hvx_reuses`]): none makes a VM ahead after its first run's.
+    reuse: bool,
+}
+
+/// Whether an hvx pool's engines reset their VMs in place (`HYDO_HVX_REUSE`, on unless `0`
+/// since Milestone 525, tentative number): an engine does so for a guest with one vCPU and
+/// without coverage tracing.
+fn hvx_reuses(env: &hydo_config::Env, vcpus: i64) -> bool {
+    use hydo_config::registry::{HVX_EXPLORE_PT_ELF, HVX_EXPLORE_PT_RANGES, HVX_PT_TRACE_VM};
+    vcpus == 1
+        && env.not_0(HYDO_HVX_REUSE)
+        && !env.is_set(HVX_PT_TRACE_VM)
+        && env.nonempty(HVX_EXPLORE_PT_ELF).is_none()
+        && env.nonempty(HVX_EXPLORE_PT_RANGES).is_none()
 }
 
 /// The plan of an hvx pool on `free` free hardware threads with `avail` MiB available, for a
@@ -1908,6 +1938,11 @@ struct HvxPlan {
 /// available; 3 workers with a VM ahead each took 223 s and 260 s and left 5,554 MiB. With
 /// `--workers N`, a pool of more workers than each can make a VM ahead for makes one between
 /// them. A single worker always makes its own.
+///
+/// Milestone 525 (tentative number): when the engines reset their VMs in place (`reuse`), a
+/// worker holds one VM, and S0 and S1 once, beside one more VM (a starting worker's boot VM)
+/// and 1 GiB; no VM is made ahead after each worker's first. The pool's memory gate then starts
+/// more workers from what the first ones' engines say they hold ([`pool::hvx_extras`]).
 fn hvx_plan(
     free: usize,
     avail: Option<u64>,
@@ -1915,6 +1950,7 @@ fn hvx_plan(
     img: u64,
     data: u64,
     asked: Option<usize>,
+    reuse: bool,
 ) -> HvxPlan {
     let vm = ram + img;
     let fit = |per: u64, keep: u64| {
@@ -1922,6 +1958,14 @@ fn hvx_plan(
             (m.saturating_sub(keep) / per.max(1)) as usize
         })
     };
+    if reuse {
+        return HvxPlan {
+            machine: free.min(fit(vm + 256 + ram + data, vm + 1024)).max(1),
+            machine_one_ahead: false,
+            one_ahead: false,
+            reuse: true,
+        };
+    }
     let each = fit(vm + 256 + 2 * (ram + data), vm + 1024);
     let one = fit(vm + 256 + ram + data, 2 * vm + 1024);
     let (e, o) = (free.min(each).max(1), free.min(one).max(1));
@@ -1933,6 +1977,7 @@ fn hvx_plan(
             Some(n) => n > 1 && n > each,
             None => machine_one_ahead,
         },
+        reuse: false,
     }
 }
 
@@ -4846,7 +4891,8 @@ mod tests {
     #[test]
     fn an_hvx_pool_makes_one_vm_ahead_when_that_gives_more_workers() {
         use super::{hvx_ahead_word, hvx_plan, HvxPlan};
-        let plan = |free, ram, img, data, asked| hvx_plan(free, Some(30300), ram, img, data, asked);
+        let plan =
+            |free, ram, img, data, asked| hvx_plan(free, Some(30300), ram, img, data, asked, false);
         // the four-service stack (1,024 MiB of RAM, a 2,305 MiB image, a 512 MiB data
         // partition): 3 workers with a VM ahead each, 4 with one between them
         let stack = plan(8, 1024, 2305, 512, None);
@@ -4855,7 +4901,8 @@ mod tests {
             HvxPlan {
                 machine: 4,
                 machine_one_ahead: true,
-                one_ahead: true
+                one_ahead: true,
+                reuse: false
             }
         );
         // the voting app (2,048 MiB, 2,689 MiB, 1,280 MiB): 2 workers either way, each with its
@@ -4871,11 +4918,12 @@ mod tests {
         assert!(!plan(8, 1024, 2305, 512, Some(1)).one_ahead);
         // unknown memory: the threads decide, each worker with its own VM ahead
         assert_eq!(
-            hvx_plan(4, None, 1024, 2305, 512, None),
+            hvx_plan(4, None, 1024, 2305, 512, None, false),
             HvxPlan {
                 machine: 4,
                 machine_one_ahead: false,
-                one_ahead: false
+                one_ahead: false,
+                reuse: false
             }
         );
         let dir = std::env::temp_dir().join(format!("hydo-ahead-{}", std::process::id()));
@@ -4887,6 +4935,40 @@ mod tests {
         );
         assert!(lock.is_file());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Milestone 525 (tentative number): engines that reset their VMs in place hold one VM each
+    /// and make none ahead, so the pool counts one VM per worker and one more kept free; the
+    /// memory gate adds workers later.
+    #[test]
+    fn an_hvx_pool_that_reuses_its_vms_counts_one_vm_per_worker() {
+        use super::{hvx_plan, hvx_reuses, HvxPlan};
+        let plan = |free, ram, img, data| hvx_plan(free, Some(30300), ram, img, data, None, true);
+        // the voting app: (30,300 - 4,737 - 1,024) / (4,737 + 256 + 3,328) = 2.9
+        assert_eq!(
+            plan(8, 2048, 2689, 1280),
+            HvxPlan {
+                machine: 2,
+                machine_one_ahead: false,
+                one_ahead: false,
+                reuse: true
+            }
+        );
+        // the four-service stack: (30,300 - 3,329 - 1,024) / (3,329 + 256 + 1,536) = 5.1
+        assert_eq!(plan(8, 1024, 2305, 512).machine, 5);
+        assert_eq!(plan(4, 1024, 2305, 512).machine, 4);
+        // the release's Redis: the threads decide
+        assert_eq!(plan(8, 1024, 129, 64).machine, 8);
+        // --workers N never makes one VM ahead between them
+        assert!(!hvx_plan(8, Some(30300), 1024, 2305, 512, Some(4), true).one_ahead);
+        assert_eq!(hvx_plan(3, None, 2048, 2689, 1280, None, true).machine, 3);
+        let env = |p: &[(&str, &str)]| hydo_config::Env::from_pairs(p.iter().copied());
+        assert!(hvx_reuses(&env(&[]), 1));
+        assert!(hvx_reuses(&env(&[("HYDO_HVX_REUSE", "1")]), 1));
+        assert!(!hvx_reuses(&env(&[("HYDO_HVX_REUSE", "0")]), 1));
+        assert!(!hvx_reuses(&env(&[]), 2), "several vCPUs: no reuse");
+        assert!(!hvx_reuses(&env(&[("HVX_PT_TRACE_VM", "1")]), 1));
+        assert!(!hvx_reuses(&env(&[("HVX_EXPLORE_PT_ELF", "/x")]), 1));
     }
 
     /// Milestone 508 (tentative number): with --workers the pool names what the machine would give.

@@ -2271,3 +2271,8 @@ build machine, before 2026-10-13.
   names, such as a sign-in that a `first_` command kept for a check. The key is
   `guest.files_after_cut`, the default from the fingerprint epoch 10. `hydo build --check` names
   them and warns of state kept elsewhere in `/tmp`. Campaign T's Flagsmith folder passes its power cuts without edits.
+- Milestone 525 (tentative number): hvx workers reset their VMs in place by default
+  (`HYDO_HVX_REUSE`, off with `0`), keeping one VM each. Explorations of 40 seeds took 23 % less
+  time on Redis, 29 % less on the four-service stack, and 24 % less on the voting app, with the
+  same runs. The memory gate now works on hvx from the snapshot memory that each engine reports.
+  The voting app gets 3 or 4 workers and took 39 % to 43 % less time than with its 2 before.

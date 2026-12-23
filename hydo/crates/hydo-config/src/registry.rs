@@ -171,8 +171,9 @@ variables! {
     // ------------------------------------------------------------------ HvxEngine
     /// `0` turns the host-call port off (M138; on by default since M140).
     HYDO_HVX_HOSTCALL: HvxEngine, User, "flag: not `0`", "on", "hydo-hvx";
-    /// `1` (not `0`): keep a used VM and reset it in place for the next run (M138).
-    HYDO_HVX_REUSE: HvxEngine, User, "flag: set and not `0`", "off", "hydo-hvx";
+    /// `0` makes a fresh VM for every run. By default a worker keeps its used VM and resets it in
+    /// place for the next run (M138; on by default since Milestone 525, tentative number).
+    HYDO_HVX_REUSE: HvxEngine, User, "flag: not `0`", "on", "hydo-hvx";
     /// Set and not `0`: give every VM a sparse disk, whose pages take memory when they are
     /// first written (`HVX_DISK_SPARSE`, Milestone 451). A disk above 4 GiB is sparse anyway.
     HYDO_HVX_SPARSE: HvxEngine, Developer, "flag: set and not `0`", "off", "hydo-hvx";

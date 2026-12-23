@@ -2195,6 +2195,10 @@ impl Worker for AgentWorker {
         self.inner.as_ref().map(|w| w.boot_secs()).unwrap_or(0.0)
     }
 
+    fn held_mib(&self) -> Option<u64> {
+        self.inner.held_mib()
+    }
+
     fn run(&mut self, tag: &str, schedule: &Schedule) -> Result<RunResult, EngineError> {
         self.run_with(tag, schedule, &Policy::Schedule)
     }

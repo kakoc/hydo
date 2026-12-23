@@ -46752,3 +46752,174 @@ keys: its golden `tests/golden/answers.txt` needs the new key, which the lead re
 other goldens.
 
 **What stays open** is in open item 307.
+
+## Milestone 525 (tentative number): hvx workers reset their VMs in place
+
+Status: done on 2026-12-23, on the bare-metal machine, on the branch `m525-hvx-reuse` (from
+Milestone 516's branch at `cee48c21`). Nothing recorded moved.
+
+Milestone 516 found that hvx runs waited for new VMs for 15 % of the engine's time on the
+four-service stack. Milestone 138 had built in-place reuse (`HYDO_HVX_REUSE=1`): a worker keeps its
+used VM. The module's dirty-page log tells the engine which pages of RAM and of the disk the run
+wrote. The engine rewrites only those pages for the next run, so it makes no new VM. Reuse
+was off by default. This milestone measured it against the default and made it the default. It
+also gave the voting app its third worker, from a measure of the memory each worker holds.
+
+**1. How it was measured.** The bare-metal machine has 8 hardware threads and 31,780 MiB, with the
+main module `0A6E3C6949244C0115815E0`. `hydo-bench rebaseline --build-only` built Milestone 516's
+three images with 0.14.0's guest files, each with its recorded sha256:
+
+- the release's Redis example (`hvx/release-redis`): 1,024 MiB of guest RAM, a 129 MiB image;
+- the voting app (`hvx/voting`): 2,048 MiB, a 2,689 MiB image with a data partition of 1,280 MiB;
+- the four-service stack (`hvx/stack-fix`): 1,024 MiB, a 2,305 MiB image with a data partition of
+  512 MiB.
+
+One build of this branch ran every exploration, `hydo explore --seeds 1-40 --backend hvx --workers
+N`, one at a time. A wrapper of `~/bin/hvx-run` gave the engines the setting of each way as words.
+Each exploration started when the 1-minute load was under 3 and at least 20 GiB were available.
+Other sessions' tests ran beside most explorations (the load rose to 4 to 9). A loop wrote
+`MemAvailable` every second, and a watchdog stopped an exploration below 3,000 MiB.
+
+**2. Reuse against the default.** "Default" is Milestone 516's way: each worker makes its next VM
+ahead, or the stack's 4 workers make one VM ahead between them. "Reuse" is
+`HYDO_HVX_REUSE=1` with one kept VM per worker (section 3). "Exploration" is `total_wall_s` of
+`exploration.json`, and "least available" is the lowest `MemAvailable` during the command. The two
+explorations of each way ran in alternating order.
+
+| example | workers | way | exploration | least available |
+|---|---|---|---|---|
+| Redis | 6 | default | 41.2 s, 28.0 s | 13,469, 13,832 MiB |
+| Redis | 6 | reuse | 26.3 s, 26.8 s | 20,856, 20,686 MiB |
+| the stack | 4 | default | 209.9 s, 221.8 s | 8,990, 7,510 MiB |
+| the stack | 4 | reuse | 152.5 s, 154.7 s | 13,135, 13,551 MiB |
+| the voting app | 2 | default | 320.6 s, 287.0 s | 7,603, 8,252 MiB |
+| the voting app | 2 | reuse | 220.7 s, 239.8 s | 18,122, 17,059 MiB |
+| the voting app | 3 | reuse | 188.9 s, 192.1 s | 12,280, 12,994 MiB |
+
+On the means of the two explorations, reuse took 23 % less time on Redis (26.6 s against 34.6 s). It
+took 29 % less on the stack (153.6 s against 215.9 s). On the voting app with 2 workers it took 24 %
+less (230.3 s against 303.8 s). Three workers of the voting app with reuse took 190.5 s, 37 % less
+than the default's 2 workers. Every exploration of an example gave the same runs. A digest of every
+run's schedule, role, verdict and fingerprint was the same for each way and each number of workers.
+Redis had 78 runs with 35 not `OK`, the stack 80 with 42, and the voting app 72 with 38.
+
+Reuse also left 5 GB to 10 GB more memory available. A VM made ahead has all of its RAM and data
+partition mapped (`MADV_POPULATE_WRITE`, Milestone 516), and a worker that makes its VMs ahead
+holds two at moments. A reused VM holds only the pages that the guest and the restores touched.
+
+**3. One kept VM or two.** Milestone 138 kept up to two VMs per worker: a run with a power cut
+uses the workload's VM (restored from S1) and the recovery's VM (restored from S0). With one kept
+VM, the recovery resets the workload's VM to S0, and the next run resets it back to S1. Each such
+switch rewrites every page of both snapshots. One worker explored the stack's seeds 1-10 (40 runs)
+three times with `HVX_EXPLORE_PHASES=1`:
+
+| way | exploration | restores from S1 (`r_snap`) | waits for VMs (`fresh`, `rec_fresh`) | RAM pages rewritten |
+|---|---|---|---|---|
+| default | 186.6 s | 5.9 s | 4.8 s | (fresh VMs) |
+| reuse, one kept VM | 189.2 s | 1.0 s | 1.2 s | 3,212,456 |
+| reuse, two kept VMs | 173.6 s | 0.3 s | 2.0 s | 1,751,980 |
+
+The host's parts of the two reuse ways differ by less than 1 s over 40 runs. The explorations'
+times differ by the guest's own time (`workload` and `recovery`), which moved with the other
+sessions' load (the highest load was 6.8 and 3.4). Two kept VMs hold a whole VM more of memory for
+each worker, so the engine keeps one (`SPARE_MAX`).
+
+**4. The same runs, page by page.** `HYDO_HVX_CHECK_RESET=1` compares every page of RAM and of the
+disk after each in-place restore with a fresh VM restored from the same snapshot. A difference ends
+the run with an error. With it, no run ended with an error, and each
+exploration gave the digest of section 2:
+
+- Redis, 6 workers: 78 runs (55.7 s).
+- The voting app, 2 workers: 72 runs (632.9 s).
+- The stack, 2 workers: 80 runs (227.1 s).
+
+The comparison reads every page of the VM, so the module gives each VM all of its pages. An
+exploration of the stack with 4 workers and the check reached 2,879 MiB available, and the watchdog
+stopped it, so the stack's check ran with 2 workers.
+
+The images of the fingerprint epoch 9 run with the CMOS clock, the ticks at the guest's exits and
+the RAM's tree hash (Milestones 470 and 476). An image of the epoch 7 runs without them. The
+pinned stack image `~/hydo/build/rel080/explore-ob-stack-fix-disk.img` (epoch 7) gave the same 38
+runs (25 not `OK`) with the default (209.6 s) and with reuse and the check (215.9 s). Every hvx
+feature of the epoch 10 is a Mac or KVM one (the system-call clocks and the kernels with SYN
+cookies), so hvx has none to test.
+
+**5. The change.**
+
+- `HYDO_HVX_REUSE` is on unless it is `0`. A worker's engine keeps one VM and resets it in place
+  for each run. It drops its boot's VM before it makes the first run's VM, and makes no VM ahead,
+  so it holds one VM at a time. A VM without the dirty-page log (a CPU without EPT dirty flags) is
+  never kept: the engine then makes its VMs ahead as before. An image with several vCPUs, and
+  coverage tracing, keep the old way.
+- The engine's READY line says what its snapshots hold, as `READY boot_secs=<s> held_mib=<MiB>`:
+  the non-zero pages of RAM and of the data partition of S0 and S1, and their consoles. The
+  stack's engines said 609 MiB, as much as their anonymous memory (`RssAnon`, 610 MiB). A reader
+  that knows only `boot_secs=` reads the line as before.
+- `hydo explore` on hvx counts each worker as its VM, 256 MiB, and one guest RAM and data
+  partition. One more VM and 1 GiB stay free, and no VM is made ahead between the workers.
+- The memory gate of Milestone 500 now also works on hvx (`pool::hvx_extras`). Once the first
+  workers hold S1, more workers start as far as the memory allows. Each worker counts its VM once
+  (the module makes it in full), 256 MiB, and twice the largest `held_mib` of the first workers. The
+  second count covers the engine's buffers and the snapshots that shrinks take. One more VM and 1
+  GiB stay free. The memory is the lower of the memory available then and what stays of the memory
+  at the start once the first workers hold theirs. A first worker's VM can still be in the making
+  when the gate measures.
+- With `HYDO_HVX_REUSE=0` in hydo's environment, `hydo explore` keeps Milestone 516's plan and
+  gives the engines the word `HYDO_HVX_REUSE=0`, because `sudo` drops the environment.
+
+**6. The new default.** This branch explored each example without `--workers`. The first version
+made each worker's first VM ahead while its boot's VM still existed. Five workers of the stack then
+took the machine from 30,605 MiB available to 7,176 MiB within 17 s, before their first runs. The
+gate's sixth worker took it under 3,000 MiB, and the watchdog stopped the exploration. Now an engine
+drops its boot's VM before it makes its first VM, and the gate counts the first workers' snapshots
+twice too. The memory each worker took beside its VM was about 1,040 MiB, while its engine reported
+541 MiB (the voting app) to 609 MiB (the stack). With that version:
+
+| example | workers (pool, then gate) | exploration | least available |
+|---|---|---|---|
+| Redis | 6 + 1 | 24.5 s | 20,089 MiB |
+| the stack | 5 + 0 | 201.1 s, 144.4 s | 7,531, 9,415 MiB |
+| the voting app | 3 + 1 | 173.5 s | 8,155 MiB |
+| the voting app | 2 + 1 | 185.9 s | 6,342 MiB |
+
+The pool's first count and the gate's both read the memory available when they decide, so other
+sessions' use changes them. The voting app got 3 workers from the pool once and 2 once. The
+stack's first exploration ran beside this branch's tests and with `HVX_EXPLORE_PHASES=1`. Every
+exploration gave its example's digest of section 2. Against the default's means of section 2, the
+stack's second exploration took 33 % less time, and the voting app's took 39 % to 43 % less.
+
+`HYDO_HVX_REUSE=0` in hydo's environment kept Milestone 516's plan. Six workers of Redis made every
+VM ahead: 93 runs said `vm=ahead`, and none reset a VM. They gave the digest of section 2 in 30.0 s.
+
+**7. What costs host time now.** The stack's first exploration of section 6 printed the engine's
+parts of its 84 runs, 780.8 s of engine time over 5 workers:
+
+| part | seconds | share |
+|---|---|---|
+| the recovery boots after power cuts (`recovery`) | 352.1 | 45 % |
+| the workloads (`workload`) | 333.8 | 43 % |
+| the checks (`check`) | 51.9 | 7 % |
+| the fingerprints (`wfp`, `ffp`, `rfp`) | 24.5 | 3 % |
+| the waits for VMs (`fresh`): each worker's first VM | 10.2 | 1 % |
+| the restores (`r_snap`, `rec_restore`) | 6.3 | 1 % |
+
+The waits for VMs fell from 15 % of the engine's time (Milestone 516) to 1 %. Of the 84 runs, 33
+had a power cut, and each spent 10.7 s on average in its recovery boot from S0: the guest starts
+its services again. That boot is the next cost. The fingerprints of guest RAM and the disk are the
+largest part left on the host.
+
+**Tests.** These passed on the bare-metal machine:
+
+- `cargo test -p hydo-hvx` (45 tests), with the default of `HYDO_HVX_REUSE`;
+- `cargo test -p hydo-explore` (214 tests), with new tests of `run::hvx_plan` with reuse,
+  `run::hvx_reuses`, and `pool::hvx_extras` and its gate;
+- `cargo test -p hydo-engine-proto` (19 tests), with the READY line's `held_mib=`;
+- `cargo test -p hydo-engine` (32 tests), `cargo test -p hydo-control` (198 tests), and
+  `cargo test -p hydo-config` (8 tests, with `INVENTORY.md` written again);
+- `cargo test -p hydo-agents --test it` (16 tests);
+- `cargo fmt --all --check`, and `cargo clippy -p hydo-hvx -p hydo-explore -p hydo-engine -p
+  hydo-engine-proto -p hydo-config -p hydo-control --all-targets -- -D warnings`.
+
+**Recorded values.** Nothing moves, and the fingerprint epoch stays 9. Reuse changes which VM a
+run gets, not what the run does: every exploration of sections 2 to 4 gave the same runs with each
+way. The READY line's new word is read only by the pool.

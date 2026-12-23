@@ -3401,6 +3401,18 @@ Redis keep their pools. The `pool:` line ends with "one VM made ahead between th
 `HVX_EXPLORE_PHASES=1` prints the wait for a run's VM (`fresh`), its restore (`r_snap`), and
 `vm=ahead` or `vm=made`. The details are in `docs/HISTORY.md` Milestone 516.
 
+**hvx workers reset their VMs in place (M525, tentative number).** In-place reuse
+(`HYDO_HVX_REUSE`, Milestone 138) is on by default, and `HYDO_HVX_REUSE=0` turns it off. A worker's
+engine keeps one VM, also at its start, and rewrites only the pages that the last run wrote, so no
+run waits for a new VM. An image with several vCPUs, coverage tracing, and a CPU without EPT dirty flags keep making
+VMs ahead. The pool counts one VM per worker, and its memory gate starts more workers from the
+memory that the engines' READY lines say their snapshots hold (`held_mib=`). Explorations of 40
+seeds on the bare-metal machine gave the same runs in less time. Redis took 23 % less, the
+four-service stack 29 % less, and the voting app with 2 workers 24 % less. With the gate the voting app
+gets 3 or 4 workers and took 39 % to 43 % less time than with its 2 before. The waits for VMs fell
+from 15 % of the engine's time to 1 %. The next cost is the guest's recovery boot after a power
+cut (45 % of the stack's engine time). The details are in `docs/HISTORY.md` Milestone 525.
+
 **Statistics of an exploration (M336, tentative number).** `hydo explore` and `hydo explore
 --merge` write `stats.json` beside `exploration.json` (results type `stats`, an addition). It is
 the host's record of the runs, so no run, fingerprint, or verdict moves. It has four parts:

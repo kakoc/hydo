@@ -5,7 +5,7 @@
 
 use crate::link::{Link, TextLink};
 use crate::lockstep::{Lockstep, LockstepStart};
-use crate::protocol::{EngineMsg, HostMsg, Request};
+use crate::protocol::{EngineMsg, HostMsg, Ready, Request};
 use crate::{ControlledWorker, EngineError};
 use std::io::{BufReader, Read, Write};
 use std::path::Path;
@@ -53,6 +53,8 @@ pub(crate) struct ProcessWorker {
     proc: Proc,
     link: Box<dyn Link>,
     boot_secs: f64,
+    /// Milestone 525 (tentative number): the READY line's `held_mib=`.
+    held_mib: Option<u64>,
 }
 
 /// Start `cmd` with stdin/stdout piped (the text link) and stderr appended to `stderr_log`.
@@ -77,13 +79,13 @@ fn spawn_piped(mut cmd: Command, stderr_log: &Path) -> Result<Started, EngineErr
 }
 
 /// Read the READY of a serving engine (or stop it and say what it printed instead).
-fn read_ready(proc: &mut Proc, link: Box<dyn Link>) -> Result<(f64, Box<dyn Link>), EngineError> {
+fn read_ready(proc: &mut Proc, link: Box<dyn Link>) -> Result<(Ready, Box<dyn Link>), EngineError> {
     let mut link = link;
     let got = link.recv();
     if let Ok(EngineMsg::Ready(r)) = got {
         // the engine program under its wrappers is there now: name its pid (Milestone 367)
         crate::children::refresh();
-        return Ok((r.boot_secs, link));
+        return Ok((r, link));
     }
     let line = match (&got, link.last_text()) {
         (Ok(_), Some(t)) => t.to_string(),
@@ -108,6 +110,10 @@ fn check_tag(tag: &str) -> Result<(), EngineError> {
 impl ControlledWorker for ProcessWorker {
     fn boot_secs(&self) -> f64 {
         self.boot_secs
+    }
+
+    fn held_mib(&self) -> Option<u64> {
+        self.held_mib
     }
 
     fn lockstep<'a>(
@@ -205,11 +211,12 @@ impl ControlledBoot {
     /// After the boot's RESULT: wait for READY and return the worker.
     pub fn ready(self) -> Result<Box<dyn ControlledWorker>, EngineError> {
         let ControlledBoot { mut proc, link } = self;
-        let (boot_secs, link) = read_ready(&mut proc, link)?;
+        let (r, link) = read_ready(&mut proc, link)?;
         Ok(Box::new(ProcessWorker {
             proc,
             link,
-            boot_secs,
+            boot_secs: r.boot_secs,
+            held_mib: r.held_mib,
         }))
     }
 }
