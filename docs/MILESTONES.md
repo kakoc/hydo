@@ -2225,3 +2225,7 @@ build machine, before 2026-10-13.
   schedule carries its `loop=`, so a replay on any host counts at the same addresses. Pulsar's
   boot on KVM took 1,625 s instead of 2,482 s, and `ledger-loop`'s explorations took a half to a
   third of their time, with the same values.
+- Milestone 516 (tentative number): the hvx pool's workers make one VM ahead between them where
+  that gives more workers, instead of one each. The four-service stack gets 4 workers instead of
+  3 and took 16 % less time, with the same fingerprints. The voting app and Redis keep their
+  pools. `HVX_EXPLORE_PHASES=1` now shows the wait for a run's VM and its restore.

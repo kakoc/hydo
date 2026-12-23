@@ -1166,6 +1166,28 @@ fn make_pool(cx: &Cx) -> Pool {
         extra.push(format!("{k}={v}"));
     }
     let mut want_dev = None;
+    // Milestone 516 (tentative number): how an hvx pool makes its VMs ahead, decided before its
+    // engines get their words
+    let plan =
+        (cx.ex.backend == Backend::Hvx && !cx.kvm && cx.env.config.pool.scripted_engine.is_none())
+            .then(|| {
+                let image = cx.build.join(&cx.image);
+                let img = std::fs::metadata(&image)
+                    .map(|m| m.len() >> 20)
+                    .unwrap_or(0);
+                let data = data_partition_mib(&image).unwrap_or(img);
+                hvx_plan(
+                    free_threads(),
+                    hydo_engine::available_mib(),
+                    cx.ram_mib as u64,
+                    img,
+                    data,
+                    cx.a.workers,
+                )
+            });
+    if plan.is_some_and(|p| p.one_ahead) {
+        extra.push(hvx_ahead_word(&cx.out));
+    }
     let (engine, spec): (Arc<dyn ControlledEngine + Send + Sync>, BootSpec) = if cx.kvm {
         let mut e = hydo_engine::kvm::Kvm::for_release(&cx.env.root, cx.env.config.env.clone());
         e.env.extend(limit(hydo_engine::EngineKind::Kvm));
@@ -1312,7 +1334,7 @@ fn make_pool(cx: &Cx) -> Pool {
             Err(e) => die(&format!("hydo: {e}")),
         }
     };
-    let (n, spec, boots, mem) = size_pool(cx, engine.as_ref(), spec);
+    let (n, spec, boots, mem) = size_pool(cx, engine.as_ref(), spec, plan);
     let host = Host {
         outdir: cx.out.clone(),
         onboard: cx.env.root.join("hydo").join("onboard"),
@@ -1646,26 +1668,43 @@ fn size_pool(
     cx: &Cx,
     engine: &dyn Engine,
     mut spec: BootSpec,
+    plan: Option<HvxPlan>,
 ) -> (usize, BootSpec, usize, pool::MemGate) {
     let img_mib = std::fs::metadata(&spec.image)
         .map(|m| m.len() >> 20)
         .unwrap_or(0);
     let ram = cx.ram_mib as u64;
     let per_files = ram + img_mib + 256;
-    let per_mem = per_files + 2 * (ram + data_partition_mib(&spec.image).unwrap_or(img_mib));
+    let data = data_partition_mib(&spec.image).unwrap_or(img_mib);
+    let mut per_mem = per_files + 2 * (ram + data);
+    // Milestone 516 (tentative number): a pool with one VM made ahead counts each worker's VM
+    // and its S0 and S1 once, and keeps two more VMs free
+    let (per_one, keep_one) = (per_files + ram + data, 2 * (ram + img_mib) + 1024);
+    let keep_each = ram + img_mib + 1024;
+    if plan.is_some_and(|p| p.one_ahead) {
+        per_mem = per_one;
+    }
     let avail = hydo_engine::available_mib();
     let hvx = cx.ex.backend == Backend::Hvx;
     let threads = thread_measure();
     let free = threads.free();
+    // what the machine line names: the estimate of the pool the machine would have
+    let machine_one = plan.is_some_and(|p| p.machine_one_ahead);
     let estimate = if hvx {
         hydo_engine::WorkerMemory {
             shared: 0,
-            per_worker: per_mem,
+            per_worker: if machine_one {
+                per_one
+            } else {
+                per_files + 2 * (ram + data)
+            },
         }
     } else {
         engine.worker_memory(&spec)
     };
-    let machine = if hvx {
+    let machine = if let Some(p) = plan {
+        p.machine
+    } else if hvx {
         hvx_workers(threads.hw, avail, per_mem, ram + img_mib).min(free)
     } else {
         engine.max_workers(&spec).min(free)
@@ -1748,7 +1787,7 @@ fn size_pool(
         spec.snapshots = SnapshotStore::Memory;
     }
     eprintln!(
-        "pool: {n} worker{}{}{}, snapshots {}{}",
+        "pool: {n} worker{}{}{}, snapshots {}{}{}",
         if n == 1 { "" } else { "s" },
         if cx.a.workers.is_some() {
             ""
@@ -1768,6 +1807,11 @@ fn size_pool(
             format!(", {boots} booting at once")
         } else {
             String::new()
+        },
+        if plan.is_some_and(|p| p.one_ahead) {
+            ", one VM made ahead between them"
+        } else {
+            ""
         }
     );
     // Milestone 508 (tentative number): with --workers, what the pool would be without it, so a
@@ -1781,7 +1825,11 @@ fn size_pool(
                 machine,
                 avail,
                 estimate,
-                if hvx { ram + img_mib + 1024 } else { 0 },
+                match (hvx, machine_one) {
+                    (false, _) => 0,
+                    (true, true) => keep_one,
+                    (true, false) => keep_each,
+                },
                 if kvm && free > machine {
                     free - machine
                 } else {
@@ -1791,6 +1839,77 @@ fn size_pool(
         );
     }
     (gated.max(1), spec, boots, mem)
+}
+
+/// How an hvx pool makes its VMs ahead (Milestone 516, tentative number).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct HvxPlan {
+    /// The workers this machine gives without `--workers`.
+    machine: usize,
+    /// Those workers make one VM ahead between them.
+    machine_one_ahead: bool,
+    /// This pool's workers make one VM ahead between them ([`hvx_ahead_word`]), not one each.
+    one_ahead: bool,
+}
+
+/// The plan of an hvx pool on `free` free hardware threads with `avail` MiB available, for a
+/// guest of `ram` MiB, an image of `img` MiB with a data partition of `data` MiB, and the
+/// `--workers` asked for (Milestone 516, tentative number).
+///
+/// Each worker's engine makes its next VM while a run runs, so a worker holds two VMs at moments
+/// (Milestone 508 counts it with S0 and S1 twice, beside one more VM and 1 GiB). When the pool's
+/// workers make one VM ahead between them instead, a worker holds one VM, and S0 and S1 as their
+/// pages that are not zero (counted once), beside two more VMs (the one made ahead, and an old
+/// one that a helper thread tears down) and 1 GiB. The pool takes that way when it gives more
+/// workers. Measured on the bare-metal machine (seeds 1-40, twice each), 4 workers of the
+/// four-service stack with one VM ahead took 186 s and 218 s and left at least 7,640 MiB
+/// available; 3 workers with a VM ahead each took 223 s and 260 s and left 5,554 MiB. With
+/// `--workers N`, a pool of more workers than each can make a VM ahead for makes one between
+/// them. A single worker always makes its own.
+fn hvx_plan(
+    free: usize,
+    avail: Option<u64>,
+    ram: u64,
+    img: u64,
+    data: u64,
+    asked: Option<usize>,
+) -> HvxPlan {
+    let vm = ram + img;
+    let fit = |per: u64, keep: u64| {
+        avail.map_or(usize::MAX, |m| {
+            (m.saturating_sub(keep) / per.max(1)) as usize
+        })
+    };
+    let each = fit(vm + 256 + 2 * (ram + data), vm + 1024);
+    let one = fit(vm + 256 + ram + data, 2 * vm + 1024);
+    let (e, o) = (free.min(each).max(1), free.min(one).max(1));
+    let machine_one_ahead = o > e;
+    HvxPlan {
+        machine: if machine_one_ahead { o } else { e },
+        machine_one_ahead,
+        one_ahead: match asked {
+            Some(n) => n > 1 && n > each,
+            None => machine_one_ahead,
+        },
+    }
+}
+
+/// The word that gives an hvx pool's engines one VM made ahead between them (Milestone 516,
+/// tentative number): `HYDO_HVX_PREPARE_LOCK` names a file in the output folder, made here so
+/// that the user owns it. A worker's engine that makes a VM ahead holds the file's lock until a
+/// run takes that VM; then another worker makes the next one.
+fn hvx_ahead_word(out: &Path) -> String {
+    let lock = out.join(".vm-ahead.lock");
+    let _ = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&lock);
+    format!(
+        "{}={}",
+        hydo_config::registry::HYDO_HVX_PREPARE_LOCK,
+        lock.display()
+    )
 }
 
 /// The hvx pool's workers by memory (Milestone 508, tentative number): the workers whose estimate
@@ -4655,6 +4774,54 @@ mod tests {
         assert_eq!(hvx_workers(8, Some(30440), 3585, 1153), 7);
         assert_eq!(hvx_workers(8, Some(2000), 3585, 1153), 1);
         assert_eq!(hvx_workers(6, None, 3585, 1153), 6);
+    }
+
+    /// Milestone 516 (tentative number): an hvx pool makes one VM ahead between its workers when
+    /// that gives it more workers, and the word names a lock file in the output folder.
+    #[test]
+    fn an_hvx_pool_makes_one_vm_ahead_when_that_gives_more_workers() {
+        use super::{hvx_ahead_word, hvx_plan, HvxPlan};
+        let plan = |free, ram, img, data, asked| hvx_plan(free, Some(30300), ram, img, data, asked);
+        // the four-service stack (1,024 MiB of RAM, a 2,305 MiB image, a 512 MiB data
+        // partition): 3 workers with a VM ahead each, 4 with one between them
+        let stack = plan(8, 1024, 2305, 512, None);
+        assert_eq!(
+            stack,
+            HvxPlan {
+                machine: 4,
+                machine_one_ahead: true,
+                one_ahead: true
+            }
+        );
+        // the voting app (2,048 MiB, 2,689 MiB, 1,280 MiB): 2 workers either way, each with its
+        // own VM ahead
+        let voting = plan(8, 2048, 2689, 1280, None);
+        assert_eq!((voting.machine, voting.one_ahead), (2, false));
+        // the release's Redis (1,024 MiB, 129 MiB, 64 MiB): the threads decide
+        assert!(!plan(6, 1024, 129, 64, None).one_ahead);
+        assert_eq!(plan(8, 1024, 129, 64, None).machine, 8);
+        // --workers N: one VM between them only for more workers than each can have one for
+        assert!(!plan(8, 1024, 2305, 512, Some(3)).one_ahead);
+        assert!(plan(8, 1024, 2305, 512, Some(4)).one_ahead);
+        assert!(!plan(8, 1024, 2305, 512, Some(1)).one_ahead);
+        // unknown memory: the threads decide, each worker with its own VM ahead
+        assert_eq!(
+            hvx_plan(4, None, 1024, 2305, 512, None),
+            HvxPlan {
+                machine: 4,
+                machine_one_ahead: false,
+                one_ahead: false
+            }
+        );
+        let dir = std::env::temp_dir().join(format!("hydo-ahead-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let lock = dir.join(".vm-ahead.lock");
+        assert_eq!(
+            hvx_ahead_word(&dir),
+            format!("HYDO_HVX_PREPARE_LOCK={}", lock.display())
+        );
+        assert!(lock.is_file());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Milestone 508 (tentative number): with --workers the pool names what the machine would give.

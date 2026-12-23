@@ -45176,3 +45176,184 @@ engine's `one_run_names_every_loop` passes with the early end.
 - `sh ci/vale.sh` on the changed pages, and the CLI golden of the guide.
 
 **What stays open** is in open items 298 and 301.
+
+## Milestone 516 (tentative number): the hvx pool's VMs made ahead
+
+Status: done on 2026-12-23, on the bare-metal machine, on the branch `m516-hvx-workers` (from
+`origin/main` at `1e213e21`). Nothing recorded moved.
+
+Each worker of an hvx pool runs its own engine. The engine makes the next run's VM on a helper
+thread while a run runs, so the next run starts without waiting for it. Milestone 508 found that a
+worker therefore holds two VMs at moments, and it left open whether more workers without those
+VMs would explore faster (open item 291). This milestone measured three ways on the bare-metal
+machine. It made the pool use the fastest way where it gives more workers.
+
+**1. The three ways.**
+
+- A: each worker makes its next VM ahead, as before.
+- B: no worker makes a VM ahead (`HYDO_HVX_PREPARE=0`). A worker then holds one VM, so more
+  workers fit.
+- C: the workers make one VM ahead between them. The new setting `HYDO_HVX_PREPARE_LOCK` names a
+  file that the pool's engines share. An engine makes a VM ahead only while it holds the file's
+  lock, and it keeps the lock until a run takes that VM. The engine that used the VM leaves the
+  next one to another worker.
+
+**2. How it was measured.** The bare-metal machine has 8 hardware threads (4 cores) and 31,780
+MiB, with the main module `0A6E3C6949244C0115815E0`. `hydo-bench rebaseline --build-only` built
+the three images of Milestone 508 with 0.14.0's guest files, each with its recorded bytes:
+
+- the release's Redis example (`hvx/release-redis`): 1,024 MiB of guest RAM, a 129 MiB image;
+- the voting app (`hvx/voting`): 2,048 MiB, a 2,689 MiB image with a data partition of 1,280 MiB;
+- the four-service stack (`hvx/stack-fix`): 1,024 MiB, a 2,305 MiB image with a data partition of
+  512 MiB.
+
+One `hydo` and one `hydo-hvx` of this branch ran every exploration, `hydo explore --seeds 1-40
+--backend hvx --workers N`, one at a time. A wrapper of `~/bin/hvx-run` put the way's setting
+among the engine's words. Each exploration started when the 1-minute load was under 3 and at least
+20 GiB were available. Other sessions' tests kept the load near 2 the whole evening. A loop wrote
+`MemAvailable` every second, and a watchdog would have stopped an exploration below 3,000 MiB.
+
+**3. Results.** "Exploration" is `total_wall_s` of `exploration.json`. The runs per minute count
+every run: 78 for Redis, 72 for the voting app, and 80 for the stack. "Least available" is the
+lowest `MemAvailable` during the command.
+
+| example | way | workers | exploration | runs per minute | least available |
+|---|---|---|---|---|---|
+| Redis | A | 7 | 39.2 s, 30.2 s | 119, 155 | 11,297, 10,206 MiB |
+| Redis | B | 7 | 33.2 s, 35.4 s | 141, 132 | 18,305, 18,246 MiB |
+| Redis | C | 7 | 33.1 s, 32.2 s | 141, 145 | 17,586, 16,995 MiB |
+| the voting app | A | 2 | 307.0 s, 256.4 s | 14.1, 16.8 | 8,475, 8,411 MiB |
+| the voting app | B | 3 | 287.0 s, 232.7 s | 15.1, 18.6 | 11,503, 11,241 MiB |
+| the voting app | C | 3 | 251.9 s, 228.6 s | 17.1, 18.9 | 7,202, 7,249 MiB |
+| the voting app | B | 4 | 393.4 s | 11.0 | 6,225 MiB |
+| the stack | A | 3 | 223.4 s, 259.7 s | 21.5, 18.5 | 5,554, 6,629 MiB |
+| the stack | B | 4 | 197.3 s, 208.3 s | 24.3, 23.0 | 11,188, 11,356 MiB |
+| the stack | C | 4 | 185.6 s, 217.9 s | 25.9, 22.0 | 7,640, 8,436 MiB |
+| the stack | B | 5 | 187.6 s | 25.6 | 7,955 MiB |
+
+Every exploration of an example gave the same fingerprints, verdicts, and failures (35, 38, and
+42 runs that were not `OK`). The two explorations of one way differ by up to 20 %, because the other
+sessions' load changed between them. The order of the ways held in both passes for the voting app
+and the stack: C and B with one more worker took less time than A.
+
+- Redis has as many workers as free threads in each way. Its times differ by more within a way
+  than between the ways. Without the VMs ahead, 7 workers used 7 GB less memory.
+- The voting app's 3 workers with one VM ahead took 15 % less time than its 2 workers with a VM
+  ahead each, on the mean of two explorations. Four workers took 393 s: more workers than 3 made
+  it slower.
+- The stack's 4 workers with one VM ahead took 16 % less time than its 3 workers and left at
+  least 7,640 MiB available instead of 5,554 MiB. A fifth worker without VMs ahead took as long as
+  4.
+
+One exploration of the stack with 5 workers and one VM ahead took 445.8 s. Another session's test
+used 8 threads beside it, so it is not in the table. Its least available memory was 4,537 MiB.
+
+**4. What a worker holds.** The drop of available memory over the workers was:
+
+| example | A: each makes a VM ahead | B: no VM ahead | C: one VM ahead for the pool |
+|---|---|---|---|
+| Redis | 2,717 to 2,806 MiB | 1,720 to 1,760 MiB | 1,842 to 1,903 MiB |
+| the voting app | 10,907 MiB | 6,166 to 6,360 MiB | 7,539 to 7,789 MiB |
+| the stack | 7,903 to 8,312 MiB | 4,775 to 4,822 MiB | 5,575 to 5,652 MiB |
+
+Without its VM ahead, a worker holds its VM (the guest RAM and the image), and S0 and S1 as their
+pages that are not zero. That is less than this estimate: its VM, 256 MiB, and one guest RAM and
+data partition. The estimate is 2,497 MiB for Redis, 8,321 MiB for the voting app, and 5,121 MiB
+for the stack.
+
+**5. One worker, the engine's parts.** `HVX_EXPLORE_PHASES=1` prints the engine's host time of each
+run by part. Two parts had no time before: `fresh` is now the wait for a run's VM, and `r_snap` its
+restore from S1. Each line also says whether the VM was made ahead (`vm=ahead`) or in line
+(`vm=made`). One worker explored each example with way A and way B. The load was 3 to 10 from
+other sessions, so the totals compare less well than the parts:
+
+| example, seeds | way | exploration | `fresh` | fingerprints | `rec_fresh` | `r_snap` | engine's total |
+|---|---|---|---|---|---|---|---|
+| Redis, 1-40 | A | 111.5 s | 0.3 s | 6.9 s | 5.0 s | 3.9 s | 108.7 s |
+| Redis, 1-40 | B | 103.4 s | 6.7 s | 9.9 s | 3.2 s | 2.0 s | 101.7 s |
+| the voting app, 1-10 | A | 273.2 s | 1.6 s | 18.8 s | 9.4 s | 7.7 s | 264.7 s |
+| the voting app, 1-10 | B | 351.7 s | 35.6 s | 41.0 s | 9.7 s | 7.4 s | 343.7 s |
+| the stack, 1-10 | A | 197.6 s | 1.1 s | 8.5 s | 3.4 s | 5.7 s | 174.0 s |
+| the stack, 1-10 | B | 231.5 s | 33.0 s | 15.8 s | 7.6 s | 4.4 s | 218.0 s |
+
+"Fingerprints" is the sum of `wfp`, `ffp`, and `rfp`. These are the hashes of guest RAM and the
+disk after the workload, after the checks, and after the recovery. `rec_fresh` is the wait for the second VM of a run
+with a power cut, which restarts the guest from S0.
+
+- A VM made in line took 0.7 s to 0.8 s for the stack and the voting app, whose images are 2.3 GB
+  and 2.7 GB. The engine copies the image into the module's memory.
+- The fingerprints of a VM made in line took twice as long. The helper thread maps all of the new
+  VM's RAM and data partition into the engine (`MADV_POPULATE_WRITE`). A VM made in line maps each
+  page at its first read, and the hash reads every page.
+- So with one worker, a VM ahead saves about a fifth of the stack's and the voting app's time.
+  With more workers than free threads, the helper threads compete with the runs, which is why
+  Redis gained nothing from them.
+
+**6. The change.** `hydo explore` on hvx now chooses per image (`run::hvx_plan`):
+
+- It counts the workers that fit when each makes its VM ahead, by Milestone 508's estimate and
+  rule.
+- It counts the workers that fit when the pool makes one VM ahead. Each worker counts its VM,
+  256 MiB, and one guest RAM and data partition. The pool keeps two more VMs and 1 GiB free: the
+  VM made ahead, and an old VM that a helper thread tears down.
+- When the second count is larger, the pool makes one VM ahead between its workers: it makes the
+  file `.vm-ahead.lock` in the output folder and gives its engines `HYDO_HVX_PREPARE_LOCK`.
+  Otherwise each worker makes its own, as before.
+- With `--workers N`, the pool makes one VM ahead for more workers than could each make one. A
+  single worker always makes its own, because a worker that used the pool's VM leaves the next
+  one to another worker.
+
+With 30,300 MiB available and 8 free threads, the stack gets 4 workers with one VM ahead instead
+of 3. The voting app keeps 2 workers with a VM ahead each, because 3 workers do not fit beside two
+more VMs by the estimate. Redis gets 8 workers, as many as the free threads; with 7 or fewer free
+threads it keeps its VMs ahead. The `pool:` line says so:
+
+```text
+pool: 4 workers (sized from this machine), snapshots in memory, one VM made ahead between them
+```
+
+**7. The new default on the stack.** This branch explored the stack without `--workers`:
+
+| exploration | workers | exploration time | runs per minute | least available |
+|---|---|---|---|---|
+| first | 4, one VM ahead | 256.6 s | 18.7 | 8,154 MiB |
+| second | 4, one VM ahead | 204.7 s | 23.4 | 8,432 MiB |
+| third, with `HVX_EXPLORE_PHASES=1` | 4, one VM ahead | 200.0 s | 24.0 | 8,795 MiB |
+
+All three gave the stack's fingerprints of section 3. A test of this branch ran beside the first,
+so it took longer. Without `--workers`, the voting app got 2 workers with a VM ahead each (284.8
+s, at least 8,756 MiB available). Redis got 6 workers with a VM ahead each, because 2 of the 8
+threads were busy (33.6 s, at least 13,485 MiB). Both gave their fingerprints of section 3.
+
+**8. What costs host time now.** The third exploration of section 7 printed the engine's parts of
+its 83 runs, 699.3 s of engine time over the 4 workers:
+
+| part | seconds | share |
+|---|---|---|
+| the wait for a run's VM (`fresh`) | 72.7 | 10 % |
+| the wait for the second VM of a run with a power cut (`rec_fresh`) | 30.2 | 4 % |
+| the fingerprints (`wfp`, `ffp`, `rfp`) | 43.7 | 6 % |
+| the restore from S1 (`r_snap`) | 13.8 | 2 % |
+
+The guest's own work takes most of the rest. The workers made 27 of their 115 VMs ahead, the
+others in line. The waits for VMs took 15 % of the engine's time, so the next cost is making VMs.
+A VM of the stack takes 700 ms to 800 ms to make. Milestone 138 added in-place reuse
+(`HYDO_HVX_REUSE=1`), which is off by default. With it, a worker resets a used VM for the next
+run instead of making a new one. Milestone 138 measured it faster with the same results. After
+that come the fingerprints.
+
+**Tests.** These passed on the bare-metal machine:
+
+- `cargo test -p hydo-explore` (85, 41, and 86 tests), with a new test of `run::hvx_plan`;
+- `cargo test -p hydo-hvx` (39 tests), with a new test of the lock;
+- `cargo test -p hydo-config` (2 and 6 tests), with the new setting in `INVENTORY.md`;
+- `cargo test -p hydo-agents --test it` (16 tests);
+- `cargo fmt --all --check`, and `cargo clippy -p hydo-explore -p hydo-hvx -p hydo-config
+  --all-targets -- -D warnings`.
+
+The test `identity::local_outputs_are_no_inputs` asks git which files it ignores. It passed once
+the machine's copy of the tree had a git index of the tracked files.
+
+**Recorded values.** Nothing moves, and the fingerprint epoch stays 9. The changes decide how
+many workers run and when each VM is made, not what a run does. Every exploration of an example
+gave the same fingerprints with each way and each number of workers.
