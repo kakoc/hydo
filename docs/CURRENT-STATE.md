@@ -682,8 +682,8 @@ SPIN or counted as not repeated. A worker's boot that finds a loop now boots aga
 `loop=`. A worker's run records the schedule with its `loop=`, so its `ctl` value is the run
 again's. A run again runs the reported schedule as given, and one without `loop=` runs from a
 fresh boot. The KVM engine leaves the host's time at a stop and between runs out of a stretch
-without exits. On GitHub's runners all 20 failures repeated: `rocketchat` on 1 and 2 workers,
-Pulsar on 1 worker. `hydo run` of 5 recorded schedules gave the explorer's values.
+without exits. On GitHub's runners all 21 failures repeated: `rocketchat` on 1 and 2 workers,
+Pulsar on 1 worker. `hydo run` of 6 recorded schedules gave the explorer's values.
 
 **A limit of host time on every engine (M461 and M462, tentative numbers).** hvx ends a phase of
 a run (the workload, the checks, the recovery) after 900 s of host time. The KVM engine

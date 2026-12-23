@@ -45726,7 +45726,7 @@ hydo: the boot ended as SPIN at loops of user code at 0x55555a6ffb5c; booting ag
 **Cause 2: the control transcript (`AgentWorker::as_run`).** A worker on a boot with loops ran a
 schedule with them, and its control transcript named the given schedule without `loop=`. The run
 again of the reported schedule named it with `loop=`. So the fingerprints were the same and the
-`ctl` values, the hash of the transcripts, were not. Run 51317136055 had 18 such runs again of
+`ctl` values, the hash of the transcripts, were not. Run 51317136055 had 19 such runs again of
 `rocketchat` and Pulsar, and the explorer counted none as repeated. A worker's run now records the
 schedule that it ran.
 
@@ -45757,6 +45757,7 @@ change. Run 51330368885, without cause 1's change, gave the case of cause 1.
 | `rocketchat` `--seeds 12-18`, 2 workers | AMD EPYC 9V74, 0 of 7 | Intel Xeon Platinum 8370C, 7 of 7 | 2,793 s (before: 2,057 s) |
 | `rocketchat` `--strategy swarm --seeds 26-30`, 2 workers | AMD EPYC 9V74, 0 of 4 | AMD EPYC 9V45, 4 of 4 | 1,148 s (before: 1,378 s) |
 | Pulsar `--strategy swarm --seeds 38-40`, 1 worker | AMD EPYC 7763, 0 of 2 | AMD EPYC 9V45, 2 of 2 | 3,450 s (before: 4,371 s) |
+| Pulsar `--seeds 11-14`, 1 worker | Intel Xeon 6975P-C, 0 of 1 | AMD EPYC 9V74, 1 of 1 | 3,413 s (before: 11,671 s) |
 
 - After, every worker's first boot ended as a SPIN at the loop and booted again with it. Every
   reported schedule has `loop=55555a6ffb5c` or `loop=7ffff0a945aa`.
@@ -45765,9 +45766,11 @@ change. Run 51330368885, without cause 1's change, gave the case of cause 1.
   `747e0a99dc237749` (`disk=cut dseed=0 loop=55555a6ffb5c | run K=mongodb@29+3 C=27 ...`) and
   `0e36372a044f9cdc` (`disk=none dseed=0 loop=55555a6ffb5c | run K=mongodb@32+3 ...`), on 3 AMD
   and 2 Intel models. Campaign U's first run of the second schedule gave the same value.
-- `hydo run` of 5 recorded schedules gave the explorer's values: `747e0a99dc237749` and
-  `4e9d27ca6e697c8b` on 1 and on 2 workers' hosts, and `15c8a0dd2979e3c9`.
-- Before, 18 of the 20 runs again gave their first runs' fingerprints, and none of the 18 their
+  Pulsar's values differ between AMD and Intel hosts, as in Milestone 517.
+- `hydo run` of 6 recorded schedules gave the explorer's values: `747e0a99dc237749` and
+  `4e9d27ca6e697c8b` on 1 and on 2 workers' hosts, `15c8a0dd2979e3c9`, and Pulsar's
+  `52358e213663a612` in 1,156 s.
+- Before, 19 of the 21 runs again gave their first runs' fingerprints, and none of the 19 their
   `ctl` values. The other 2 are cause 3's.
 
 **Nothing recorded moves.** Every change acts only with the loop clock: a worker's boot that
