@@ -81,6 +81,12 @@ that a `first_` command recorded is not among the run's records. When the seed's
 count, for example in a check that compares every acknowledged amount with the system's total,
 set `test.first_records: true` in `hydo.yaml`. Then the run's files start with the lines of the
 `first_` commands.
+
+Keep a command's own state, such as a sign-in or a token that a `first_` command gets for the
+checks, in a file of `/tmp/hydo` whose name the command writes out (`/tmp/hydo/api.session`). From
+the fingerprint epoch 10 a power cut carries such files into the recovery boot
+(`guest.files_after_cut`, MANIFEST.md "Files after a power cut"). Elsewhere in `/tmp` the file is
+gone after a power cut, and the check reports a loss that did not happen.
 | the manifest's `env:` | exported to every command; `shell:` helpers are sourced too |
 
 ## A command, end to end

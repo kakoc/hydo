@@ -596,7 +596,19 @@ pub fn main_with(ctx: &Ctx, argv: &[String], io: &mut Io) -> i32 {
         // another user in its entrypoint, with data folders that start owned by root; read from
         // the image's layers, so only here, not at every build
         let switch = userswitch::warnings(&p.oci);
-        for w in fit.iter().chain(&owners).chain(&switch) {
+        // Milestone 528 (tentative number): the files of the run's folder that a power cut
+        // carries, and the files of /tmp that it loses
+        let oarch = if x86 { "x86_64" } else { "arm64" };
+        let (info, carry) = hydo_manifest::carry::check_lines(
+            m,
+            &x86::manifest_dir(&a.path),
+            x86::files_after_cut(m, oarch),
+            hydo_image::EPOCH,
+        );
+        for line in &info {
+            outln(io, line);
+        }
+        for w in fit.iter().chain(&owners).chain(&switch).chain(&carry) {
             outln(io, &format!("hydo-build: warning: {w}"));
         }
         return 0;

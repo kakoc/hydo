@@ -26,6 +26,7 @@
 //! input is refused here too, with a message that starts with [`py::CRASH_PREFIX`].
 
 pub mod browser;
+pub mod carry;
 pub mod ci;
 pub mod composer;
 pub mod configs;

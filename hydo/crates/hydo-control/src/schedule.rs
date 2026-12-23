@@ -96,6 +96,8 @@ mod members;
 mod term;
 // Milestone 415: the faults of the run, for its checks (guest.faults_file)
 mod faultlog;
+// Milestone 528 (tentative number): the run folder's files that a power cut carries
+pub mod carry;
 
 /// What the host knows about the guest at a snapshot, carried into the conversations that resume
 /// from it (the design: host state at a snapshot is the schedule, the seeds and the events so far).
@@ -819,6 +821,7 @@ impl ScheduleController {
             outcomes: inputs.outcomes.clone(),
             faults: inputs.faults.clone(),
             cut: inputs.cut.clone(),
+            files: inputs.files.clone(),
         };
         // Milestone 238: the services a switch moved start on the version they ran at the cut
         c.flow.shared.versions = inputs.versions.iter().cloned().collect();
@@ -4635,6 +4638,9 @@ fn main_recovery(fx: &mut F<'_>, ctx: &Ctx, acked: &[String], failed: &[String])
     for c in chunks(&text) {
         post(fx, write_cmd(&l.outcomes(), &c, true))?;
     }
+    // Milestone 528 (tentative number): the run folder's files that the cut carried (none
+    // without names in the plan, so such a recovery boot is the same as before it)
+    carry::in_recovery(fx, ctx)?;
     // SEAM(Clock): hydo-init-clock.sh's mount_data: the clock continues from the first boot's
     clock::recovery_clock(fx, ctx)?;
     // Milestone 415: the first boot's fault records, then the cut's, once the clock is set
@@ -5437,6 +5443,9 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
         } else {
             faultlog::cut(fx, &faultlog::step(cat))?
         };
+        // Milestone 528 (tentative number): the run folder's files that the test names (nothing
+        // without names in the plan)
+        let files = carry::at_cut(fx, ctx)?;
         // SEAM(RecoveryInputs): what the recovery conversation is given
         let ending = fakes::power_cut(ctx, &acked, &failed, outcomes);
         let Ending::PowerCut {
@@ -5457,6 +5466,7 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
             versions: recovery::versions_of_words(&versions),
             faults: Vec::new(),
             cut: cut_half,
+            files,
         };
         fx.effect(|h, _| {
             let mut inputs = inputs;
@@ -5595,6 +5605,10 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
         let v = upgrade::carried(fx, ctx);
         fx.report(format!("{} {v}", upgrade::VERSIONS_PREFIX));
     }
+    // Milestone 528 (tentative number): and so do the run folder's files that the test names
+    if ctx.run.cf {
+        carry::at_cut(fx, ctx)?;
+    }
     cost::probe(fx, ctx, "end", true)?; // HYDO_COST=full: after the workload
     fx.report("hydo-explore-workload-done");
     // explore_read: "go" -- the host switches the disk faults off
@@ -5669,6 +5683,8 @@ fn disk_cut(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
         let v = upgrade::carried(fx, ctx);
         fx.report(format!("{} {v}", upgrade::VERSIONS_PREFIX));
     }
+    // Milestone 528 (tentative number): the run folder's files that the test names
+    carry::at_cut(fx, ctx)?;
     log(
         fx,
         "POWER CUT at the disk flush of cf= (the workload and all services frozen)",

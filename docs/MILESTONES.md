@@ -2267,3 +2267,7 @@ build machine, before 2026-10-13.
   `drivers` tests no longer race on `HYDO_DRIVE_STATE`, and no folded test file may set the
   process environment. The libraries behind `hydo compose`, `hydo k8s` and `hydo fake` return 2
   for a stop. The tests that ask git about the tree pass in a copy without `.git`.
+- Milestone 528 (tentative number): a power cut carries the files of `/tmp/hydo` that the test
+  names, such as a sign-in that a `first_` command kept for a check. The key is
+  `guest.files_after_cut`, the default from the fingerprint epoch 10. `hydo build --check` names
+  them and warns of state kept elsewhere in `/tmp`. Campaign T's Flagsmith folder passes its power cuts without edits.

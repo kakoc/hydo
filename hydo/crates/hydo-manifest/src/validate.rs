@@ -159,6 +159,7 @@ pub(crate) const KNOWN_GUEST: &[&str] = &[
     "clock_start",
     "clock_after_cut",
     "outcomes_after_cut",
+    "files_after_cut",
     "cpu",
     "cpu_cache",
     "kernel",
@@ -1248,6 +1249,16 @@ pub fn validate(m: &mut Value) -> R<()> {
         if !c.is_boolean() {
             return Err(err(format!(
                 "guest.outcomes_after_cut: true or false (got {})",
+                repr(c)
+            )));
+        }
+    }
+    // Milestone 528 (tentative number): the run folder's files that the test names, across a cut
+    if has(&guest, "files_after_cut")? {
+        let c = index(&guest, "files_after_cut")?;
+        if !c.is_boolean() {
+            return Err(err(format!(
+                "guest.files_after_cut: true or false (got {})",
                 repr(c)
             )));
         }

@@ -436,6 +436,15 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       kept their values with it: the Redis quickstart's `disk=cut | run C=11 R=everysec` gave
       `69340308380d36c1` without the system-call clock and `f4a847027479d5d1` with it. A run
       whose guest reads DR6 can move, because DR6 then reads as KVM models it.
+    - M528 (tentative number): nothing recorded moves at the epoch 9. From the epoch 10 a power
+      cut carries the files of `/tmp/hydo` that the test names (`EpochDefaults::files_after_cut`).
+      Four recorded images name such files in their invariants: `hvx/etcd-3.5.5` and
+      `hvx/etcd-3.5.6` (`kv`, `rev.0`, `rev.1`, `rev.2`, one power-cut run each), `hvx/miniflux`
+      (`cats`, two power-cut runs) and `hvx/miniflux-read` (`cats`, one power-cut run). Their
+      images get the file `/etc/hydo/carry`, so every run of the four can move, and the control
+      transcripts of their power-cut runs move with the reads at the cut. The etcd check
+      `client.revisions_monotonic` then also sees the first boot's revisions in the recovery boot.
+      An image whose test names no such file keeps its bytes and its commands.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
@@ -4779,3 +4788,19 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       signature.
     - The report of several explorations (`hydo report A B`) shows one problem of new error
       lines, the first exploration's, after the problems of a failing disk.
+307. What Milestone 528 (tentative number) left of the files after a power cut. The number may
+    change at the merge.
+    - A reboot that the guest asks for (`guest.reboot`) does not carry the files yet. It also
+      resumes the snapshot before provisioning, so a workload step after such a reboot finds
+      `/tmp/hydo` without them.
+    - Only names that the test writes out count. A name built at run time (`/tmp/hydo/resp.$i`,
+      `'/tmp/hydo/' + name`) is not carried, and a path built from a variable such as
+      `$(dirname $HYDO_ACKED)/x` is not found either. A folder whose name is written out is
+      carried whole.
+    - At most 64 KiB of UTF-8 text is carried at one cut. A binary file or a file beyond that is
+      named in the run's log and not carried.
+    - The carried files are written back as root with the mode 0644. A check that runs as another
+      user and writes such a file may need other rights.
+    - hydo's own clients keep their state in `/tmp/hydo-drive` and `/tmp/hydo/grpc`, which this
+      rule leaves out. `hydo-drive` carries its kept values through `$HYDO_OUTCOMES` (Milestone
+      521).

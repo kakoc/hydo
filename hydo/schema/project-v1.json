@@ -417,6 +417,14 @@
           ],
           "default": false
         },
+        "files_after_cut": {
+          "description": "After a power cut the recovery boot has the files of the run's folder (/tmp/hydo) that the\ntest's commands and checks name, as the first boot left them at the cut: a sign-in, a\ntoken or the last value a check saw (without it /tmp is empty there, as on a real machine).\nOn by default for images built at fingerprint epoch 10 and later; an image built earlier\nkeeps it off (the schema's default is that of the released format). false: no file is\ncarried.",
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": false
+        },
         "cpu": {
           "anyOf": [
             {

@@ -951,6 +951,19 @@ impl Fake {
                     };
                     let words = s.argv.join(" ").contains("HYDO_FAKE_ACKED_WORDS");
                     let got = self.workload(f, t2, h == "retry", words);
+                    // Milestone 528 (tentative number): a client that keeps its sign-in and a
+                    // folder of its own in the run's folder
+                    if s.argv.join(" ").contains("HYDO_FAKE_KEEP") {
+                        self.world
+                            .files
+                            .insert("/tmp/hydo/api.session".into(), format!("tok-{f} 7 e\n"));
+                        self.world
+                            .files
+                            .insert(format!("/tmp/hydo/st/s{f}"), format!("\u{e9}{f}"));
+                        self.world
+                            .files
+                            .insert("/tmp/hydo/st/bin".into(), "\u{0}".into());
+                    }
                     if h == "workload" {
                         self.sdk_records(t, &got);
                     }
@@ -1035,6 +1048,33 @@ impl Fake {
                             }
                         }
                     }
+                } else if h == "carry-list" {
+                    // Milestone 528 (tentative number): `busybox find <paths> -type f` into its
+                    // output file, the files of the world under each path in name order
+                    let roots: Vec<String> = s
+                        .argv
+                        .iter()
+                        .skip(2)
+                        .take_while(|a| a.as_str() != "-type")
+                        .cloned()
+                        .collect();
+                    let mut out = String::new();
+                    for r in &roots {
+                        let mut hit = false;
+                        for f in self.world.files.keys() {
+                            if f == r || f.starts_with(&format!("{r}/")) {
+                                out.push_str(&format!("{f}\n"));
+                                hit = true;
+                            }
+                        }
+                        if !hit {
+                            out.push_str(&format!("find: {r}: No such file or directory\n"));
+                        }
+                    }
+                    if let Some(o) = &s.stdout {
+                        self.world.files.insert(o.clone(), out);
+                    }
+                    self.emit(t + 3, Self::exit_ev(&h, id, 0, None));
                 } else if h == "show" {
                     // Milestone 399: the pass that opens the pages after a power cut ends at once
                     self.emit(t + 6, Self::exit_ev(&h, id, 0, None));

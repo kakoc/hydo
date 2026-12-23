@@ -308,6 +308,7 @@ pub fn run(
                         versions: Vec::new(),
                         faults: Vec::new(),
                         cut: None,
+                        files: Vec::new(),
                     });
                     let mut ctl =
                         ScheduleController::recovery_from(b.plan.clone(), &inputs, &b.s0.1)?;

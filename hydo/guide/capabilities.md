@@ -42,7 +42,7 @@ is Rust programs only and needs no Python.
 | `eventually` liveness checks | yes | yes | yes |
 | Docker/OCI images (`image:`), `hydo compose` | yes | yes | yes (a big image root needs a bigger `guest.ram_mib`: the root is in guest RAM) |
 | `guest.ram_mib` | 256–8192 | 256–8192 | 256–8192 |
-| `guest.clock_after_cut`, `guest.outcomes_after_cut` | yes | yes | yes |
+| `guest.clock_after_cut`, `guest.outcomes_after_cut`, `guest.files_after_cut` | yes | yes | yes |
 | `services[].start_after`, `services[].logs`, `root.fix_pyc` | yes (not run on hvx yet) | yes (not run on kvm yet) | yes |
 | `guest.cpu: v3` (AVX/AVX2) | yes | yes (on a host with AVX2; `hydo doctor --backend kvm` says) | no (arm64) |
 | `guest.cpu_cache` (the CPUID cache leaves; on by default for images built at fingerprint epoch 2) | yes (a module with `HVX_VM_CPU_CACHE`) | yes | ignored (arm64) |
