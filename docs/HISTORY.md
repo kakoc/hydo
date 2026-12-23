@@ -45045,8 +45045,9 @@ yet.
 ## Milestone 524 (tentative number): the loop search ends at its phase's end, and workers keep the loops
 
 Status: done on 2026-12-23 on the branch `m524-loop-clock-3`, made from Milestone 517's branch
-(`m517-loop-clock-2` at `fb63be8d9`). The KVM runs were on GitHub's runners, from the one-off
-branches `tmp-m524-a` and `tmp-m524-b`, deleted after the runs. Each KVM job built both versions
+(`m517-loop-clock-2` at `fb63be8d9`), and rebased onto `origin/main` at `15fe31c34` (batch 9,
+which has Milestone 517). The KVM runs were on GitHub's runners, from the one-off branches
+`tmp-m524-a` and `tmp-m524-b`, deleted after the runs. Each KVM job built both versions
 on one runner: before is `fb63be8d9`, after is this branch. The Mac runs were on this Mac under
 the lock of Mac VMs. The tests ran on the bare-metal machine and on this Mac. Nothing recorded
 moves at the fingerprint epoch 9.
