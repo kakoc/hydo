@@ -48308,7 +48308,10 @@ Intel hosts. The pinned reproducers of the epochs 2 and 7 gave their recorded va
 **RabbitMQ (open item 295).** Run 51119296978 of Milestone 510 read the guest's `RESULT` line
 only. With the host's checks, the power-cut regression still loses `s34` at the epoch 10, on hvx
 and KVM. The clock-step regression still fails on hvx, where it was found. The one-node power-loss
-regression passes on both engines, and an aimed sweep of 21 schedules on hvx found no new one
+regression passes on both engines with its old schedule. At the epoch 10 `rabbit2`, not `rabbit3`,
+becomes the stream's writer during the pause, so that power loss hits a replica. A search of 73
+schedules on hvx found the new schedule `K=rabbit2@1+3 P=rabbit1@16+11 L=rabbit2@24+3`, which
+loses `s34` with `8e34e3cb5577facf` in three fresh runs. The regression file has it now
 (hydo/onboard/examples/rabbitmq/RESULTS.md).
 
 **The pages.** Both quickstarts, docs/ONBOARD.md, AGENTS.md and the cited values of
@@ -48330,4 +48333,6 @@ runner. `sh ci/vale.sh` has no findings.
 - `hvm/voting` keeps its values of the epoch 9: its build needs about 12 GB of free disk on the
   Mac, which had 6.6 GB. The list is complete only after it is re-recorded.
 - A release that ships the seven kernels with SYN cookies (open item 295).
-- A new schedule for the RabbitMQ example's finding 1 (open item 295).
+- A run on KVM of the new schedule of the RabbitMQ example's finding 1 (open item 295).
+- A trace of a candidate from that search: the reader's stored offset goes back after the power
+  loss of one node (open item 295).

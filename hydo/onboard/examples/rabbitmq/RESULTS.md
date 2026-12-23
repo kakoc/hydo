@@ -175,23 +175,61 @@ to the stream; every claim holds. Each saved regression gave one fingerprint ove
 fingerprints.
 
 **At the fingerprint epoch 10 (Milestone 522).** The image built at the epoch 10 (`fc5cd43a…`,
-the same bytes on hvx and KVM) gives two of the three findings again. Each run gave one
-fingerprint twice from a fresh boot. The verdicts are the `hydo: VERDICT` lines, which include
+the same bytes on hvx and KVM) gives all three findings again on hvx, finding 1 with a new
+schedule. Each run gave one fingerprint in two or more fresh boots. The verdicts are the `hydo: VERDICT` lines, which include
 the host's checks of the messages:
 
 | regression | finding | hvx | KVM (an Intel Xeon 6975P-C) |
 |---|---|---|---|
 | `disk=none \| run`, no fault | none | OK, `89a316d5d66968b8` | OK, `c9359f74b026445a` |
-| `stream-message-lost-after-one-node-power-loss.schedule` | 1 | OK, `0636a718d596d3c4` | OK, `a8d2a50d154b96cc` |
+| `stream-message-lost-after-one-node-power-loss.schedule`, the schedule before the epoch 10 | 1 | OK, `0636a718d596d3c4` | OK, `a8d2a50d154b96cc` |
+| `stream-message-lost-after-one-node-power-loss.schedule`, the schedule of the epoch 10 | 1 | VIOLATION, `s34` lost, `8e34e3cb5577facf` | not run |
 | `stream-loses-confirmed-messages-at-power-cut.schedule` | 2 | VIOLATION, `s34` lost, `f4e88d738ad062a2` | VIOLATION, `s34` lost, `70ee6da5c5508a61` |
 | `stream-keeps-no-leader-after-backward-clock-step.schedule` | 3 | VIOLATION `eventually_probe`, `f59589344e5e4f29` | OK, `5b2f9e980cd9fb24` |
 
-Finding 1's window is narrow, and the epoch's two network settings per namespace move the moment
-of the confirm. A sweep of 21 schedules on hvx moved rabbit3's power loss to each step from 18 to
-24, with the partition and the bit flip moved with it, and rabbit1's pause to each start from
-step 15 to 17: every one passed. The finding needs a new schedule from an exploration
-(docs/OPEN-ITEMS.md open item 295). Finding 3's schedule is timed for hvx, and KVM never ran it
-before the epoch 10, when RabbitMQ first started there.
+Finding 3's schedule is timed for hvx, and KVM never ran it before the epoch 10, when RabbitMQ
+first started there.
+
+Finding 1 still shows at the epoch 10, with a new schedule. During `rabbit1`'s pause the
+coordinator now makes `rabbit2` the writer of epoch 2, not `rabbit3`. So the old schedule's power
+loss of `rabbit3` hits a replica, and the run passes. Why the coordinator chooses another node
+was not traced. The guest's timing differs from hydo 0.7.0's. The epoch 10 adds two network
+settings per namespace. A restart's readiness check now waits while a service that it needs is
+paused (Milestones 513 and 518). The search on hvx, one fresh run per schedule:
+
+- 21 schedules moved the old power loss of `rabbit3` to each step from 18 to 24, and the pause
+  of `rabbit1` to each start from step 15 to 17. Every one passed.
+- 4 schedules kept the kill and the pause and moved the power loss of `rabbit3` without `N=` and
+  `G=`. Three passed, and one failed the stored offset's claim (the last paragraph).
+- 48 schedules aimed the power loss at `rabbit2`: `K=rabbit2@1+3` or `K=rabbit3@1+3`, the
+  pause `P=rabbit1@<p>+11` with p 12, 14, 16 or 18, and `L=rabbit2@<l>+3` with l from p+3 to
+  p+8. Six lost a confirmed message of the stream (`s25` or `s34`). 15 failed the stored
+  offset's claim, one failed `order.order`, and 26 passed.
+
+The new schedule keeps the old kill and pause:
+`disk=none dseed=0 | run K=rabbit2@1+3 P=rabbit1@16+11 L=rabbit2@24+3`. It gave `VIOLATION
+[stream.no-loss] s34 was acknowledged to process 34 at 84.833 s and never delivered in group all`
+with `8e34e3cb5577facf` in three fresh runs. Without `K=` it passed with `5b4cf0df8aedd988`,
+without `P=` with `21e886f0014d69c2`, and without `L=` with `47dd9af74528278a`. The nodes' logs
+show the trace in the section on finding 1, with `rabbit2` and `rabbit3` in each other's
+places:
+
+1. `rabbit2` became the writer of epoch 2 at 00:01:22.74, and `rabbit3` its replica at offset 7.
+2. Both confirmed `s34`, and then `rabbit2` lost its power before step 24.
+3. The restart of the replica on `rabbit3` failed with `writer_unavailable` at 00:02:06.69 and
+   waited on a retry timer.
+4. The coordinator elected `rabbit2` again, as the writer of epoch 3, at 00:02:10.61.
+5. `rabbit1` and `rabbit3` started as its replicas with the tail `{1,6}` of epoch 1. No node
+   held `s34` any more.
+
+The search also found a candidate that is not traced. After the power loss of one node while
+`rabbit1` is paused, the reader `r` got `s2` or `s16` again after it had stored its offset past
+that message: `VIOLATION [stream.after-ack] s2 was delivered again to process 70024 in group r of
+channel s after process 70004's acknowledgement of it completed at 36.052 s`. The schedule
+`disk=none dseed=0 | run K=rabbit2@1+3 P=rabbit1@12+11 L=rabbit3@18+3` gave `09fa6abc62cba4da`
+in two fresh runs. The exploration e4 saw the same claim fail after a power cut of the whole guest
+(finding 2), but here only one node lost its power. Open item 295 in docs/OPEN-ITEMS.md keeps
+it.
 
 ## What was found
 
@@ -199,7 +237,9 @@ before the epoch 10, when RabbitMQ first started there.
 
 **The schedule.** `disk=none dseed=0 | run K=rabbit2@1+3 N=nodes.bridge.6@21-23:loss,100%
 P=rabbit1@16+11 W=5764a73c,p3,q2,r1000 G=rabbit3@20:flip,n=4,seed=4979bdc4 L=rabbit3@21+3`, seed
-2 of the exploration e2. `rabbit2` is killed before step 1 and starts again before step 4.
+2 of the exploration e2. From the fingerprint epoch 10 the regression has the schedule
+`K=rabbit2@1+3 P=rabbit1@16+11 L=rabbit2@24+3` (the section "Without faults, and the
+regressions"). `rabbit2` is killed before step 1 and starts again before step 4.
 `rabbit1` is paused from step 16 to step 27. That is 11 workload steps, about 100 s of guest time,
 and longer than the net tick time of 15 s: `rabbit2` logged `node rabbit@rabbit1 down:
 net_tick_timeout`. `rabbit3` loses its power before step 21 and starts again before step 24. The

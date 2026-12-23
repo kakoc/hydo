@@ -4662,10 +4662,20 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       RESULTS.md). Run 51119296978 read the guest's `RESULT` line only, so its note that
       `stream-loses-confirmed-messages-at-power-cut` ends `OK` was wrong: with the host's checks
       it still loses `s34`, on hvx and KVM. `stream-keeps-no-leader-after-backward-clock-step`
-      still fails on hvx, where it was found, and passes on KVM. Left:
-      `stream-message-lost-after-one-node-power-loss` passes on hvx and KVM at the epoch 10, and an
-      aimed sweep of 21 schedules on hvx found no new one. It needs a new schedule from an
-      exploration of the epoch-10 image.
+      still fails on hvx, where it was found, and passes on KVM.
+    - `stream-message-lost-after-one-node-power-loss` (finding 1) has a new schedule from the
+      epoch 10: `K=rabbit2@1+3 P=rabbit1@16+11 L=rabbit2@24+3`. At the epoch 10 the coordinator
+      makes `rabbit2` the writer of epoch 2, so the old power loss of `rabbit3` hit a replica. On
+      hvx the new schedule lost `s34` with `8e34e3cb5577facf` in three fresh runs, and it passes
+      without any one of its three faults. 73 schedules were searched (the example's RESULTS.md).
+      Left: the new schedule on KVM, and why the coordinator now chooses `rabbit2`, which was not
+      traced.
+    - A candidate from that search, not traced:
+      `disk=none dseed=0 | run K=rabbit2@1+3 P=rabbit1@12+11 L=rabbit3@18+3` fails
+      `[stream.after-ack]` with `09fa6abc62cba4da` in two fresh runs on hvx. The reader `r` gets
+      `s2` again after it stored its offset past `s2`, after the power loss of one node. 15 of the
+      48 aimed schedules failed the same claim. Left: the trace from the nodes' logs, and whether
+      it is a new candidate or a form of the documented loss of finding 2.
 
 296. What Milestones 513, 518 and 526 (tentative numbers) left of restarts while a service they
     need is unavailable. The numbers may change at the merge.

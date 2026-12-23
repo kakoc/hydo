@@ -1,15 +1,19 @@
-# Finding 1 (RESULTS.md), a new candidate: the stream s loses s29, which its publisher confirm
-# acknowledged, for good after rabbit3's power loss while rabbit1 is away. rabbit2 is killed
-# before step 1 and back before step 4; rabbit1 is paused from step 16 to step 27 (about 100 s,
-# past the net tick time); rabbit3 loses its power before step 21 and starts again before step
-# 24. A stream confirms a chunk once a majority of its members wrote it, and never syncs
-# (osiris, as documented). Epoch 2's writer rabbit3 and its replica rabbit2 confirmed s29, and
-# rabbit3's copy was in its page cache. After the power loss the stream coordinator elected
-# rabbit1 from the quorum rabbit1 and rabbit3, while rabbit2's replica waited on a retry timer.
-# rabbit2 then deleted its whole log, s29 with it, and copied the log again from rabbit1. The
-# window is narrow: on this image the run passes without any one of its faults; N= and G= (a bit
-# of a classic queue's transient store, which the workload does not use) move the moment of the
-# confirm. On e2's image K=, P= and L= alone were enough. Found blind by `hydo explore` (e2's
-# seed 2).
+# Finding 1 (RESULTS.md), a new candidate: the stream s loses a message that its publisher
+# confirm acknowledged, for good, after the power loss of one node while a second node is away.
+# This is the schedule of the fingerprint epoch 10 (Milestone 522). rabbit2 is killed before
+# step 1 and back before step 4; rabbit1 is paused from step 16 to step 27 (past the net tick
+# time); rabbit2 loses its power before step 24 and starts again before step 27. A stream
+# confirms a chunk once a majority of its members wrote it, and never syncs (osiris, as
+# documented). During rabbit1's pause the coordinator made rabbit2 the writer of epoch 2, with
+# the replica rabbit3, and both confirmed s34. rabbit2's power loss took its copy. Its replica's
+# restart on rabbit3 failed (writer_unavailable) and waited on a retry timer, so the coordinator
+# elected rabbit2 again, from the stopped members rabbit1 and rabbit2, with the tail of epoch 1.
+# rabbit3 then started as a replica of epoch 3 at that tail, and s34 was gone from every node.
+# On the image of the epoch 10 it gave 8e34e3cb5577facf in each fresh run.
+#
+# Until the epoch 10 the schedule was `K=rabbit2@1+3 N=nodes.bridge.6@21-23:loss,100%
+# P=rabbit1@16+11 W=5764a73c,p3,q2,r1000 G=rabbit3@20:flip,n=4,seed=4979bdc4 L=rabbit3@21+3`
+# (seed 2 of the exploration e2). There rabbit3 was the writer of epoch 2. At the epoch 10 rabbit2
+# is, so that schedule's power loss hits a replica, and the run passes.
 # expect: violation      (change to ok when the bug is fixed)
-disk=none dseed=0 | run K=rabbit2@1+3 N=nodes.bridge.6@21-23:loss,100% P=rabbit1@16+11 W=5764a73c,p3,q2,r1000 G=rabbit3@20:flip,n=4,seed=4979bdc4 L=rabbit3@21+3
+disk=none dseed=0 | run K=rabbit2@1+3 P=rabbit1@16+11 L=rabbit2@24+3
