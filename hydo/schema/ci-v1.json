@@ -93,6 +93,13 @@
       "items": {
         "$ref": "#/$defs/FailOn"
       }
+    },
+    "fail_on_failing_disk": {
+      "description": "Whether a finding seen only while hydo made the disk fail (the fault classes `io-errors`,\n`lying-disk`, `damaged-disk` and `corrupted-files`) fails the run too, when its state is\none of `fail_on`. Default false: such a finding is reported under its own heading and\ndoes not fail the run, as with `hydo explore --fail-on`. Set it when the system must\nsurvive a failing disk (Milestone 533, tentative number).",
+      "type": [
+        "boolean",
+        "null"
+      ]
     }
   },
   "additionalProperties": false,

@@ -358,6 +358,8 @@ pub fn merge(mut shards: Vec<CiRun>, fail_on: Option<Vec<String>>) -> Result<CiR
     if let Some(f) = fail_on {
         m.outcome.fail_on = f;
     }
+    // Milestone 533 (tentative number): a shard told to fail on findings of a failing disk
+    m.outcome.fail_on_failing_disk = shards.iter().any(|r| r.outcome.fail_on_failing_disk);
     // a shard that could not complete makes the merged run not completed
     m.outcome.exit = if shards.iter().any(|r| r.outcome.exit >= 2) {
         2
@@ -388,6 +390,8 @@ pub fn merge(mut shards: Vec<CiRun>, fail_on: Option<Vec<String>>) -> Result<CiR
 pub fn cmd_merge(argv: &[String]) -> i32 {
     let mut args = argv.to_vec();
     let out = take(&mut args, "--out").unwrap_or_else(|| "hydo-ci".into());
+    let failing_disk = args.iter().any(|a| a == "--fail-on-failing-disk");
+    args.retain(|a| a != "--fail-on-failing-disk");
     let fail_on = take(&mut args, "--fail-on").map(|f| {
         f.split(',')
             .map(|w| {
@@ -400,10 +404,10 @@ pub fn cmd_merge(argv: &[String]) -> i32 {
     });
     if args.is_empty() || args.iter().any(|a| a.starts_with("--")) {
         die(
-            "usage: hydo ci merge <shard ci-run.json or directory> ... [--out DIR] [--fail-on ...]",
+            "usage: hydo ci merge <shard ci-run.json or directory> ... [--out DIR] [--fail-on ...] [--fail-on-failing-disk]",
         );
     }
-    let shards: Vec<CiRun> = args
+    let mut shards: Vec<CiRun> = args
         .iter()
         .map(|a| {
             let p = abspath(Path::new(a));
@@ -411,6 +415,11 @@ pub fn cmd_merge(argv: &[String]) -> i32 {
             super::read_ci_run(&p).unwrap_or_else(|e| die(&e))
         })
         .collect();
+    if failing_disk {
+        for r in &mut shards {
+            r.outcome.fail_on_failing_disk = true;
+        }
+    }
     let m = merge(shards, fail_on).unwrap_or_else(|e| die(&format!("hydo ci merge: {e}")));
     let md = report::markdown(&m, &[]);
     let d = PathBuf::from(out);

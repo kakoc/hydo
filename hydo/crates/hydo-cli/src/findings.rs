@@ -305,25 +305,11 @@ pub fn local_run(
             found = fs;
             // Milestone 531 (tentative number): an error kind's classes are those of the runs in
             // which it was new, so that a kind seen only with a failing disk says so
-            let kinds = crate::htmlreport::error_kind_classes(events.as_ref());
+            cirun::error_kind_classes(&mut found, &doc, events.as_ref());
             for f in &mut found {
                 f.verdict = verdict_of(&doc, &f.minimal);
                 f.repro = Some(repro_line(Some(&image), &f.minimal));
                 f.source = Some("explored".into());
-                if f.kind == hydo_results::kind::ERROR_LOG && f.classes.is_empty() {
-                    let sig = doc.error_kinds.as_ref().and_then(|ek| {
-                        ek.kinds
-                            .iter()
-                            .find(|k| {
-                                key::key(hydo_results::kind::ERROR_LOG, &k.signature) == f.key
-                            })
-                            .map(|k| k.signature.clone())
-                    });
-                    // a run without a class leaves them unknown
-                    if let Some(c) = sig.and_then(|s| kinds.get(&s)).filter(|c| !c.contains("")) {
-                        f.classes = c.iter().cloned().collect();
-                    }
-                }
             }
             let (coverage, runs) = cirun::coverage(&doc, dir);
             r.coverage = coverage;
@@ -479,6 +465,7 @@ pub fn local_run(
             .iter()
             .map(|f| format!("{} {}", f.state, f.title))
             .collect(),
+        ..CiOutcome::default()
     };
     r.summary.findings = found.len() as u64;
     for f in &found {

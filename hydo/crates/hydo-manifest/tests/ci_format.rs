@@ -77,6 +77,15 @@ fn every_example_reads() {
     let e = ci::parse("format: 1\n", "e").unwrap();
     assert_eq!(e.fail_on(), FailOn::default_policy());
     assert_eq!(e.budget("nightly"), ci::Budget::default());
+    // Milestone 533 (tentative number): findings of a failing disk fail the run only when asked
+    assert_eq!(e.fail_on_failing_disk, None);
+    let d = ci::parse(
+        "fail_on_failing_disk: true
+",
+        "d",
+    )
+    .unwrap();
+    assert_eq!(d.fail_on_failing_disk, Some(true));
 }
 
 #[test]

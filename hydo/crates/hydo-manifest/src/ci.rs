@@ -21,6 +21,7 @@
 //!   budget: 10m                       # stage 2: stop drawing schedules when the run would not fit
 //!   seeds_from: history               # M286: the seeds that fit, by the history's seconds per seed
 //! fail_on: [new, reappeared, regression]
+//! fail_on_failing_disk: false             # M533: findings only of a failing disk fail too
 //! ```
 
 use crate::ManifestError;
@@ -163,6 +164,13 @@ pub struct CiConfig {
     /// What fails the run. Default `[new, reappeared, regression]`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fail_on: Option<Vec<FailOn>>,
+    /// Whether a finding seen only while hydo made the disk fail (the fault classes `io-errors`,
+    /// `lying-disk`, `damaged-disk` and `corrupted-files`) fails the run too, when its state is
+    /// one of `fail_on`. Default false: such a finding is reported under its own heading and
+    /// does not fail the run, as with `hydo explore --fail-on`. Set it when the system must
+    /// survive a failing disk (Milestone 533, tentative number).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fail_on_failing_disk: Option<bool>,
 }
 
 impl CiConfig {

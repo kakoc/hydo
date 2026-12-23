@@ -591,6 +591,47 @@ pub(crate) fn findings_of(
     )
 }
 
+/// Give each error-log finding of an exploration without classes the classes of the first runs
+/// in which its kind was new (`events`, the exploration's `events.jsonl`), so that a kind seen
+/// only with a failing disk says so (Milestone 531 for `hydo findings record`, Milestone 533 for
+/// `hydo ci run`; both tentative numbers). A run without a class leaves them unknown.
+pub(crate) fn error_kind_classes(
+    found: &mut [CiFinding],
+    doc: &Exploration,
+    events: Option<&hydo_results::Stream>,
+) {
+    let kinds = crate::htmlreport::error_kind_classes(events);
+    for f in found
+        .iter_mut()
+        .filter(|f| f.kind == hydo_results::kind::ERROR_LOG && f.classes.is_empty())
+    {
+        let sig = doc.error_kinds.as_ref().and_then(|ek| {
+            ek.kinds
+                .iter()
+                .find(|k| key::key(hydo_results::kind::ERROR_LOG, &k.signature) == f.key)
+                .map(|k| k.signature.clone())
+        });
+        if let Some(c) = sig.and_then(|s| kinds.get(&s)).filter(|c| !c.contains("")) {
+            f.classes = c.iter().cloned().collect();
+        }
+    }
+}
+
+/// The event stream of an exploration directory, when it has one.
+fn events_in(dir: &Path) -> Option<hydo_results::Stream> {
+    let p = dir.join(hydo_results::EVENTS);
+    p.is_file()
+        .then(|| hydo_results::reader::read_events(&p).ok())
+        .flatten()
+}
+
+/// Whether a finding was seen only with a failing disk ([`hydo_explore::advice::only_failing_disk`])
+/// and the run does not fail on such findings (Milestone 533, tentative number): it is reported
+/// under its own heading and never fails the run.
+pub fn disk_only(r: &CiRun, f: &CiFinding) -> bool {
+    !r.outcome.fail_on_failing_disk && hydo_explore::advice::only_failing_disk(&f.classes)
+}
+
 /// Replays of minimal schedules, numbered in one directory.
 struct Replayer<'a> {
     ctx: &'a Ctx,
@@ -704,11 +745,20 @@ pub fn decide(r: &mut CiRun) {
     };
     let on = |s: &str| r.outcome.fail_on.iter().any(|f| f == s);
     let mut by = Vec::new();
+    // Milestone 533 (tentative number): a finding seen only with a failing disk fails the run only
+    // with --fail-on-failing-disk, as with hydo explore --fail-on
+    let mut disk = Vec::new();
     for f in &r.findings {
         if on(&f.state) {
-            by.push(format!("{} finding {}", f.state, f.title));
+            let line = format!("{} finding {}", f.state, f.title);
+            if disk_only(r, f) {
+                disk.push(line);
+            } else {
+                by.push(line);
+            }
         }
     }
+    r.outcome.failing_disk = disk;
     if on("regression") {
         for g in r.regressions.iter().filter(|g| !g.as_expected) {
             by.push(format!("regression {} not as expected", g.name));
@@ -859,6 +909,7 @@ pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
     let known_flag = take(&mut args, "--known").map(|k| abspath(Path::new(&k)));
     let history_flag = take(&mut args, "--history").map(|h| abspath(Path::new(&h)));
     let no_base = take_flag(&mut args, "--no-base");
+    let failing_disk_flag = take_flag(&mut args, "--fail-on-failing-disk");
     if !args.is_empty() {
         die(&format!(
             "ci run: unknown arguments {:?} (hydo ci --help)",
@@ -1203,6 +1254,9 @@ pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
         explore(&ctx, &head.path, &plan, &explore_dir, "this commit").unwrap_or_else(|e| die(&e));
     let explore_s = te.elapsed().as_secs_f64();
     let (mut found, nondet, route_class) = findings_of(&doc);
+    // Milestone 533 (tentative number): the error kinds' classes, so that a kind seen only with a
+    // failing disk is reported and decided as such
+    error_kind_classes(&mut found, &doc, events_in(&explore_dir).as_ref());
     for f in &mut found {
         f.source = Some("explored".into());
     }
@@ -1253,6 +1307,7 @@ pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
                 explore(&ctx, &bi.path, &base_plan, &d, "the base").unwrap_or_else(|e| die(&e));
             base_explore_s = Some(round1(tb.elapsed().as_secs_f64()));
             base_findings = findings_of(&bdoc).0;
+            error_kind_classes(&mut base_findings, &bdoc, events_in(&d).as_ref());
             base_explore = Some("base-explore/exploration.json".to_string());
         }
     }
@@ -1623,6 +1678,9 @@ pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
             exit: 0,
             fail_on,
             failed_by: Vec::new(),
+            // Milestone 533 (tentative number): the flag, else hydo/ci.yaml, else false
+            fail_on_failing_disk: failing_disk_flag || cfg.fail_on_failing_disk == Some(true),
+            failing_disk: Vec::new(),
         },
         artifacts: CiArtifacts {
             exploration: Some("explore/exploration.json".into()),
@@ -1737,6 +1795,129 @@ mod tests {
         r.outcome.fail_on.push("present".into());
         decide(&mut r);
         assert_eq!(r.outcome.failed_by.len(), 2);
+    }
+
+    /// Milestone 533 (tentative number): a new finding seen only with a failing disk does not
+    /// fail the run unless the run is told to fail on such findings; a finding seen also with a
+    /// working disk fails it as before.
+    #[test]
+    fn a_finding_of_a_failing_disk_fails_only_when_asked() {
+        let f = |key: &str, classes: &[&str]| CiFinding {
+            key: format!("f1:invariant:{key}"),
+            title: key.into(),
+            state: "new".into(),
+            classes: classes.iter().map(|c| c.to_string()).collect(),
+            ..CiFinding::default()
+        };
+        let mut r = CiRun {
+            findings: vec![
+                f("ioerr", &["io-errors"]),
+                f("lying", &["lying-disk", "corrupted-files"]),
+            ],
+            outcome: CiOutcome {
+                fail_on: vec!["new".into(), "reappeared".into(), "regression".into()],
+                ..CiOutcome::default()
+            },
+            ..CiRun::default()
+        };
+        decide(&mut r);
+        assert_eq!(r.outcome.exit, 0);
+        assert!(r.outcome.failed_by.is_empty());
+        assert_eq!(
+            r.outcome.failing_disk,
+            ["new finding ioerr", "new finding lying"]
+        );
+        // a finding also seen with a working disk fails
+        r.findings
+            .push(f("both", &["io-errors", "durable-defaults"]));
+        // a finding without classes (an error kind of runs without a class) fails
+        r.findings.push(f("none", &[]));
+        decide(&mut r);
+        assert_eq!(r.outcome.exit, 1);
+        assert_eq!(
+            r.outcome.failed_by,
+            ["new finding both", "new finding none"]
+        );
+        r.findings.truncate(2);
+        r.outcome.fail_on_failing_disk = true;
+        decide(&mut r);
+        assert_eq!(r.outcome.exit, 1);
+        assert_eq!(r.outcome.failed_by.len(), 2);
+        assert!(r.outcome.failing_disk.is_empty());
+        // the switch is in ci-run.json only when it is on
+        let j = serde_json::to_string(&r.outcome).unwrap();
+        assert!(j.contains("\"fail_on_failing_disk\":true"), "{j}");
+        r.outcome.fail_on_failing_disk = false;
+        decide(&mut r);
+        let j = serde_json::to_string(&r.outcome).unwrap();
+        assert!(!j.contains("fail_on_failing_disk"), "{j}");
+        assert!(j.contains("\"failing_disk\":[\"new finding ioerr\""), "{j}");
+    }
+
+    /// Milestone 533 (tentative number): an error kind's finding takes the classes of the first
+    /// runs in which the kind was new; a run without a class leaves them unknown.
+    #[test]
+    fn an_error_kind_takes_the_classes_of_its_runs() {
+        let kind = |sig: &str| hydo_results::ErrorKind {
+            signature: sig.into(),
+            service: "app".into(),
+            template: sig.into(),
+            new: true,
+            ..Default::default()
+        };
+        let doc = Exploration {
+            error_kinds: Some(hydo_results::ErrorKinds {
+                kinds: vec![kind("disk only"), kind("both"), kind("unknown")],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let (mut found, ..) = findings_of(&doc);
+        assert_eq!(found.len(), 3);
+        assert!(found.iter().all(|f| f.classes.is_empty()));
+        let run = |class: Option<&str>, sigs: &[&str]| {
+            let mut r = hydo_results::Run::new(
+                "disk=ioerr:1 | run",
+                hydo_results::Verdict {
+                    kind: "ok".into(),
+                    text: "HYDO-ORACLE: OK".into(),
+                    ..Default::default()
+                },
+                "0123456789abcdef",
+            );
+            r.role = Some(hydo_results::role::FIRST.into());
+            r.class = class.map(str::to_string);
+            r.findings = sigs
+                .iter()
+                .map(|s| hydo_results::Finding {
+                    kind: hydo_results::kind::ERROR_LOG.into(),
+                    id: s.to_string(),
+                    status: hydo_results::status::NEW.into(),
+                    ..Default::default()
+                })
+                .collect();
+            hydo_results::reader::Record::Run(Box::new(r))
+        };
+        let ev = hydo_results::Stream {
+            records: vec![
+                run(Some("io-errors"), &["disk only", "both"]),
+                run(Some("durable-defaults"), &["both"]),
+                run(None, &["unknown"]),
+            ],
+            ..Default::default()
+        };
+        error_kind_classes(&mut found, &doc, Some(&ev));
+        let classes = |t: &str| {
+            found
+                .iter()
+                .find(|f| f.title.ends_with(t))
+                .unwrap()
+                .classes
+                .clone()
+        };
+        assert_eq!(classes("disk only"), ["io-errors"]);
+        assert_eq!(classes("both"), ["durable-defaults", "io-errors"]);
+        assert!(classes("unknown").is_empty());
     }
 
     /// A budget from history: the first seeds of the range that fit, by the measured seconds per

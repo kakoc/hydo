@@ -24,9 +24,46 @@ fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
+/// The findings in a state, without those of a failing disk that the run does not fail on
+/// (Milestone 533, tentative number: [`failing_disk`] lists them), except the fixed and accepted
+/// ones, which keep their sections.
 fn of_state<'a>(r: &'a CiRun, s: &str) -> Vec<&'a CiFinding> {
-    r.findings.iter().filter(|f| f.state == s).collect()
+    r.findings
+        .iter()
+        .filter(|f| f.state == s && (keeps_section(f) || !super::run::disk_only(r, f)))
+        .collect()
 }
+
+fn keeps_section(f: &CiFinding) -> bool {
+    f.state == ci_state::FIXED || f.state == ci_state::ACCEPTED
+}
+
+/// The findings seen only with a failing disk that the run does not fail on, fixed and accepted
+/// ones left out (Milestone 533, tentative number).
+pub fn failing_disk(r: &CiRun) -> Vec<&CiFinding> {
+    r.findings
+        .iter()
+        .filter(|f| !keeps_section(f) && super::run::disk_only(r, f))
+        .collect()
+}
+
+/// The words of a finding's state in the table of a failing disk.
+fn state_words(s: &str) -> &'static str {
+    match s {
+        ci_state::NEW => "new in this change",
+        ci_state::REAPPEARED => "back again",
+        ci_state::CHANGED => "changed",
+        ci_state::PRESENT | ci_state::PRE_EXISTING => "already on the base",
+        ci_state::UNVERIFIED => "could not be replayed",
+        _ => "other",
+    }
+}
+
+/// The sentence under the heading of the findings of a failing disk.
+pub const DISK_WHY: &str = "seen only while hydo made the disk fail: it returned errors, threw \
+     away writes it had confirmed, or damaged data. Most systems stop or lose data then, so these \
+     do not fail the run; `--fail-on-failing-disk` (or `fail_on_failing_disk: true` in \
+     `hydo/ci.yaml`) makes them fail when the system must survive a failing disk";
 
 /// The first line: what the change did, in a few words.
 pub fn headline(r: &CiRun) -> String {
@@ -34,7 +71,8 @@ pub fn headline(r: &CiRun) -> String {
     let fixed = of_state(r, ci_state::FIXED).len();
     let regs = &r.summary.regressions;
     let mut parts = Vec::new();
-    if r.base.as_ref().is_some_and(|b| b.findings_from != "none") {
+    let compared = r.base.as_ref().is_some_and(|b| b.findings_from != "none");
+    if compared {
         parts.push(if new == 0 {
             "no new findings".to_string()
         } else {
@@ -51,7 +89,11 @@ pub fn headline(r: &CiRun) -> String {
         let open = r
             .findings
             .iter()
-            .filter(|f| f.state != ci_state::ACCEPTED && f.state != ci_state::FIXED)
+            .filter(|f| {
+                f.state != ci_state::ACCEPTED
+                    && f.state != ci_state::FIXED
+                    && !super::run::disk_only(r, f)
+            })
             .count();
         parts.push(plural(open, "finding", "findings"));
         let fixed = of_state(r, ci_state::FIXED).len();
@@ -66,6 +108,18 @@ pub fn headline(r: &CiRun) -> String {
     let accepted = of_state(r, ci_state::ACCEPTED).len();
     if accepted > 0 {
         parts.push(format!("{accepted} accepted"));
+    }
+    // Milestone 533 (tentative number): the findings of a failing disk, apart; against a base only
+    // those this change brought (new or back again)
+    let disk = failing_disk(r)
+        .iter()
+        .filter(|f| !compared || f.state == ci_state::NEW || f.state == ci_state::REAPPEARED)
+        .count();
+    if disk > 0 {
+        parts.push(format!(
+            "{disk} {}only with a failing disk",
+            if compared { "new " } else { "" }
+        ));
     }
     if regs.replayed > 0 {
         parts.push(format!(
@@ -120,6 +174,18 @@ fn table(out: &mut String, fs: &[&CiFinding], sets: &str) {
 fn list(out: &mut String, fs: &[&CiFinding]) {
     for f in fs {
         let _ = writeln!(out, "- {} ({})", code(&f.title), code(&f.minimal));
+    }
+}
+
+/// "; not on 2 findings seen only with a failing disk": what the policy left out (Milestone 533,
+/// tentative number), or nothing.
+pub fn not_failed_on(r: &CiRun) -> String {
+    match r.outcome.failing_disk.len() {
+        0 => String::new(),
+        n => format!(
+            "; not on {} seen only with a failing disk, which --fail-on-failing-disk fails on",
+            plural(n, "finding", "findings")
+        ),
     }
 }
 
@@ -278,6 +344,7 @@ pub fn markdown(r: &CiRun, sets: &[(String, String)]) -> String {
         .findings
         .iter()
         .filter(|f| f.state == ci_state::PRESENT || f.state == ci_state::PRE_EXISTING)
+        .filter(|f| !super::run::disk_only(r, f))
         .collect();
     if !old.is_empty() {
         let _ = writeln!(
@@ -286,6 +353,23 @@ pub fn markdown(r: &CiRun, sets: &[(String, String)]) -> String {
             plural(old.len(), "finding", "findings")
         );
         list(&mut o, &old);
+        o.push('\n');
+    }
+    // Milestone 533 (tentative number): the findings of a failing disk, which do not fail the run
+    let disk = failing_disk(r);
+    if !disk.is_empty() {
+        let _ = writeln!(o, "**Expected under a failing disk** ({DISK_WHY}):\n");
+        o.push_str("| Finding | State | Minimal schedule | Reproduce |\n|---|---|---|---|\n");
+        for f in &disk {
+            let _ = writeln!(
+                o,
+                "| {} | {} | {} | {} |",
+                code(&f.title),
+                state_words(&f.state),
+                code(&f.minimal),
+                code(&format!("hydo run \"{}\"", f.minimal))
+            );
+        }
         o.push('\n');
     }
     let accepted = of_state(r, ci_state::ACCEPTED);
@@ -447,15 +531,17 @@ pub fn markdown(r: &CiRun, sets: &[(String, String)]) -> String {
         0 => {
             let _ = writeln!(
                 o,
-                "Result: passed (fails on: {}).\n",
-                r.outcome.fail_on.join(", ")
+                "Result: passed (fails on: {}{}).\n",
+                r.outcome.fail_on.join(", "),
+                not_failed_on(r)
             );
         }
         1 => {
             let _ = writeln!(
                 o,
-                "Result: **failed** (fails on: {}): {}.\n",
+                "Result: **failed** (fails on: {}{}): {}.\n",
                 r.outcome.fail_on.join(", "),
+                not_failed_on(r),
                 r.outcome.failed_by.join("; ")
             );
         }
@@ -719,7 +805,16 @@ pub fn junit(r: &CiRun) -> String {
             xml(&class_f),
             xml(&f.title)
         );
-        if fails(&f.state) {
+        if fails(&f.state) && super::run::disk_only(r, f) {
+            // Milestone 533 (tentative number): a finding of a failing disk does not fail the run
+            sf += 1;
+            let _ = write!(
+                cases_f,
+                "      <skipped message=\"{} only with a failing disk; --fail-on-failing-disk fails on it\"/>\n      <system-out>{}</system-out>\n",
+                xml(&f.state),
+                xml(&detail)
+            );
+        } else if fails(&f.state) {
             ff += 1;
             let _ = writeln!(
                 cases_f,
@@ -865,6 +960,7 @@ mod tests {
                 exit: 1,
                 fail_on: vec!["new".into(), "reappeared".into(), "regression".into()],
                 failed_by: vec!["new finding VIOLATION [a.b]".into()],
+                ..Default::default()
             },
             ..Default::default()
         };
@@ -961,6 +1057,74 @@ mod tests {
         let j = junit(&r);
         assert!(j.contains("failures=\"0\" skipped=\"1\">"), "{j}");
         assert!(j.contains("<skipped message=\"not run: it needs the build parameters"));
+    }
+
+    /// Milestone 533 (tentative number): a new finding seen only with a failing disk is listed
+    /// under its own heading, skipped in junit.xml, and does not fail the run; with
+    /// --fail-on-failing-disk it is a new finding as any other.
+    #[test]
+    fn a_finding_of_a_failing_disk_has_its_own_section() {
+        let mut r = run();
+        r.findings[0].state = "fixed".into();
+        r.findings.push(CiFinding {
+            key: "f1:run-error:00000000dd".into(),
+            kind: "run-error".into(),
+            title: "ERROR app did not start again".into(),
+            state: "new".into(),
+            minimal: "disk=ioerr:1 dseed=5 | run K=app@0+1".into(),
+            classes: vec!["io-errors".into()],
+            ..Default::default()
+        });
+        r.findings.push(CiFinding {
+            key: "f1:invariant:00000000ee".into(),
+            kind: "invariant".into(),
+            title: "VIOLATION [db] index damaged".into(),
+            state: "present".into(),
+            minimal: "disk=lying:3 dseed=6 | run C=4".into(),
+            classes: vec!["lying-disk".into()],
+            ..Default::default()
+        });
+        super::super::run::decide(&mut r);
+        assert_eq!(r.outcome.exit, 0);
+        let m = markdown(&r, &[]);
+        assert!(
+            m.starts_with(
+                "### hydo: no new findings, 1 fixed, 1 new only with a failing disk (passed)"
+            ),
+            "{m}"
+        );
+        assert!(!m.contains("**New in this change**"), "{m}");
+        // a finding of a failing disk already on the base is listed once, in its own table
+        assert!(m.contains("**Already on the base** (not caused by this change): 1 finding"));
+        assert!(
+            m.contains("| `VIOLATION [db] index damaged` | already on the base |"),
+            "{m}"
+        );
+        assert!(m.contains("**Expected under a failing disk** (seen only while hydo made"));
+        assert!(m.contains(
+            "| `ERROR app did not start again` | new in this change | `disk=ioerr:1 dseed=5 \\| run K=app@0+1` |"
+        ), "{m}");
+        assert!(m.contains(
+            "Result: passed (fails on: new, reappeared, regression; not on 1 finding seen only \
+             with a failing disk, which --fail-on-failing-disk fails on)."
+        ), "{m}");
+        let j = junit(&r);
+        assert!(j.contains("failures=\"0\""), "{j}");
+        assert!(
+            j.contains("<skipped message=\"new only with a failing disk; --fail-on-failing-disk fails on it\"/>"),
+            "{j}"
+        );
+        r.outcome.fail_on_failing_disk = true;
+        super::super::run::decide(&mut r);
+        assert_eq!(r.outcome.exit, 1);
+        let m = markdown(&r, &[]);
+        assert!(
+            m.starts_with("### hydo: 1 new finding, 1 fixed (failed)"),
+            "{m}"
+        );
+        assert!(m.contains("**New in this change**"), "{m}");
+        assert!(!m.contains("**Expected under a failing disk**"), "{m}");
+        assert!(junit(&r).contains("failures=\"1\""));
     }
 
     /// Stage 2: an accepted finding, an entry that no longer reproduces, and a budget's cut.

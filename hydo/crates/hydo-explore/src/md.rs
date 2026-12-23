@@ -239,6 +239,13 @@ pub fn run_dir_command(doc: &Exploration, v: &hydo_results::Shrink) -> Option<St
     Some(format!("hydo run {engine}{rest} --out {dir}"))
 }
 
+/// Milestone 533 (tentative number): the heading of the failures of a failing disk in report.md
+/// ([`crate::advice::FAILING_DISK`]), and the sentence under it.
+pub const DISK_HEAD: &str = "Expected under a failing disk";
+pub const DISK_LEAD: &str = "In these runs hydo made the disk fail: it returned errors, threw \
+     away writes it had confirmed, or damaged data. Most systems stop or lose data then, so each \
+     is a bug only if your system must survive such a disk.";
+
 /// report.md of an exploration document.
 pub fn report(doc: &Exploration) -> String {
     if doc.mode == "branch" {
@@ -260,28 +267,42 @@ pub fn report(doc: &Exploration) -> String {
             .or_default()
             .push(f);
     }
-    l.extend(
-        [
-            "",
-            "## Failures by class and signature",
-            "",
-            "| class | signature | runs | seeds | reproduced |",
-            "|---|---|---|---|---|",
-        ]
-        .map(String::from),
-    );
-    for ((c, sig), fs) in &by {
-        l.push(format!(
-            "| {c} | `{sig}` | {} | {} | {} |",
-            fs.len(),
-            fs.iter()
-                .take(8)
-                .map(|f| f.run.seed.map(|s| s.to_string()).unwrap_or_default())
-                .collect::<Vec<_>>()
-                .join(" "),
-            reproduced_cell(fs)
-        ));
+    // Milestone 533 (tentative number): the classes of a failing disk after the others, in a
+    // table of their own, as `hydo report` lists their problems after those of a working disk
+    let (disk, honest): (Vec<_>, Vec<_>) = by
+        .into_iter()
+        .partition(|((c, _), _)| crate::advice::failing_disk(c));
+    l.extend(["", "## Failures by class and signature", ""].map(String::from));
+    let rows = |l: &mut Vec<String>, groups: &[((String, String), Vec<&Failure>)]| {
+        l.push("| class | signature | runs | seeds | reproduced |".into());
+        l.push("|---|---|---|---|---|".into());
+        for ((c, sig), fs) in groups {
+            l.push(format!(
+                "| {c} | `{sig}` | {} | {} | {} |",
+                fs.len(),
+                fs.iter()
+                    .take(8)
+                    .map(|f| f.run.seed.map(|s| s.to_string()).unwrap_or_default())
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                reproduced_cell(fs)
+            ));
+        }
+    };
+    if !honest.is_empty() || disk.is_empty() {
+        rows(&mut l, &honest);
     }
+    if !disk.is_empty() {
+        if !honest.is_empty() {
+            l.push(String::new());
+        }
+        l.push(format!("### {DISK_HEAD}"));
+        l.push(String::new());
+        l.push(DISK_LEAD.into());
+        l.push(String::new());
+        rows(&mut l, &disk);
+    }
+    let by: Vec<((String, String), Vec<&Failure>)> = honest.into_iter().chain(disk).collect();
     // Milestone 450 (tentative number): the failures that were not run again
     let same: Vec<&Failure> = doc
         .failures
@@ -309,9 +330,24 @@ pub fn report(doc: &Exploration) -> String {
     l.extend(failure_outputs(&by));
     l.extend(["", "## Minimal reproducers", ""].map(String::from));
     let turns_re = regex::Regex::new(r"(?:^|\s)(?:qs?|qb)=").expect("p");
-    for v in &doc.shrinks {
+    // Milestone 533 (tentative number): the shrinks whose minimal schedule has a failing disk
+    // after the others, under a heading of their own; the class of the minimal schedule decides
+    let min_class =
+        |v: &hydo_results::Shrink| v.min_class.clone().unwrap_or_else(|| v.class.clone());
+    let mut shrinks: Vec<&hydo_results::Shrink> = doc.shrinks.iter().collect();
+    shrinks.sort_by_key(|v| crate::advice::failing_disk(&min_class(v)));
+    let mut disk_said = false;
+    for v in shrinks {
         let c = &v.class;
-        let mc = v.min_class.clone().unwrap_or_else(|| c.clone());
+        let mc = min_class(v);
+        if crate::advice::failing_disk(&mc) && !disk_said {
+            l.push(format!(
+                "## Minimal reproducers, {}",
+                DISK_HEAD.to_lowercase()
+            ));
+            l.push(String::new());
+            disk_said = true;
+        }
         let hd = if mc == *c {
             mc.clone()
         } else {
@@ -711,9 +747,7 @@ pub fn output_lines(f: &hydo_results::Finding, prefix: &str) -> Vec<String> {
 
 /// The failing checks' output of the first failure of each signature (Milestone 225), in the
 /// order of the failures table. Empty when no failure has any.
-fn failure_outputs(
-    by: &std::collections::BTreeMap<(String, String), Vec<&Failure>>,
-) -> Vec<String> {
+fn failure_outputs(by: &[((String, String), Vec<&Failure>)]) -> Vec<String> {
     let mut l = Vec::new();
     for ((c, sig), fs) in by {
         let Some(f) = fs.first() else { continue };
@@ -901,5 +935,99 @@ fn reproduced_cell(fs: &[&Failure]) -> String {
         format!("{repeated}/{n}")
     } else {
         format!("{repeated}/{replayed} run again")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hydo_results::{Run, Shrink, Verdict};
+
+    fn failure(seed: i64, class: &str, schedule: &str, verdict: &str) -> Failure {
+        let mut run = Run::new(
+            schedule,
+            Verdict {
+                kind: "violation".into(),
+                text: format!("HYDO-ORACLE: {verdict}"),
+                ..Default::default()
+            },
+            "0123456789abcdef",
+        );
+        run.seed = Some(seed);
+        run.class = Some(class.into());
+        Failure {
+            signature: verdict.into(),
+            reproduced: true,
+            run,
+            ..Default::default()
+        }
+    }
+
+    /// Milestone 533 (tentative number): the failures and the minimal reproducers of a failing
+    /// disk come after the others, under a heading of their own; the class of the minimal
+    /// schedule decides a reproducer's place.
+    #[test]
+    fn a_failing_disk_comes_after_a_working_one() {
+        let doc = Exploration {
+            failures: vec![
+                failure(
+                    1,
+                    "corrupted-files",
+                    "disk=none | run G=app@3:flip",
+                    "VIOLATION [a] bad",
+                ),
+                failure(
+                    2,
+                    "durable-defaults",
+                    "disk=cut | run C=4",
+                    "VIOLATION [b] lost",
+                ),
+                failure(3, "io-errors", "disk=ioerr:1 | run", "ERROR app stopped"),
+            ],
+            shrinks: vec![
+                Shrink {
+                    class: "io-errors".into(),
+                    signature: "ERROR app stopped".into(),
+                    minimal: "disk=ioerr:1 | run".into(),
+                    ..Default::default()
+                },
+                Shrink {
+                    class: "lying-disk".into(),
+                    min_class: Some("durable-defaults".into()),
+                    signature: "VIOLATION [b] lost".into(),
+                    minimal: "disk=cut | run C=4".into(),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        let r = report(&doc);
+        let at = |s: &str| r.find(s).unwrap_or_else(|| panic!("{s} not in {r}"));
+        assert!(at("| durable-defaults |") < at("### Expected under a failing disk"));
+        assert!(at("### Expected under a failing disk") < at("| corrupted-files |"));
+        assert!(at("| corrupted-files |") < at("| io-errors |"));
+        assert!(
+            at("### durable-defaults (found as lying-disk")
+                < at("## Minimal reproducers, expected under a failing disk")
+        );
+        assert!(
+            at("## Minimal reproducers, expected under a failing disk")
+                < at("### io-errors: `ERROR app stopped`")
+        );
+        // without a failing disk, the report is as before: one table, no heading
+        let doc = Exploration {
+            failures: vec![failure(
+                2,
+                "durable-defaults",
+                "disk=cut | run C=4",
+                "VIOLATION [b] lost",
+            )],
+            ..Default::default()
+        };
+        let r = report(&doc);
+        assert!(!r.contains("failing disk"), "{r}");
+        assert!(r.contains(
+            "## Failures by class and signature\n\n| class | signature | runs | seeds | reproduced |\n|---|---|---|---|---|\n| durable-defaults |"
+        ));
     }
 }

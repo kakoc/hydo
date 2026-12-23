@@ -27,7 +27,8 @@
 //! returns what was written. Most systems fail under them by construction, so their problems get
 //! the label "Expected under a failing disk" and come after the problems under faults that a
 //! system has to survive (kills, power cuts on an honest disk, network faults, pauses, clock
-//! steps). `hydo explore --fail-on` leaves them out unless it is given `--fail-on-failing-disk`.
+//! steps). `hydo explore --fail-on` and `hydo ci run` leave them out unless they are given
+//! `--fail-on-failing-disk` (Milestone 533, tentative number, for `hydo ci run`).
 
 use hydo_schedule::describe::{self, KnobInfo, Part};
 use hydo_schedule::{Disk, GuestToken, ReactAction, Schedule};
@@ -72,9 +73,9 @@ impl Attention {
             }
             Attention::FailingDisk => {
                 "The disk failed or lost data, which breaks what almost every system assumes of \
-                 its machine. In CI, hydo explore --fail-on does not fail on it unless you add \
-                 --fail-on-failing-disk; hydo ci run fails on it when the base commit did not \
-                 have it."
+                 its machine. In CI, hydo explore --fail-on and hydo ci run do not fail on it \
+                 unless you add --fail-on-failing-disk (fail_on_failing_disk: true in \
+                 hydo/ci.yaml)."
             }
             Attention::Expected => {
                 "No system survives this fault. In CI, a new finding of this kind fails the \
