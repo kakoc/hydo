@@ -88,8 +88,10 @@ hydo-control::perf                       fast
 hydo-control::react                      fast
 hydo-control::regressions_beside         fast
 hydo-control::restart                    fast
+hydo-control::restart_edges              fast
 hydo-control::restart_may_fail           fast
 hydo-control::restart_pause              fast
+hydo-control::restart_slow               fast
 hydo-control::restart_window             fast
 hydo-control::screens                    fast
 hydo-control::search                     fast
