@@ -4613,9 +4613,15 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       service's `cmd:`, `setup:`, `ready:`, `command:`, `entrypoint:` and `env:`. A name inside a
       file of the image or in the manifest's top-level `env:` is not seen, so such a service waits
       for every service before it, as before Milestone 526.
-    - A check that fails while a window could explain the failure first uses its whole
-      `ready_timeout` of guest time before it waits. A service that hydo restarts by its own
-      restart policy (`restart:`) during a fault window is not held this way.
+    - Done in Milestone 529 (tentative number): a check that a window could explain gets 10 s at
+      first. A restart by a service's own restart policy waits for the windows of the services
+      it needs. A down service does not shorten the check, because the same `K=` or a
+      policy may start it within the step. Such a check still uses its whole `ready_timeout`
+      first.
+    - The delay rule of Milestone 529 is one number for every program: 500 round trips of the
+      delay, at most 600 s more. A start that makes more round trips still fails under a long
+      delay, and the verdict names the delay. A delay on its own port longer than a check's own
+      time limit (`timeout 2` in a Compose healthcheck) fails every try, whatever hydo waits.
     - A restart whose needed service stays down after the heal (`restart_may_fail: true`) is not
       checked at all. The verdict line names the service that stayed down, and only the run's
       warning names the restart.

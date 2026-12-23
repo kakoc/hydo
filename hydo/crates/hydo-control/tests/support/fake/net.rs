@@ -23,6 +23,8 @@ pub struct Dev {
     dropped: u64,
     /// Milestone 526: its netem drops packets (`loss`)
     loss: bool,
+    /// Milestone 529: its netem delays packets (`delay`)
+    delay: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -56,6 +58,13 @@ impl NetWorld {
         self.devs
             .values()
             .any(|d| d.netem && d.loss && d.filters_off_at.is_none())
+    }
+
+    /// Milestone 529: a netem qdisc that delays packets is in force (its filters still on).
+    pub(super) fn slow(&self) -> bool {
+        self.devs
+            .values()
+            .any(|d| d.netem && d.delay && d.filters_off_at.is_none())
     }
 }
 
@@ -157,6 +166,7 @@ impl Fake {
                 d.sent = q % 50;
                 d.dropped = if loss { q % 5 } else { 0 };
                 d.loss = loss;
+                d.delay = delay;
                 (0, String::new())
             }
             ["filter", "add", ..] => match self.world.net.devs.get(&key) {

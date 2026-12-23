@@ -34,6 +34,7 @@ mod restart;
 mod restart_edges;
 mod restart_may_fail;
 mod restart_pause;
+mod restart_slow;
 mod restart_window;
 mod screens;
 mod search;

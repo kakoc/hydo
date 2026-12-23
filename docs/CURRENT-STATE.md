@@ -1107,6 +1107,19 @@ Milestone 526 (tentative number) closed the edges of that rule:
 - A restart that waited for a service that stayed down after the heal (`restart_may_fail`), or that
   a power cut ended, is noted as not judged (`HYDO-RESTART-UNJUDGED`). The run's warnings say so.
 
+Milestone 529 (tentative number) covers the faults that slow a path and the restarts of a
+policy:
+
+- A delay fault (`N=` or `O=` with `delay`) can slow a path that a restarting service needs. Its
+  readiness check then gets more time once it ends at its limit: 500 round trips of the largest
+  delay, at most 600 s more. A check that still fails is `ERROR <svc> restart failed (while the network
+  between <svc> and <dep> was delayed by <ms> ms)`.
+- A pause, or a fault that drops packets to a service it may need or on its own port, could
+  explain a failed check. A check that runs under such a window gets 10 s at first. If it does not pass, it is judged
+  when the window ends, instead of after its whole `ready_timeout`.
+- A restart by a service's own `restart:` policy is held as a restart of the schedule: its
+  readiness check waits while a service it needs is in a fault window.
+
 **Upgrades (M238, tentative number).** A service may list the versions it can run
 (`services[].version` and `services[].versions`, a format-1 addition). The guest token
 `U=<target>@<at>[/<gap>][+<back>]:<version>` switches it during a run. hydo stops the service with

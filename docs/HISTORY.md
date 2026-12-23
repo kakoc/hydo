@@ -45845,3 +45845,154 @@ unit tests cover the wait set (`without_depends_on_a_restart_needs_what_it_names
 - hydo: every test passes but `equivalence::cli_matches_golden`. Its only 2 differences are the
   hash of `hydo guide manifest`, which prints `MANIFEST.md`.
 
+
+## Milestone 529 (tentative number): a restart's readiness check under slow faults, and the restarts of a policy
+
+Status: done on 2026-12-23, on the branch `m529-ready-under-slow-faults` (from Milestone 526's
+branch at `7092609c5`). The number may change at the merge. The proof ran on GitHub's KVM runners,
+and the scripted guest's transcripts were compared on the bare-metal machine without a VM. No VM
+ran on the Mac. Nothing recorded moved.
+
+**The false failure.** Campaign T explored Flagsmith 2.300.1, a four-service app (PostgreSQL, a
+one-shot migration job, the API and a task processor of one image), with `--new-faults` on KVM
+runners. Seed 47 ended in `ERROR flagsmith_task_processor restart failed`:
+
+```text
+disk=none dseed=0 | run K=flagsmith_task_processor@9+3 O=postgres-*@8-15:req:delay,1047ms W=d83fc806,p2,q2,r600
+```
+
+The kill stops the task processor before step 9. From step 8 to step 15 every request to
+PostgreSQL waits 1047 ms. hydo restarted the task processor before step 12. Its readiness check
+ran 120 s, and 60 s more while its output grew (`ready_while_output`). The process was not
+ready after 180 s, and the run ended. The verdict blamed the app for a start that hydo's own delay
+slowed. Milestones 513, 518 and 526 left delays out on purpose: a delay slows a path but does not
+cut it, so it holds no restart.
+
+**How long the start takes.** The one-off workflow `tmp-m529-cal` (run 51244714121, KVM) built the
+app's image from campaign T's fixed folder, and a variant whose task processor has `ready_timeout:
+1500`. With the published 0.14.0 the variant's restart got ready after these polls of one second:
+
+| delay of PostgreSQL's requests | ready after |
+|---|---|
+| none | 1 s |
+| 200 ms | 64 s |
+| 500 ms | 160 s |
+| 1047 ms | 334 s |
+
+The time grows with the delay, about 320 round trips. The start runs Django's commands one after
+another (`waitfordb`, its checks), and each command opens its own connections and makes its own
+queries.
+
+**The new rules.** Item 296 named two more gaps, and this milestone closes three things in
+`hydo-control`:
+
+1. *A delay fault.* An `N=` or `O=` fault with `delay` may be in force on a path that a restarted
+   service needs. A restart's readiness check (`K=`, `L=`, `G=`, and a restart policy's) that ends
+   at its limit then goes on for more time on the same process. The path is the one to a service it
+   may need (Milestone 526's set), or its own `port:`. The time is 500 round trips of the largest
+   delay, rounded up, at most 600 s (`DELAY_ROUND_TRIPS`, `DELAY_MORE_MAX_S`). A check that still
+   fails is a failed restart, and the verdict names the delay: `ERROR <svc> restart failed (while
+   the network between <svc> and postgres was delayed by 3000 ms)`. A storage fault's reason comes
+   first, separated by `; `. Every parser of the verdict reads the service before ` restart
+   failed`, so the explorer, the report and `hydo inspect` read it as before.
+2. *A short first check.* Some windows could explain a failed check: a pause, or a fault that drops
+   packets between the service and one it may need or on its own port. A restart's check that runs
+   while one is in force gets 10 s at first (`EARLY_CHECK_S`). A check that passes is a pass. One
+   that does not is not judged until the windows end (Milestone 526's deferral), and then gets its
+   whole `ready_timeout`. Before, it first used its whole `ready_timeout` under the fault. A down
+   service does not shorten the check: the same `K=` or a restart policy may start it within the
+   step.
+3. *A restart policy's restart.* The supervisor of a service with `restart:` holds its restart as a
+   restart of the schedule is held. Its process starts at once, as Docker starts it. While a
+   service it needs is paused, down or cut off, its readiness check waits until the windows end. A
+   check that fails while a window could explain it runs again on the same process when the windows
+   end. A process that ends or is killed while it waits goes back to the supervisor's loop. Without
+   a window it sends the commands it sent before.
+
+The supervisor runs beside the main sequence. So the main sequence now publishes its windows into
+the host state after each change (`Host::win`): the paused services of `P=`, and a copy of the
+network faults. The checks read them there. Nothing is sent to the guest for them. After the
+heal's restart pass the windows are cleared, and a policy's restart is no longer held.
+
+**The proof.** The one-off workflow `tmp-m529-proof` (run 51248518285, an Intel Xeon 6975P-C)
+built the app's image from campaign T's fixed folder with the published 0.14.0, and this branch's
+`hydo` and `hydo-kvm`. Each schedule ran with the published 0.14.0 and with this branch:
+
+| schedule | 0.14.0 | this branch |
+|---|---|---|
+| seed 47 (`delay,1047ms`) | `eec50fd9e8a7a08c` `ERROR flagsmith_task_processor restart failed` | `5dcddf4964687980` (twice) `OK invariants=5 held` |
+| seed 47 with `delay,3000ms` | `ff66768096c71b6e` `ERROR flagsmith_task_processor restart failed` | `be239354f64958c2` `ERROR flagsmith_task_processor restart failed (while the network between flagsmith_task_processor and postgres was delayed by 3000 ms)` |
+| seed 47 without the `O=` | | `f9a0da6f45588394` `OK`, ready after 1 poll |
+
+With the branch, the task processor's check ended at 180 s as before, then went on for 524 s more
+and passed after 153 polls, 333 s after the restart. The calibration measured 334 s. The run went
+on to the delay's heal before step 15, and all five invariants held. Five composed commands failed
+while the delay lasted, as with the long readiness limit of the calibration: `POST
+/projects/1/features/: timed out` (the client's own 8 s limit). Those are the workload's outcomes,
+not violations.
+
+Under 3000 ms the start needs about 960 s. That is more than 180 s and the 600 s cap together. The
+check failed after 600 s more, and the verdict says which delay was in force. The diagnosis reads
+it too: `flagsmith_task_processor exited while it was restarted (while the network between
+flagsmith_task_processor and postgres was delayed by 3000 ms), before its readiness check passed`.
+The verdict now tells a reader to look at the delay first, not at the app. A rerun with a smaller
+delay or a shorter one tells a slow start from a start that never ends.
+
+**The scripted guest's transcripts.** A copy of the corpus, network-corpus and feature tests of
+hydo-control wrote one line per schedule. The line has the transcript's hash, the hash with every
+probe's time limit left out, and the run's ending. It ran on Milestone 526's head and on this
+branch, in one tree on the bare-metal machine. The feature test draws a few of its schedules anew
+in each run, so only the schedules of both runs are compared. Of 28,471 schedules, 107 have another
+transcript, in 31 manifests and test variants:
+
+- 85 restart a service while an `N=` or `O=` fault drops or corrupts packets on its own port, for
+  example the Redis examples' `K=redis@15+4 N=redis@15-20:loss,48%`. The other 22 restart a
+  member of a manifest without `depends_on:` while another service is paused or cut off (etcd,
+  TigerBeetle, the deadlock example). Their first probe has the limit of 10 s instead of their
+  `ready_timeout`.
+- With the probes' limits left out, 105 of them are the same. The other 2 are these:
+  - nocodb, `K=worker@22+3:term N=nocodb-*@16-31:delay,20ms,reorder,25% P=redis@15+3 ...`. The
+    scripted guest failed the worker's readiness check (`true`) by its rare chance, while
+    NocoDB's links were delayed by 20 ms. Milestone 526's run ended `ERROR worker restart
+    failed`; this branch gave the check 10 s more, it passed, and the run went on to a violation
+    of the scripted guest's composed commands.
+  - postgres-sql, `K=db@20+3 N=db@18-30:loss,10%,... C=38`, Milestone 526's case. The check under
+    the loss on its own port failed after 10 s instead of 120 s. It was judged after the heal as
+    before, and the run reached its power cut at step 38 as before.
+
+No ending of the other schedules changes. The goldens `tests/golden/corpus-quick.txt` and
+`tests/golden/features-quick.txt` move with these transcripts, and are left for the lead's batch,
+with the command-line golden that `MANIFEST.md` moves. `tests/golden/groups.txt` and
+`corpus-net.txt` do not move.
+
+**Fingerprints.** Every change acts only at a restart inside a fault window. The short check and
+the policy's hold act while a window is in force. The delay's extra time comes only after a check
+that ended at its limit under a delay. The published windows and the verdict's words are host
+state. No restart of `hydo/onboard/recorded.json` falls inside a window: of its schedules, the 20
+with a kill and a window restart before the window starts or after it ends, as Milestone 518 found.
+Its delay windows (`N=mysql@20-26:delay,48ms` and the like on the stack images) hold no restart. No
+manifest of a recorded image has a `restart:` policy. So the change needs no epoch, and nothing
+recorded moves at the epoch 9 or 10. The KVM runner of the proof also ran the 13 recorded KVM
+schedules of the release's Redis examples with this branch. Both images were built with their
+recorded bytes, and each of the 13 runs gave its recorded `fp` and `ctl`.
+
+**Tests.** `cargo test -p hydo-control` has six new tests in `tests/restart_slow.rs`. The scripted
+guest has a new word for a readiness check: `HYDO_FAKE_SLOW=<s>` passes, while a netem qdisc delays
+packets, only in a probe of `s` seconds or more. The tests check these cases:
+
+- a delay on the path to the service it needs gives its check 500 s more, and it passes on the
+  same process;
+- a check that still fails names the delay in the verdict, and a delay of 5000 ms adds 600 s;
+- a delay on a path it does not need changes nothing, and a delay on its own port counts;
+- a check under loss on its own port gets 10 s at first and is judged after the heal;
+- a restart policy's restart holds its check while the service it needs is paused.
+
+Five of the six fail on Milestone 526's controller; the test of a delay off its path passes on
+both. On the bare-metal machine, without a VM:
+
+- `cargo fmt --all --check` and `cargo clippy -p hydo-control --all-targets -D warnings` pass.
+- hydo-control: 170 of 172 tests pass; the two goldens `corpus-quick.txt` and
+  `features-quick.txt` move, as the preceding section says.
+- `cargo test -p hydo-agents --test it` passes (16 tests).
+- `equivalence::cli_matches_golden`: the only 2 differences are the hash of `hydo guide
+  manifest`, which prints `MANIFEST.md`.
