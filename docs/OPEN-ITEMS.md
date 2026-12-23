@@ -4735,7 +4735,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - `hydo explore` still draws pauses, clock jumps and one-way faults with the strategies
       `random` and `swarm` only with `--new-faults`; it warns now. A default that draws them
       would have to be keyed to a later fingerprint epoch, and the explorer's identity and
-      corpus goldens would move with it.
+      corpus goldens would move with it. Milestone 530 makes that the default from the epoch 10
+      (open item 305).
     - hydo does not record the Dockerfile of an image that `--from-docker` saved. A Docker image
       keeps neither its Dockerfile nor its build context, so the person writes `build:`.
 
@@ -4763,3 +4764,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       extra exits against the time of the copy.
     - `hydo explore` sizes its workers by the data partition already, but its estimate does not
       count the pages of the root that a run reads.
+
+305. What Milestone 530 (tentative number) left of the default draw of the epoch 10.
+    - The epoch-10 pass re-records the quickstart's explorations with the new draw: `hydo explore
+      --seeds 1-20 --strategy swarm` on hvx, KVM and the Mac, and the pages that quote its counts.

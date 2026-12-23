@@ -2254,3 +2254,6 @@ build machine, before 2026-10-13.
   page of the file ends the run loop as a host interrupt does. The four pinned reproducers gave
   their recorded values with it. `hydo build` no longer takes hours on a layer that writes every
   file again.
+- Milestone 530 (tentative number): from the fingerprint epoch 10, `hydo explore` with `random`
+  and `swarm` draws pauses, clock jumps and one-way network faults without `--new-faults`;
+  `--no-new-faults` draws as before. Images of the epoch 9 and older keep every seed's schedule.

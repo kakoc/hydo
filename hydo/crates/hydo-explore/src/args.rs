@@ -4,7 +4,7 @@
 
 pub const USAGE: &str = "usage: hydo explore [--seeds A-B] [--strategy random|swarm|swarm-pos|process] [--workers N]
        --image IMG --out DIR [--schedule S] [--sweep KIND] [--manifest hydo.yaml] [--backend hvx|hvm|kvm]
-       [--timing] [--new-faults] [--durable-only] [--concurrency] [--more-faults] [--preempt] [--buggify]
+       [--timing] [--new-faults | --no-new-faults] [--durable-only] [--concurrency] [--more-faults] [--preempt] [--buggify]
        [--freeze-call] [--protocol-faults] [--protocol-cover] [--grpc-faults] [--answer-faults] [--link-cuts] [--setup-faults]
        [--vcpus N --turns [--bursts]] [--cpu v2|v3] [--run-limit SECS]
        [--no-faults] [--live [--port N] [--live-against DIR] [--showcase] [--live-entries FILE]]
@@ -59,6 +59,13 @@ pub struct Args {
     pub knob_rule: String,
     pub durable_only: bool,
     pub new_faults: bool,
+    /// `--no-new-faults` (Milestone 530, tentative number): the strategies `random` and `swarm`
+    /// draw without pauses, clock jumps and one-way network faults, as they drew by default
+    /// before the fingerprint epoch 10 (`hydo_image::EpochDefaults::explore_new_faults`).
+    pub no_new_faults: bool,
+    /// Not an option: `hydo explore` set [`Args::new_faults`] because the image's fingerprint
+    /// epoch draws those kinds by default (`run::new_faults_by_default`).
+    pub new_faults_default: bool,
     pub concurrency: bool,
     pub more_faults: bool,
     /// `--storage-faults`: draw G= (corruption) and L= (one service's power loss) for the
@@ -283,6 +290,8 @@ impl Default for Args {
             knob_rule: "cut".into(),
             durable_only: false,
             new_faults: false,
+            no_new_faults: false,
+            new_faults_default: false,
             concurrency: false,
             more_faults: false,
             storage_faults: false,
@@ -369,7 +378,7 @@ impl Default for Args {
     }
 }
 
-const FLAGS: [&str; 40] = [
+const FLAGS: [&str; 41] = [
     "setup-faults",
     "no-shrink",
     "timing",
@@ -377,6 +386,7 @@ const FLAGS: [&str; 40] = [
     "fc-adaptive",
     "durable-only",
     "new-faults",
+    "no-new-faults",
     "concurrency",
     "more-faults",
     "storage-faults",
@@ -576,6 +586,7 @@ pub fn parse(argv: &[String]) -> Result<Args, String> {
             "shrink-from-s1" => a.shrink_snapshots = Some(false),
             "check-continued" => a.check_continued = true,
             "new-faults" => a.new_faults = true,
+            "no-new-faults" => a.no_new_faults = true,
             "concurrency" => a.concurrency = true,
             "more-faults" => a.more_faults = true,
             "storage-faults" => a.storage_faults = true,
@@ -735,6 +746,9 @@ pub fn parse(argv: &[String]) -> Result<Args, String> {
         return Err(
             "argument --first-run: goes with --first-out DIR (the folder of its run)".into(),
         );
+    }
+    if a.new_faults && a.no_new_faults {
+        return Err("argument --no-new-faults: not allowed with argument --new-faults".into());
     }
     if a.steer.is_some() && a.steer_match.is_some() {
         return Err("argument --steer-match: not allowed with argument --steer (the value comes from one source)".into());

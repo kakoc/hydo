@@ -3288,6 +3288,19 @@ sections "Graceful stops" and "Groups of services and partitions" of MANIFEST.md
 faults` and `hydo guide web-apps`. The details are in `docs/HISTORY.md` Milestone 401 (open item
 204).
 
+**Every listed fault kind by default from the epoch 10 (M530, tentative number).** For an
+image built at the fingerprint epoch 10 or later, `hydo explore` with the strategies `random` (the
+default) and `swarm` draws pauses, clock jumps and one-way network faults without `--new-faults`
+(`hydo_image::EpochDefaults::explore_new_faults`). Before, only `--new-faults` drew them, and bug
+campaign T explored ten apps whose `faults:` lists them without drawing any (Milestone 521).
+`--no-new-faults` gives the draw of before. An image of the epoch 9 or older draws every seed's
+schedule as before, and `process` and `swarm-pos` are unchanged. The line before the runs says
+that the epoch draws those kinds and names `--no-new-faults`. On KVM over seeds 1-40, the Redis
+quickstart failed in the same 9 seeds both ways. Flagsmith went from 6 failures and 2 findings to
+12 and 6, and Snipe-IT from 11 and 6 to 16 and 9. In each app, 4 of the new failures were clock
+steps back, which campaign T had found only with `--new-faults`. The details are in
+`docs/HISTORY.md` Milestone 530.
+
 **Explorations on many KVM runners (M304, tentative number).** `hydo explore --shard I/N`
 explores the I-th of N contiguous parts of `--seeds`, with the split of `hydo ci run --shard`.
 `hydo explore --merge DIR... --out DIR` makes one exploration of the parts without a VM. It
