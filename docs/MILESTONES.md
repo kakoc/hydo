@@ -2229,3 +2229,7 @@ build machine, before 2026-10-13.
   that gives more workers, instead of one each. The four-service stack gets 4 workers instead of
   3 and took 16 % less time, with the same fingerprints. The voting app and Redis keep their
   pools. `HVX_EXPLORE_PHASES=1` now shows the wait for a run's VM and its restore.
+- Milestone 521 (tentative number): four false results of bug campaign T. A power cut carries
+  each line of `$HYDO_ACKED` as written. `hydo-drive` carries its kept names without
+  `test.first_records`. `fetch-images.sh` says how to make an image built by hand, and `hydo
+  explore` warns of listed fault kinds that it does not draw. Nothing recorded moves.

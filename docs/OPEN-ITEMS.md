@@ -4712,3 +4712,16 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       replay counts at the same addresses.
     - At a SPIN at an address that the loop clock has already, the search ends the run: a
       process whose loop the choice missed stays a SPIN. No run of the final code showed one.
+
+302. What Milestone 521 (tentative number) left of campaign T's false results. The number may
+    change at the merge.
+    - The new `hydo-drive` build is pinned at the 0.15.0 release commit, as Milestone 503's. Until
+      then hydo stages 0.14.0's program, whose kept names a power cut loses without
+      `test.first_records`. The Mac has not built the two programs; two Linux hosts built both to
+      the same bytes.
+    - `hydo explore` still draws pauses, clock jumps and one-way faults with the strategies
+      `random` and `swarm` only with `--new-faults`; it warns now. A default that draws them
+      would have to be keyed to a later fingerprint epoch, and the explorer's identity and
+      corpus goldens would move with it.
+    - hydo does not record the Dockerfile of an image that `--from-docker` saved. A Docker image
+      keeps neither its Dockerfile nor its build context, so the person writes `build:`.

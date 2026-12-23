@@ -3776,6 +3776,46 @@ pub fn outcomes_of_words(words: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// Milestone 521: the report line that carries the acknowledged lines across a power cut as the
+/// workload wrote them, as one JSON array of strings, when a line holds more than one word
+/// (`post 1 0`). The `hydo-explore-acked:` line before it has the words, as before. A run whose
+/// lines are all single words writes no such line, so its transcript stays as it was.
+pub const ACKED_LINES_PREFIX: &str = "hydo-explore-acked-lines:";
+
+/// Milestone 521: the ids of an id file (`$HYDO_ACKED`) as a power cut carries them into the
+/// recovery boot: one per line, as written, without the white space at the line's ends, and no
+/// empty line. A file of one word per line gives the words of [`str::split_whitespace`], so the
+/// recovery boot of such a run gets the bytes it got before. A line of several words stays one
+/// line; before, each of its words became a line of its own, and a check that reads whole lines
+/// found none of them.
+pub fn id_lines(text: &str) -> Vec<String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+/// The acknowledged-ids report lines of a power cut or of the workload's end: the words of the
+/// acked file, the clock's token and the fake world's records, as before, and, only when a line
+/// of the acked file holds several words, the lines of the file and the records
+/// ([`ACKED_LINES_PREFIX`]), from which the runner builds the cut that the engine makes.
+fn report_acked(fx: &mut F<'_>, acked: &str, token: &str, world: &str) {
+    fx.report(format!(
+        "hydo-explore-acked: {}",
+        format!("{acked}{token}{world}").replace('\n', " ")
+    ));
+    if id_lines(acked)
+        .iter()
+        .any(|l| l.contains(char::is_whitespace))
+    {
+        fx.report(format!(
+            "{ACKED_LINES_PREFIX} {}",
+            serde_json::to_string(&id_lines(&format!("{acked}{world}"))).unwrap_or_default()
+        ));
+    }
+}
+
 /// [`failed_ids`], and the last outcomes when the plan carries them across a power cut
 /// (`guest.outcomes_after_cut`; empty otherwise).
 fn failed_ids_outcomes(fx: &mut F<'_>, ctx: &Ctx) -> Step<(String, Vec<String>)> {
@@ -4830,10 +4870,7 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
         // SEAM(ErrorLogs): the error logs wrap the fakes' failed_ids (services stopped, records)
         errlog::at_cut(fx, ctx)?;
         let acked = read_all(fx, &l.acked())?;
-        fx.report(format!(
-            "hydo-explore-acked: {}",
-            format!("{acked}{}{world}", clock::acked_token(at_cut)).replace('\n', " ")
-        ));
+        report_acked(fx, &acked, &clock::acked_token(at_cut), &world);
         let acked = acked + &world;
         fx.report(format!(
             "hydo-explore-failed: {}",
@@ -4990,10 +5027,7 @@ fn explore_run(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
         None
     };
     let acked = read_all(fx, &l.acked())?;
-    fx.report(format!(
-        "hydo-explore-acked: {}",
-        format!("{acked}{}", clock::acked_token(at_end)).replace('\n', " ")
-    ));
+    report_acked(fx, &acked, &clock::acked_token(at_end), "");
     fx.report(format!(
         "hydo-explore-failed: {}",
         failed.replace('\n', " ")
@@ -5069,10 +5103,7 @@ fn disk_cut(fx: &mut F<'_>, ctx: &Ctx) -> Step<()> {
     let world = fakes::failed_ids_at_cut(fx, ctx)?;
     errlog::at_cut(fx, ctx)?;
     let acked = read_all(fx, &l.acked())?;
-    fx.report(format!(
-        "hydo-explore-acked: {}",
-        format!("{acked}{}{world}", clock::acked_token(at_cut)).replace('\n', " ")
-    ));
+    report_acked(fx, &acked, &clock::acked_token(at_cut), &world);
     fx.report(format!(
         "hydo-explore-failed: {}",
         failed.replace('\n', " ")

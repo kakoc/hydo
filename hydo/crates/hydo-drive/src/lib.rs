@@ -1229,9 +1229,40 @@ fn probe(r: &Resource, tag: &str) -> Result<(), String> {
     }
 }
 
+/// Milestone 521: the setup requests whose kept names no file has, sent once more and their names
+/// kept. That is the recovery boot after a power cut that came before the workload's first
+/// command, which writes the kept names into `$HYDO_OUTCOMES` ([`ops::carry_vars`]): the state
+/// folder is gone with `/tmp`, and without `test.first_records` the run's `$HYDO_OUTCOMES` had no
+/// such line. No item was acknowledged before that command, so no read-back needs the old value;
+/// a write of the check takes a new one. A request that fails leaves the name empty, as before.
+fn remake_vars(r: &Resource) {
+    let have = ops::vars();
+    for s in &r.setup {
+        if s.keep.is_empty() || s.keep.iter().all(|(n, _)| have.contains_key(n)) {
+            continue;
+        }
+        let path = tpl(&s.path, "setup", "");
+        let body = tpl(&s.body, "setup", "");
+        let answer = if s.signed {
+            match session(r, false) {
+                Ok(h) => net::http(&r.addr, &s.method, &path, &s.headers(&h), &body),
+                Err(e) => Net::Fail(e),
+            }
+        } else {
+            net::http(&r.addr, &s.method, &path, &s.headers(&r.headers), &body)
+        };
+        if let Net::Answer(a) = answer {
+            if a.status / 100 == 2 {
+                let _ = ops::keep(r, s, &a.text());
+            }
+        }
+    }
+}
+
 fn cmd_serves(p: &Plan, out: &mut dyn Write) -> i32 {
     let tag = format!("probe{}", now_ns().replace('-', "0"));
     for r in &p.resources {
+        remake_vars(r);
         if let Err(e) = probe(r, &tag) {
             let _ = writeln!(
                 out,
@@ -1467,6 +1498,10 @@ pub fn main_with(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i
             return 2;
         }
     };
+    // Milestone 521: the workload's commands carry the kept names into $HYDO_OUTCOMES
+    if matches!(first, "write" | "list" | "patch" | "job") {
+        ops::carry_vars();
+    }
     match first {
         "write" => cmd_write(&p, &args[1..], out),
         "readback" => cmd_readback(&p, out),

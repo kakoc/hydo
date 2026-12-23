@@ -548,6 +548,12 @@ fn setup(a: Args, env: &Env) -> Cx {
                 String::new()
             }
         );
+        // Milestone 521: kinds of faults: that this exploration does not draw
+        if a.sweep.is_none() {
+            if let Some(w) = sp.listed_not_drawn(&drawn(&a)) {
+                eprintln!("hydo: warning: {w}");
+            }
+        }
         sp.apply(&mut cx.ex);
     }
     if !a.without.is_empty() && cx.ex.space.is_none() {
@@ -4383,6 +4389,18 @@ impl Cx {
                  have the warning); print less, or explore on the KVM engine",
                 seeds.len()
             );
+        }
+        // Milestone 521: the kinds of faults: that no schedule drew for lack of --new-faults,
+        // again at the end, where a person reads the outcome
+        if d.warn && a.sweep.is_none() {
+            if let Some(w) = cx
+                .ex
+                .space
+                .as_ref()
+                .and_then(|s| s.listed_not_drawn(&drawn(a)))
+            {
+                eprintln!("hydo: warning: {w}");
+            }
         }
         if vacuous > 0 {
             summary.vacuous_passes = Some(vacuous);

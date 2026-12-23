@@ -113,3 +113,46 @@ fn a_guest_key_from_a_parameter_is_read_as_built() {
         "the parameter's default applies"
     );
 }
+
+/// Milestone 521: campaign T explored ten apps whose `faults:` lists pauses, clock jumps and
+/// one-way network faults with the default strategy, which draws none of them without
+/// `--new-faults`. A warning names them, before the runs and after the first runs.
+#[test]
+fn a_listed_kind_the_strategy_does_not_draw_is_named() {
+    use hydo_explore::space::Drawn;
+    let d = |nf: bool, strategy: &str| Drawn {
+        new_faults: nf,
+        strategy: strategy.to_string(),
+        ..Drawn::default()
+    };
+    let sp = redis(Some(json!([
+        "kill", "pause", "network", "oneway", "cut", "clock", "disk"
+    ])));
+    for s in ["random", "swarm"] {
+        let w = sp.listed_not_drawn(&d(false, s)).expect("a warning");
+        assert_eq!(
+            w,
+            format!(
+                "hydo explore: the project's faults: lists pauses, clock jumps and one-way network \
+                 faults, but the strategy {s} draws them only with --new-faults, so this \
+                 exploration tests none of them; add --new-faults (or use --strategy process, \
+                 which draws them itself) to test them too"
+            )
+        );
+    }
+    // the option or a strategy that draws them: nothing
+    assert!(sp.listed_not_drawn(&d(true, "random")).is_none());
+    assert!(sp.listed_not_drawn(&d(false, "process")).is_none());
+    assert!(sp.listed_not_drawn(&d(false, "swarm-pos")).is_none());
+    // one kind listed
+    let one = redis(Some(json!(["kill", "cut", "clock"])));
+    assert!(one
+        .listed_not_drawn(&d(false, "random"))
+        .unwrap()
+        .contains("faults: lists clock jumps, but"));
+    // no such kind listed, or no faults: list at all (every kind is the default): nothing
+    assert!(redis(Some(json!(["kill", "cut"])))
+        .listed_not_drawn(&d(false, "random"))
+        .is_none());
+    assert!(redis(None).listed_not_drawn(&d(false, "random")).is_none());
+}

@@ -144,6 +144,24 @@ impl Default for RunOpts {
 pub const ACKED_PREFIX: &str = "hydo-explore-acked:";
 pub const FAILED_PREFIX: &str = "hydo-explore-failed:";
 
+/// Milestone 521: the acknowledged ids of the last acked report of `t`: the lines of its
+/// `hydo-explore-acked-lines:` line when the controller wrote one (a line of the acked file with
+/// several words), else the words of its `hydo-explore-acked:` line, as before.
+fn acked_ids(t: &Transcript) -> Vec<String> {
+    let lines_prefix = crate::schedule::ACKED_LINES_PREFIX;
+    for l in t.report_lines().into_iter().rev() {
+        if let Some(r) = l.strip_prefix(lines_prefix) {
+            if let Ok(v) = serde_json::from_str::<Vec<String>>(r.trim()) {
+                return v;
+            }
+        }
+        if l.starts_with(ACKED_PREFIX) {
+            break;
+        }
+    }
+    report_ids(t, ACKED_PREFIX)
+}
+
 /// The ids of the last `prefix` report line of `t` (what the engine reads from the console).
 fn report_ids(t: &Transcript, prefix: &str) -> Vec<String> {
     t.report_lines()
@@ -527,11 +545,10 @@ pub fn run_with(
                         // go to the recovery as the world, as the shell's oracle command did)
                         // (a `clock=` token, the first boot's clock with guest.clock_after_cut,
                         // is no id: the recovery reads it from the acked line, M202)
-                        let (world, acked): (Vec<String>, Vec<String>) =
-                            report_ids(&w.t, ACKED_PREFIX)
-                                .into_iter()
-                                .filter(|x| !x.starts_with("clock="))
-                                .partition(|x| x.starts_with("w:"));
+                        let (world, acked): (Vec<String>, Vec<String>) = acked_ids(&w.t)
+                            .into_iter()
+                            .filter(|x| !x.starts_with("clock="))
+                            .partition(|x| x.starts_with("w:"));
                         let e = Ending::PowerCut {
                             acked,
                             failed: report_ids(&w.t, FAILED_PREFIX),

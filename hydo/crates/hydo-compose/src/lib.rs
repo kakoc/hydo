@@ -3011,6 +3011,27 @@ impl<'a> Importer<'a> {
                 "image {rf}: saved from the local Docker (--from-docker), pinned by its content in {}; sh {fetch} saves it again where the file is missing",
                 hydo_manifest::py::basename(&self.lock_path)
             ));
+            // Milestone 521: an image built by hand from a Dockerfile of the folder; another
+            // machine's fetch-images.sh can only save it from that machine's Docker
+            let mut files = localbuild::dockerfiles_in(std::path::Path::new(&self.odir));
+            if self.cdir != self.odir {
+                for f in localbuild::dockerfiles_in(std::path::Path::new(&self.cdir)) {
+                    let f = relpath(&join(&self.cdir, &f), &self.odir);
+                    if !files.contains(&f) {
+                        files.push(f);
+                    }
+                }
+            }
+            if !files.is_empty() {
+                self.w.warn(
+                    "image",
+                    format!(
+                        "{wh}: image {rf} is saved from this machine's Docker (--from-docker), and the folder has {} {}: if it built {rf}, give the service `build:` (context: and dockerfile:) next to `image: {rf}` in the Compose file and run hydo compose again, so that fetch-images.sh builds the image on a machine whose Docker does not hold it; otherwise fetch-images.sh stops there",
+                        if files.len() == 1 { "the Dockerfile" } else { "the Dockerfiles" },
+                        files.join(", ")
+                    ),
+                );
+            }
             for a in ["amd64", "arm64"] {
                 if let Some(p) = plat.get(a) {
                     comments.push(format!("  linux/{a}: {}", pstr(p.getn("digest"))));
