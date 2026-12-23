@@ -90,6 +90,9 @@ pub struct Options {
     /// `HYDO_HVX_PREPARE=0`: make every fresh VM when it is needed (default in serve mode: the
     /// next one is made on a helper thread while a run runs).
     pub prepare: bool,
+    /// `HYDO_HVX_PREPARE_LOCK=<file>` (Milestone 516, tentative number): make a VM ahead only
+    /// while holding the lock on this file, which the pool's workers share.
+    pub prepare_lock: Option<String>,
     /// The host-call port (M138; on by default since M140, `HYDO_HVX_HOSTCALL=0` turns it off):
     /// every VM is made with HVX_VM_HOSTCALL, and when the module has the port (its HC ioctls
     /// answer) a controlled boot of an agent image gets `hydo.hc=1` on its kernel command line.
@@ -181,6 +184,7 @@ impl Options {
             reaper: e.not_0(HYDO_HVX_REAPER),
             check_zero: e.set_not_0(HYDO_HVX_CHECK_ZERO),
             prepare: e.not_0(HYDO_HVX_PREPARE),
+            prepare_lock: e.nonempty(HYDO_HVX_PREPARE_LOCK),
             hostcall: e.not_0(HYDO_HVX_HOSTCALL),
             reuse: e.set_not_0(HYDO_HVX_REUSE),
             check_reset: e.set_not_0(HYDO_HVX_CHECK_RESET),

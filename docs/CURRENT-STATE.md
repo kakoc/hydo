@@ -3158,6 +3158,16 @@ the stack equally fast, with the same fingerprints. The stack's replays side by 
 14 s. On the Mac, with one VM at a time, the pool would give the release's examples 3 workers,
 which the Mac's free memory limits. The details are in `docs/HISTORY.md` Milestone 508.
 
+**The hvx pool's VMs made ahead (M516, tentative number).** Each hvx engine makes its next VM on a
+helper thread while a run runs. Where it gives more workers, the pool's workers now make one VM
+ahead between them instead (`HYDO_HVX_PREPARE_LOCK`, a lock file `.vm-ahead.lock` in the output
+folder). Then a worker counts its VM, 256 MiB, and one guest RAM and data partition, and the pool
+keeps two more VMs and 1 GiB free. On the bare-metal machine the four-service stack gets 4
+workers instead of 3, which took 16 % less time and left more memory free. The voting app and
+Redis keep their pools. The `pool:` line ends with "one VM made ahead between them" then.
+`HVX_EXPLORE_PHASES=1` prints the wait for a run's VM (`fresh`), its restore (`r_snap`), and
+`vm=ahead` or `vm=made`. The details are in `docs/HISTORY.md` Milestone 516.
+
 **Statistics of an exploration (M336, tentative number).** `hydo explore` and `hydo explore
 --merge` write `stats.json` beside `exploration.json` (results type `stats`, an addition). It is
 the host's record of the runs, so no run, fingerprint, or verdict moves. It has four parts:

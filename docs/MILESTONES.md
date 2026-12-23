@@ -2169,3 +2169,7 @@ build machine, before 2026-10-13.
   and 504. The hvx pool keeps one more VM and 1 GiB free, so the four-service stack gets 3
   workers instead of 4, which had left 2,488 MiB free. `--workers N` prints the count the
   machine would give. hvx and the Mac gave the same fingerprints with 0.14.0 and the branch.
+- Milestone 516 (tentative number): the hvx pool's workers make one VM ahead between them where
+  that gives more workers, instead of one each. The four-service stack gets 4 workers instead of
+  3 and took 16 % less time, with the same fingerprints. The voting app and Redis keep their
+  pools. `HVX_EXPLORE_PHASES=1` now shows the wait for a run's VM and its restore.

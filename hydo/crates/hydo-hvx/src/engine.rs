@@ -351,7 +351,10 @@ const PH_NAMES: [&str; 21] = [
 ];
 #[derive(Clone, Copy)]
 enum Ph {
-    // 0..=4 (fresh, r_snap, r_ram, r_disk, r_con) were the shell images' restore phases (M145)
+    // 2..=4 (r_ram, r_disk, r_con) were the shell images' restore phases (M145); since Milestone
+    // 516 (tentative number) `fresh` is the wait for a run's VM and `r_snap` its restore from S1
+    Fresh = 0,
+    RSnap = 1,
     Setup = 5,
     Work,
     Wfp,
@@ -458,6 +461,11 @@ pub struct Core {
     reaper_join: Option<std::thread::JoinHandle<()>>,
     prep: Option<std::thread::JoinHandle<(Option<Vm>, Vec<String>)>>,
     prep_on: bool,
+    /// Milestone 516 (tentative number), `HYDO_HVX_PREPARE_LOCK`: the pool's shared lock, held
+    /// while this worker's VM made ahead waits for its run.
+    prep_lock: Option<std::fs::File>,
+    /// The worker used the pool's VM made ahead, so it leaves the next one to another worker.
+    prep_pass: bool,
     boot_line: Option<String>,
     ph: [f64; 21],
     ph_t0: f64,
@@ -755,6 +763,16 @@ impl Core {
     /// same whenever it is made), and the next one is started at once.
     fn vm_fresh(&mut self) -> Option<Boot> {
         let got = self.prep.take().and_then(|h| h.join().ok());
+        if self.prep_lock.take().is_some() {
+            // Milestone 516 (tentative number): the pool's one VM ahead is used; another worker
+            // makes the next one
+            self.prep_pass = true;
+        }
+        if self.o.phases {
+            // Milestone 516 (tentative number): whether the VM was made ahead
+            let w = if got.is_some() { "ahead" } else { "made" };
+            self.ph_extra.push_str(&format!(" vm={w}"));
+        }
         let (vm, m) = match got {
             Some(x) => x,
             None => {
@@ -863,6 +881,15 @@ impl Core {
         let need = (self.e.mem_size + self.e.disk_len) >> 20;
         if mem_available_mib().is_some_and(|av| av < 2 * need + 1024) {
             return;
+        }
+        if let Some(path) = &self.o.prepare_lock {
+            if std::mem::take(&mut self.prep_pass) {
+                return;
+            }
+            match try_lock(path) {
+                Some(f) => self.prep_lock = Some(f),
+                None => return,
+            }
         }
         let (e, o, bl) = (self.e.clone(), self.o.clone(), self.boot_line.clone());
         self.prep = std::thread::Builder::new()
@@ -1617,11 +1644,15 @@ impl Core {
     }
 
     fn fresh_restore(&mut self, sn: &Snap) -> Option<Boot> {
+        let t = self.pt();
         let mut b = self.vm_for(sn.id)?;
+        self.padd(Ph::Fresh, t);
+        let t = self.pt();
         if self.snap_restore(&mut b, sn, None).is_err() {
             self.teardown(&mut b);
             return None;
         }
+        self.padd(Ph::RSnap, t);
         Some(b)
     }
 
@@ -4037,6 +4068,21 @@ fn pt_setup(o: &mut Options, outdir: &Path, diag: &mut dyn Write) -> Result<Opti
     Ok(Some(p))
 }
 
+/// Milestone 516 (tentative number): the exclusive lock on `path` (made when missing), when no
+/// other process holds it now.
+fn try_lock(path: &str) -> Option<std::fs::File> {
+    use std::os::fd::AsRawFd;
+    let f = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path)
+        .ok()?;
+    // SAFETY: flock on a descriptor this function owns
+    let r = unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+    (r == 0).then_some(f)
+}
+
 fn mem_available_mib() -> Option<u64> {
     let t = std::fs::read_to_string("/proc/meminfo").ok()?;
     let kb: u64 = t
@@ -4576,6 +4622,8 @@ pub fn run(
         boot_line,
         prep: None,
         prep_on: false,
+        prep_lock: None,
+        prep_pass: false,
         ph: [0.0; 21],
         ph_t0: 0.0,
         ph_calls: 0,
@@ -4655,6 +4703,20 @@ pub fn main_stdio(args: &[String], o: Options) -> i32 {
 
 #[cfg(test)]
 mod tests {
+    /// Milestone 516 (tentative number): one process at a time holds the pool's lock for a VM made
+    /// ahead; a second open of the file (another worker's engine) does not get it until the first
+    /// lets it go.
+    #[test]
+    fn one_worker_holds_the_lock_for_a_vm_made_ahead() {
+        let p = std::env::temp_dir().join(format!("hydo-hvx-ahead-{}.lock", std::process::id()));
+        let p = p.to_str().unwrap().to_string();
+        let a = super::try_lock(&p).expect("the first lock");
+        assert!(super::try_lock(&p).is_none());
+        drop(a);
+        assert!(super::try_lock(&p).is_some());
+        let _ = std::fs::remove_file(&p);
+    }
+
     /// Milestone 323: the words of `/etc/hydo/exact-tick` and `--exact-tick`, and what each
     /// clock puts on the command line and into the TSC. M319's `jiffies` (and its program word
     /// `on`) keep their meaning, and an image without the file boots exactly as before.

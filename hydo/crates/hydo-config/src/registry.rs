@@ -187,6 +187,10 @@ variables! {
     HYDO_HVX_CHECK_ZERO: HvxEngine, Developer, "flag: set and not `0`", "off", "hydo-hvx";
     /// `0`: make every fresh VM when it is needed (default: the next one on a helper thread).
     HYDO_HVX_PREPARE: HvxEngine, Developer, "flag: not `0`", "on", "hydo-hvx";
+    /// A file that the workers of one pool share (Milestone 516, tentative number): with
+    /// `HYDO_HVX_PREPARE` on, a worker makes its next VM ahead only while it holds the lock on
+    /// this file, so the pool keeps at most one VM made ahead.
+    HYDO_HVX_PREPARE_LOCK: HvxEngine, Developer, "a file path", "unset", "hydo-hvx";
     /// `0`: tear old VMs down in line (default: on a helper thread).
     HYDO_HVX_REAPER: HvxEngine, Developer, "flag: not `0`", "on", "hydo-hvx";
     /// `0` turns off the record of the guest's last exits (`HVX_VM_EXIT_WINDOW`, Milestone 491,
