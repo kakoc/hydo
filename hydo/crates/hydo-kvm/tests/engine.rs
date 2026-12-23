@@ -1188,7 +1188,8 @@ fn preemption_records_name_every_point_and_move_nothing() {
 /// (Milestone 294) gives [`PINNED_ONE_VCPU_EPOCH_4`], with the same extras and verdicts, to the
 /// epoch 8. From epoch 9 the portable form (Milestone 474) gives [`PINNED_ONE_VCPU_EPOCH_9`] on
 /// every host, with the same extras and verdicts again. From epoch 10 (Milestone 522, tentative
-/// number) the epoch's defaults give [`PINNED_ONE_VCPU_EPOCH_10`].
+/// number) the kernel command line's `norandmaps`, which guest RAM holds, gives
+/// [`PINNED_ONE_VCPU_EPOCH_10`], with the same extras and verdicts again.
 #[test]
 fn one_vcpu_fingerprints_are_pinned() {
     // (name, guest, schedule, the host says CONT at the guest's exit stop: the engine's verdict)
@@ -1264,7 +1265,14 @@ const PINNED_ONE_VCPU_EPOCH_9: [&str; 6] = [
     "counter fp=59476e5291a65132 wfp=3289a87d25123f8c stops=14 typed=0 inh=0000000000000000 | HYDO-ORACLE: OK counted",
 ];
 
-const PINNED_ONE_VCPU_EPOCH_10: [&str; 6] = PINNED_ONE_VCPU_EPOCH_9;
+const PINNED_ONE_VCPU_EPOCH_10: [&str; 6] = [
+    "idle fp=94850c5b35dac694 wfp=8c6233a1c27547e9 stops=22 typed=0 inh=0000000000000000 | HYDO-ORACLE: OK ticks",
+    "jitter fp=3febc5a13ba7fc10 wfp=11ab0546c4a4cb20 tjk=0-12 tjn=11 stops=92 typed=0 inh=0000000000000000 | HYDO-ORACLE: OK ticks",
+    "preempt fp=8d256d930ab23499 wfp=7c04e0387ab25380 pctf=0 pctw=354 stops=92 typed=0 inh=0000000000000000 | HYDO-ORACLE: OK ticks",
+    "cadence fp=94850c5b35dac694 wfp=8c6233a1c27547e9 stops=5 typed=0 inh=0000000000000000 | HYDO-ORACLE: OK ticks",
+    "spin fp=2a62bf6acc3e0e56 wfp=0c232c2ce1980afc stops=19 typed=0 inh=0000000000000000 | HYDO-ORACLE: OK ticks",
+    "counter fp=45332ebc9c284110 wfp=3746ad61cc56bd6a stops=14 typed=0 inh=0000000000000000 | HYDO-ORACLE: OK counted",
+];
 
 // ---------------- several vCPUs (docs/design/kvm-vcpus.md) ----------------
 
@@ -2455,9 +2463,10 @@ fn syscall_script(ticks: u64) -> Script {
 
 /// One run of `rb=4 | run` from S1 with options `o`: its result. A run that the engine ends
 /// (a SPIN) is driven with CONT to its end; any other is ended at the guest's exit stop, where
-/// its console has the verdict.
+/// its console has the verdict. The image is of the epoch 9, whose defaults leave the clock to
+/// the options (from the epoch 10 it is on by default).
 fn syscall_run(hv: Script, o: KvmOptions, tag: &str) -> RunResult {
-    syscall_run_at(hv, o, None, tag, None)
+    syscall_run_at(hv, o, Some(9), tag, None)
 }
 
 /// [`syscall_run`] of an image built at `epoch` (None: this hydo's); `spin`: whether the engine
@@ -2651,7 +2660,8 @@ fn loop_run(hv: Script, boot_s: &str, tag: &str, spin: bool) -> RunResult {
 }
 
 /// [`loop_run`] for several runs of one worker, one per tag, with `HYDO_LOOP_CLOCK` at `search`
-/// (Milestone 517, tentative number).
+/// (Milestone 517, tentative number). The image is of the epoch 9, whose defaults leave the loop
+/// clock to `search` (from the epoch 10 it is on by default).
 fn loop_runs(
     hv: Script,
     boot_s: &str,
@@ -2671,7 +2681,7 @@ fn loop_runs(
         hv,
         1,
         o,
-        None,
+        Some(9),
     );
     boot(&mut h);
     h.recv();
