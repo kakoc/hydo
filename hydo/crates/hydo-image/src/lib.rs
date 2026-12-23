@@ -443,6 +443,23 @@ pub struct EpochDefaults {
     /// default waits for the next fingerprint epoch: from epoch 10. `--no-new-faults` draws as
     /// before.
     pub explore_new_faults: bool,
+    /// hydo-build writes each image service's launcher and `hydo-oci` helper so that the
+    /// service's own `/tmp` ([`EpochDefaults::oci_own_tmp`]) starts with the files of the
+    /// image's `/tmp`, as a container's writable layer shows them. Before, the guest's empty
+    /// folder hid them: Flagsmith's image keeps the folder `/tmp/prometheus`, and its setup
+    /// stopped with `FileNotFoundError` (Milestone 543, tentative number). It decides the bytes
+    /// of a new image only: from epoch 10.
+    pub oci_tmp_copy_up: bool,
+    /// hydo-build writes each image service's launcher so that a tmpfs with `copy_up` (the
+    /// service's home, `/run`, `/var/tmp`) is an overlay on the image's folder, with its changes
+    /// on the tmpfs, as Docker's writable layer is, when the guest kernel has overlayfs (the Mac
+    /// and KVM kernels for containers; hvx's when the image carries its module). Before, the
+    /// launcher copied the image's folder into the tmpfs, which holds at most half of the
+    /// guest's RAM, and dropped the copy's errors: Joplin Server's home did not fit, and the
+    /// server stopped at `mkdir` with ENOENT. Without overlayfs the launcher copies as before and
+    /// stops with a message that names the folder when the tmpfs is full (Milestone 543,
+    /// tentative number). It decides the bytes of a new image only: from epoch 10.
+    pub oci_tmpfs_overlay: bool,
 }
 
 /// The guest's host name, which the guest kernel of `arch` gives itself (`uname -n`): `hvm` on
@@ -531,6 +548,8 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         norandmaps: epoch >= 10,
         hvx_disk_base: epoch >= 10 && arch == "x86_64",
         explore_new_faults: epoch >= 10,
+        oci_tmp_copy_up: epoch >= 10,
+        oci_tmpfs_overlay: epoch >= 10,
     }
 }
 
@@ -1128,6 +1147,13 @@ mod tests {
             // Milestone 530 (tentative number): and the explorer's draw of every listed kind
             for arch in ["x86_64", "arm64"] {
                 assert!(!defaults(e, arch).explore_new_faults, "epoch {e} {arch}");
+                // Milestone 543 (tentative number): and the image's files in the service's
+                // own /tmp and under a tmpfs with copy_up
+                let d = defaults(e, arch);
+                assert!(
+                    !d.oci_tmp_copy_up && !d.oci_tmpfs_overlay,
+                    "epoch {e} {arch}"
+                );
             }
         }
         // Milestone 512 (tentative number): Docker's sysctls and the variable HOSTNAME wait for
@@ -1154,6 +1180,8 @@ mod tests {
                 norandmaps: true,
                 hvx_disk_base: true,
                 explore_new_faults: true,
+                oci_tmp_copy_up: true,
+                oci_tmpfs_overlay: true,
                 ..defaults(9, "x86_64")
             }
         );
@@ -1171,6 +1199,8 @@ mod tests {
                 arm64_va48: true,
                 norandmaps: true,
                 explore_new_faults: true,
+                oci_tmp_copy_up: true,
+                oci_tmpfs_overlay: true,
                 ..defaults(9, "arm64")
             }
         );
