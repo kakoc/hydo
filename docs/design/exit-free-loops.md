@@ -428,6 +428,19 @@ Milestone 517 ran such a run from a fresh boot and reported the given schedule. 
 passes a loop without a SPIN gives another value with the loop in `loop=` than without it. So the
 pool's loops can join the worker's runs only because the reported schedule names them.
 
+**A failure's run again (Milestone 536, tentative number).** The explorer runs a failure again
+to show that it repeats, and compares the fingerprint and the `ctl` value, the hash of the
+control transcripts. Two more rules make the run again repeat the first run:
+
+- A worker's run records the schedule that it ran, with the boot's loops, in its control
+  transcript (`AgentWorker::as_run`). Before, the transcript named the given schedule, and the
+  run again of the reported schedule named it with `loop=`. The fingerprints were the same and
+  the `ctl` values were not, so no such failure counted as repeated.
+- The run again runs the reported schedule as given (`Worker::run_exact`). A first run before
+  the pool knew a loop ran without the loop clock, and its schedule has no `loop=`. On a worker
+  whose boot counts at loops, its run again runs from a fresh boot without them, as `hydo run`
+  of it does. Before, it ran on the worker's boot and counted at the loops.
+
 **Why it is deterministic.**
 
 - A stretch that starts while KVM refuses the breakpoints counts nothing until its next exit.
@@ -444,6 +457,14 @@ own running without an exit. A stretch that ends by itself but runs longer than 
 host ends as a SPIN there, and the engine names its loop. Then two hosts run the schedule with
 different `loop=`, and their values differ. The printed schedule with `loop=` gives the same value
 on every host. Raising `HYDO_KVM_SPIN_SECS` avoids such a SPIN on a slow host.
+
+**The host's own time (Milestone 536, tentative number).** The KVM engine measures a stretch from
+its last exit. Before Milestone 536 the measure also held the host's work at a stop, such as a
+snapshot's file, and the time between two runs of a worker. So the first kick of the next stretch
+could end a run as a SPIN after 5 ms of the guest's own running. A worker's run from S1 and a run
+that took snapshots met it, and a fresh boot's run did not. The engine now leaves the host's time
+out of the stretch, and a restore starts a new stretch with the clocks' counts at 0
+(`Vmm::host_time`). The Mac engine counts kicks, not host time, and needed no change.
 
 Since Milestone 524 (tentative number) every printed schedule carries its `loop=`. `hydo run`
 prints the schedule of its run again, and records it in `result.json`, so `hydo repro` of the run

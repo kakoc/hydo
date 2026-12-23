@@ -2238,3 +2238,8 @@ build machine, before 2026-10-13.
   not a one-shot job, and the route scan reads routers mounted in another file. `hydo-drive`
   fails a `200` answer that refuses in its body and names an install page. `--check` drops three
   false warnings, and error logs read levels in color. Nothing recorded moved (open item 303).
+- Milestone 536 (tentative number): a failure's run again in the explorer repeats its first run
+  on KVM with the loop clock. A worker's boot that found a loop boots again with it, a worker's
+  run records the schedule with its `loop=`, and a run again runs the reported schedule as
+  given. The KVM engine leaves the host's time out of a stretch without exits. Nothing recorded
+  moved (open item 301).

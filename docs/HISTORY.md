@@ -45681,3 +45681,114 @@ layers counted 4 GiB more each. `Image::unpacked_bytes` now takes a record as wr
 is more than a thousandth below the stored size. The Linux runner's GNU tar wrote the same layers
 a little smaller than unpacked, so the test passed there. The estimate is used only by the root
 fit's warnings.
+
+## Milestone 536 (tentative number): a failure's run again in the explorer repeats its first run with the loop clock
+
+Status: done on 2026-12-23 on the branch `m536-repeat-spin`, made from `origin/main` at
+`b85d61b41`. The KVM runs were on GitHub's runners, from the one-off branch `tmp-m536-repeats`,
+deleted after the runs. That branch is this branch with `EPOCH = 10`, and its runs used the
+kernels with SYN cookies of run 51109439730. The tests ran on the bare-metal machine. Nothing recorded moves at the
+fingerprint epoch 9 or 10.
+
+**Why.** Bug campaign U explored Pulsar and the example `rocketchat` on KVM at the epoch 10,
+with the loop clock. The explorer runs a failure again to show that it repeats. All 7 of
+Pulsar's runs again and 6 of `rocketchat`'s ended `ERROR workload: SPIN` at the loop
+`0x7ffff0a945aa` or `0x55555a6ffb5c`. With 2 workers, 6 of 9 other runs again gave another
+fingerprint. `hydo run` of a `rocketchat` schedule gave the first run's value
+(`e53230f0c4b6d9df`, twice).
+
+**The cause in campaign U's programs.** Campaign U ran `origin/main` at `15fe31c34`, before
+Milestone 524. Its logs show two gaps:
+
+- A worker's run that spun at a loop after S1 ran again from a fresh boot with `loop=`, and the
+  explorer reported the schedule without `loop=`. Every first run of both systems went that way.
+- A run again of a failure is a `repro-` run, which goes through `Worker::run_prefix`, because it
+  takes snapshots for a later shrink (`hydo_explore::pool::prefix_role`). That path had no fresh
+  boot. So the run again spun at the loop and kept the SPIN. On another worker, a schedule that
+  passed the loop without a SPIN gave another value without `loop=` than with it.
+
+Milestone 524 reports every schedule with its `loop=` and gives `run_prefix` the loop handling.
+The proof on `main` showed three more causes.
+
+**Cause 1: the worker's boot (`AgentWorker::start_once`).** Every worker's first boot of both
+systems spun at its loop before S1: `rocketchat` at exit 170,339, Pulsar at exit 520,250. The KVM
+engine's loop search added the loop at the kick, a point that the host's timing chose, and the
+boot went on to S1. The boot's RESULT named the loop, and the host took that S1 anyway. A run
+from it is no fresh boot's run. The run on such a boot of `disk=none dseed=0 | run
+O=nats@2-6:resp:loss,78% W=ddd2fe8b,p3,q3,r1000` gave `a8f1f2532cf60bef`; its run again from a
+fresh boot spun and ran with `loop=55555a6ffb5c`, which gave `52bd630cdb279e6c`. Now a boot whose
+RESULT names loops counts as failed, and the worker boots again with them in `loop=`:
+
+```text
+hydo: the boot ended as SPIN at loops of user code at 0x55555a6ffb5c; booting again with the loop clock there (loop=55555a6ffb5c)
+```
+
+**Cause 2: the control transcript (`AgentWorker::as_run`).** A worker on a boot with loops ran a
+schedule with them, and its control transcript named the given schedule without `loop=`. The run
+again of the reported schedule named it with `loop=`. So the fingerprints were the same and the
+`ctl` values, the hash of the transcripts, were not. Run 51317136055 had 18 such runs again of
+`rocketchat` and Pulsar, and the explorer counted none as repeated. A worker's run now records the
+schedule that it ran.
+
+**Cause 3: a schedule without `loop=` (`Worker::run_exact`).** A first run before the pool knew a
+loop ran without the loop clock. Its run again on a worker that had caught up counted at the
+loop. In run 51317136055 two such runs again gave the values of the schedules with `loop=`. A run
+again now runs the reported schedule as given (`PrefixReq::exact`): without `loop=` on a boot
+with loops, from a fresh boot, as `hydo run` of it does.
+
+**A latent gap of the KVM engine (`Vmm::host_time`).** The engine ends a stretch without exits as
+a SPIN after 10 s of the guest's own running since its last exit. The host's work at a stop (a
+snapshot's file), and its time between two runs of a worker, counted as the guest's. So the first
+kick of the next stretch, after 5 ms, could end the run as a SPIN. A run again takes snapshots,
+and a worker's run waits for its schedule, so they met it more than a first run. The engine now
+leaves the host's time out, and a restore starts a new stretch with the clocks' counts at 0. The
+test `the_hosts_own_time_is_not_the_guests_running` of `hydo-kvm` fails without the change, in
+both of its cases, and passes with it. No run of the proof met it.
+
+**The proof on KVM.** Each job built the example's image, ran `hydo explore --new-faults
+--no-shrink --repro-each`, and compared each run again with its first run. Then it ran `hydo run`
+of a failure's recorded schedule.
+Before is run 51317136055, with the engine's change only. After is run 51340669036, with every
+change. Run 51330368885, without cause 1's change, gave the case of cause 1.
+
+| Exploration | Before: host, repeated | After: host, repeated | After: wall time |
+|---|---|---|---|
+| `rocketchat` `--seeds 12-18`, 1 worker | Intel Xeon Platinum 8573C, 0 of 7 | AMD EPYC 9V45, 7 of 7 | 2,496 s (before: 2,917 s) |
+| `rocketchat` `--seeds 12-18`, 2 workers | AMD EPYC 9V74, 0 of 7 | Intel Xeon Platinum 8370C, 7 of 7 | 2,793 s (before: 2,057 s) |
+| `rocketchat` `--strategy swarm --seeds 26-30`, 2 workers | AMD EPYC 9V74, 0 of 4 | AMD EPYC 9V45, 4 of 4 | 1,148 s (before: 1,378 s) |
+| Pulsar `--strategy swarm --seeds 38-40`, 1 worker | AMD EPYC 7763, 0 of 2 | AMD EPYC 9V45, 2 of 2 | 3,450 s (before: 4,371 s) |
+
+- After, every worker's first boot ended as a SPIN at the loop and booted again with it. Every
+  reported schedule has `loop=55555a6ffb5c` or `loop=7ffff0a945aa`.
+- With 2 workers, 8 of the 11 runs again ran on the other worker than their first runs.
+- Each schedule gave one value on every host, before and after, for example
+  `747e0a99dc237749` (`disk=cut dseed=0 loop=55555a6ffb5c | run K=mongodb@29+3 C=27 ...`) and
+  `0e36372a044f9cdc` (`disk=none dseed=0 loop=55555a6ffb5c | run K=mongodb@32+3 ...`), on 3 AMD
+  and 2 Intel models. Campaign U's first run of the second schedule gave the same value.
+- `hydo run` of 5 recorded schedules gave the explorer's values: `747e0a99dc237749` and
+  `4e9d27ca6e697c8b` on 1 and on 2 workers' hosts, and `15c8a0dd2979e3c9`.
+- Before, 18 of the 20 runs again gave their first runs' fingerprints, and none of the 18 their
+  `ctl` values. The other 2 are cause 3's.
+
+**Nothing recorded moves.** Every change acts only with the loop clock: a worker's boot that
+names loops, a worker's boot with loops, and the runs again of the explorer. `hydo run` runs as
+before. The engine's change acts only on the decision of a SPIN, which ends a run as invalid.
+It also acts on a restore after a run that ended in a stretch. In every other case the clocks'
+counts are 0 at a restore. `hydo/onboard/recorded.json` holds no exploration, and the goldens of `hydo-explore`
+and `hydo-control` passed unchanged.
+
+**Tests.** `hydo-kvm` has `the_hosts_own_time_is_not_the_guests_running`, with a SPIN limit of
+1 s. In one case the host waits 1.5 s before a run from S1. In the other it waits 1.5 s at the
+stop before a long stretch. The other changes have the KVM runs as their proof.
+
+**Checks on the bare-metal machine.**
+
+- `cargo fmt --all --check`.
+- `cargo clippy --all-targets -D warnings` on `hydo-kvm`, `hydo-engine`, `hydo-control` and
+  `hydo-explore`.
+- The tests of `hydo-kvm` (79 and 38), `hydo-engine` (28, 3 and 1), `hydo-control` (63 and 162)
+  and `hydo-explore` (85, 41 and 86 of 87). The other test of `hydo-explore`,
+  `identity::local_outputs_are_no_inputs`, needs a git checkout, and the tree there had none.
+- `cargo test -p hydo-agents --test it`, and `sh ci/vale.sh` on the changed pages.
+
+**What stays open** is in open item 301.
