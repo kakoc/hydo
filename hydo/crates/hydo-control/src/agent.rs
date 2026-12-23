@@ -1040,6 +1040,29 @@ impl AgentEngine {
             drive::boot(&mut link, &self.plan, &boot_s, RunOpts::default())
         };
         let boot_file = stderr_log.with_extension("control.boot.jsonl");
+        // Milestone 536 (tentative number): a boot whose loop search found loops reached S1 with
+        // the loop clock counting there from a point that the host's timing chose; its S1 is no
+        // fresh boot's. Its engine's RESULT names the loops, and the boot counts as failed, so
+        // that the worker boots again with them in `loop=` ([`AgentEngine::start_agent`]).
+        let booted = match booted {
+            Ok(b)
+                if self.loop_on(spec) && !hydo_engine::spin_loops_at(&b.boot.result).is_empty() =>
+            {
+                let _ = std::fs::write(&boot_file, b.boot.transcript.to_jsonl());
+                let _ = std::fs::write(
+                    stderr_log.with_extension(BOOT_RESULT),
+                    format!("{}\n", b.boot.result.trim_end()),
+                );
+                if let Ok(w) = cb.ready() {
+                    let _ = w.close();
+                }
+                return Err(EngineError::NotReady(format!(
+                    "the agent image's boot found loops without exits: {}",
+                    b.boot.result.trim_end()
+                )));
+            }
+            other => other,
+        };
         match booted {
             Ok(b) => {
                 let _ = std::fs::write(&boot_file, b.boot.transcript.to_jsonl());
