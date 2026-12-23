@@ -48311,8 +48311,18 @@ and KVM. The clock-step regression still fails on hvx, where it was found. The o
 regression passes on both engines with its old schedule. At the epoch 10 `rabbit2`, not `rabbit3`,
 becomes the stream's writer during the pause, so that power loss hits a replica. A search of 73
 schedules on hvx found the new schedule `K=rabbit2@1+3 P=rabbit1@16+11 L=rabbit2@24+3`, which
-loses `s34` with `8e34e3cb5577facf` in three fresh runs. The regression file has it now
-(hydo/onboard/examples/rabbitmq/RESULTS.md).
+loses `s34` with `8e34e3cb5577facf` in three fresh runs.
+
+The other failures of that search, of the reader's stored offset, came from the example's test
+client. After a timed-out offset query during the pause, `readerStart` started at the first
+offset. It now does so only on `stream.OffsetNotFoundError`, asks again for 12 s after another
+error, and then fails the command. With it the pause alone passes on hvx (`b2cad797e3dd147a`) and
+KVM (`bebf66bf3ed53298`). The fixed client also moved finding 1, and that schedule passes. A
+second search on hvx found `K=rabbit2@1+3 P=rabbit1@12+11 L=rabbit2@19+3`, which loses `s25` with
+`60ea4379b6fd07c0` in three fresh runs, and the regression file has it now. On KVM it passes
+(`cee094f9f1b9d8e0`), and finding 1 shows there with the old schedule (`s30`,
+`b5b374e5551c8576`). The image with the fixed client is `ea9a0493…` on both engines, and the
+example's RESULTS.md has its table (hydo/onboard/examples/rabbitmq/RESULTS.md).
 
 **The pages.** Both quickstarts, docs/ONBOARD.md, AGENTS.md and the cited values of
 `hydo/crates/hydo-cli/tests/docs.rs` give the values of the epoch 10. The Linux quickstart's KVM
@@ -48333,6 +48343,4 @@ runner. `sh ci/vale.sh` has no findings.
 - `hvm/voting` keeps its values of the epoch 9: its build needs about 12 GB of free disk on the
   Mac, which had 6.6 GB. The list is complete only after it is re-recorded.
 - A release that ships the seven kernels with SYN cookies (open item 295).
-- A run on KVM of the new schedule of the RabbitMQ example's finding 1 (open item 295).
-- A trace of a candidate from that search: the reader's stored offset goes back after the power
-  loss of one node (open item 295).
+- A schedule of the RabbitMQ example's finding 1 that fails on both hvx and KVM (open item 295).

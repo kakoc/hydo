@@ -40,7 +40,8 @@ consumer acknowledgements. It looks for bugs that nobody reported.
   messages in publish order. The stream stored no message twice and kept its offsets in publish
   order, and the reader's stored offset held: no message came again after its offset was stored.
   The redeliveries that the search at the epoch 10 found came from the test client's start after
-  a timed-out offset query (the section "Without faults, and the regressions").
+  a timed-out offset query, which the client no longer does (the section "Without faults, and the
+  regressions").
 - **What is the environment or detected damage?** A damaged metadata file of one node (the Ra
   WAL or `names.dets` of the metadata store, the feature flags file) stopped that node at every
   start: RabbitMQ detects the damage and refuses to start, and the run ends in an ERROR.
@@ -176,60 +177,70 @@ to the stream; every claim holds. Each saved regression gave one fingerprint ove
 `hydo repro --regressions` on the final image gave 3 of 3 as expected, with the same
 fingerprints.
 
-**At the fingerprint epoch 10 (Milestone 522).** The image built at the epoch 10 (`fc5cd43a…`,
-the same bytes on hvx and KVM) gives all three findings again on hvx, finding 1 with a new
-schedule. Each run gave one fingerprint in two or more fresh boots. The verdicts are the `hydo: VERDICT` lines, which include
-the host's checks of the messages:
+**At the fingerprint epoch 10 (Milestone 522).** The image built at the epoch 10 with the fixed
+test client (`ea9a0493…`, the same bytes on hvx and KVM) gives all three findings again. Finding 1
+has a new schedule on hvx, and on KVM it shows with other schedules. Each value below is one
+fingerprint over two fresh runs, unless the row says otherwise. The verdicts are the `hydo:
+VERDICT` lines, which include the host's checks of the messages. On KVM, two Intel hosts (Xeon
+6975P-C, Platinum 8370C or 8573C) and one AMD host (EPYC 9V45) gave the same values.
 
-| regression | finding | hvx | KVM (an Intel Xeon 6975P-C) |
+| regression | finding | hvx | KVM |
 |---|---|---|---|
-| `disk=none \| run`, no fault | none | OK, `89a316d5d66968b8` | OK, `c9359f74b026445a` |
-| `stream-message-lost-after-one-node-power-loss.schedule`, the schedule before the epoch 10 | 1 | OK, `0636a718d596d3c4` | OK, `a8d2a50d154b96cc` |
-| `stream-message-lost-after-one-node-power-loss.schedule`, the schedule of the epoch 10 | 1 | VIOLATION, `s34` lost, `8e34e3cb5577facf` | not run |
-| `stream-loses-confirmed-messages-at-power-cut.schedule` | 2 | VIOLATION, `s34` lost, `f4e88d738ad062a2` | VIOLATION, `s34` lost, `70ee6da5c5508a61` |
-| `stream-keeps-no-leader-after-backward-clock-step.schedule` | 3 | VIOLATION `eventually_probe`, `f59589344e5e4f29` | OK, `5b2f9e980cd9fb24` |
+| `disk=none \| run`, no fault | none | OK, `4505c20352d21c46` | OK, `2a843dfcaabc4c96` |
+| `stream-message-lost-after-one-node-power-loss.schedule`, the schedule of the epoch 10 | 1 | VIOLATION, `s25` lost, `60ea4379b6fd07c0` (three runs) | OK, `cee094f9f1b9d8e0` (four runs) |
+| the same file's schedule before the epoch 10 | 1 | OK, `3c24dbebde04f93a` (one run) | VIOLATION, `s30` lost, `b5b374e5551c8576` (one run on each of two hosts) |
+| `stream-loses-confirmed-messages-at-power-cut.schedule` | 2 | VIOLATION, `s34` lost, `8d278065c8802a10` | VIOLATION, `s34` lost, `9575162dcc808e72` |
+| `stream-keeps-no-leader-after-backward-clock-step.schedule` | 3 | VIOLATION `eventually_probe`, `845996b815fe5571` | OK, `96578c44c32a874a` |
 
 Finding 3's schedule is timed for hvx, and KVM never ran it before the epoch 10, when RabbitMQ
 first started there.
 
-Finding 1 still shows at the epoch 10, with a new schedule. During `rabbit1`'s pause the
-coordinator now makes `rabbit2` the writer of epoch 2, not `rabbit3`. So the old schedule's power
-loss of `rabbit3` hits a replica, and the run passes. Why the coordinator chooses another node
-was not traced. The guest's timing differs from hydo 0.7.0's. The epoch 10 adds two network
-settings per namespace. A restart's readiness check now waits while a service that it needs is
-paused (Milestones 513 and 518). The search on hvx, one fresh run per schedule:
+**Finding 1 at the epoch 10.** During `rabbit1`'s pause the coordinator makes `rabbit2` the writer
+of epoch 2 on hvx, not `rabbit3` as with hydo 0.7.0. So the old schedule's power loss of `rabbit3`
+hits a replica on hvx, and the run passes. On KVM `rabbit3` is still that writer, and the old
+schedule loses `s30`. Why the coordinator chooses another node on hvx was not traced. The guest's
+timing differs from hydo 0.7.0's. The epoch 10 adds two network settings per namespace. A
+restart's readiness check now waits while a service that it needs is paused (Milestones 513 and
+518).
 
-- 21 schedules moved the old power loss of `rabbit3` to each step from 18 to 24, and the pause
-  of `rabbit1` to each start from step 15 to 17. Every one passed.
-- 4 schedules kept the kill and the pause and moved the power loss of `rabbit3` without `N=` and
-  `G=`. Three passed, and one failed the stored offset's claim (the last paragraph).
-- 48 schedules aimed the power loss at `rabbit2`: `K=rabbit2@1+3` or `K=rabbit3@1+3`, the
-  pause `P=rabbit1@<p>+11` with p 12, 14, 16 or 18, and `L=rabbit2@<l>+3` with l from p+3 to
-  p+8. Six lost a confirmed message of the stream (`s25` or `s34`). 15 failed the stored
-  offset's claim, one failed `order.order`, and 26 passed.
+Two searches on hvx found the new schedule, one fresh run per schedule:
 
-The new schedule keeps the old kill and pause:
-`disk=none dseed=0 | run K=rabbit2@1+3 P=rabbit1@16+11 L=rabbit2@24+3`. It gave `VIOLATION
-[stream.no-loss] s34 was acknowledged to process 34 at 84.833 s and never delivered in group all`
-with `8e34e3cb5577facf` in three fresh runs. Without `K=` it passed with `5b4cf0df8aedd988`,
-without `P=` with `21e886f0014d69c2`, and without `L=` with `47dd9af74528278a`. The nodes' logs
-show the trace in the section on finding 1, with `rabbit2` and `rabbit3` in each other's
-places:
+1. With the earlier test client (image `fc5cd43a…`), 73 schedules moved the pause of `rabbit1`
+   and the power loss of `rabbit2` or `rabbit3`. Six lost a confirmed message of the stream.
+   `K=rabbit2@1+3 P=rabbit1@16+11 L=rabbit2@24+3` lost `s34` with `8e34e3cb5577facf` in three
+   fresh runs, and passed without any one of its three faults.
+2. The fixed client's reads take longer during the pause, and that schedule passes with it:
+   `1864fcd163e9a84b` on hvx and `70e826cd979eeb51` on KVM, twice each. The second search kept
+   `K=rabbit2@1+3` and aimed the power loss at `rabbit2`, the writer of epoch 2 in the nodes'
+   logs. Nine schedules passed. The tenth, `K=rabbit2@1+3 P=rabbit1@12+11 L=rabbit2@19+3`, gave
+   `VIOLATION [stream.no-loss] s25 was acknowledged to process 25 at 97.323 s and never delivered
+   in group all of channel s` with `60ea4379b6fd07c0` in three fresh runs. The first search had
+   found the same loss with the earlier client.
 
-1. `rabbit2` became the writer of epoch 2 at 00:01:22.74, and `rabbit3` its replica at offset 7.
-2. Both confirmed `s34`, and then `rabbit2` lost its power before step 24.
-3. The restart of the replica on `rabbit3` failed with `writer_unavailable` at 00:02:06.69 and
-   waited on a retry timer.
-4. The coordinator elected `rabbit2` again, as the writer of epoch 3, at 00:02:10.61.
-5. `rabbit1` and `rabbit3` started as its replicas with the tail `{1,6}` of epoch 1. No node
-   held `s34` any more.
+The regression file has the tenth schedule now. The nodes' logs show the trace in the section on
+finding 1, with `rabbit2` and `rabbit3` in each other's places:
 
-**The stored offset's claim failed because of the test client, not RabbitMQ.** In 16 runs of the
-search the reader `r` got `s2` or `s16` again after it had stored its offset past that message.
-One example is `VIOLATION [stream.after-ack] s2 was delivered again to process 70024 in group r
-of channel s after process 70004's acknowledgement of it completed at 36.052 s`. The schedule
-`disk=none dseed=0 | run K=rabbit2@1+3 P=rabbit1@12+11 L=rabbit3@18+3` gave `09fa6abc62cba4da`
-in two fresh runs. The kept run's logs show this order of events:
+1. `rabbit2` became the writer of epoch 2 at 00:01:22.43, and `rabbit3` its replica at offset 4.
+2. Both confirmed `s25`, and then `rabbit2` lost its power before step 19.
+3. The restart of the replica on `rabbit3` failed with `writer_unavailable` at 00:02:16.54.
+4. The coordinator started `rabbit2` again as the writer of epoch 3 at 00:02:19.57.
+5. `rabbit1` and `rabbit3` started as its replicas with the tail `{4,{1,3,…}}` of epoch 1. No
+   node held `s25` any more.
+
+On KVM this schedule passes with `cee094f9f1b9d8e0`, on two Intel hosts twice each. The schedule
+`K=rabbit2@1+3 P=rabbit1@12+11 L=rabbit3@18+3` loses `s20` there in four runs on four hosts with
+`e3c00558c29c50f3`: `VIOLATION [stream.order] s20 and s41 share offset 4 of key -`. Its claim
+`fan_out` also failed, because the drain's group `all` never got `s20`. The KVM nodes' logs show
+the same trace with `rabbit3` as the writer of epochs 2 and 3, and `s41` took the lost offset 4.
+On hvx the same schedule passes with `854cea13403c8609`.
+
+**The stored offset's claim failed because of the test client, not RabbitMQ.** In the first
+search, 16 runs failed `[stream.after-ack]`: the reader `r` got `s2` or `s16` again after it had
+stored its offset past that message. One example is `VIOLATION [stream.after-ack] s2 was
+delivered again to process 70024 in group r of channel s after process 70004's acknowledgement of
+it completed at 36.052 s`. The schedule `disk=none dseed=0 | run K=rabbit2@1+3 P=rabbit1@12+11
+L=rabbit3@18+3` gave `09fa6abc62cba4da` in two fresh runs. The kept run's logs show this order of
+events:
 
 1. The reader stored offset 0 (`s2`) at 36.052 s and offset 2 (`s8`) at 48.099 s of the guest's
    uptime. The writer of epoch 1 on `rabbit1` wrote each store as a tracking chunk of the
@@ -242,8 +253,8 @@ in two fresh runs. The kept run's logs show this order of events:
    00:01:15.69. Its offset query got no answer within the Go client's 5 s:
    `timeout 5000 ms - waiting Code, operation: CommandQueryOffset` at 00:01:20. The answer came
    at 00:01:21, and the client dropped it (`item 7 not found - details: queryOffsetFrameHandler`).
-4. `readerStart` in `client/main.go` (lines 660 to 666) starts at the stream's first offset after
-   any error of `QueryOffset`. So the reader read `s2;o=0 s8;o=2` again, and the check failed.
+4. `readerStart` in `client/main.go` started at the stream's first offset after any error of
+   `QueryOffset`. So the reader read `s2;o=0 s8;o=2` again, and the check failed.
 5. The server kept the stored offset. The reader stored offset 2 again, and its next read began
    after it, with `s25;o=5 s34;o=6`.
 
@@ -251,14 +262,29 @@ The query waited on the paused node. `query_offset` in `rabbit_stream_reader.erl
 2373 of `v4.4.1`) calls `rabbit_stream_manager:lookup_leader/2`. That function checks the
 stream's recorded writer, which was still the one on `rabbit1`, with `rpc:call(..., 10000)`
 (`rabbit_stream_manager.erl` lines 229 to 246 and 944 to 958). A late answer during a failover is
-expected, and the server lost no stored offset, so nothing here is a report for RabbitMQ. The
-fix is in the test client: start at the first offset only on `stream.OffsetNotFoundError`, and
-fail the command on any other error. The Go client does the same for its own `LastConsumed` start
-(`client.go` lines 967 to 982 of v1.10.0). The kept run of the schedule
-`K=rabbit3@1+3 P=rabbit1@12+11 L=rabbit2@18+3` shows the same timeout at 00:01:20 and the same
-reads. Without the power loss, `disk=none dseed=0 | run K=rabbit2@1+3 P=rabbit1@12+11` failed
-the same claim at the same moment with `247cfc8e9c810dcc`, so the pause alone causes it. The exploration e4's failure of this claim after a power cut (seed 5) was not checked
-again, and the same client cause can explain it.
+expected, and the server lost no stored offset, so nothing here is a report for RabbitMQ. Without
+the power loss, `disk=none dseed=0 | run K=rabbit2@1+3 P=rabbit1@12+11` failed the same claim at
+the same moment with `247cfc8e9c810dcc`, so the pause alone causes it.
+
+**The fixed client.** `readerStart` now starts at the first offset only on
+`stream.OffsetNotFoundError`, when `r` has stored no offset yet. The Go client does the same for
+its own `LastConsumed` start (`client.go` lines 967 to 982 of v1.10.0). After any other error it
+asks again each second for 12 s. Then the command fails with `sread: the stored offset of r
+could not be read within 12 s`. The drain asks again until its own deadline. A first version
+asked for 30 s, and `sread` then reached its own limit of 30 s (`# hydo: timeout=30`), so hydo
+stopped it. With the fixed client:
+
+- The pause alone passes: `b2cad797e3dd147a` on hvx and `bebf66bf3ed53298` on KVM, twice each.
+- The schedule of `09fa6abc62cba4da` passes on hvx with `854cea13403c8609`.
+- A failed `sread` hides no loss. The drain's group `all` reads the stream from its first offset
+  without `readerStart`. In the hvx runs, `all` read every confirmed message of the stream except
+  the lost one:
+  - 9 of 9 without faults, and 8 of 8 in the schedule of `1864fcd1…`;
+  - 6 of 6 with the pause alone;
+  - 4 of 5 in finding 1's new schedule, all but `s25`.
+
+The exploration e4's failure of the stored offset's claim after a power cut (seed 5) was not
+checked again, and the same client cause can explain it.
 
 ## What was found
 
@@ -267,7 +293,7 @@ again, and the same client cause can explain it.
 **The schedule.** `disk=none dseed=0 | run K=rabbit2@1+3 N=nodes.bridge.6@21-23:loss,100%
 P=rabbit1@16+11 W=5764a73c,p3,q2,r1000 G=rabbit3@20:flip,n=4,seed=4979bdc4 L=rabbit3@21+3`, seed
 2 of the exploration e2. From the fingerprint epoch 10 the regression has the schedule
-`K=rabbit2@1+3 P=rabbit1@16+11 L=rabbit2@24+3` (the section "Without faults, and the
+`K=rabbit2@1+3 P=rabbit1@12+11 L=rabbit2@19+3` (the section "Without faults, and the
 regressions"). `rabbit2` is killed before step 1 and starts again before step 4.
 `rabbit1` is paused from step 16 to step 27. That is 11 workload steps, about 100 s of guest time,
 and longer than the net tick time of 15 s: `rabbit2` logged `node rabbit@rabbit1 down:

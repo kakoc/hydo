@@ -4668,8 +4668,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       makes `rabbit2` the writer of epoch 2, so the old power loss of `rabbit3` hit a replica. On
       hvx the new schedule lost `s34` with `8e34e3cb5577facf` in three fresh runs, and it passes
       without any one of its three faults. 73 schedules were searched (the example's RESULTS.md).
-      Left: the new schedule on KVM, and why the coordinator now chooses `rabbit2`, which was not
-      traced.
+      That was with the earlier test client (the next bullets).
     - A candidate from that search:
       `disk=none dseed=0 | run K=rabbit2@1+3 P=rabbit1@12+11 L=rabbit3@18+3` fails
       `[stream.after-ack]` with `09fa6abc62cba4da` in two fresh runs on hvx. The reader `r` gets
@@ -4680,10 +4679,22 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       `client/main.go` then started at the first offset, as it does after any error. The server
       kept the stored offset. Without the power loss the run failed the same way
       (`247cfc8e9c810dcc`), so nothing goes to RabbitMQ.
-    - Left: change `readerStart` to start at the first offset only on
-      `stream.OffsetNotFoundError` and to fail the command on any other error. Without it, every
-      exploration with a pause of a node can report this false failure of the stored offset. The
-      change moves the image's inputs, so it waits for the next re-recording of the example.
+    - Done: `readerStart` starts at the first offset only on `stream.OffsetNotFoundError`. After
+      another error it asks again for 12 s, and then `sread` fails. With it the pause alone passes
+      (`b2cad797e3dd147a` on hvx, `bebf66bf3ed53298` on KVM), and so does the schedule of
+      `09fa6abc62cba4da` on hvx. The drain's group `all` does not use `readerStart`, and it read
+      every confirmed message in the hvx runs but the one that finding 1 lost.
+    - The fixed client moved finding 1 again. `K=rabbit2@1+3 P=rabbit1@16+11 L=rabbit2@24+3`
+      passes with it on hvx and KVM. A second search on hvx aimed the power loss at `rabbit2`, the
+      writer of epoch 2. Its tenth schedule, `K=rabbit2@1+3 P=rabbit1@12+11 L=rabbit2@19+3`, lost
+      `s25` with `60ea4379b6fd07c0` in three fresh runs, and the regression file has it now.
+    - On KVM that schedule passes (`cee094f9f1b9d8e0`, four runs), because `rabbit3`, not
+      `rabbit2`, is the writer of epoch 2 there. Finding 1 shows on KVM with two other schedules,
+      the same values on Intel and AMD hosts: the schedule before the epoch 10 loses `s30`
+      (`b5b374e5551c8576`), and `K=rabbit2@1+3 P=rabbit1@12+11 L=rabbit3@18+3` loses `s20`
+      (`e3c00558c29c50f3`, verdict `[stream.order]`, with `fan_out` failed too).
+    - Left: one schedule of finding 1 that fails on both engines, and why the coordinator chooses
+      `rabbit2` on hvx and `rabbit3` on KVM.
 
 296. What Milestones 513, 518 and 526 (tentative numbers) left of restarts while a service they
     need is unavailable. The numbers may change at the merge.
