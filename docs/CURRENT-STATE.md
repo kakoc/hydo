@@ -1864,6 +1864,18 @@ Error logs read a line in color without its color codes, with zerolog's `ERR`, w
 match as it is. The details are in `docs/HISTORY.md` Milestone 523; open item 303 has the gaps of
 one app each.
 
+**A plan that the app refuses no longer stops `--auto` (M540, tentative number).** `--auto` with
+origin/main passed the run without faults on 19 of the 36 apps of Milestones 499 to 505.
+The first cause of the 17 failures was a plan that the app refused, in 7 apps. The app answered
+a write with an error, refused every sign-in, asked for an API key or an install step, or had no
+resource at all. Such a resource now goes out of `hydo/workload/helper_drive.conf` once, as
+comments after a line that quotes the app's answer, and the run goes once more. A folder without
+a resource loses hydo-drive's commands. Without hydo-sql's workloads it then runs `workload.run:
+"sleep $((HYDO_TO - HYDO_FROM))"` and the invariant `services_answer`, which needs each service's
+port to answer within 180 s after the heal. The last line says that no write is read back, and
+which `resource` to add. The 7 apps passed after the change on GitHub's KVM runners. The details
+are in `docs/HISTORY.md` Milestone 540; open item 307 has the causes of fewer than 3 apps.
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in

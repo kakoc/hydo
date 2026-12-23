@@ -46624,3 +46624,103 @@ and the other changes are in tests and in the exit statuses of three libraries.
 `private_registry::with_docker_a_private_registry_and_from_docker` needs Docker. The
 bare-metal machine has no Docker program, so the test printed `skipped: Docker does not answer`. Its two changed statuses
 come from the same stops as the tests that ran. No open item is left: the last part of open item 290 is done.
+
+## Milestone 540 (tentative number): a resource that the app refuses no longer stops `--auto`'s first run
+
+Status: done on 2026-12-23, on the branch `m540-onboard-gap` (from `origin/main` at `0a292bd9b`),
+with tests on the bare-metal machine and proofs on GitHub's KVM runners. The number may change at
+the merge. No VM ran on the Mac or on the bare-metal machine. Nothing recorded moved.
+
+The user's focus is a first run that passes without help, for an agent or a person who
+onboards a new app. The rule of 2026-12-22 is to fix only causes seen in 3 or more apps. This
+milestone measured where `hydo onboard --auto` stops now, ranked the causes by their apps, and
+fixed the first.
+
+**Where `--auto` stops now.** Workflow run 51365436862 of a temporary branch ran origin/main's
+programs (`0a292bd9b`) over the published Linux release 0.14.0 on the 36 apps of Milestones 499,
+503, and 505. Each app ran `HYDO_BACKEND=kvm hydo onboard <app> --auto --workers 1 --no-explore` in
+a fresh clone of its release tag, in a job of its own. The run without faults passed on 19 apps
+and failed on 17. These are the causes of the 17, by the number of apps:
+
+| cause | apps | fixed here |
+|---|---|---|
+| the plan has no resource that the app accepts. The services started, but the whole first run stops | Pingvin Share (the guessed write answers `403`), Kutt (`400`), Homebox (`500`: an item needs one of two dates), changedetection.io (`403`: an API key that a person makes), Apache Answer (the install step), GrowthBook (no sign-in works: `404`), Wallos (no resource at all: `--auto` stopped at step 1) | yes, 7 apps |
+| a Compose variable that nothing sets stays empty and stops a service | DocuSeal (`${HOST}` in Caddy's command), Formbricks (a test password that reaches one service only) | no, 2 apps now; Joplin Server, Rallly, and Kutt showed it before |
+| a writable folder that hydo gives a service hides files of the image | Flagsmith (its own `/tmp` hides `/tmp/prometheus`), Joplin Server (the copy of its home into a tmpfs is not complete) | no, 2 apps |
+| the import or the fetch of the images stops before the build | Fider (the registry refuses an old `minio` tag), wallabag (its local build), Leantime (an `.env` without an example) | no, a cause of its own for each |
+| causes of one app | Wekan (packages installed at the start), Shiori (a mount path that ends in `\n`), Flowise (`flowise: not found`) | no |
+
+Open item 307 keeps the gaps of fewer than 3 apps.
+
+**The change.** `hydo onboard --auto` no longer stops at a plan that the app refuses:
+
+- A resource of `--auto`'s own plan that the app refused in the run without faults goes out of
+  `hydo/workload/helper_drive.conf`, once (`autogen::refused_resources`, `autogen::leave_out`).
+  The resource's lines stay as comments, after a line that quotes the app's answer and says how
+  to bring the resource back. The image and the run go once more. A write route that answers
+  with an error, a sign-in that no login passes, a `setup` line, an API key, and an install step
+  all count, as `hydo-drive init` names each of them on a line of its own.
+- When the plan has no resource left, the folder loses hydo-drive's commands and the messages
+  check of its writes (`autogen::without_drive`). The readiness probes `hydo-drive ready` stay.
+  hydo-sql's workloads stay when the import found a database. Without any other command the
+  folder also loses its `test:` block. It gets `workload.run: "sleep $((HYDO_TO -
+  HYDO_FROM))"`, one second of the services' own work per step. It also gets one `eventually`
+  invariant, `services_answer`: each service with an address and a port answers on it within
+  180 s after the faults end. Its description says that the runs check the services only.
+- A plan without any resource, such as Wallos's, no longer stops `--auto` at step 1, and a kept
+  folder without a resource runs as it is.
+- A run that passes without a workload ends with a line that says what it did not test: no
+  acknowledged write is read back, and a `resource` that the app accepts brings the writes in.
+
+`hydo guide workflow` and `hydo onboard --help` say so.
+
+**The proof on the apps.** Workflow runs of a temporary branch ran the 7 apps of the first cause,
+and Planka and Wakapi as controls that passed before. Each job ran the same `--auto` command as
+the sweep, over the published Linux release 0.14.0, in a fresh clone of the release tag. "Before"
+is origin/main (`0a292bd9b`, run 51370810409), and "after" is the branch (run 51378492806). The
+seconds are `--auto`'s whole time.
+
+| app | before | after |
+|---|---|---|
+| Pingvin Share | stopped: `POST /api/reverseShares: 403`, 66 s | passed without a workload, 87 s |
+| Kutt | stopped: `POST /api/v2/links/report: 400`, 124 s | passed without a workload, 153 s |
+| Homebox | stopped: `POST /api/v1/entities/<id>/maintenance: 500`, 231 s | passed without a workload, 178 s |
+| changedetection.io | stopped: `POST /api/v1/watch: 403 "Invalid access - API key invalid."`, 52 s | passed without a workload, 75 s |
+| Apache Answer | stopped: the install page (`/install`), 15 s | passed without a workload, 19 s |
+| GrowthBook | stopped: `no sign-in worked: firstuser POST /auth/register answered 404`, 215 s | passed without a workload, 442 s |
+| Wallos | stopped at step 1: no service has an API that hydo-drive writes to, 1 s | passed without a workload, 34 s |
+| Planka (control) | passed, 9 acknowledged writes through its API judged, 55 s | the same, 53 s |
+| Wakapi (control) | passed with hydo-sql's workloads, 113 s | the same, 148 s |
+
+In each of the 7 runs the invariant `services_answer` held after the heal, 0.02 s to 0.61 s after
+it. Kutt's folder after the run, for example, keeps its plan as comments after this line:
+
+```text
+# hydo onboard --auto left this resource out: in the run without faults the app refused it (the write failed: POST /api/v2/links/report: 400 {"error":"Request is not allowed."}). Fix the line that the answer names, take the # signs away, and run `hydo onboard --auto` again
+```
+
+and `--auto` ended with `the run passed with no workload writes to the system: the runs check
+that the services start, stay ready, come back after each fault and log no errors, and no
+acknowledged write is read back. To test the system's writes, add a resource ...`.
+
+Two rounds of the proof found two gaps of the first version, each fixed before the last round. A
+manifest without test commands needs `workload.run` (run 51370810409: `workload: missing required
+field 'run'`). A manifest needs an invariant or a check (run 51375224904: `invariants: at least
+one invariant (or one entry in checks:) is required`).
+
+**Tests.** On the bare-metal machine, in a copy of the branch:
+
+- `cargo fmt --all --check`, and `cargo clippy -p hydo --all-targets -- -D warnings`;
+- `cargo test -p hydo --bin hydo`: 388 passed, among them the three new tests
+  `a_refused_resource_is_named_with_the_apps_answer`, `a_refused_resource_is_left_out_as_comments`
+  and `a_folder_without_a_resource_runs_without_the_drive`;
+- `cargo test -p hydo-agents --test it`: 16 passed, with the skill checks;
+- `cargo test -p hydo --test it equivalence::cli_matches_golden`: passed. The guide's changed
+  topic and `hydo onboard --help` are not in its goldens;
+- `sh ci/vale.sh` on the changed documents.
+
+**Recorded values.** Nothing moves, and the fingerprint epoch stays 9. The change is in the folder
+that `--auto` writes for an app it imports; no engine, image, guest program, or default of a run
+changed. A folder that `--auto` wrote before keeps its files, and a person's own folder is never
+changed: `--auto` starts only a folder that it imports, and a kept folder loses hydo-drive's
+commands only when its plan has no resource, which those commands cannot run.

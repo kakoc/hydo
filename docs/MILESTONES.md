@@ -2267,3 +2267,8 @@ build machine, before 2026-10-13.
   `drivers` tests no longer race on `HYDO_DRIVE_STATE`, and no folded test file may set the
   process environment. The libraries behind `hydo compose`, `hydo k8s` and `hydo fake` return 2
   for a stop. The tests that ask git about the tree pass in a copy without `.git`.
+- Milestone 540 (tentative number): `hydo onboard --auto` on the 36 apps of Milestones 499 to 505
+  passed 19 and failed 17; the first cause, a plan that the app refuses, stopped 7. Such a
+  resource now goes out of the plan as comments that quote the app's answer, and the run goes on
+  without it. A plan without a resource runs without a workload and says what it did not test. The
+  7 apps pass now. Nothing recorded moved (open item 307).

@@ -4779,3 +4779,30 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       signature.
     - The report of several explorations (`hydo report A B`) shows one problem of new error
       lines, the first exploration's, after the problems of a failing disk.
+
+307. What Milestone 540 (tentative number) left of `--auto`'s first run on the 36 apps of
+    Milestones 499 to 505. The number may change at the merge, because batch 12 adds items too.
+    The sweep of Milestone 540 ran origin/main's `--auto` on each app. Each gap below showed in
+    fewer than 3 apps that still fail, so the user's rule of 2026-12-22 keeps it open.
+    - A Compose variable that nothing sets stays empty and stops a service. DocuSeal's Caddy
+      gets an empty `${HOST}` in its command and stops with `--to is required`. Formbricks's
+      test value of `AUTHZED_DATABASE_PASSWORD` reaches one service only, so SpiceDB fails its
+      sign-in to PostgreSQL. Joplin Server, Rallly and Kutt showed the same cause before, and
+      the fixes of one value each took them past it.
+    - A writable folder that hydo gives a service hides files of the image. Flagsmith's own
+      `/tmp` hides the image's `/tmp/prometheus`, and its setup stops with `FileNotFoundError`.
+      Joplin Server's home is copied into a tmpfs, and the copy lacks
+      `/home/joplin/packages/server`, so its `mkdir` of the logs folder fails with `ENOENT`.
+      The tmpfs's size limit is the likely cause, not checked. Linkwarden's and Redis 8's `/data`
+      had the same cause, fixed for that folder only.
+    - The import or the fetch of the images stops before the build, each for a cause of its
+      own. Fider's Compose file is for development, and the registry refuses its old `minio`
+      tag. wallabag's local build does not give the pinned image again. Leantime's `.env` in
+      a subfolder has no example.
+    - Causes of one app each. Wekan's FerretDB installs packages at its start, and the guest
+      has no network. Shiori's read-only fix wrote a mount path that ends in `\n`, which the
+      build refuses. Flowise's log says `flowise: not found`, and the cause was not read.
+    - An app whose plan has no resource that it accepts now passes its first run without a
+      workload (Milestone 540). Its writes are not tested until a person adds a `resource`
+      that the app accepts: an install step, an API key, or a sign-in route that the scan
+      places wrong.
