@@ -29,7 +29,8 @@ fn probe(name: &str, src: &str, args: &[&str]) -> Vec<u8> {
     if !cfg!(target_os = "linux") {
         std::fs::write(
             d.join("linux/types.h"),
-            "#include <stdint.h>\ntypedef uint8_t __u8; typedef uint16_t __u16; typedef uint32_t __u32; typedef uint64_t __u64;\n",
+            "#include <stdint.h>\ntypedef uint8_t __u8; typedef uint16_t __u16; typedef uint32_t __u32; typedef uint64_t __u64;\n\
+             typedef int8_t __s8; typedef int16_t __s16; typedef int32_t __s32; typedef int64_t __s64;\n",
         )
         .unwrap();
         std::fs::write(
