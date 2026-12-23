@@ -356,8 +356,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     coordination rules"). Each change that moves recorded values adds a line here with its
     milestone and the values it moves; the pass removes the lines. The pass of Milestone
     522 (docs/REBASELINE.md section 47) recorded every value of `recorded.json` at the fingerprint
-    epoch 10. Those values include the ones of Milestones 498, 507, 510, 512, 514, 515, 517, 519,
-    528, 538 and 543, and the pass of Milestone 497 (section 45) those of the epoch 9. The
+    epoch 10. They include the values that Milestones 498, 507, 510, 512, 514, 515, 517, 519,
+    528, 538, and 543 moved. The pass of Milestone 497 (section 45) recorded those of the epoch 9. The
     lines below stay open for the values of the examples' RESULTS.md files:
     - M413 (tentative number): no value of `hydo/onboard/recorded.json` moves, because no
       recorded image has a restart policy. Values that the examples' RESULTS.md files give can
