@@ -1864,6 +1864,9 @@ impl<'a> Importer<'a> {
         self.interp = Interp::new(envf, shell, self.o.use_env);
         self.interp.docs = docs;
         self.interp.database = database_hint(&doc);
+        // Milestone 543 (tentative number): the variables that nothing sets whose empty value
+        // the Compose file shows to break a service, before any use of them
+        self.interp.plan_needs(&doc);
         self.doc = self.interp.walk(&doc, "compose", &mut self.w)?;
         self.anchors = anchor_services(&text);
         for k in self.doc.iter_keys() {
@@ -5946,6 +5949,9 @@ pub(crate) fn write_outputs(imp: &mut Importer, text: &str, out: &str, p: &str) 
     for (_, t) in &imp.w.list {
         eprintln!("{p}: warning: {t}");
     }
+    if let Ok(mut m) = MADE_UP.lock() {
+        *m = imp.interp.made.clone();
+    }
     eprintln!(
         "{p}: wrote {out} ({} services, {} warnings), {fs}{}",
         imp.services(),
@@ -6169,6 +6175,11 @@ fn settle(o: &Opts, text: &str, out: &str, p: &str) -> Result<Settled, i32> {
 /// Set by `hydo onboard`, which prints one list of next steps itself (0.3.4's docs review: a
 /// reader got two lists that disagreed).
 pub static NO_NEXT_LINE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Milestone 543 (tentative number): the values that the last import made up for variables that
+/// nothing sets (each name, its value and why), for `hydo onboard`'s line about them.
+pub static MADE_UP: std::sync::Mutex<Vec<(String, String, String)>> =
+    std::sync::Mutex::new(Vec::new());
 
 #[cfg(test)]
 mod tests {

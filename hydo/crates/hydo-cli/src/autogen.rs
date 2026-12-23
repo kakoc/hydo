@@ -7332,9 +7332,10 @@ pub fn secret_from_logs(manifest: &str, out: &Path) -> Option<(String, String)> 
                 );
                 match s.env.iter().find(|(x, _)| *x == k) {
                     Some((_, old)) if *old == v => continue,
-                    Some(_) => {
+                    Some((_, old)) => {
                         let t = set_env(manifest, &s.name, &k, &v, &why)?;
-                        return Some((t, format!("{} refused {k} at its start (its log: {}); the test secret of {} characters in hydo/hydo.yaml", s.name, line.trim().chars().take(160).collect::<String>(), v.len())));
+                        let (t, also) = set_env_alike(t, &s.name, &k, old, Some(&v), &why);
+                        return Some((t, format!("{} refused {k} at its start (its log: {}); the test secret of {} characters in hydo/hydo.yaml{also}", s.name, line.trim().chars().take(160).collect::<String>(), v.len())));
                     }
                     None => {
                         let (t, _) = add_env(manifest, &s.name, &[(k.as_str(), v.as_str())], &why)?;
@@ -7511,10 +7512,11 @@ pub fn empty_from_logs(manifest: &str, out: &Path) -> Option<(String, String)> {
                     s.name
                 );
                 let t = set_env(manifest, &s.name, k, &v, &why)?;
+                let (t, also) = set_env_alike(t, &s.name, k, "", Some(&v), &why);
                 return Some((
                     t,
                     format!(
-                        "{} refused the empty {k} at its start (its log: {line}); the test secret of {} characters in hydo/hydo.yaml",
+                        "{} refused the empty {k} at its start (its log: {line}); the test secret of {} characters in hydo/hydo.yaml{also}",
                         s.name,
                         v.len()
                     ),
@@ -7525,10 +7527,11 @@ pub fn empty_from_logs(manifest: &str, out: &Path) -> Option<(String, String)> {
                 s.name
             );
             let t = drop_env(manifest, &s.name, k, &why)?;
+            let (t, also) = set_env_alike(t, &s.name, k, "", None, &why);
             return Some((
                 t,
                 format!(
-                    "{} refused the empty {k} at its start (its log: {line}); {k} is left out of its env: in hydo/hydo.yaml, so the program takes its own default",
+                    "{} refused the empty {k} at its start (its log: {line}); {k} is left out of its env: in hydo/hydo.yaml, so the program takes its own default{also}",
                     s.name
                 ),
             ));
@@ -7558,6 +7561,48 @@ fn agent_output(out: &Path) -> String {
         }
     }
     t
+}
+
+/// Milestone 543 (tentative number): one value per variable: the change that a repair made to
+/// the key `k` of the service `svc` (the value `v`, or left out with `None`) also in every other
+/// service whose `env:` has `k` with the value `old`, as one Compose variable gives every
+/// service that names it. Before, only the service whose log named the key got the value, and
+/// its siblings kept the empty one. Returns the text and a clause that names those services.
+pub fn set_env_alike(
+    text: String,
+    svc: &str,
+    k: &str,
+    old: &str,
+    v: Option<&str>,
+    why: &str,
+) -> (String, String) {
+    let Ok(all) = services(&text) else {
+        return (text, String::new());
+    };
+    let mut t = text;
+    let mut also = Vec::new();
+    for s in all.iter().filter(|s| s.name != svc) {
+        if !s.env.iter().any(|(x, y)| x == k && y == old) {
+            continue;
+        }
+        let next = match v {
+            Some(v) => set_env(&t, &s.name, k, v, why),
+            None => drop_env(&t, &s.name, k, why),
+        };
+        if let Some(n) = next {
+            t = n;
+            also.push(s.name.clone());
+        }
+    }
+    let clause = if also.is_empty() {
+        String::new()
+    } else {
+        format!(
+            ", and the same in {} (one value per variable)",
+            also.join(", ")
+        )
+    };
+    (t, clause)
 }
 
 /// Milestone 503 (tentative number): the key `k` of the `env:` of the service `svc` turned into
@@ -11023,6 +11068,39 @@ mod tests {
         // a log that names an empty value without a refusal changes nothing
         std::fs::write(dir.join("logs/app.log"), "SMTP_HOST is not used\n").unwrap();
         assert!(empty_from_logs(&t2, &dir).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Milestone 543 (tentative number): a repair of an empty value that one service refused
+    /// reaches every service whose env: has the same key with the same empty value, as one
+    /// Compose variable gives them all; a service with its own value keeps it.
+    #[test]
+    fn milestone_543_a_repaired_value_reaches_every_service_with_the_key() {
+        let dir = std::env::temp_dir().join(format!("hydo-alike-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        let m = "format: 1\nname: x\nservices:\n  - name: boot\n    image_ref: \"x:1\"\n    env:\n      APP_TOKEN: \"\"\n  - name: api\n    image_ref: \"x:1\"\n    env:\n      APP_TOKEN: \"\"\n  - name: own\n    image_ref: \"x:1\"\n    env:\n      APP_TOKEN: \"mine\"\n";
+        std::fs::write(
+            dir.join("logs/boot.log"),
+            "Error: APP_TOKEN is required and must not be empty\n",
+        )
+        .unwrap();
+        let (t, what) = empty_from_logs(m, &dir).unwrap();
+        let s = services(&t).unwrap();
+        let v = |i: usize| {
+            s[i].env
+                .iter()
+                .find(|(k, _)| k == "APP_TOKEN")
+                .unwrap()
+                .1
+                .clone()
+        };
+        assert!(!v(0).is_empty() && v(0) == v(1), "{t}");
+        assert_eq!(v(2), "mine", "{t}");
+        assert!(
+            what.contains("and the same in api (one value per variable)"),
+            "{what}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
