@@ -41,6 +41,10 @@ pub struct RecoveryInputs {
     /// without the key.
     pub faults: Vec<String>,
     pub cut: Option<String>,
+    /// Milestone 528 (tentative number): the files of the run's folder that the plan names
+    /// (`Plan::carry`), as (path in the folder, text) at the cut, which the recovery boot writes
+    /// back before its services start (empty without names; schedule/carry.rs).
+    pub files: Vec<(String, String)>,
 }
 
 /// The words of a `hydo-explore-versions:` line (`svc=version ...`) as (service, version).
@@ -97,6 +101,8 @@ impl RecoveryInputs {
             .unwrap_or_default();
         // Milestone 415: the run's fault records and its cut's first half (none without the key)
         let (faults, cut) = super::faultlog::of_transcript(t);
+        // Milestone 528 (tentative number): the run folder's files (none without the line)
+        let files = super::carry::of_transcript(t);
         Some(RecoveryInputs {
             acked: acked.clone(),
             failed: failed.clone(),
@@ -106,6 +112,7 @@ impl RecoveryInputs {
             versions,
             faults,
             cut,
+            files,
         })
     }
 }
@@ -119,4 +126,6 @@ pub(super) struct Carried {
     /// Milestone 415: the first boot's fault records and its cut's first half.
     pub faults: Vec<String>,
     pub cut: Option<String>,
+    /// Milestone 528 (tentative number): the run folder's files that the cut carried.
+    pub files: Vec<(String, String)>,
 }

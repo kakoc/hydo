@@ -75,11 +75,15 @@ pub fn embedded_file(image: &Path, path: &str) -> Result<String, ImageError> {
 
 /// Where an image with a client partition keeps `path` (an image path without the leading
 /// slash), as a path of the guest under `/hydo`: the `hydo/` folder's files are there as they
-/// are, and the test composer's plan (`etc/hydo/compose.*`) is in `hydo/.plan/`. None for every
-/// other path, which only the root has.
+/// are, and the test composer's plan (`etc/hydo/compose.*`) and the names a power cut carries
+/// (`etc/hydo/carry`) are in `hydo/.plan/`. None for every other path, which only the root has.
 pub fn client_path(path: &str) -> Option<String> {
     if path.starts_with("hydo/") {
         return Some(path.to_string());
+    }
+    // Milestone 528 (tentative number): the names of the run's folder that a power cut carries
+    if path == hydo_image::CARRY_PATH {
+        return Some("hydo/.plan/carry".to_string());
     }
     path.strip_prefix("etc/hydo/compose")
         .map(|rest| format!("hydo/.plan/compose{rest}"))

@@ -148,6 +148,8 @@ guest:
                                #   (without it the recovery boot's clock starts at clock_start again)
   outcomes_after_cut: false    # optional: after a power cut the recovery boot's $HYDO_OUTCOMES holds the first boot's last outcomes
                                #   (default true since fingerprint epoch 6); see "Outcomes after a power cut"
+  files_after_cut: true        # optional: after a power cut the recovery boot has the files of /tmp/hydo that the test names
+                               #   (default true from fingerprint epoch 10); see "Files after a power cut"
   faults_file: true            # optional: every command gets $HYDO_FAULTS, the faults of the run so far; see "The run's faults"
   violation_logs: true         # optional: a run that fails keeps the end of each service's log in logs/
                                #   (default true from fingerprint epoch 8); see "Service logs of a failed run"
@@ -1728,6 +1730,44 @@ An image built before epoch 6 (Milestone 184 made the key) gets an empty file th
 manifest says `true`, so it keeps its recorded fingerprints. The controller's reads at the cut and
 the file's lines in the recovery boot are in every fingerprint and control transcript of a run
 with a power cut.
+
+### Files after a power cut (`guest.files_after_cut`)
+
+The recovery boot after a power cut starts from the moment before provisioning, so `/tmp` is empty
+there, as on a real machine. A test's client is not the system under test, though. A sign-in, a
+token, or the last value a check saw belong to the client, which keeps them when the server loses
+its power. A check that reads such a file after a power cut finds nothing, and reports a loss that
+did not happen. For example, a `first_` command signs in and writes the session to
+`/tmp/hydo/api.session`, and an `eventually_` check reads it.
+
+With `guest.files_after_cut: true` a power cut carries every file and folder of the run's folder
+`/tmp/hydo` that the test names, as the first boot left it at the cut:
+
+- The test is the commands and checks of `hydo/workload/` and `hydo/checks/` (helpers too) and
+  the manifest's own `workload:`, `provision:`, `invariants:` and `test:` commands. A service's
+  `setup:` is not the test.
+- A name counts when the test writes it out: `/tmp/hydo/api.session`. A name built at run time
+  (`/tmp/hydo/resp.$i`) does not count. Keep such files in a folder whose name the test writes
+  out (`/tmp/hydo/state/$i`): the folder is carried whole.
+- hydo's own files there keep their own rules: `$HYDO_ACKED`, `$HYDO_OUTCOMES`, `$HYDO_FAILED`,
+  `$HYDO_FAULTS`, the logs (`*.log`), the jobs' marks (`job.*.done`), and the folders of the test
+  composer and the walk.
+- At most 64 KiB of UTF-8 text is carried. A file beyond that, or a binary one, is named in the
+  run's log and not carried.
+
+`hydo build` writes the names into the image (`/etc/hydo/carry`). At the cut the host controller
+reads those files and reports them on the line `hydo-explore-files:`, and the recovery boot writes
+them back before its services start. `hydo build --check` names the files that a power cut carries.
+It warns when the image carries none of the files that the test names. It also warns of a file
+elsewhere in `/tmp` that a command keeps and a check reads, which a power cut loses: keep it in
+`/tmp/hydo/` instead.
+
+From the fingerprint epoch 10 (Milestone 528) this is the default: an image built at epoch 10 or
+later carries the files without the key, and `guest.files_after_cut: false` turns it off. An image
+built before carries none unless its manifest says `true`, so it keeps its recorded fingerprints.
+The controller's reads at the cut and the files' writes in the recovery boot are in every control
+transcript of a run with a power cut of a test that names such a file. A test that names none
+sends the same commands as before.
 
 ### The run's faults (`guest.faults_file`)
 

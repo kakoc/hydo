@@ -506,6 +506,14 @@ pub fn write_compiled(
             &format!("{WORK_CLOCK_NS_PER_BRANCH}\n"),
         )?;
     }
+    // Milestone 528 (tentative number): the files of the run's folder that the test names, which
+    // a power cut carries (`guest.files_after_cut`, the default from the fingerprint epoch 10);
+    // nothing is written without them, so other images keep their bytes; with the client on its
+    // own partition the file is there, beside the composer's plan (`crate::client`)
+    let carry = carry_text(&p.data, manifest_path, arch);
+    if !carry.is_empty() && !crate::client::enabled(&p.data) {
+        fsx::write_text(&r.join(hydo_image::CARRY_PATH), &carry)?;
+    }
     // Milestones 319 and 323: `guest.exact_tick`, how the hvx engine's guest kernel keeps time
     // (MANIFEST.md, "The guest's timer tick on hvx"). M319 wrote `jiffies` for the key; from the
     // fingerprint epoch 5 the key and its default write `tsc`. Nothing is written with `false`.
@@ -513,6 +521,37 @@ pub fn write_compiled(
         fsx::write_text(&r.join("etc/hydo/exact-tick"), &format!("{w}\n"))?;
     }
     Ok(())
+}
+
+/// Whether a power cut carries the files of the run's folder that the test names, for an image
+/// of `arch` built by this hydo (Milestone 528, tentative number): `guest.files_after_cut`, or
+/// without the key the default of the fingerprint epoch ([`hydo_image::EpochDefaults::files_after_cut`]).
+pub fn files_after_cut(data: &Value, arch: &str) -> bool {
+    hydo_manifest::carry::key(data)
+        .unwrap_or_else(|| hydo_image::defaults(hydo_image::EPOCH, arch).files_after_cut)
+}
+
+/// The folder of the manifest at `manifest_path`, which holds its `workload/` and `checks/`.
+pub fn manifest_dir(manifest_path: &str) -> std::path::PathBuf {
+    let p = Path::new(manifest_path);
+    let abs = if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        std::env::current_dir().unwrap_or_default().join(p)
+    };
+    abs.parent().map(Path::to_path_buf).unwrap_or_default()
+}
+
+/// The text of the image's `/etc/hydo/carry` ([`hydo_image::CARRY_PATH`]): the names of the run's
+/// folder that the test names, one per line, when a power cut carries them; empty otherwise.
+pub fn carry_text(data: &Value, manifest_path: &str, arch: &str) -> String {
+    if !files_after_cut(data, arch) {
+        return String::new();
+    }
+    hydo_manifest::carry::file_text(&hydo_manifest::carry::names(
+        data,
+        &manifest_dir(manifest_path),
+    ))
 }
 
 /// The word of `/etc/hydo/exact-tick` for an image of `arch` built by this hydo (Milestone 323):

@@ -319,6 +319,12 @@ pub struct Plan {
     /// one line per fault made so far in the run (schedule/faultlog.rs). false: no file, no
     /// variable, and the same commands as before.
     pub faults_file: bool,
+    /// The names of the run's folder (`layout.dir`) that a power cut carries into the recovery
+    /// boot (Milestone 528, tentative number; schedule/carry.rs): the image's `/etc/hydo/carry`,
+    /// which `hydo build` writes with the files the test names when `guest.files_after_cut` is on
+    /// (the default from the fingerprint epoch 10). Empty from the manifest; empty: nothing is
+    /// read at a cut, and the same commands as before.
+    pub carry: Vec<String>,
     /// A timed pause of threads (`P=workload/<thread>@...`) finds the workload's session as a
     /// reaction's freeze does and leaves out a thread that ended before its move (Milestone 338,
     /// `hydo_image::EpochDefaults::pause_largest_session`). False from the manifest;
@@ -888,6 +894,7 @@ impl Plan {
             cgroup2: get(guest, "cgroup2").and_then(Value::as_bool),
             path: get(guest, "path").and_then(Value::as_bool),
             faults_file: get(guest, "faults_file").and_then(Value::as_bool) == Some(true),
+            carry: Vec::new(),
             pause_largest_session: false,
             cost: 0,
             perf: PlanPerf::of(d),

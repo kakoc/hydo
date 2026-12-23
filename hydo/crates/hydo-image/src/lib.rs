@@ -425,6 +425,14 @@ pub struct EpochDefaults {
     /// machines of Pulsar's boot spin at the same two addresses instead of eight. Every run's
     /// values move: from epoch 10.
     pub norandmaps: bool,
+    /// A power cut carries the files of the run's folder (`/tmp/hydo`) that the test's commands
+    /// name (Milestone 528, tentative number): `hydo build` writes their names into
+    /// `/etc/hydo/carry`, the host controller reads them at the cut, and the recovery boot's
+    /// checks find them as the first boot left them. Before, a check that read a sign-in or a
+    /// token that a `first_` command kept in `/tmp/hydo` found nothing after every power cut. The
+    /// reads at the cut are in the control transcript of every run with a power cut of such a
+    /// test: from epoch 10. Before it, `guest.files_after_cut: true` turns it on.
+    pub files_after_cut: bool,
 }
 
 /// The guest's host name, which the guest kernel of `arch` gives itself (`uname -n`): `hvm` on
@@ -511,11 +519,17 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         kvm_guest_debug: epoch >= 10,
         arm64_va48: arch == "arm64" && epoch >= 10,
         norandmaps: epoch >= 10,
+        files_after_cut: epoch >= 10,
     }
 }
 
 /// The image record's path inside the image's root (without the leading slash).
 pub const RECORD_PATH: &str = "etc/hydo/image.json";
+
+/// The names in the run's folder (`/tmp/hydo`) that a power cut carries into the recovery boot,
+/// one per line, inside the image's root (Milestone 528, tentative number;
+/// [`EpochDefaults::files_after_cut`]). An image without the file carries none of them.
+pub const CARRY_PATH: &str = "etc/hydo/carry";
 
 /// The hydo version this crate is built with (the workspace version, `hydo/VERSION`).
 pub fn hydo_version() -> &'static str {
@@ -1128,6 +1142,7 @@ mod tests {
                 loop_clock: true,
                 kvm_guest_debug: true,
                 norandmaps: true,
+                files_after_cut: true,
                 ..defaults(9, "x86_64")
             }
         );
@@ -1144,6 +1159,7 @@ mod tests {
                 kvm_guest_debug: true,
                 arm64_va48: true,
                 norandmaps: true,
+                files_after_cut: true,
                 ..defaults(9, "arm64")
             }
         );

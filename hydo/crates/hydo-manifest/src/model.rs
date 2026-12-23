@@ -786,6 +786,15 @@ pub struct Guest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(extend("default" = false))]
     pub outcomes_after_cut: Option<bool>,
+    /// After a power cut the recovery boot has the files of the run's folder (/tmp/hydo) that the
+    /// test's commands and checks name, as the first boot left them at the cut: a sign-in, a
+    /// token or the last value a check saw (without it /tmp is empty there, as on a real machine).
+    /// On by default for images built at fingerprint epoch 10 and later; an image built earlier
+    /// keeps it off (the schema's default is that of the released format). false: no file is
+    /// carried.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("default" = false))]
+    pub files_after_cut: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(extend("default" = "v2"))]
     pub cpu: Option<Param<CpuLevel>>,

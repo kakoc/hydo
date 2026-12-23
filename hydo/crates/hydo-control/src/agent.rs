@@ -356,6 +356,11 @@ pub fn plan_of_image(image: &Path) -> Result<Plan, Unsupported> {
                 .outcomes_after_cut,
         );
     }
+    // Milestone 528 (tentative number): the names of the run's folder that a power cut carries
+    // (written by `hydo build` only when there are some and `guest.files_after_cut` is on)
+    plan.carry = hydo_engine::image::embedded_file(image, hydo_image::CARRY_PATH)
+        .map(|t| hydo_manifest::carry::parse_file(&t))
+        .unwrap_or_default();
     // Milestone 428: without `guest.violation_logs` the image's epoch decides (from epoch 8)
     if plan.violation_logs.is_none() {
         plan.violation_logs = Some(hydo_engine::image::image_defaults(image).1.violation_logs);

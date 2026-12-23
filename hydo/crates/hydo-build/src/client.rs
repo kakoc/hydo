@@ -8,7 +8,8 @@
 //!
 //! - the `hydo/` folder's directories (`workload/`, `checks/`), as `/hydo/<dir>` before;
 //! - the test composer's plan (`compose.json`, `compose.list`, `compose.checks`), in
-//!   `/hydo/.plan/`, because the plan carries each command's content hash;
+//!   `/hydo/.plan/`, because the plan carries each command's content hash, and the names of the
+//!   run's folder that a power cut carries (`carry`, Milestone 528, tentative number);
 //! - each `client.files` entry, in `/hydo/.files/<dst>`, with a symbolic link at `<dst>` in the
 //!   root (a `dst` under `/hydo/` is the file itself).
 //!
@@ -115,6 +116,13 @@ pub fn stage_tree(
     }
     fsx::makedirs(c)?;
     crate::stage::compose_stage_to(m, c, &c.join(".plan"))?;
+    // Milestone 528 (tentative number): the names of the run's folder that a power cut carries
+    // depend on the test's files, so they are here, not in the root
+    let carry = crate::x86::carry_text(m, manifest_path, arch);
+    if !carry.is_empty() {
+        fsx::makedirs(&c.join(".plan"))?;
+        fsx::write_text(&c.join(".plan/carry"), &carry)?;
+    }
     for (src, dst, mode) in files(m, manifest_path)? {
         if !Path::new(&src).exists() && !fsx::is_link(Path::new(&src)) {
             return Err(Fail::Manifest(format!(
