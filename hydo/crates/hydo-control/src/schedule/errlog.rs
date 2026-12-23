@@ -793,6 +793,45 @@ fn collapse(s: &[u8]) -> Vec<u8> {
     t
 }
 
+/// Milestone 523 (tentative number): a line without its colour codes (ECMA-48's CSI sequences,
+/// `ESC [ ... letter`), or None for a line without any.
+pub fn colourless(line: &[u8]) -> Option<Vec<u8>> {
+    if !line.contains(&0x1b) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(line.len());
+    let mut i = 0;
+    while i < line.len() {
+        if line[i] == 0x1b && line.get(i + 1) == Some(&b'[') {
+            let mut j = i + 2;
+            while j < line.len() && (0x30..=0x3f).contains(&line[j]) {
+                j += 1;
+            }
+            while j < line.len() && (0x20..=0x2f).contains(&line[j]) {
+                j += 1;
+            }
+            i = j + 1;
+            continue;
+        }
+        out.push(line[i]);
+        i += 1;
+    }
+    Some(out)
+}
+
+/// Milestone 523 (tentative number): the short level words of zerolog's console output (`ERR`,
+/// `FTL`, `PNC`), which colour their level: read in a coloured line of a service whose `errors:`
+/// takes the error level of the automatic format.
+fn level_word(plain: &[u8], level: &str) -> bool {
+    if !level.contains(LEVEL_ERROR) {
+        return false;
+    }
+    static RX: OnceLock<Option<Rx>> = OnceLock::new();
+    RX.get_or_init(|| Rx::new(r#"(^|[^A-Za-z0-9_])(ERR|FTL|PNC)([^A-Za-z0-9_]|$)"#).ok())
+        .as_ref()
+        .is_some_and(|rx| rx.is_match(plain))
+}
+
 /// One error line (a line of $H/el.rec).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rec {
@@ -843,7 +882,7 @@ pub fn scan(
     let mut mi = 0;
     let mut trace = false;
     let mut recs = Vec::new();
-    for (n, line) in records(stream).iter().enumerate() {
+    for (n, raw) in records(stream).iter().enumerate() {
         let nr = (n + 1) as f64;
         while mi < ms.len() && nr > ms[mi].1 {
             lab = ms[mi].0.clone();
@@ -852,13 +891,36 @@ pub fn scan(
         if nr <= base {
             continue;
         }
+        // Milestone 523 (tentative number): a coloured line (`ESC[31mERROR ESC[0m`, zerolog's
+        // `ESC[31mERR ESC[0m`) is read without its colour codes when it does not match as it is.
+        // A line without colour codes is read as before, so the records of every run before
+        // stay the same.
+        let plain = colourless(raw);
+        let coloured = match plain.as_deref() {
+            None => false,
+            Some(pl) => {
+                fn level(p: &mut Pats<'_>, t: &[u8]) -> bool {
+                    let sv = p.sv;
+                    !sv.level.is_empty()
+                        && get(&mut p.level, &sv.level).is_ok_and(|rx| rx.is_match(t))
+                }
+                let ignored = !sv.ignore.is_empty()
+                    && get(&mut p.ignore, &sv.ignore)
+                        .is_ok_and(|rx| rx.is_match(raw) || rx.is_match(pl));
+                !ignored && !level(&mut p, raw) && (level_word(pl, &sv.level) || level(&mut p, pl))
+            }
+        };
+        let line: &[u8] = match (&plain, coloured) {
+            (Some(pl), true) => pl,
+            _ => raw,
+        };
         let r: Result<bool, String> = (|| {
             let ign = !sv.ignore.is_empty() && get(&mut p.ignore, &sv.ignore)?.is_match(line);
             if line.starts_with(b"HYDO-") || ign {
                 trace = false;
                 return Ok(false);
             }
-            if !sv.level.is_empty() && get(&mut p.level, &sv.level)?.is_match(line) {
+            if coloured || !sv.level.is_empty() && get(&mut p.level, &sv.level)?.is_match(line) {
                 // a hit
             } else if !sv.exc.is_empty() && get(&mut p.exc, &sv.exc)?.is_match(line) {
                 if trace {
@@ -1165,6 +1227,73 @@ mod tests {
             ),
             b"dial tcp #.#.#.#:#->#.#.#.#:3306 errno 2 thread# HY000 <hex>".to_vec()
         );
+    }
+
+    /// Milestone 523 (tentative number): coloured level words, as Go's zap and zerolog, Rails's
+    /// Sidekiq and Fider's logger print them on a terminal, are read without their colour
+    /// codes; a coloured line that matched as it is keeps its record, and a line without colour
+    /// codes is read as before.
+    #[test]
+    fn coloured_levels_are_errors() {
+        let sv = ErrSvc {
+            name: "app".into(),
+            level: format!("({LEVEL_ERROR})"),
+            exc: EXCEPTION_LINE.into(),
+            ignore: String::new(),
+            files: Vec::new(),
+            norm: Vec::new(),
+        };
+        let log = concat!(
+            "2026-12-22 08:10:00.006\t\x1b[31mERROR\x1b[0m\tcron/cron.go:91\tfailed to check expired user suspensions\n",
+            "\x1b[90m12:00AM\x1b[0m \x1b[31mERR\x1b[0m \x1b[1mmid/errors.go:33\x1b[0m\x1b[36m >\x1b[0m \x1b[1mERROR occurred\x1b[0m\n",
+            "\x1b[1;31mERROR\x1b[0m 2026-12-22T00:10:14.932Z pid=280 heartbeat: MISCONF Redis\n",
+            "\x1b[33m[2026-12-22T00:00:09.977] [WARN] db-pool.js - \x1b[39mConnection Error: ended\n",
+            "\x1b[32mINFO\x1b[0m all good\n",
+            "\x1b[33mWRN\x1b[0m slow\n",
+            "plain ERR word stays as before\n",
+        );
+        let sc = scan(&sv, 0, log.as_bytes(), b"", b"0", "s", &[]);
+        let ex: Vec<String> = sc.recs.iter().map(|r| text(&r.ex)).collect();
+        assert_eq!(ex.len(), 4, "{ex:#?}");
+        assert!(
+            ex[0].starts_with("2026-12-22 08:10:00.006 ERROR cron/cron.go:91"),
+            "{}",
+            ex[0]
+        );
+        assert!(
+            ex[1].starts_with("12:00AM ERR mid/errors.go:33 > ERROR occurred"),
+            "{}",
+            ex[1]
+        );
+        assert!(
+            ex[2].starts_with("ERROR 2026-12-22T00:10:14.932Z"),
+            "{}",
+            ex[2]
+        );
+        // matched as it was: its record keeps its colour codes
+        assert!(
+            ex[3].contains("\x1b[33m[") || ex[3].contains("[33m["),
+            "{}",
+            ex[3]
+        );
+        assert_eq!(colourless(b"no codes"), None);
+        assert_eq!(colourless(b"\x1b[1;31mE\x1b[0m").unwrap(), b"E".to_vec());
+        // a redis service's own format takes no zerolog word
+        let rd = ErrSvc {
+            level: format!("({REDIS_LEVEL})"),
+            exc: String::new(),
+            ..sv.clone()
+        };
+        let sc = scan(
+            &rd,
+            0,
+            "\x1b[31mERR\x1b[0m x\n".as_bytes(),
+            b"",
+            b"0",
+            "s",
+            &[],
+        );
+        assert!(sc.recs.is_empty());
     }
 
     #[test]

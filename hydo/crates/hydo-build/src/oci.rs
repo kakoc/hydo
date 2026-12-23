@@ -4027,6 +4027,22 @@ fn root_fit_with(oci: &[OciService], m: &Value, arch: &str, exact: bool) -> Vec<
         let Ok(z) = o.img.stored_bytes() else {
             return Vec::new();
         };
+        // Milestone 523 (tentative number): the measured tree is what the archive holds; the
+        // layers as stored also hold the files that a later layer deletes or replaces, so the
+        // archive is the stored bytes in the share of the tree in the layers' own bytes
+        // (Leantime's layers of 514 MiB gave a root that unpacked at 2048 MiB of guest RAM,
+        // where the check counted the stored bytes and asked for 2560)
+        let z = if exact {
+            match o.img.unpacked_bytes() {
+                Ok(u) if u > 0 => {
+                    let tree = o.img.tree_bytes_without(&o.drop).unwrap_or(u);
+                    (z as u128 * tree.min(u) as u128 / u as u128) as u64
+                }
+                _ => z,
+            }
+        } else {
+            z
+        };
         stored.push(mib_of(z));
     }
     // the trees as the build stages them: a writable service's tree is its own and goes to the
@@ -4082,10 +4098,16 @@ fn root_fit_with(oci: &[OciService], m: &Value, arch: &str, exact: bool) -> Vec<
                     z * (if shared { plain.min(1) } else { plain } + own)
                 })
                 .sum();
-            (
-                (trees * 108).div_ceil(100) + ROOT_BASE_MIB,
-                zipped + ROOT_BASE_GZ_MIB,
-            )
+            // Milestone 523 (tentative number): the measured tree counts each file in whole
+            // blocks of 4 KiB already ([`Image::tree_bytes`]); the 8 % for the pages is for the
+            // layers' own sizes only (changedetection.io's root booted in 3072 MiB, where the
+            // check counted 8 % on top of the measure and asked for 3328)
+            let pages = if exact {
+                trees
+            } else {
+                (trees * 108).div_ceil(100)
+            };
+            (pages + ROOT_BASE_MIB, zipped + ROOT_BASE_GZ_MIB)
         };
         let (unpacked, zipped) = whole(root_now, share);
         let room = initramfs_room(ram, zipped);

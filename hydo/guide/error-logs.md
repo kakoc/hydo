@@ -27,6 +27,8 @@ services:
   `"level":"error"`, `[error]`, Go `panic:` and exception lines. Use `format: redis` for Redis,
   `format: none` with `match:` for a format with no level word, `level: warning` (top level or per
   service) to include warnings, `ignore:` for a line that is known noise in every run.
+- A line in color (`ESC[31mERROR ESC[0m`) is read without its color codes when it does not match
+  as it is. Such a line also matches zerolog's `ERR`, `FTL` and `PNC` with `format: auto`.
 - `normalize:` (a list of regular expressions) blanks out project-specific ids the default
   template rules miss (for example `'req-[a-z0-9]+'`). Numbers, timestamps, uuids, hex numbers,
   client ports, random ids of 8 characters or more, and the values of `trace-id=`,

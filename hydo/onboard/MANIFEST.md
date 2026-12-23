@@ -4616,8 +4616,35 @@ never left: it failed. A `4xx` answer or a Redis error failed too. A `2xx` answe
 `+OK` to `SAVE` with `ack save`), acknowledges it. Anything else, such as a reset, a timeout, or
 a `5xx` answer, leaves the outcome unknown.
 
+Some APIs answer every request with `200` and put a refusal in the body. Since Milestone 523
+(tentative number), a `2xx` answer whose JSON body refuses the request fails the write, the
+sign-in or the `setup` line. These bodies refuse: `"success": false`, `"ok": false`, `"status":
+"error"` (or `fail`, `failed`, `failure`), a JSON-RPC answer with an `error`, and a GraphQL
+answer with `errors` and no `data`.
+
 Edit the plan when the trial write says so, and run `hydo onboard --auto` again: a `hydo/` folder
 with a plan is kept, and the run goes on from the images.
+
+#### An app with an install step
+
+Some apps answer no API request until a person installs them. Until then, every request gets a
+redirect to the install page, such as `/install`, `/setup` or `/installation`. Since Milestone
+523 (tentative number), `hydo-drive init` names such an answer at once:
+
+```text
+hydo-drive: plan: resource r0 (10.89.0.11:80): the write failed: POST /answer/api/v1/question: the app answers 302 with its install page (/install): it needs its install step before its API answers. ...
+```
+
+Do the install step in a command that runs before `first_drive_init`. Command files run in name
+order, so `workload/first_app_install` runs first. The app's documentation names its way:
+
+- a setting of the image that installs at the start, such as an `AUTO_INSTALL` variable with the
+  first administrator's name and password in the service's `env:`;
+- a command of the app itself, run in its image with `hydo-oci <service> <command>`;
+- the install form, sent by the command with the image's own tools (`curl`, `wget`, or the app's
+  language), with its form fields and any token that the form page carries.
+
+The same account then signs in with the plan's `login` line.
 
 ### More drivers: databases, brokers, object stores, and web apps (Milestone 427)
 

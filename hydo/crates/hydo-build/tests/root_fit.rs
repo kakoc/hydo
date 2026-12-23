@@ -109,7 +109,9 @@ fn roots_that_do_not_fit_are_named_before_the_build_unpacks_them() {
     for part in [
         "the image services' roots need about 147 MiB unpacked (scheduler, executor_1 and \
          executor_2: 49 MiB each)",
-        "the whole root about 171 MiB of the guest's RAM with hydo's own files",
+        // Milestone 523 (tentative number): the measured trees count whole blocks already, so
+        // the 8 % for the pages is not added again (171 MiB before)
+        "the whole root about 159 MiB of the guest's RAM with hydo's own files",
         "about 82 MiB of guest.ram_mib: 256",
         "scheduler, executor_1 and executor_2 run one image: root.share_images: true unpacks it \
          once, 49 MiB in all",
@@ -531,4 +533,98 @@ fn a_known_unused_part_of_an_image_is_named_with_its_drop_entry() {
     .is_empty());
     // under the least size: dropping the library leaves 2 MiB, which is not named
     assert!(warn(db(json!({"drop": ["/usr/lib/mysqlsh"]}))).is_empty());
+}
+
+/// Milestone 523 (tentative number): an image whose second layer deletes the first layer's file
+/// and adds another of the same size. Its layers as stored hold both files, and its root only
+/// the second: the archive that the kernel holds at boot is about the root's. The check counted
+/// every stored layer and asked for more guest RAM than the root needed (Leantime's image).
+#[test]
+fn the_archive_holds_the_tree_not_every_layer() {
+    let tmp = TmpDir::fresh(
+        std::env::temp_dir().join(format!("hydo-build-root-fit-layers-{}", std::process::id())),
+    );
+    // 40 MiB that gzip cannot shrink, from a small generator
+    let noise = |seed: u64| {
+        let mut x = seed | 1;
+        let mut v = vec![0u8; 40 << 20];
+        for c in v.chunks_mut(8) {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            c.copy_from_slice(&x.to_le_bytes()[..c.len()]);
+        }
+        v
+    };
+    let layer = |name: &str, files: &[(&str, Vec<u8>)]| {
+        let d = tmp.join(name);
+        std::fs::create_dir_all(&d).unwrap();
+        for (f, b) in files {
+            std::fs::write(d.join(f), b).unwrap();
+        }
+        let names: Vec<&str> = files.iter().map(|x| x.0).collect();
+        let st = Command::new("tar")
+            .env("COPYFILE_DISABLE", "1")
+            .arg("-C")
+            .arg(&d)
+            .arg("-czf")
+            .arg(tmp.join(format!("{name}.tar.gz")))
+            .args(&names)
+            .status()
+            .unwrap();
+        assert!(st.success());
+    };
+    layer("l1", &[("a", noise(1))]);
+    layer("l2", &[(".wh.a", Vec::new()), ("b", noise(2))]);
+    let a = tmp.join("img");
+    std::fs::create_dir_all(&a).unwrap();
+    for l in ["l1.tar.gz", "l2.tar.gz"] {
+        std::fs::copy(tmp.join(l), a.join(l)).unwrap();
+    }
+    let config = json!({
+        "architecture": "arm64", "os": "linux",
+        "config": {"Cmd": ["/bin/sh"]},
+        "rootfs": {"type": "layers", "diff_ids": ["sha256:1111", "sha256:2222"]}
+    });
+    std::fs::write(a.join("config.json"), config.to_string()).unwrap();
+    let man = json!([{"Config": "config.json", "RepoTags": ["two:1"], "Layers": ["l1.tar.gz", "l2.tar.gz"]}]);
+    std::fs::write(a.join("manifest.json"), man.to_string()).unwrap();
+    let st = Command::new("tar")
+        .arg("-C")
+        .arg(&a)
+        .arg("-cf")
+        .arg(tmp.join("two-arm64.docker.tar"))
+        .args(["manifest.json", "config.json", "l1.tar.gz", "l2.tar.gz"])
+        .status()
+        .unwrap();
+    assert!(st.success());
+    let fit = |ram: u64| {
+        let mut m = json!({
+            "name": "two",
+            "guest": {"ram_mib": ram},
+            "services": [{"name": "app", "image": {"arm64": "two-arm64.docker.tar"}, "image_ref": "two:1", "ready": "true"}]
+        });
+        let mpath = tmp.join("two.json");
+        std::fs::write(&mpath, m.to_string()).unwrap();
+        let (mut o, mut e) = (Vec::new(), Vec::new());
+        let mut io = hydo_build::Io {
+            out: &mut o,
+            err: &mut e,
+        };
+        let svcs =
+            hydo_build::oci::prepare(&mut m, &mpath.to_string_lossy(), "arm64", &mut io).unwrap();
+        hydo_build::oci::root_fit_warnings(&svcs, &m, "arm64")
+    };
+    // a root of about 41 MiB beside an archive of about 41 MiB fits in 256 MiB: (256 - 84 -
+    // 46) / 2 is 63 MiB of room for 53 MiB; the stored layers' 81 MiB left 43 MiB
+    assert_eq!(fit(256), Vec::<String>::new());
+    let w = fit(192);
+    assert_eq!(w.len(), 1, "{w:?}");
+    let zipped: u64 = w[0]
+        .split("the kernel holds the compressed root, about ")
+        .nth(1)
+        .and_then(|r| r.split(' ').next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(0);
+    assert!((41..=48).contains(&zipped), "{}", w[0]);
 }

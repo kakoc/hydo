@@ -298,6 +298,29 @@ fn login_with(r: &Resource, q: &plan::Req) -> Result<Vec<(String, String)>, (boo
         plan::fill_vars(&q.body, &vars),
     );
     let a = match net::http(&r.addr, &q.method, &path, &q.headers(&r.headers), &body) {
+        Net::Answer(a) if a.status / 100 == 2 && body_refusal(&a.text()).is_some() => {
+            return Err((
+                true,
+                format!(
+                    "login {} {} answered {} with a refusal in its body: {}",
+                    q.method,
+                    q.path,
+                    a.status,
+                    a.text().chars().take(160).collect::<String>()
+                ),
+            ))
+        }
+        Net::Answer(a) if installer(&a).is_some() => {
+            return Err((
+                true,
+                format!(
+                    "login {} {}: {}",
+                    q.method,
+                    q.path,
+                    installer(&a).unwrap_or_default()
+                ),
+            ))
+        }
         Net::Answer(a) if a.status / 100 == 2 => a,
         // Milestone 445 (tentative number): a sign-in form that answers with a redirect and
         // its session cookie (Listmonk's `POST /admin/login`: 302 to the next page); the
@@ -609,6 +632,98 @@ pub fn file_of(r: &Resource, item: &str) -> Option<Vec<u8>> {
     Some(bits::file_bytes(item, &plan::fill(&name, item, "")))
 }
 
+/// Milestone 523 (tentative number): a refusal that an answer of `2xx` carries in its JSON
+/// body, as some APIs answer every request with 200: `"success": false` (Wallos), `"ok":
+/// false`, `"status": "error"` (Snipe-IT's REST API), a JSON-RPC answer's `error` (Leantime),
+/// and GraphQL's `errors` without `data`. The words that name it, else None.
+pub fn body_refusal(text: &str) -> Option<String> {
+    use json::Value;
+    let Some(Value::Obj(top)) = json::parse(text.trim()) else {
+        return None;
+    };
+    let get = |k: &str| top.iter().find(|(n, _)| n == k).map(|(_, v)| v);
+    let present = |v: Option<&Value>| match v {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => false,
+        Some(Value::Str(s)) => !s.is_empty(),
+        Some(Value::Arr(a)) => !a.is_empty(),
+        Some(Value::Obj(o)) => !o.is_empty(),
+        Some(_) => true,
+    };
+    for k in ["success", "ok"] {
+        if get(k) == Some(&Value::Bool(false)) {
+            return Some(format!("\"{k}\": false"));
+        }
+    }
+    if let Some(Value::Str(st)) = get("status") {
+        if matches!(
+            st.to_ascii_lowercase().as_str(),
+            "error" | "fail" | "failed" | "failure"
+        ) {
+            return Some(format!("\"status\": \"{st}\""));
+        }
+    }
+    if get("jsonrpc").is_some() && present(get("error")) {
+        return Some("a JSON-RPC error".into());
+    }
+    if present(get("errors")) && !present(get("data")) {
+        return Some("\"errors\" without \"data\"".into());
+    }
+    None
+}
+
+/// Milestone 523 (tentative number): an answer that sends the client to the app's install or
+/// setup page (Apache Answer's API answers `302` to `/install` until it is installed, Leantime
+/// to `/install`, Snipe-IT and DocuSeal to `/setup`): the words that say so, else None.
+pub fn installer(a: &net::Answer) -> Option<String> {
+    if a.status / 100 != 3 {
+        return None;
+    }
+    let loc = a.header("location")?;
+    let path = loc
+        .split("://")
+        .nth(1)
+        .map(|r| r.find('/').map_or("/", |i| &r[i..]))
+        .unwrap_or(loc);
+    let low = path
+        .split(['?', '#'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let page = low
+        .split('/')
+        .any(|w| w.starts_with("install") || w == "setup" || w == "wizard" || w == "onboarding");
+    page.then(|| {
+        format!(
+            "the app answers {} with its install page ({path}): it needs its install step before \
+             its API answers. Do that step in a first_ command that runs before first_drive_init (a \
+             setting of the image, a command of its own, or its install form; hydo guide manifest \
+             \"An app with an install step\")",
+            a.status
+        )
+    })
+}
+
+/// Milestone 523 (tentative number): after a write that answered with a redirect elsewhere,
+/// the app's top page: an app that is not installed yet may send an API request to an error page
+/// (Apache Answer's install server sends every unknown route to `/50x`) and its top page to the
+/// install page (`/install`).
+fn root_installer(r: &Resource, a: &net::Answer) -> Option<String> {
+    if a.status / 100 != 3 {
+        return None;
+    }
+    match net::http(&r.addr, "GET", "/", &r.headers, "") {
+        Net::Answer(top) => installer(&top).map(|i| {
+            format!(
+                "{} to {}, and {}",
+                a.status,
+                a.header("location").unwrap_or("?"),
+                i.replacen("the app answers", "its top page answers", 1)
+            )
+        }),
+        _ => None,
+    }
+}
+
 fn http_write(r: &Resource, item: &str) -> Outcome {
     let w = r.write.as_ref().expect("checked by the parser");
     let path = tpl(&w.path, item, "");
@@ -616,6 +731,15 @@ fn http_write(r: &Resource, item: &str) -> Outcome {
     match send(r, &w.method, &path, &extra, &body) {
         Net::Fail(e) => Outcome::Fail(e),
         Net::Unknown(e) => Outcome::Unknown(e),
+        Net::Answer(a) if a.status / 100 == 2 && body_refusal(&a.text()).is_some() => {
+            Outcome::Fail(format!(
+                "{} {path}: {} with a refusal in its body ({}): {}",
+                w.method,
+                a.status,
+                body_refusal(&a.text()).unwrap_or_default(),
+                a.text().chars().take(120).collect::<String>()
+            ))
+        }
         Net::Answer(a) if a.status / 100 == 2 => match &r.sid {
             Sid::Client => Outcome::Ack(item.into()),
             // Milestone 496 (tentative number): the answer's own field at its path first, then
@@ -649,7 +773,11 @@ fn http_write(r: &Resource, item: &str) -> Outcome {
             a.status,
             a.text().chars().take(120).collect::<String>()
         )),
-        Net::Answer(a) => Outcome::Unknown(format!("{} {path}: {}", w.method, a.status)),
+        Net::Answer(a) => match installer(&a).or_else(|| root_installer(r, &a)) {
+            // the redirect is no effect of the write: the app is not installed yet
+            Some(i) => Outcome::Fail(format!("{} {path}: {i}", w.method)),
+            None => Outcome::Unknown(format!("{} {path}: {}", w.method, a.status)),
+        },
     }
 }
 
@@ -1330,6 +1458,24 @@ fn cmd_init(p: &Plan, args: &[String], out: &mut dyn Write) -> i32 {
                 };
                 match answer {
                     Net::Answer(a)
+                        if a.status / 100 == 2 && body_refusal(&a.text()).is_some()
+                            || installer(&a).is_some() =>
+                    {
+                        let why = match installer(&a) {
+                            Some(i) => format!(": {i}"),
+                            None => format!(
+                                " answered {} with a refusal in its body: {}; fix its `setup` line in hydo/workload/helper_drive.conf",
+                                a.status,
+                                a.text().chars().take(160).collect::<String>()
+                            ),
+                        };
+                        let line =
+                            format!("plan: resource {}: setup {} {path}{why}", r.id, s.method);
+                        say(&line);
+                        let _ = writeln!(out, "hydo-drive: {line}");
+                        return 3;
+                    }
+                    Net::Answer(a)
                         if a.status / 100 == 2 || (a.status == 409 && s.keep.is_empty()) =>
                     {
                         if let Err(e) = ops::keep(r, s, &a.text()) {
@@ -1377,10 +1523,16 @@ fn cmd_init(p: &Plan, args: &[String], out: &mut dyn Write) -> i32 {
                             || e.starts_with("the read does not show"));
                     if refused || Instant::now() >= deadline {
                         let what = if r.guess { "the guessed " } else { "" };
-                        let line = format!(
-                            "plan: resource {} ({}): {e}; {what}`write`, `sid` or `read` line of hydo/workload/helper_drive.conf needs a person",
-                            r.id, r.addr
-                        );
+                        // Milestone 523 (tentative number): an app that is not installed yet
+                        // needs its install step, not another plan line
+                        let line = if e.contains("with its install page") {
+                            format!("plan: resource {} ({}): {e}", r.id, r.addr)
+                        } else {
+                            format!(
+                                "plan: resource {} ({}): {e}; {what}`write`, `sid` or `read` line of hydo/workload/helper_drive.conf needs a person",
+                                r.id, r.addr
+                            )
+                        };
                         say(&line);
                         let _ = writeln!(out, "hydo-drive: {line}");
                         return 3;

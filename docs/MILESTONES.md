@@ -2233,3 +2233,8 @@ build machine, before 2026-10-13.
   each line of `$HYDO_ACKED` as written. `hydo-drive` carries its kept names without
   `test.first_records`. `fetch-images.sh` says how to make an image built by hand, and `hydo
   explore` warns of listed fault kinds that it does not draw. Nothing recorded moves.
+- Milestone 523 (tentative number): the plan gaps of Milestone 509's sessions and campaigns S and
+  T, counted by app. The gaps of 3 or more apps are fixed. `--auto` puts the API on the server,
+  not a one-shot job, and the route scan reads routers mounted in another file. `hydo-drive`
+  fails a `200` answer that refuses in its body and names an install page. `--check` drops three
+  false warnings, and error logs read levels in color. Nothing recorded moved (open item 303).

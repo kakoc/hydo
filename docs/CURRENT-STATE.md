@@ -1799,6 +1799,20 @@ hydo-drive's commands into a kept folder whose plan gained a resource. `hydo run
 smaller guest only after a run that passed, and counts an initramfs root in whole pages. The
 details are in `docs/HISTORY.md` Milestone 509; open item 300 has what stays open.
 
+**Plan gaps of three or more apps, and false build warnings (M523, tentative number).** `--auto`
+puts the plan's API on the service that serves it. A one-shot job and a service on a store's
+port come last, and a service whose image is named after the repository comes first. The route
+scan gives a router mounted in another file its prefix: a gin group passed to a function, class
+controllers mounted with `this.use`, and a Hono router mounted with `app.route`. `hydo-drive`
+fails a write, a sign-in or a `setup` line whose `2xx` answer refuses it in its JSON body. A
+redirect to an install page names the install step at once (MANIFEST.md, "An app with an install
+step"). `hydo build --check` no longer warns about PostgreSQL's writable `/var/lib/postgresql`
+around a mounted data folder, nor about a data folder that the entrypoint gives to its user. Its
+arm64 root fit counts the measured tree once, and the archive as the tree's share of the layers.
+Error logs read a line in color without its color codes, with zerolog's `ERR`, when it does not
+match as it is. The details are in `docs/HISTORY.md` Milestone 523; open item 303 has the gaps of
+one app each.
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in
