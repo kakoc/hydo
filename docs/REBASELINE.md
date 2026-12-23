@@ -4800,7 +4800,7 @@ twice with their recorded bytes and gave all 19 runs as recorded, twice. No KVM 
 
 ## 47. The fingerprint epoch 10, and its re-recording pass (M522, 2026-12-23)
 
-Milestones 498 to 519 made defaults that change an image's bytes or its runs. Each waited for the
+Milestones 498 to 530 made defaults that change an image's bytes or its runs. Each waited for the
 next fingerprint epoch (docs/OPEN-ITEMS.md open items 105 and 295). Milestone 522 (tentative
 number) raises `hydo_image::EPOCH` to 10 and turns them on together, and this section records the
 pass that re-records the list at the epoch 10 before the 0.15.0 release.
@@ -4825,6 +4825,15 @@ pass that re-records the list at the epoch 10 before the 0.15.0 release.
   (Milestone 512).
 - `oci_hostname_env`: each image service's launcher gives its programs the variable `HOSTNAME`
   (Milestone 512).
+- `hvx_disk_base`: on hvx, an x86_64 disk larger than 4 GiB is read from the image file as the
+  guest touches it, instead of a copy in each VM (Milestone 527). It needs a main module with
+  `HVX_DISK_BASE` (`379B6AA694B6CA42FAE5DFB`, loaded on 2026-12-23); with an older module the
+  engine copies the disk as before. The guest reads the same bytes either way, and no disk of the
+  list is larger than 4 GiB, so no recorded value moves by it.
+- `explore_new_faults`: `hydo explore` with the `random` and `swarm` strategies draws pauses,
+  clock jumps and one-way network faults without `--new-faults` (Milestone 530). It changes
+  which schedule a seed draws, not the run of a given schedule, so no value of the list moves
+  by it. The quickstarts' explorations move.
 
 An image built at epoch 9 or before keeps the defaults of its own epoch, so it runs as it did.
 The KVM engine's current kernels are `bzImage-kvm-io-sc` and `bzImage-kvm-smp-io-sc`.

@@ -99,14 +99,16 @@ pub const VERSION: u64 = 1;
 /// ([`EpochDefaults::hosts_own_name`]), and each service's own host name on a `network: bridge`
 /// system ([`EpochDefaults::service_hostnames`]). An image of the epoch 9 needs an hvx module
 /// with the CMOS clock and the ticks at exits. Epoch 10 (Milestone 522, tentative number) turns
-/// on the defaults that Milestones 498 to 519 kept waiting for it: the KVM and Mac engines'
+/// on the defaults that Milestones 498 to 530 kept waiting for it: the KVM and Mac engines'
 /// system-call clocks ([`EpochDefaults::kvm_syscall_clock`], [`EpochDefaults::hvm_syscall_clock`]),
 /// their guest kernels with SYN cookies ([`EpochDefaults::syn_cookies`]), with 48 bits of virtual
 /// address on the Mac ([`EpochDefaults::arm64_va48`]) and with `norandmaps`
 /// ([`EpochDefaults::norandmaps`]), the loop clock ([`EpochDefaults::loop_clock`]), KVM's guest
 /// debugging between breakpoints ([`EpochDefaults::kvm_guest_debug`]), Docker's two network
 /// settings in every namespace ([`EpochDefaults::container_sysctls`]) and the variable `HOSTNAME`
-/// of each image service ([`EpochDefaults::oci_hostname_env`]). The hvx module needs nothing new.
+/// of each image service ([`EpochDefaults::oci_hostname_env`]), hvx's disks over 4 GiB read from
+/// the image file ([`EpochDefaults::hvx_disk_base`], with a module that has `HVX_DISK_BASE`), and
+/// `hydo explore` drawing every listed fault kind ([`EpochDefaults::explore_new_faults`]).
 pub const EPOCH: u64 = 10;
 
 /// The epoch of a run, exploration or cache entry that recorded none (written before M155).

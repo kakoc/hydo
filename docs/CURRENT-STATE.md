@@ -226,7 +226,7 @@ dry-runs the packages on every pull request that changes one. The details are in
 
 **Fingerprints.** The fingerprint epoch is 10 (M522, tentative number). It was 9 from M497, 8
 from M447, 7 from M376, 6 from M353, 5 from M317, 4 from M269, 3 from M234, 2 from M204, and 1
-from M155. An image built at epoch 10 has the defaults that M498 to M519 kept waiting for it
+from M155. An image built at epoch 10 has the defaults that M498 to M530 kept waiting for it
 (docs/REBASELINE.md section 47):
 
 - the KVM and Mac engines' system-call clocks;
@@ -234,7 +234,9 @@ from M155. An image built at epoch 10 has the defaults that M498 to M519 kept wa
   booted with `norandmaps`;
 - the loop clock, and KVM's guest debugging between breakpoints;
 - Docker's two network settings in every network namespace, and `HOSTNAME` for each image
-  service.
+  service;
+- hvx's disks over 4 GiB read from the image file (M527);
+- `hydo explore` drawing pauses, clock jumps and one-way network faults by default (M530).
 
 The pass of M522 re-recorded the list at epoch 10 on hvx, KVM, and the Mac. The Mac's voting
 image waits for disk space on the Mac. Every other image and run moved. Six verdicts changed,
