@@ -2225,3 +2225,9 @@ build machine, before 2026-10-13.
   `hydo findings list` show the problems with a working disk first, and the others after a
   heading of their own. `hydo explore --fail-on` does not fail on them without
   `--fail-on-failing-disk`. Nothing recorded moved (open item 303).
+- Milestone 533 (tentative number): `hydo ci run` decides about the findings of a failing disk as
+  `hydo explore --fail-on` does. Such a finding does not fail the run, also when it is new, and
+  `report.md`, `comment.md`, the page and `junit.xml` show it apart. `--fail-on-failing-disk` or
+  `fail_on_failing_disk: true` in `hydo/ci.yaml` makes it fail. Error kinds get their classes,
+  `report.md` lists the failing disk last, and `hydo report A B` splits its error lines. Nothing
+  recorded moved (open item 303).

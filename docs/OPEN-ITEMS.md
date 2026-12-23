@@ -4697,14 +4697,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - At a SPIN at an address that the loop clock has already, the search ends the run: a
       process whose loop the choice missed stays a SPIN. No run of the final code showed one.
 
-303. What Milestone 531 (tentative number) left of the failures of a failing disk.
-    - `hydo ci run` still fails on a finding of a failing disk that the base commit did not have.
-      That is on purpose: a change that makes the system fail under a failing disk shows in its
-      pull request. A team that never wants such findings in CI has no switch there yet.
-    - `hydo ci run` gives an error kind no classes, so its report and page keep the new error
-      lines of a failing disk with the others. `hydo findings record` and `hydo explore
-      --fail-on` give them their classes.
-    - The technical report (`report.md`, `hydo report --details`) keeps its order by class and
-      signature.
-    - The report of several explorations (`hydo report A B`) shows one problem of new error
-      lines, the first exploration's, after the problems of a failing disk.
+303. What Milestones 531 and 533 (tentative numbers) left of the failures of a failing disk.
+    Milestone 533 closed the four points that Milestone 531 left. `hydo ci run` decides and shows
+    the findings of a failing disk as `hydo explore --fail-on` does, and it gives error kinds
+    their classes. `report.md` has the failing disk last, and the report of several explorations
+    splits its error lines. What is left:
+    - The page of the history store (`hydo ci page`) lists the findings of a failing disk with the
+      others. It reads only the store's findings, whose classes it does not show yet.
