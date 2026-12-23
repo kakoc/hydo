@@ -1,0 +1,18 @@
+#!/bin/sh
+# hydo: timeout=60
+# Save a page, then PATCH /api/entries/{id} to star it: the star is a second acknowledged write
+. /hydo/workload/helper_api.sh
+id=$HYDO_CMD_ID
+T=$(token); [ -n "$T" ] || { echo "no token"; exit 1; }
+out=$(C -w '\n%{http_code}' -H "Authorization: Bearer $T" -d url=http://example.invalid/s$id \
+  -d title=title$id -d content=body$id $BASE/api/entries.json)
+[ "$(echo "$out" | tail -n 1)" = 200 ] || { echo "save failed: $(echo "$out" | tail -n 1)"; exit 1; }
+# the entry's own id is in _links.self
+eid=$(echo "$out" | sed -n 's/.*"self":{"href":"[^"]*entries\\\/\([0-9]*\)"}.*/\1/p' | head -n 1)
+[ -n "$eid" ] || { echo "no id: $out" | head -c 500; exit 1; }
+out=$(C -w '\n%{http_code}' -X PATCH -H "Authorization: Bearer $T" -d starred=1 $BASE/api/entries/$eid.json)
+if [ "$(echo "$out" | tail -n 1)" = 200 ] && echo "$out" | grep -q '"is_starred":1'; then
+  echo s$id >> $HYDO_ACKED; echo "$id ack" >> $HYDO_OUTCOMES; echo "starred $id"
+else
+  echo "$id unknown" >> $HYDO_OUTCOMES; echo "star failed: $(echo "$out" | tail -n 1)"; exit 1
+fi

@@ -1,0 +1,9 @@
+#!/bin/sh
+# hydo: within=60 after=heal poll=2
+# hydo-msg: the API takes a new write after the faults
+. /hydo/workload/helper_api.sh
+T=$(token); [ -n "$T" ] || { echo "no token"; exit 1; }
+code=$(C -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $T" -d url=http://example.invalid/after \
+  -d title=after -d content=after $BASE/api/entries.json)
+echo "HTTP $code"
+[ "$code" = 200 ]

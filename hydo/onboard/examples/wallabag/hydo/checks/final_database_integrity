@@ -1,0 +1,5 @@
+#!/bin/sh
+# hydo-msg: SQLite's integrity check passes
+out=$(timeout 20 hydo-oci php sqlite3 /var/www/html/data/db/wallabag.sqlite 'pragma integrity_check' 2>&1) || { echo "$out"; exit 2; }
+echo "$out"
+[ "$out" = ok ]
