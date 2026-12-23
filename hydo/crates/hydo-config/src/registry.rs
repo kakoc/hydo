@@ -533,10 +533,12 @@ variables! {
     /// `1`: when the Mac or the KVM engine ends a run as a SPIN at a loop of user code and names
     /// its address, the host runs the schedule again with the address in `loop=` (Milestone 514,
     /// tentative number); `0`: it does not. Unset: on for an image of fingerprint epoch 10 or
-    /// later. The engines read it too (Milestone 517, tentative number): on, a SPIN at a loop
-    /// does not end the run; the engine lets the loop clock count there and goes on to find the
-    /// next loop, so one run names every loop.
-    HYDO_LOOP_CLOCK: Control, User, "flag: `0` off, `1` on", "the image's epoch", "hydo-control, hydo-kvm, hydo-hvm";
+    /// later. The engines read it too (Milestone 517, tentative number): `search` (since
+    /// Milestone 546, tentative number; before, any value but `0` and the epoch) also turns the
+    /// loop search on: a SPIN at a loop does not end the run; the engine lets the loop clock
+    /// count there and goes on to find the next loop, so one run names every loop. The loops
+    /// after the first then depend on the host's timing.
+    HYDO_LOOP_CLOCK: Control, User, "flag: `0` off, `1` on, `search` on with the loop search", "the image's epoch", "hydo-control, hydo-kvm, hydo-hvm";
     /// Not `0`: the host controller reads the guest's work counters (`/proc`: disk, network,
     /// CPU, memory per process) after each conversation's verdict and reports them as
     /// `HYDO-COST` lines; `full`: also at the workload's start and end and in a recovery boot

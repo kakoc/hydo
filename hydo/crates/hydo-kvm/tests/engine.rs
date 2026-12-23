@@ -2534,7 +2534,9 @@ fn two_loops_program() -> Program {
 
 /// Milestone 517 (tentative number): with the loop search on, one run names both loops; the run
 /// with both in `loop=` passes, twice with one fingerprint; and a worker's next run from S1
-/// counts at its own `loop=` only, so it finds both loops again.
+/// counts at its own `loop=` only, so it finds both loops again. Milestone 546 (tentative
+/// number): only `HYDO_LOOP_CLOCK=search` turns the search on; with `1` (the host's runs again)
+/// a run ends at its first loop, and the run again with that loop ends at the second.
 #[test]
 fn one_run_names_every_loop() {
     let script = || {
@@ -2542,16 +2544,28 @@ fn one_run_names_every_loop() {
         s.steps = true;
         s
     };
+    let search = Some(hydo_engine_proto::loop_clock::SEARCH);
     // without the search the first SPIN ends the run at the first loop
-    let one = loop_run(script(), "rb=4 | run", "one", true);
+    for (tag, on) in [("one", None), ("one1", Some("1"))] {
+        let one = loop_runs(script(), "rb=4 | run", &[tag], true, on).remove(0);
+        assert_eq!(
+            hydo_engine_proto::spin_loops_at(&one.verdict),
+            vec![at_op(15)],
+            "{}",
+            one.verdict
+        );
+    }
+    // the run again with the first loop ends at the second, a round from the start
+    let first = format!("rb=4 loop={:x} | run", at_op(15));
+    let two = loop_runs(script(), &first, &["two"], true, Some("1")).remove(0);
     assert_eq!(
-        hydo_engine_proto::spin_loops_at(&one.verdict),
-        vec![at_op(15)],
+        hydo_engine_proto::spin_loops_at(&two.verdict),
+        vec![at_op(18)],
         "{}",
-        one.verdict
+        two.verdict
     );
     // with it, one run finds both, and the worker's second run finds both again
-    let r = loop_runs(script(), "rb=4 | run", &["s1", "s2"], false, Some("1"));
+    let r = loop_runs(script(), "rb=4 | run", &["s1", "s2"], false, search);
     for x in &r {
         assert_eq!(
             hydo_engine_proto::spin_loops_at(&x.verdict),
@@ -2567,7 +2581,7 @@ fn one_run_names_every_loop() {
     }
     // the run again with both from the start passes, with one fingerprint, the search on or off
     let boot = format!("rb=4 loop={:x},{:x} | run", at_op(18), at_op(15));
-    let a = loop_runs(script(), &boot, &["a"], false, Some("1")).remove(0);
+    let a = loop_runs(script(), &boot, &["a"], false, search).remove(0);
     let b = loop_runs(script(), &boot, &["b"], false, None).remove(0);
     assert_eq!(a.verdict, "HYDO-ORACLE: OK ticks");
     assert_eq!((&a.fp, &a.wfp), (&b.fp, &b.wfp));
