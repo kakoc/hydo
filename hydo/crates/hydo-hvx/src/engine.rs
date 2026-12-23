@@ -487,6 +487,10 @@ pub struct Core {
     /// Milestone 491 (tentative number): the module's record of the guest's last exits in the
     /// current phase, for the account of a phase that runs out of its host time.
     ew: crate::exitwin::Track,
+    /// Milestone 537 (tentative number): the guest kernel, and its `System.map` (and `.btf`, when
+    /// there is one) beside it as parsed at the first `RESOURCES`, read once per engine.
+    kernel: PathBuf,
+    kernel_syms: Option<Result<hydo_contracts::stacks::Parsed, String>>,
 }
 
 /// Milestone 467 (`HVX_EXPLORE_PHASES`): a controlled boot's host time, part by part. Only read
@@ -504,6 +508,11 @@ struct BootProf {
     quiet: u64,
     /// The module's counters after the VM was made.
     c0: PhCtr,
+    /// Milestone 537 (tentative number): the recovery boot after a power cut is profiled too;
+    /// its lines are `RECSTOP` and `RECLINE`, and its times count from `t0` (the boot's from the
+    /// engine's start, `ph_t0`, when 0).
+    rec: bool,
+    t0: f64,
 }
 
 /// `struct ph_ctr`: the counters PHASES reports.
@@ -2002,13 +2011,18 @@ impl Core {
             return;
         }
         let (stops, host, snap) = (bp.stops, bp.host, bp.snap);
+        let (kind, t0) = if bp.rec {
+            ("REC", bp.t0)
+        } else {
+            ("BOOT", self.ph_t0)
+        };
         let c = self.ph_read(b);
         let mut first = String::from_utf8_lossy(&evs[0].text).into_owned();
         ccap(&mut first, 121);
         diag!(
             self,
-            "BOOTSTOP t={:.3} at={} n={} vtsc={} run_ioctl={:.3} drain={:.3} host={:.3} snap={:.3} runcalls={} stops={} lines={} first={:?}",
-            now() - self.ph_t0,
+            "{kind}STOP t={:.3} at={} n={} vtsc={} run_ioctl={:.3} drain={:.3} host={:.3} snap={:.3} runcalls={} stops={} lines={} first={:?}",
+            now() - t0,
             self.c.at,
             self.c.k.nstop.wrapping_add(1),
             c.vtsc,
@@ -2024,8 +2038,46 @@ impl Core {
         for e in &evs[1..] {
             let mut l = String::from_utf8_lossy(&e.text).into_owned();
             ccap(&mut l, 121);
-            diag!(self, "BOOTLINE {l:?}");
+            diag!(self, "{kind}LINE {l:?}");
         }
+    }
+
+    /// Milestone 537 (tentative number): the guest kernel's `System.map` and `.btf` beside it
+    /// (`<kernel>.System.map`, as the host's account reads them), parsed once per engine; the
+    /// BTF in the kernel's image is kept after the first account
+    /// ([`hydo_contracts::stacks::resources::read_keeping`]).
+    fn kernel_syms(&mut self) -> &mut Result<hydo_contracts::stacks::Parsed, String> {
+        let k = self.kernel.clone();
+        self.kernel_syms.get_or_insert_with(|| {
+            let beside = |ext: &str| {
+                let mut p = k.as_os_str().to_owned();
+                p.push(ext);
+                PathBuf::from(p)
+            };
+            let map = beside(".System.map");
+            let text = std::fs::read_to_string(&map).map_err(|e| {
+                format!(
+                    "the guest kernel's symbols are not beside it ({}: {e})",
+                    map.display()
+                )
+            })?;
+            let btf = std::fs::read(beside(".btf")).ok();
+            hydo_contracts::stacks::Parsed::new(&text, btf.as_deref())
+        })
+    }
+
+    /// Milestone 537 (tentative number), `HVX_EXPLORE_PHASES`: a profiled boot's mark (`BOOTEND`,
+    /// `RECDUMP` ...) with the host seconds since the boot began.
+    fn prof_mark(&mut self, what: &str, n: f64) {
+        let Some(bp) = self.bp.as_ref() else {
+            return;
+        };
+        let (kind, t0) = if bp.rec {
+            ("REC", bp.t0)
+        } else {
+            ("BOOT", self.ph_t0)
+        };
+        diag!(self, "{kind}{what} t={:.3} n={n}", now() - t0);
     }
 
     /// `ctl_stop`: report, then serve the host's commands until CONT (false) or END or a closed
@@ -2139,6 +2191,7 @@ impl Core {
                     self.emit(EngineMsg::Answer(Answer::Quiet { at }));
                 }
                 HostCmd::End(v) => {
+                    self.prof_mark("END", 0.0);
                     let mut v = v.unwrap_or_default();
                     ccap(&mut v, 256);
                     self.c.endv = v;
@@ -2203,11 +2256,28 @@ impl Core {
                 HostCmd::Disk(_) => refuse(self, "disk not on hvx".into()),
                 // Milestone 511 (tentative number): the Mac engine's account read in the engine;
                 // the host takes a DUMP here
-                HostCmd::Resources(_) => refuse(self, "resources not on hvx".into()),
+                // Milestone 537 (tentative number): hvx reads the account itself too, instead
+                // of a DUMP of guest RAM to a file that the host reads and deletes
+                HostCmd::Resources(path) => {
+                    let vcpus = self.o.vcpus;
+                    let r = match self.kernel_syms() {
+                        Ok(k) => crate::dump::resources(b.vm(), vcpus, k, &path),
+                        Err(e) => Err(e.clone()),
+                    };
+                    match r {
+                        Ok(bytes) => {
+                            self.prof_mark("RESOURCES", bytes as f64);
+                            let at = self.c.at;
+                            self.emit(EngineMsg::Answer(Answer::Resources { at, bytes }));
+                        }
+                        Err(e) => refuse(self, format!("resources {e}")),
+                    }
+                }
                 // Milestone 383 (docs/design/inspect-stacks.md): the stop's state for `hydo
                 // inspect stacks`; it only reads the VM
                 HostCmd::Dump(path) => match crate::dump::write(b.vm(), self.o.vcpus, &path) {
                     Ok(bytes) => {
+                        self.prof_mark("DUMP", bytes as f64);
                         let at = self.c.at;
                         self.emit(EngineMsg::Answer(Answer::Dump { at, bytes }));
                     }
@@ -2982,6 +3052,15 @@ impl Core {
                 PhCtr::default()
             };
             let pht = self.pt();
+            if self.o.phases {
+                // Milestone 537 (tentative number): where the recovery boot's host time goes
+                self.bp = Some(BootProf {
+                    c0: pc1,
+                    rec: true,
+                    t0: pht,
+                    ..Default::default()
+                });
+            }
             if self.c.on {
                 self.ctl_drop_pending();
                 self.c.phase = "recovery";
@@ -2994,6 +3073,16 @@ impl Core {
             let r = self.run_until_any(&mut b);
             from = self.c.from; // Milestone 263: the last boot's console after reboots
             self.padd(Ph::Recov, pht);
+            if let Some(bp) = self.bp.take() {
+                diag!(
+                    self,
+                    "PHASES {tag} recboot total={:.3} host={:.3} stops={} quiet={}",
+                    now() - bp.t0,
+                    bp.host,
+                    bp.stops,
+                    bp.quiet
+                );
+            }
             if r < 0 && r != -3 {
                 verdict = self.phase_verdict(r, "recovery");
                 break 'body End::OutSave;
@@ -4638,6 +4727,8 @@ pub fn run(
         fresh_tpl: None,
         bp: None,
         ew: crate::exitwin::Track::default(),
+        kernel: start.kernel.clone(),
+        kernel_syms: None,
         o,
     };
     if let Mode::One(schedule) = &start.mode {
