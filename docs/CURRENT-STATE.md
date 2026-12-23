@@ -1021,6 +1021,21 @@ recovery boot, and the host prints each line as `HYDO-FAULT <line>` for host-sid
 Prometheus example's rules read the file instead of the build parameter `powerloss`. Open item
 216 lists what the file leaves out.
 
+**Files of the run's folder after a power cut (M528, tentative number).** The recovery boot after a
+power cut starts from the snapshot before provisioning, so `/tmp/hydo` is empty there. With
+`guest.files_after_cut` a power cut carries every file and folder of `/tmp/hydo` that the test
+writes out by name: a sign-in or a token that a `first_` command keeps for the checks. `hydo build`
+finds the names in the commands, checks and helpers of `hydo/workload/` and `hydo/checks/` and in
+the manifest's own commands (`hydo_manifest::carry`), and writes them into the image
+(`/etc/hydo/carry`). At the cut the host controller reads the files and reports them on the line
+`hydo-explore-files:`. The recovery boot writes them back before its services start. At most 64 KiB
+of UTF-8 text is carried. The key is on by default from the fingerprint epoch 10
+(`hydo_image::EpochDefaults::files_after_cut`); an image built before carries nothing unless its
+manifest sets the key. `hydo build --check` names what a cut carries. It warns when an image
+carries none of the files that its test names. It also warns of a file elsewhere in `/tmp` that
+the workload keeps for a check. The reference is the section "Files after a power cut" of
+MANIFEST.md.
+
 **Finding and explaining failures.** The explorer is `hydo-explore`; the bug benchmark is
 `hydo/bench/` with `hydo-bench`. `hydo diff` and `hydo explain` compare runs
 (`docs/design/explain.md`). `hydo inspect` and the diagnosis in `result.json` show why a run
