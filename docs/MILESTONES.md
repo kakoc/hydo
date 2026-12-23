@@ -2238,3 +2238,7 @@ build machine, before 2026-10-13.
   not a one-shot job, and the route scan reads routers mounted in another file. `hydo-drive`
   fails a `200` answer that refuses in its body and names an install page. `--check` drops three
   false warnings, and error logs read levels in color. Nothing recorded moved (open item 303).
+- Milestone 528 (tentative number): a power cut carries the files of `/tmp/hydo` that the test
+  names, such as a sign-in that a `first_` command kept for a check. The key is
+  `guest.files_after_cut`, the default from the fingerprint epoch 10. `hydo build --check` names
+  them and warns of state kept elsewhere in `/tmp`. Campaign T's Flagsmith folder passes its power cuts without edits.

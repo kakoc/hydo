@@ -45681,3 +45681,115 @@ layers counted 4 GiB more each. `Image::unpacked_bytes` now takes a record as wr
 is more than a thousandth below the stored size. The Linux runner's GNU tar wrote the same layers
 a little smaller than unpacked, so the test passed there. The estimate is used only by the root
 fit's warnings.
+
+## Milestone 528 (tentative number): the files of the run's folder after a power cut
+
+Status: done on 2026-12-23, on the branch `m528-power-cut-state` from `origin/main` at
+`15fe31c34`. The number may change at the merge. The builds and tests ran on the bare-metal
+machine, and the proof ran on GitHub's KVM runners. No VM ran on the Mac or on the bare-metal
+machine. Nothing recorded moves at the fingerprint epoch 9.
+
+**Why.** Bug campaign T found a false loss after every honest power cut on the Flagsmith folder
+that `hydo onboard` wrote. Its `first_api_init` command signed in and wrote the session to
+`/tmp/hydo/api.session`, and the check `eventually_api_features` read it. The recovery boot
+resumes the snapshot from before provisioning, so `/tmp` is empty there. The check read an empty
+line and failed with `TypeError: verify() missing ... arguments` or `401 Invalid token`. Milestone
+521 fixed two causes of the same kind: lines of several words in `$HYDO_ACKED`, and the kept values
+of `hydo-drive`. A test's client is not the system under test. A sign-in, a token, or the last
+value a check saw belong to the client, which keeps them when the server loses its power.
+
+**The rule.** With `guest.files_after_cut` a power cut carries every file and folder of the run's
+folder `/tmp/hydo` that the test writes out by name, as the first boot left it at the cut.
+
+- The test is the commands, checks and helpers of `hydo/workload/` and `hydo/checks/`, and the
+  manifest's `workload:`, `provision:`, `invariants:` and `test:` (`hydo_manifest::carry`). A
+  service's own `setup:` is not the test, so the jobs' marks keep their rule.
+- A name built at run time (`/tmp/hydo/resp.$i`) does not count. A folder whose name is written
+  out (`/tmp/hydo/state/$i`) is carried whole.
+- hydo's own files there keep their own rules. They are the acknowledged, failed, and outcome
+  files, the faults, the logs, and the jobs' marks. The folders of the composer, the walk, and the
+  fake world are hydo's too.
+- At most 64 KiB of UTF-8 text is carried at one cut. A binary file or a file beyond that is named
+  in the run's log.
+- The key is the default from the fingerprint epoch 10 (`hydo_image::EpochDefaults::files_after_cut`).
+  An image built before carries nothing unless its manifest says `true`. The documented place is
+  `/tmp/hydo`, the folder where the skill's folders and the guide's examples already keep such
+  state. The other answer, a warning only, would have left every such folder failing.
+
+**How.**
+
+- `hydo build` writes the names into the image (`/etc/hydo/carry`; with `client.partition` in the
+  client partition's `.plan/carry`, so the root does not depend on the test's files). It writes
+  the file only when the key is on and the test names a file, so every other image keeps its
+  bytes.
+- The host controller (`schedule/carry.rs`) reads the list into `Plan::carry`. A power cut can
+  be `C=`, a reaction's cut, or either `cf=` cut. At each, the controller lists the files with
+  `busybox find` into `/tmp/hydo/carry.list` and reads each file in hex. It reports them on the
+  line `hydo-explore-files:`, a JSON array of pairs of a path and its text. `RecoveryInputs::files` hands them to the
+  recovery boot, also from a run's transcript. The recovery boot writes them back before its
+  services start. With an empty list no command is sent and no line is printed.
+- `hydo build --check` prints the files that a power cut carries. It warns when the image carries
+  none of the files that its test names: an image of an earlier epoch without the key. It also
+  warns of a path elsewhere in `/tmp` that a command of the workload names and a check reads.
+- MANIFEST.md has the section "Files after a power cut." `hydo guide composer` says where a
+  command keeps its own state.
+
+**Proof on GitHub's KVM runners** (run 51242650101, on a temporary branch deleted after it). Two
+commits over `origin/main`: "before" raised the fingerprint epoch to 10 for the proof only, and
+"after" added this milestone. Each side built its programs over the published 0.14.0 Linux
+release, with the KVM kernels of the epoch 10. It ran campaign T's original Flagsmith folder in a
+fresh clone of `v2.300.1`, without an edit.
+
+- `hydo build --check` after: `a power cut carries the files of /tmp/hydo that the test names into
+  the recovery boot: /tmp/hydo/api.session (workload/first_api_init,
+  workload/parallel_driver_api_feature, checks/eventually_api_features)`. Before: no such line.
+- The run without faults passed on both sides.
+- Campaign T's 7 honest power cuts: all 7 failed before (Intel Xeon 6975P-C) with the session's
+  errors. After (Intel Xeon Platinum 8573C) all 14 runs passed, with the same fingerprint twice for
+  each schedule, for example `disk=cut dseed=0 | run C=9 W=953fb1ed,p2,q1,r150` `b3dee09f04316aef`
+  and `disk=cut dseed=0 | run C=18` `2c9b67ead6666c8b`. The recovery boot's log says `the files of
+  /tmp/hydo carried into the recovery boot: api.session`.
+- `hydo explore --seeds 10-28`: 11 of 19 seeds failed before and 2 after. The 9 that changed
+  were the 7 honest power cuts and the lying disks of seeds 24 and 28. The recovery boots of those
+  two also failed on the session, and campaign T had counted them as failures of the lying disk. The two failures left
+  are seed 12 (`disk=lying:2`, PostgreSQL does not recover) and seed 19 (`disk=ioerr:1`).
+
+**What moves between the two sides.** The control transcripts of the 19 seeds, compared by their
+hashes in `events.jsonl` and command by command:
+
+- The 10 runs with a power cut (seeds 11, 12, 18, 20, 22, 23, 24, 26, 27, 28). The run's
+  transcript moves with the listing and the reads at the cut. The recovery's moves with the write
+  of `api.session`. No other run has the listing.
+- 4 runs without a cut (seeds 10, 13, 16 and 17, each with a kill): their transcripts have the
+  same commands, but other sleeps and durations (`sleep 0.58` became `sleep 0.52`). The image has
+  one more file, so the guest's timing differs.
+- 5 runs keep their transcripts (seeds 14, 15, 19, 21 and 25).
+- Every fingerprint moves but seed 19's: the image's bytes differ.
+
+**Recorded values.** Nothing moves at the epoch 9: an image of the epoch 9 gets no list unless its
+manifest sets the key, and without a list nothing is sent. The goldens of `hydo-control`'s corpus
+tests stayed the same. From the epoch 10 four recorded images name such files in their invariants:
+`hvx/etcd-3.5.5` and `hvx/etcd-3.5.6` (`kv`, `rev.0`, `rev.1`, `rev.2`), `hvx/miniflux` and
+`hvx/miniflux-read` (`cats`). Their power-cut runs move, and their other runs can move with the
+image's bytes (open item 105). The note for the pass of the epoch 10 is in its state file.
+
+**Tests.**
+
+- `hydo-manifest` (`carry.rs`): written-out names count and built names do not, hydo's own files,
+  the folder's commands, checks and helpers and the manifest's commands, a path elsewhere in
+  `/tmp`, and the lines of `--check`.
+- `hydo-control` (`tests/carry_files.rs`, with a `carry-list` step in the scripted agent): a `C=`
+  cut with a file, a folder and a name the first boot never wrote. The line, the transcript's
+  inputs, the replay, and the writes before the first service. A `cf=` cut too, and a plan
+  without names: no listing and no line.
+- `hydo-image`: `files_after_cut` from the epoch 10 only.
+
+**Checks.** On the bare-metal machine: the tests of `hydo-control` (64 and 160, with the corpus
+goldens), `hydo-manifest` (86, and its integration tests), `hydo-image` and `hydo-engine`, and
+`hydo-build` (84 and its integration tests). `HYDO_BLESS=1` wrote `hydo/schema/project-v1.json`
+again for the new key. `cargo fmt --all --check`, and `sh ci/vale.sh` on the changed pages.
+`hydo-manifest`'s `equivalence::same_as_hydo_build` fails on 34 messages that list the known guest
+keys: its golden `tests/golden/answers.txt` needs the new key, which the lead re-records with the
+other goldens.
+
+**What stays open** is in open item 304.
