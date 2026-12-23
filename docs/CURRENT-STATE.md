@@ -1086,6 +1086,18 @@ sends the same commands as before, and no recorded run has one, so nothing recor
 reference is the section "A restart while a service it needs is unavailable" of
 `hydo/onboard/MANIFEST.md`; details: `docs/HISTORY.md` Milestones 513 and 518.
 
+Milestone 526 (tentative number) closed the edges of that rule:
+
+- A check that fails while a fault window could explain the failure is not judged until the
+  window ends, and then runs again on the same process. Such windows are those of the services it
+  needs, and in a manifest without `depends_on:` those of every other service. A network fault that
+  drops packets on its own `port:` counts too, because its readiness check asks through that port.
+- In a manifest without `depends_on:`, a restart waits only for the services before it that its
+  commands and environment name (a host name, an `addr:`, `127.0.0.1:<port>`). A service that names
+  none waits for every service before it. The Compose import reads `links:` as such names.
+- A restart that waited for a service that stayed down after the heal (`restart_may_fail`), or that
+  a power cut ended, is noted as not judged (`HYDO-RESTART-UNJUDGED`). The run's warnings say so.
+
 **Upgrades (M238, tentative number).** A service may list the versions it can run
 (`services[].version` and `services[].versions`, a format-1 addition). The guest token
 `U=<target>@<at>[/<gap>][+<back>]:<version>` switches it during a run. hydo stops the service with

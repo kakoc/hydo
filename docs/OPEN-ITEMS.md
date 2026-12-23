@@ -4597,17 +4597,19 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       `stream-loses-confirmed-messages-at-power-cut`. The pass of the epoch 10 checks whether
       their findings still show, or whether they need new schedules.
 
-296. What Milestones 513 and 518 (tentative numbers) left of restarts while a service they need
-    is unavailable. The numbers may change at the merge.
-    - A network fault on the restarted service's own port (`N=<svc>@...` on itself) is not a
-      window: its readiness check runs at once, also under heavy loss.
-    - In a manifest without `depends_on:` every service before the restarted one counts as
-      needed. Its check also waits while a service that it does not use is paused, down or cut
-      off. hydo has no other sign of what a service uses; the check still runs after the window.
-    - When a needed service stays down after the heal (`restart_may_fail: true`), the waiting
-      restart is not judged, and the run's verdict comes from the service that stayed down.
-    - A power cut (`C=`) while a restart waits ends the boot before its check. The recovery boot
-      starts every service again, so the restart itself is not judged.
+296. What Milestones 513, 518 and 526 (tentative numbers) left of restarts while a service they
+    need is unavailable. The numbers may change at the merge.
+    - In a manifest without `depends_on:`, hydo reads the names of other services only from a
+      service's `cmd:`, `setup:`, `ready:`, `command:`, `entrypoint:` and `env:`. A name inside a
+      file of the image or in the manifest's top-level `env:` is not seen, so such a service waits
+      for every service before it, as before Milestone 526.
+    - A check that fails while a window could explain the failure first uses its whole
+      `ready_timeout` of guest time before it waits. A service that hydo restarts by its own
+      restart policy (`restart:`) during a fault window is not held this way.
+    - A restart whose needed service stays down after the heal (`restart_may_fail: true`) is not
+      checked at all. The verdict line names the service that stayed down, and only the run's
+      warning names the restart.
+    - The Mac engine and hvx did not run the proof of Milestone 526; it ran on a KVM runner.
 
 297. What Milestone 512 (tentative number) left of a container's setup in the guest. The number
     may change at the merge.

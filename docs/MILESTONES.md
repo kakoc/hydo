@@ -2219,3 +2219,8 @@ build machine, before 2026-10-13.
   with all of them. The Mac chooses among more than two addresses at the context switch.
   Workers whose runs spin after S1 run them again from a fresh boot. From the
   epoch 10 the guest kernels boot with `norandmaps`, and Pulsar's boot on KVM needs two runs.
+- Milestone 526 (tentative number): a restart's readiness check that fails while a fault window
+  could explain the failure is judged only after the window. Such a window is loss on the
+  service's own port, or a needed service that is paused, down, or cut off. In a manifest without
+  `depends_on:`, a restart waits only for the services its texts name. A restart that no check
+  judged is a warning of the run. Nothing recorded moved (open item 296)
