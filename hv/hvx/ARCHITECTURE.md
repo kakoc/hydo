@@ -460,6 +460,31 @@ with `HYDO_HVX_SPARSE=1`. A sparse image gives the guest the same bytes as a ful
 fingerprints do not move. `hvx_sparse_test` checks the ioctls. The pinned reproducers give
 their recorded values with `HYDO_HVX_SPARSE=1` (docs/HISTORY.md, Milestone 451).
 
+A sparse image can read its pages from a base file (Milestone 527, tentative number). Without
+one, the engine copies every non-zero page of the image file into each VM. A VM of a 6 GiB image
+then holds the image's whole root in host memory.
+
+- `HVX_SET_DISK_BASE` (ioctl 75) takes a descriptor of the image file and a bitmap of the pages
+  the file gives. A page without memory whose bit is set reads as the file's bytes. The module
+  keeps its own reference to the file until the image is freed or replaced.
+- The module reads such a page into memory of its own the first time anything touches it: the
+  guest, `HVX_SET_DISK`'s data, `HVX_GET_DISK`, or a fault of the disk mmap window.
+- The run loop runs with interrupts off and cannot read a file. At a doorbell of the virtio-blk
+  queue, it walks the queue as the device does (`vblk_kick_base`). When a request touches a
+  page that the file gives and that holds no memory, the loop ends as for a host interrupt
+  (`HVX_EXIT_PREEMPT`), before anything of the exit is done. RIP stays on the doorbell, no clock
+  counts the exit, and setup_vmcs gives the guest's interruptibility state back. The next run
+  call reads the pages in, each with its aligned window of 64 pages, and the guest executes the
+  doorbell's instruction again.
+- `HVX_GET_DISK_MAP` sets the bit of every page the file gives; its `present` counts only the
+  pages that hold memory. `HVX_GET_CAPS` names `HVX_DISK_BASE` in `disk_flags`.
+
+The engine gives a disk larger than 4 GiB a base file with `--disk-base on`, which hydo passes
+for an image of the fingerprint epoch 10, and any disk with `HYDO_HVX_DISK_BASE=1`. The bitmap
+names the pages the engine copied before: every non-zero page for a boot, and the same without
+the data partition for a VM that a snapshot restores. `hvx_basefile_test` checks the ioctls and
+runs one guest kick with the bytes copied and with the base file, which give one fingerprint.
+
 ### virtio-net (M23) + network fault injection (M24, in progress)
 
 `struct hvx_vnet` is a second virtio-PCI function at bus 0 / dev 4

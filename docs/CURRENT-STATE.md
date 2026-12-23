@@ -365,6 +365,27 @@ hydo 0.14.0 ships in `module/`. Details:
 `docs/HISTORY.md` Milestones 33, 66–69, 132, 137, 138, 156, 179, 451 and 478; the module's safety
 net is `hv/hvx/SAFETY.md`.
 
+**A disk read from the image file on hvx (Milestone 527, tentative number).** Before, the engine
+copied every non-zero page of the image file into each VM. So a VM of an image of 6 GiB held its
+whole root in host memory, and each fresh VM copied it again. The module's `HVX_SET_DISK_BASE`
+puts the image file under a sparse disk. A page that the guest never touched reads as the file's
+bytes, and takes memory only when something touches it. A virtio-blk request that needs such a
+page ends the run loop as a host interrupt does. The module reads the page, and the guest executes
+its doorbell again, so the guest sees the same bytes at the same instruction. These hold:
+
+- The engine uses it for a disk larger than 4 GiB with `--disk-base on`, which hydo passes for an
+  image of the fingerprint epoch 10 (`hydo_image::EpochDefaults::hvx_disk_base`), and for any
+  disk with `HYDO_HVX_DISK_BASE=1`. `HYDO_HVX_DISK_BASE=0` turns it off. A module without the
+  feature gets the copy, as before.
+- The side module `hvxbf` passed the side suite with the feature off, and the four pinned
+  reproducers gave their recorded values with `HYDO_HVX_DISK_BASE=1`. The safety net passed on a
+  Xeon 6975P-C runner.
+- A miss reads its aligned window of 64 pages. Flowise's disk of 6,209 MiB held 538 MiB in a run,
+  in 108 s against 105 s with the copy. The Redis example with a data disk of 6,144 MiB held 7
+  MiB. Each run gave the copy's fingerprint.
+- The main module on the bare-metal machine does not have it yet: it needs a reload, which the
+  epoch 10 pass can do with the module of `main`.
+
 **The device of a run on hvx (M494, tentative number).** A side module is a copy of the module
 with its own device, such as `/dev/hvxsb`, loaded next to the main module `/dev/hvx`. `HVX_DEV`
 chooses the device. These four things hold:

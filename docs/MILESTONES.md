@@ -2219,3 +2219,9 @@ build machine, before 2026-10-13.
   with all of them. The Mac chooses among more than two addresses at the context switch.
   Workers whose runs spin after S1 run them again from a fresh boot. From the
   epoch 10 the guest kernels boot with `norandmaps`, and Pulsar's boot on KVM needs two runs.
+- Milestone 527 (tentative number): hvx reads a disk larger than 4 GiB from the image file as the
+  guest touches it (`HVX_SET_DISK_BASE`). It does so from the epoch 10, or with
+  `HYDO_HVX_DISK_BASE=1`. A VM holds host memory only for the pages the guest reads or writes. A virtio-blk kick that needs a
+  page of the file ends the run loop as a host interrupt does. The four pinned reproducers gave
+  their recorded values with it. `hydo build` no longer takes hours on a layer that writes every
+  file again.
