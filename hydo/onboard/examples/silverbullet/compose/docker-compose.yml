@@ -1,0 +1,9 @@
+# SilverBullet's documented Compose file (docs/Administration/Server/Docker.md), at the tested tag's image.
+services:
+  silverbullet:
+    image: ghcr.io/silverbulletmd/silverbullet:3.0.1
+    restart: unless-stopped
+    volumes:
+      - ./data:/data
+    ports:
+      - 3000:3000

@@ -1,0 +1,83 @@
+{
+ "generated_by": "hydo compose",
+ "images": {
+  "ghcr.io/silverbulletmd/silverbullet:3.0.1": {
+   "index_digest": "sha256:c6604f0daef79a842bbee366abb843f88723c4b0504549078da56778a9d854b4",
+   "name": "ghcr.io/silverbulletmd/silverbullet",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": null,
+      "Entrypoint": [
+       "/sbin/tini",
+       "--",
+       "/docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "SB_HOSTNAME=0.0.0.0",
+       "SB_PORT=3000",
+       "SB_INSTALL_KIND=docker",
+       "CHROMIUM_PATH=/usr/bin/chromium-headless-shell"
+      ],
+      "ExposedPorts": {
+       "3000/tcp": {}
+      },
+      "Healthcheck": {
+       "Test": [
+        "CMD-SHELL",
+        "curl --fail \"http://localhost:$SB_PORT/.instance\" || exit 1"
+       ]
+      },
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:b4a188c5137dd6af1b60db4be3e6bb33dc56aa85df9d52cfd821352254582b35",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": null,
+      "Entrypoint": [
+       "/sbin/tini",
+       "--",
+       "/docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "SB_HOSTNAME=0.0.0.0",
+       "SB_PORT=3000",
+       "SB_INSTALL_KIND=docker",
+       "CHROMIUM_PATH=/usr/bin/chromium-headless-shell"
+      ],
+      "ExposedPorts": {
+       "3000/tcp": {}
+      },
+      "Healthcheck": {
+       "Test": [
+        "CMD-SHELL",
+        "curl --fail \"http://localhost:$SB_PORT/.instance\" || exit 1"
+       ]
+      },
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:fbfe35bf814393bcdfca65322d50ad35857831923cc42ead1152f38be9898efd",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    }
+   },
+   "ref": "ghcr.io/silverbulletmd/silverbullet:3.0.1",
+   "registry": "ghcr.io",
+   "repo": "silverbulletmd/silverbullet",
+   "tag": "3.0.1"
+  }
+ }
+}

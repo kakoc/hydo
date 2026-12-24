@@ -1,0 +1,5 @@
+# A candidate in SFTPGo v2.8.0 (RESULTS.md, "The power cut"). A power cut within about half a
+# minute after uploads that WebDAV answered 201 for leaves the newest files with 0 bytes, or
+# without the file: SFTPGo never calls fsync on an uploaded file. RESULTS.md has the fingerprints.
+# expect: violation      (change to ok when the bug is fixed)
+disk=cut | run C=10
