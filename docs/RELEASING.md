@@ -36,7 +36,7 @@ docs/PUBLISHING.md lists every place hydo is published.
    0.7.0 copied `results-v1`; 0.8.0 copied `image-v1`, `project-v1` and `results-v1`; 0.9.0,
    0.10.0 and 0.11.0 copied `project-v1` and `results-v1`; 0.12.0 copied `project-v1`; 0.13.0
    copied `project-v1` and `results-v1`; 0.13.1 copied none; 0.14.0 copied `project-v1` and
-   `results-v1`.
+   `results-v1`; 0.15.0 copied `ci-v1`, `project-v1` and `results-v1`.
 2. On the final commit: `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`
    and `cargo test --locked --release --workspace` pass: the full test tier, every test of the
    workspace and not only the per-push tier's (docs/CI.md "Test tiers"); the `ci-full` workflow
