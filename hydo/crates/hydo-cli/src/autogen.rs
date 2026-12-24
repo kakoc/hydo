@@ -4086,7 +4086,33 @@ fn created_id(spec: &Value, op: &Value, param: Option<&str>) -> String {
     });
     named
         .or_else(|| answer_id(spec, op))
+        .or_else(|| param.and_then(|p| answer_key_of(spec, op, p)))
         .unwrap_or_else(|| "id".into())
+}
+
+/// Milestone 552 (tentative number): the field of a create's answer without an id that holds
+/// the key which the read's parameter takes: a field whose name ends the parameter's name
+/// (Dagu's `POST /dags` answers `{"name": ...}`, and its read is `GET /dags/{fileName}`), else the
+/// answer's only text field. Before, the plan read `id`, which the answer lacks, so the trial
+/// write went again with the same name, and Dagu answered 409 `already_exists` (bug campaign Y).
+fn answer_key_of(spec: &Value, op: &Value, param: &str) -> Option<String> {
+    let want = param
+        .trim_matches(['{', '}', ':'])
+        .to_ascii_lowercase()
+        .replace(['_', '-'], "");
+    let props = props_of(spec, answer_schema(spec, op)?);
+    let text: Vec<&String> = props
+        .iter()
+        .filter(|(_, v)| v.get("type").and_then(Value::as_str) == Some("string"))
+        .map(|(k, _)| *k)
+        .collect();
+    text.iter()
+        .find(|k| {
+            let k = k.to_ascii_lowercase().replace(['_', '-'], "");
+            k.len() >= 3 && (want.ends_with(&k) || k.ends_with(&want))
+        })
+        .or_else(|| (props.len() == 1 && text.len() == 1).then(|| &text[0]))
+        .map(|k| (*k).clone())
 }
 
 /// Milestone 501 (tentative number): a create's body whose required field names another item
@@ -4390,6 +4416,7 @@ pub fn from_openapi_for(spec: &Value, hints: &MainHints) -> Option<(Vec<String>,
         });
         let id = named
             .or_else(|| answer_id(spec, post))
+            .or_else(|| answer_key_of(spec, post, &param))
             .unwrap_or_else(|| "id".into());
         // Milestone 501 (tentative number): a required field that names another item gets
         // that item from a setup line first
@@ -10512,7 +10539,7 @@ mod tests {
         let m = "format: 1\nname: d\nservices:\n  - name: dagu\n    image_ref: \"example/dagu:2\"\n    port: 8080\n    addr: 10.89.0.11\n    env:\n      DAGU_AUTH_MODE: \"basic\"\n      DAGU_AUTH_BASIC_USERNAME: \"hydo\"\n      DAGU_AUTH_BASIC_PASSWORD: \"hydo-dagu-pass\"\n    mounts:\n      - {src: /etc/hosts, dst: /etc/hosts}\nworkload:\n  steps: 20\n";
         let g = generate(m, &top).unwrap();
         assert!(
-            g.plan.contains("resource r0 http 10.89.0.11:8080\n  service dagu\n  header Authorization: Basic aHlkbzpoeWRvLWRhZ3UtcGFzcw==\n  write POST /api/v1/dags "),
+            g.plan.contains("resource r0 http 10.89.0.11:8080\n  service dagu\n  header Authorization: Basic aHlkbzpoeWRvLWRhZ3UtcGFzcw==\n  write POST /api/v1/dags {\"name\":\"{v}\"}\n  sid json name\n  read /api/v1/dags/{sid}\n"),
             "{}",
             g.plan
         );
