@@ -617,38 +617,38 @@
     {
       "id": "hvm/voting",
       "platform": "hvm",
-      "recorded": "hydo-bench rebaseline --write, 2026-12-21",
+      "recorded": "hydo-bench rebaseline --write, 2026-12-24",
       "build": {
         "stage": "mac-voting",
         "dir": "hydo/onboard/examples/compose-voting",
         "manifest": "hydo-mac.yaml",
         "args": []
       },
-      "sha256": "4acb83fa6a246a37d7d372311bf757d3b6669f2b5933797dd32cb8bc4fbcd9c3",
+      "sha256": "85d8371038676c2941a33317ddf116944af898d5612cfba2c1207348356f85ff",
       "runs": [
         {
           "schedule": "disk=none | run",
           "verdict": "OK invariants=1 held (votes.counted: all 20 acknowledged votes counted)",
-          "fp": "70e16c63f99a7446",
-          "ctl": "c40386f6b86bae70"
+          "fp": "c29b7a8aec75c2e0",
+          "ctl": "cb1af5076f7b0097"
         },
         {
           "schedule": "disk=none | run K=worker@5+5",
           "verdict": "OK invariants=1 held (votes.counted: all 20 acknowledged votes counted)",
-          "fp": "dbab73d663d218b9",
-          "ctl": "de4c1fd9100728fd"
+          "fp": "446627578a915b0e",
+          "ctl": "b4be70666c155d77"
         },
         {
           "schedule": "disk=cut | run C=12",
-          "verdict": "VIOLATION [votes.counted_soon] not satisfied 60.67s after heal, deadline 60s (last check rc=1: too few votes counted: 0 of 12 acknowledged votes are in PostgreSQL; voter0 (vote a) is not)",
-          "fp": "f4876b0fe201c2bd",
-          "ctl": "20e09f17b9cb72ff"
+          "verdict": "VIOLATION [votes.counted_soon] not satisfied 60.68s after heal, deadline 60s (last check rc=1: too few votes counted: 0 of 12 acknowledged votes are in PostgreSQL; voter0 (vote a) is not)",
+          "fp": "669327909203ad2b",
+          "ctl": "0f7e1f088da24202"
         },
         {
           "schedule": "disk=none | run N=vote-redis@5-12:loss,100%",
           "verdict": "OK invariants=1 held (votes.counted: all 13 acknowledged votes counted)",
-          "fp": "605b3308b35997c5",
-          "ctl": "e659c997d5a4862e"
+          "fp": "56aebb954ed9be05",
+          "ctl": "d48c60228943a687"
         }
       ]
     },

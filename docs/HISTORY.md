@@ -48341,16 +48341,36 @@ after the first pass, with defaults of the epoch 10. The branch was rebased onto
   host with one list. No image got new bytes, and no verdict changed.
 - The Mac: `hvm/redis-oci` (Milestone 543) got new bytes, and its 3 runs moved with the same
   verdicts. `hvm/redis`, `hvm/redis-hist`, `hvm/redis-read` and `hvm/redis-ram` kept their values
-  in a check. The check of the other 15 Mac images stopped before its second part, because the
-  Mac had under 5 GB of free disk. None of them has an image service or names a file of
-  `/tmp/hydo`, so no default of the delta moves them.
+  in a check. The other 15 Mac images and `hvm/voting` waited until the Mac had more free disk
+  (the next paragraph).
 - The quickstarts' explorations draw pauses and clock jumps now (Milestone 530). On hvx the
   exploration of the seeds 1 to 20 found 10 failures, 4 problems and five minimal schedules, and
   `hydo repro` reproduced 15 of 15. On KVM it found 9 failures and five minimal schedules, and
   reproduced 14 of 14, the same on all six runners. On both, the minimal schedule
   `disk=ioerr:2 dseed=de2648859907e743 | run K=redis@13+1 R=everysec` replaces
   `disk=ioerr:3 dseed=281cc34161f446f4 | run K=redis@1+1`. No failure came from a pause or a clock
-  jump. The Mac's exploration did not run again, for the same lack of disk.
+  jump.
+
+**The Mac's part of the delta** (2026-12-24, with about 17 GB of free disk on this Mac, one VM at
+a time under the Mac VM lock):
+
+- `hvm/voting` was re-recorded at the epoch 10 for the first time. Its image was built twice with
+  the same bytes (`85d8371038676c29…`), and its 4 runs moved and gave one result twice. No verdict
+  changed.
+- A check with `--thorough` of the other 19 Mac images and their 69 runs gave every recorded
+  value twice, with the recorded image bytes. No verdict changed.
+- The Mac quickstart's exploration found 10 failures, 3 problems and four minimal schedules, and
+  `hydo repro` reproduced 14 of 14. Its minimal schedule with disk errors and `R=everysec` is the
+  one of hvx and KVM. Its seed 8 now loses a key instead of leaving a data disk that does not
+  mount, so the lying disk gives one problem instead of two. No failure came from the 7 pauses,
+  the 5 clock steps or the one-way network fault.
+- The messages tutorial gave its values of the first pass: `e2404c90d6eb58f5` twice, and the same
+  failure and minimal schedule in its exploration. docs/ONBOARD.md now quotes that failure's
+  verdict as the epoch 10 prints it (`at 0.156 s`).
+
+The list's hash in the two answer files of `hydo-manifest` and `hydo-build` follows the new list,
+and their equivalence tests pass with it on the bare-metal machine. With this part every value of
+the list is of the epoch 10.
 
 Milestone 527 moves no value: no disk of the list is larger than 4 GiB. The pinned reproducers
 gave their recorded values with the rebased branch's `hydo`.
@@ -48371,11 +48391,5 @@ runner. `sh ci/vale.sh` has no findings.
 
 **What stays open.**
 
-- `hvm/voting` keeps its values of the epoch 9: its build needs about 12 GB of free disk on the
-  Mac, which had 5 to 6 GB. The list is complete only after it is re-recorded.
-- The Mac's part of the delta pass: a check of 15 Mac images, and the Mac quickstart's
-  exploration with every listed fault kind. The Mac quickstart still gives the first pass's
-  exploration counts (11 failures, 16 of 16 reproduced), which were found without pauses and clock
-  jumps.
 - A release that ships the seven kernels with SYN cookies (open item 295).
 - A schedule of the RabbitMQ example's finding 1 that fails on both hvx and KVM (open item 295).
