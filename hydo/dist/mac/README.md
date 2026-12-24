@@ -23,8 +23,8 @@ step 8).
 | `hv/hvm/explore/out/Image-explore` | the arm64 kernel (`hv/hvm/explore/build-guest.sh`, HVC idle) |
 | `hv/hvm/explore/out/Image-explore-netns` | the second arm64 kernel (`hv/hvm/explore/build-guest-netns.sh`, `806807e7…`, docs/BUILD-PINS.md): `Image-explore` plus network namespaces, veth, bridge and NFQUEUE, for manifests with `network: bridge`, `addr:` or `faults: [freeze]` (Milestone 99; shipped since Milestone 150) |
 | `guest/hydo-agent` | the guest agent (`hydo/crates/hydo-agent`, 0.3.0, aarch64 `099e5444…`), every image's first process; built from the tree by `hydo/crates/hydo-agent/build.sh`, and `hydo build` checks its pinned sha256 |
-| `guest/hydo-world` | the in-guest program of `fakes:` and `proxies:` (`hydo/crates/hydo-world`, built from the tree, `a527894c…` since 0.15.0) |
-| `guest/hydo-world-tls` | hydo-world with the TLS front of `tls:` fakes and proxies (the cargo feature `tls`, built from the tree, `affd2be4…`; shipped since 0.3.0), staged instead of hydo-world only for manifests with `tls:` |
+| `guest/hydo-world` | the in-guest program of `fakes:` and `proxies:` (`hydo/crates/hydo-world`, built from the tree, `bf511cfd…` since 0.15.1) |
+| `guest/hydo-world-tls` | hydo-world with the TLS front of `tls:` fakes and proxies (the cargo feature `tls`, built from the tree, `bf7ddd22…`; shipped since 0.3.0), staged instead of hydo-world only for manifests with `tls:` |
 | `guest/hydo-read` | `hydo-read` and, through a link in the image, `hydo-check` (`hydo/crates/hydo-read`, built from the tree; `build-release.sh` and `hydo setup` check the pinned Mac build `88576fa8…` of `guest-programs.sha256`; shipped since Milestone 150) |
 | `guest/hydo-sql` | the ready-made SQL workloads and checks of `hydo sql-gen` (`hydo/crates/hydo-sql`, built from the tree, `3e8cd4fa…`; shipped since 0.3.0), staged only for manifests whose commands call it |
 | `guest/hydo-drive` | the ready-made client of `hydo onboard --auto` (`hydo/crates/hydo-drive`, built from the tree, `8b1669d5…` since Milestone 434; shipped since 0.10.0), staged only for manifests whose commands call it |
