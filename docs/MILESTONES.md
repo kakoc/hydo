@@ -2360,3 +2360,11 @@ build machine, before 2026-10-13.
   Hypervisor.framework hid BTI and I8MM from a `hydo-hvm` built with an older macOS SDK, so a
   runner's build gave other Mac fingerprints. The engine sets both features from the host's CPU,
   and the program names SDK 26.5. The 0.15.0 values stay, and open item 310 is closed.
+- The 0.15.1 release (no milestone number): published from `88ed6c0b` on 2026-12-24, a release of
+  small fixes at the fingerprint epoch 10. It holds Milestones 546, 548, and 549, and the five
+  examples of bug campaign W, with 0.15.0's kernels, assets, `hydo-drive` and module source. The
+  re-pin of `hydo-world`, `hydo-world-tls` and `hydo-grpc` moved 9 hvx and 9 Mac images
+  (docs/REBASELINE.md section 49). Both releases were built twice to the same bytes, and the Mac one
+  is signed and notarized. The checks on hvx, on the Mac, and on KVM passed, and a KVM runner
+  rebuilt the Linux tarball byte for byte. The tag's workflow published the crates, `hydo-assert` and the Go
+  tag, and the Homebrew tap names 0.15.1.

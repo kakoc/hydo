@@ -12,6 +12,17 @@ Each paragraph gives the current values and where the details are.
 
 `AGENTS.md` gives the newest release. These are the releases before it.
 
+hydo 0.15.0 was published on 2026-12-24 from the release commit `aa3c4692` (the branch
+`release-0.15.0`, merged into `main`). It holds Milestones 498 to 540, 542, and 543 at the
+fingerprint epoch 10, with the seven guest kernels with SYN cookies. The Linux release ships the
+kernel module source of `main` (srcversion `379B6AA694B6CA42FAE5DFB`). The GitHub release `v0.15.0`
+holds both tarballs, their sources archives, the Mac signatures, the skill archive and
+`SHA256SUMS`: `hydo-linux-0.15.0.tar.gz` `5d14dbaf…`, `hydo-mac-0.15.0.tar.gz` (signed and
+notarized) `dec99f3f…` and `hydo-skill-0.15.0.tar.gz` `ebce3ddb…`. The tag's workflow (run
+51578674938) published the crates of `cargo install hydo`, `hydo-assert` on crates.io, PyPI and
+npm, and the Go tag `sdk/go/v0.15.0`. The record is the section "The 0.15.0 release" of
+`docs/HISTORY.md`.
+
 hydo 0.14.0 was published on 2026-12-22 from the release commit `f1c2651e` (the branch
 `release-0.14.0`, merged into `main`). It holds Milestones 448, 454, 456 to 458, and 460 to 497 at
 the fingerprint epoch 9, and the Linux release ships the kernel module source of `main` at

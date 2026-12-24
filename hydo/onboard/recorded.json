@@ -154,60 +154,60 @@
         "manifest": "hydo.yaml",
         "args": []
       },
-      "sha256": "6222f500b505ad5a2b819f84666ddbf7d4b7e1573a6048f551889d99cb464f3f",
+      "sha256": "c49a423a17ea873398c7af003218236abf83da7d59fd0f20dfbbba3468482ba7",
       "runs": [
         {
           "schedule": "disk=none | run",
           "verdict": "OK invariants=1 held (primary.acked_writes_survive: acked=16 all on the primary)",
-          "fp": "9c3c26c728f428c5",
+          "fp": "1688cc9195f9f412",
           "ctl": "c479d31ccf282464"
         },
         {
           "schedule": "disk=none | run N=primary-replica@5-10:loss,100%",
           "verdict": "OK invariants=1 held (primary.acked_writes_survive: acked=16 all on the primary)",
-          "fp": "94e1ecafc72643c3",
+          "fp": "d961680c8a9bdcbf",
           "ctl": "8220a9e47a31bcaa"
         },
         {
           "schedule": "disk=none | run O=primary-replica@5-10:req:loss,100%",
           "verdict": "OK invariants=1 held (primary.acked_writes_survive: acked=16 all on the primary)",
-          "fp": "de02b8818c418302",
+          "fp": "313d5e12f005e2c8",
           "ctl": "4d0e85c9310b3744"
         },
         {
           "schedule": "disk=none | run O=primary@5-8:resp:delay,300ms",
           "verdict": "OK invariants=1 held (primary.acked_writes_survive: acked=16 all on the primary)",
-          "fp": "de28c2c561c06a17",
+          "fp": "4a61c62ffe14e490",
           "ctl": "3ae7c202ff8eb368"
         },
         {
           "schedule": "disk=none | run K=replica@5+3",
           "verdict": "OK invariants=1 held (primary.acked_writes_survive: acked=16 all on the primary)",
-          "fp": "54da1f5b3df15fc0",
+          "fp": "59bd39b6fdd577e0",
           "ctl": "14b9fee6b9f7f15a"
         },
         {
           "schedule": "disk=cut | run C=8",
           "verdict": "OK invariants=1 held (primary.acked_writes_survive: acked=8 all on the primary)",
-          "fp": "a4ccc790de612bd3",
+          "fp": "db0f6b7912db1133",
           "ctl": "496600fb5fdeb1e1"
         },
         {
           "schedule": "disk=none | run F=replica<primary@5#3:2000",
           "verdict": "OK invariants=1 held (primary.acked_writes_survive: acked=16 all on the primary)",
-          "fp": "712426259a4b378c",
+          "fp": "10ad736d69f0cfc9",
           "ctl": "c9dde36844eb02cb"
         },
         {
           "schedule": "disk=none | run F=primary<workload@5#2:1000",
           "verdict": "OK invariants=1 held (primary.acked_writes_survive: acked=16 all on the primary)",
-          "fp": "2d3731f9b2394972",
+          "fp": "5839ec138ca8b20c",
           "ctl": "0691799878bdc4ef"
         },
         {
           "schedule": "disk=none | run H=redisp@3-6:drop",
           "verdict": "OK invariants=1 held (primary.acked_writes_survive: acked=13 all on the primary)",
-          "fp": "7eabbba5ae0ac6f4",
+          "fp": "aa960b2faf43404d",
           "ctl": "a02a9f5e7c21dbdf"
         }
       ]
@@ -338,30 +338,30 @@
         "manifest": "hydo-mac.yaml",
         "args": []
       },
-      "sha256": "6256e1155b081f19b86863757262796b3fc71d1734fc910d572c6b45238256b4",
+      "sha256": "584e7eed82a6383809a838cf2efcf6ffed01ae755f9931cbc6dad77253b44e5f",
       "runs": [
         {
           "schedule": "disk=none | run",
           "verdict": "OK invariants=1 held (nkv.oracle: acked=20 all present)",
-          "fp": "034957686f19cb1f",
+          "fp": "8dc6a02304ef5db1",
           "ctl": "6e90f8e021e4954d"
         },
         {
           "schedule": "disk=cut | run C=12 S=never",
           "verdict": "VIOLATION [nkv.oracle] key k:0 lost (got null)",
-          "fp": "9bf9e265c25e57d0",
+          "fp": "4734a8110a9a2c30",
           "ctl": "ec8c07d907473e1c"
         },
         {
           "schedule": "disk=cut | run C=12",
           "verdict": "OK invariants=1 held (nkv.oracle: acked=12 all present)",
-          "fp": "73556c78806a74df",
+          "fp": "b0632db641b291e9",
           "ctl": "53950498595d1637"
         },
         {
           "schedule": "disk=none | run K=nkv@8+2 B=1234",
           "verdict": "OK invariants=1 held (nkv.oracle: acked=18 all present)",
-          "fp": "46542c7a2a679eef",
+          "fp": "87506e50a003db87",
           "ctl": "243072f08f05051c"
         }
       ]
@@ -376,30 +376,30 @@
         "manifest": "hydo-mac.yaml",
         "args": []
       },
-      "sha256": "ddb017d47109e1cbe2596844efcea5f589669118e6ce5bdff0d1704c7a582252",
+      "sha256": "fe611c18ce8fb0f1fa770af3620b1e25a571088f80ec74374123548902b92e7c",
       "runs": [
         {
           "schedule": "disk=none | run",
           "verdict": "OK invariants=1 held (pykv.oracle: acked=20 all present)",
-          "fp": "50daa7b067777da5",
+          "fp": "153a63e698d76d16",
           "ctl": "946bb79356c53de2"
         },
         {
           "schedule": "disk=none | run K=pykv@8+2",
           "verdict": "OK invariants=1 held (pykv.oracle: acked=18 all present)",
-          "fp": "7eb175d32e6bc827",
+          "fp": "5c840266a5119b99",
           "ctl": "a42d60086218283b"
         },
         {
           "schedule": "disk=cut | run C=12 S=never",
           "verdict": "VIOLATION [pykv.oracle] key k:0 lost (got 'NONE')",
-          "fp": "eec212c5132c4fd4",
+          "fp": "89bc3b3e8782bd51",
           "ctl": "284bb7cd4c266278"
         },
         {
           "schedule": "disk=none | run B=1234",
           "verdict": "OK invariants=1 held (pykv.oracle: acked=18 all present)",
-          "fp": "b7c6c6b7cc82ef68",
+          "fp": "f000fa6d75452458",
           "ctl": "2c96102618b48122"
         }
       ]
@@ -414,18 +414,18 @@
         "manifest": "hydo-mac-hist.yaml",
         "args": []
       },
-      "sha256": "927c2b514649e1bcb5380ee03849d43a34cd5ccf7511359f7fef5fe37a13ea27",
+      "sha256": "b653618234ae8a20453119ef408a07586a0998d64da317b85a7bd65f6817b212",
       "runs": [
         {
           "schedule": "disk=cut | run C=12",
           "verdict": "OK invariants=0 held (); history OK checks=1 held (kv.linearizable: 32 operations on 20 keys linearizable)",
-          "fp": "eb437da7af21e79e",
+          "fp": "c05478acd0a09296",
           "ctl": "e9b30e61977cad89"
         },
         {
           "schedule": "disk=cut | run C=12 S=never",
           "verdict": "OK invariants=0 held (); history VIOLATION [kv.linearizable] key k:0: an acknowledged write is lost or a read is stale: a read that began after the write of v0 completed returned nil: p0 write k:0=v0 (ok, t=0.09-0.09s); p9 read k:0 -> nil (ok, t=0.09-0.09s (recovery boot)) (12 keys not linearizable)",
-          "fp": "3575f1b66b37f44f",
+          "fp": "6272deeb58770c0c",
           "ctl": "9a4b30ab8f8aa346"
         }
       ]
@@ -440,54 +440,54 @@
         "manifest": "hydo.yaml",
         "args": []
       },
-      "sha256": "0db07b2a8b825be0de1fdc02395e1d126a5ea828aa275f31fdcfb856ca358880",
+      "sha256": "39b614a187688f45a93e72368dd7ccae914c47fdc9b24b2fad8c3b0a96c6931f",
       "runs": [
         {
           "schedule": "disk=none | run",
           "verdict": "OK invariants=1 held (rkv.oracle: rkv check: acked=20 all present)",
-          "fp": "3818bc698c31bf40",
+          "fp": "0917442f703d65ae",
           "ctl": "4101b35bc4e6a4be"
         },
         {
           "schedule": "disk=cut | run C=12",
           "verdict": "OK invariants=1 held (rkv.oracle: rkv check: acked=12 all present)",
-          "fp": "9c8e3dfe0a278cde",
+          "fp": "689f83420332dae5",
           "ctl": "b3f5e1ad83255de7"
         },
         {
           "schedule": "disk=cut | run C=12 S=never",
           "verdict": "VIOLATION [rkv.oracle] rkv check: acked=12 lost=12",
-          "fp": "80674be225d71df4",
+          "fp": "8e5a99d4b7682878",
           "ctl": "2fe0cd7e8644b2a7"
         },
         {
           "schedule": "disk=none | run K=rkv@8+2",
           "verdict": "OK invariants=1 held (rkv.oracle: rkv check: acked=18 all present)",
-          "fp": "29f287b6831e41df",
+          "fp": "1ec71f63117b5ef8",
           "ctl": "0f31bd7f2d5133a3"
         },
         {
           "schedule": "disk=none | run B=5abc,1000,500",
           "verdict": "OK invariants=1 held (rkv.oracle: rkv check: acked=2 all present)",
-          "fp": "ccf40a319cfea15d",
+          "fp": "7f80b9a6dcbbce66",
           "ctl": "d42945c9f0ad17c7"
         },
         {
           "schedule": "disk=none | run B=1234",
           "verdict": "OK invariants=1 held (rkv.oracle: rkv check: acked=20 all present)",
-          "fp": "b09485ef7f0ce285",
+          "fp": "e590d81a81070025",
           "ctl": "59db82734c3915bd"
         },
         {
           "schedule": "disk=none | run K=rkv@8+2 B=1234",
           "verdict": "OK invariants=1 held (rkv.oracle: rkv check: acked=18 all present)",
-          "fp": "45a8e93957cb23ba",
+          "fp": "07cece218111f351",
           "ctl": "886ac70f7e9e45bc"
         },
         {
           "schedule": "disk=none | run P=rkv@5+3",
           "verdict": "OK invariants=1 held (rkv.oracle: rkv check: acked=17 all present)",
-          "fp": "b72d5f9ef571adfc",
+          "fp": "9cadfeff0afba905",
           "ctl": "782fff0444c95979"
         }
       ]
@@ -505,30 +505,30 @@
           "variant=buggy"
         ]
       },
-      "sha256": "4c066f84f0963bcfaa7357d5939ea15fc9a20a4f3d67115ff1c457a67c9544e0",
+      "sha256": "46890160897ef5383baf4580bfd656bd525c0bb75e9c0025a94f3c330a40a9ed",
       "runs": [
         {
           "schedule": "disk=none | run",
           "verdict": "OK invariants=5 held (payments.charged_at_most_once: payments.charge: 12 effects, every ref at most once)",
-          "fp": "40aed74201ff324a",
+          "fp": "a260a8ec4f2fed63",
           "ctl": "dfd2fd190d325043"
         },
         {
           "schedule": "disk=none dseed=efb4cfbc49052179 | run H=payments.charge@0-1:drop",
           "verdict": "VIOLATION [payments.charged_at_most_once] payments.charge: ref o0 took effect 3 times (records 1,2,3)",
-          "fp": "eb8f12004a9586fa",
+          "fp": "96a65ff75e89583b",
           "ctl": "b256634b22741bfe"
         },
         {
           "schedule": "disk=cut dseed=1 | run H=payments.charge@0-1:drop C=6",
           "verdict": "VIOLATION [payments.charged_at_most_once] payments.charge: ref o0 took effect 3 times (records 1,2,3)",
-          "fp": "71c20bbcada81b78",
+          "fp": "1e58b699a2f2d565",
           "ctl": "758e048627467406"
         },
         {
           "schedule": "disk=none | run H=payments.charge@6-9:reset,p=50",
           "verdict": "VIOLATION [payments.charged_at_most_once] payments.charge: ref o7 took effect 2 times (records 24,26)",
-          "fp": "20d48b00bfea4b59",
+          "fp": "43025dfabd37a8a5",
           "ctl": "e03d257a36e27702"
         }
       ]
@@ -546,24 +546,24 @@
           "variant=fixed"
         ]
       },
-      "sha256": "68471b74351c4ee05199ca23c7fe85e8a790cdf60a66c1a003b424f31e3b77b3",
+      "sha256": "5c9e37be940c8ee57b20fb43333ed971210115413404ad7e397d968de6bcbde7",
       "runs": [
         {
           "schedule": "disk=none | run",
           "verdict": "OK invariants=5 held (payments.charged_at_most_once: payments.charge: 12 effects, every ref at most once)",
-          "fp": "5cc32ebca7ee8ebb",
+          "fp": "d1a5ddb35d9c73cd",
           "ctl": "21cf41d7f53d7b39"
         },
         {
           "schedule": "disk=none dseed=efb4cfbc49052179 | run H=payments.charge@0-1:drop",
           "verdict": "OK invariants=5 held (payments.charged_at_most_once: payments.charge: 12 effects, every ref at most once)",
-          "fp": "c37bcbbdb3380666",
+          "fp": "ae71c222708a994b",
           "ctl": "9a2d0bfa1dfb251a"
         },
         {
           "schedule": "disk=cut dseed=1 | run H=payments.charge@0-1:drop C=6",
           "verdict": "OK invariants=5 held (payments.charged_at_most_once: payments.charge: 6 effects, every ref at most once)",
-          "fp": "57dbedc77cfc7015",
+          "fp": "6f26405e396ee1a6",
           "ctl": "a3389439cc721e8b"
         }
       ]
@@ -581,12 +581,12 @@
           "mode=buggy"
         ]
       },
-      "sha256": "e3593fe284b91438e6243a37718e386a49b93bd9e27bc88d2dfc2439a53fb7cd",
+      "sha256": "2bbd14f162d1f0c4be03b58dbe0bfea0b05aa4c10d7e410040e0090bf3eddfc9",
       "runs": [
         {
           "schedule": "disk=none dseed=d7071eb1f9d436b9 | run P=redis@16+11 W=5764a73c,p1,q2,r200,n3,x0.2.6.13.26-27.34.46-47,o0.2-3",
           "verdict": "VIOLATION [orders.consistent] VIOLATION request_id r1 created 5 orders: o1 o2 o3 o4 o11",
-          "fp": "60887f278be1852d",
+          "fp": "b45694a2a19cb0f5",
           "ctl": "9ffe77f16333ff6a"
         }
       ]
@@ -604,12 +604,12 @@
           "mode=fixed"
         ]
       },
-      "sha256": "45269d41236959cc19510cfb5acc81606bbb37f97e1759af4100943ccf36a86c",
+      "sha256": "1538d7cbedfcb9408eea1324babbe88e3b478d77961cb317acad3fee774fe259",
       "runs": [
         {
           "schedule": "disk=none dseed=d7071eb1f9d436b9 | run P=redis@16+11 W=5764a73c,p1,q2,r200,n3,x0.2.6.13.26-27.34.46-47,o0.2-3",
           "verdict": "OK invariants=2 held (compose.commands: started=2 ok=1 failed=1 timeout=0 violation=0 killed=0 skipped=0)",
-          "fp": "2737babb32d7dd5b",
+          "fp": "e83e259be385454a",
           "ctl": "775e7819c5067c5e"
         }
       ]
@@ -872,25 +872,25 @@
         "manifest": "hydo-proxy.yaml",
         "args": []
       },
-      "sha256": "e1e4bf1cdd8f68711d4fb086a02322eccb690375575936c54ec7402b8f21ab40",
+      "sha256": "5b988baae01cab3c9c6c7f54d4cac01d6f65fac7040d846ba4513e0a3b7e3b3c",
       "runs": [
         {
           "schedule": "disk=none | run",
           "verdict": "OK invariants=1 held (redis.acked_writes_survive: acked=20 all present)",
-          "fp": "df3f2f527b96c134",
-          "ctl": "2e5f11f4eaa0bab3"
+          "fp": "5cd3a927946da225",
+          "ctl": "7cf75ad2fda8a4ef"
         },
         {
           "schedule": "disk=none | run H=redisp@2-5:drop",
           "verdict": "OK invariants=1 held (redis.acked_writes_survive: acked=17 all present)",
-          "fp": "eb94b18e4bd40af0",
-          "ctl": "d56183f0dc80f9a9"
+          "fp": "688ed1c6b411bc6f",
+          "ctl": "dbb62c7b87931183"
         },
         {
           "schedule": "disk=none | run H=redisp@1-3:reset K=redis@4+2",
           "verdict": "OK invariants=1 held (redis.acked_writes_survive: acked=16 all present)",
-          "fp": "c88aaa0ac0f3fec1",
-          "ctl": "69d3afe2ef707150"
+          "fp": "ba43fe38ba8ee487",
+          "ctl": "7dc7f5d8fc3fe67f"
         }
       ]
     },
@@ -1034,43 +1034,43 @@
         "manifest": "hydo.yaml",
         "args": []
       },
-      "sha256": "7a49fbd5871c9f2728abb7cdf363f90722f6a74514fabd626abe548adf2e558c",
+      "sha256": "5916d13a22ac0610b9075586990a4024db63f7bd62416317adf306f36e1d73bb",
       "runs": [
         {
           "schedule": "disk=none | run",
           "verdict": "OK invariants=1 held (primary.acked_writes_survive: acked=16 all on the primary)",
-          "fp": "aeaa25de51b7709a",
-          "ctl": "be6358297b24b568"
+          "fp": "20d547ea083186a7",
+          "ctl": "4017b370436d5c66"
         },
         {
           "schedule": "disk=none | run N=primary-replica@5-10:loss,100%",
           "verdict": "OK invariants=1 held (primary.acked_writes_survive: acked=16 all on the primary)",
-          "fp": "d6fcb264142c7678",
-          "ctl": "0d3d4acdc01bc953"
+          "fp": "bca47f420c82a055",
+          "ctl": "cd11de6dbefe9217"
         },
         {
           "schedule": "disk=none | run K=replica@5+3",
           "verdict": "OK invariants=1 held (primary.acked_writes_survive: acked=16 all on the primary)",
-          "fp": "09c64a215607517f",
-          "ctl": "4537d4dff8bd5f87"
+          "fp": "9f5a6bd0037640fa",
+          "ctl": "234f9d4e63ddad5b"
         },
         {
           "schedule": "disk=cut dseed=1 | run C=8",
           "verdict": "OK invariants=1 held (primary.acked_writes_survive: acked=8 all on the primary)",
-          "fp": "5182373033c31b60",
-          "ctl": "25f782e391f0eb6f"
+          "fp": "680e0084ed54e6d1",
+          "ctl": "0d23dc73fd99275c"
         },
         {
           "schedule": "disk=none | run F=replica<primary@5#3:2000",
           "verdict": "OK invariants=1 held (primary.acked_writes_survive: acked=16 all on the primary)",
-          "fp": "5aa2429e8c27aa7f",
-          "ctl": "c3e0dac2ac4a1f46"
+          "fp": "fc8b63a25082a6b7",
+          "ctl": "a921424ab3079a17"
         },
         {
           "schedule": "disk=none | run H=redisp@3-6:drop",
           "verdict": "OK invariants=1 held (primary.acked_writes_survive: acked=13 all on the primary)",
-          "fp": "ab40a42aa3ecad8c",
-          "ctl": "9de136923c9e6c46"
+          "fp": "c8eee4f0ca8e2241",
+          "ctl": "6fe017edc77f21aa"
         }
       ]
     },
@@ -1085,30 +1085,30 @@
         "args": [],
         "owners": "keep"
       },
-      "sha256": "04a424277db4840316f28b179da52254555e4400105685de2f1a5bf702d54b0e",
+      "sha256": "ef385ee237cc977e93eecb0a507d493bb7458db35b105758198b95832d8f7cd7",
       "runs": [
         {
           "schedule": "disk=none | run",
           "verdict": "OK invariants=1 held (rkv.oracle: rkv check: acked=20 all present)",
-          "fp": "3d811c70fe4d2670",
+          "fp": "c6cac101f8fec219",
           "ctl": "c8036cfebcb181a1"
         },
         {
           "schedule": "disk=cut | run C=12",
           "verdict": "OK invariants=1 held (rkv.oracle: rkv check: acked=12 all present)",
-          "fp": "b9de1866669c24f2",
+          "fp": "61d03879e20c312b",
           "ctl": "aa0ad64ab7666a45"
         },
         {
           "schedule": "disk=cut | run C=12 S=never",
           "verdict": "VIOLATION [rkv.oracle] rkv check: acked=12 lost=12",
-          "fp": "f345c31625935501",
+          "fp": "fb736636032ae0a6",
           "ctl": "8cd1a74faa741707"
         },
         {
           "schedule": "disk=none | run K=rkv@8+2 B=1234",
           "verdict": "OK invariants=1 held (rkv.oracle: rkv check: acked=18 all present)",
-          "fp": "d7f9d2f798dda556",
+          "fp": "d55389e9d115f2d0",
           "ctl": "010e241c4d99cb3f"
         }
       ]
@@ -1335,31 +1335,31 @@
         ],
         "owners": "keep"
       },
-      "sha256": "4bb84fc155268ffc58430b248b62d080ec950c401483de2b5de987fd95163965",
+      "sha256": "f9c4bcdc122bd4110eba5188c71b830e28bccbb9d0a8be2db247209ddb8b2e2d",
       "runs": [
         {
           "schedule": "disk=none dseed=1 | run",
           "verdict": "OK invariants=5 held (payments.charged_at_most_once: payments.charge: 12 effects, every ref at most once)",
-          "fp": "81b80dddf99ff86f",
-          "ctl": "09811d925337d5cc"
+          "fp": "da9a66bef523a6ae",
+          "ctl": "a23d18fb0c668f15"
         },
         {
           "schedule": "disk=none dseed=efb4cfbc49052179 | run H=payments.charge@0-1:drop",
           "verdict": "VIOLATION [payments.charged_at_most_once] payments.charge: ref o0 took effect 3 times (records 1,2,3)",
-          "fp": "d4b1488f5bba4274",
-          "ctl": "94bef9e2be61ad08"
+          "fp": "9f90eebdd25ed55f",
+          "ctl": "92f64b9a3f2e6d74"
         },
         {
           "schedule": "disk=none dseed=fbb60485ae17b0ba | run H=payments.charge@6-9:reset,p=50",
           "verdict": "VIOLATION [payments.charged_at_most_once] payments.charge: ref o7 took effect 2 times (records 22,26)",
-          "fp": "df142dffbcc8fcb0",
-          "ctl": "cb579cadf39ab1af"
+          "fp": "1bf1d31700ee825f",
+          "ctl": "f3a7134a88fd8ffb"
         },
         {
           "schedule": "disk=cut dseed=1 | run H=payments.charge@0-1:drop C=6",
           "verdict": "VIOLATION [payments.charged_at_most_once] payments.charge: ref o0 took effect 3 times (records 1,2,3)",
-          "fp": "d95e95c6ed467ef4",
-          "ctl": "fa1aae2ad8b3b133"
+          "fp": "a0659612b4a8e8fc",
+          "ctl": "99506b18907ac4c4"
         }
       ]
     },
@@ -1380,31 +1380,31 @@
         ],
         "owners": "keep"
       },
-      "sha256": "b8cefed803a81e548383d3427958737cbb2e699bbe06529b790400787873eb45",
+      "sha256": "dfafeb8039170dc41b63bc770b7cdeeb8a941254e13488ec1e4b17b87c9e31de",
       "runs": [
         {
           "schedule": "disk=none dseed=1 | run",
           "verdict": "OK invariants=5 held (payments.charged_at_most_once: payments.charge: 12 effects, every ref at most once)",
-          "fp": "fe47997cf053b48f",
-          "ctl": "dd25e73badc76222"
+          "fp": "14eacf59634983a9",
+          "ctl": "cfba82a92d0d3966"
         },
         {
           "schedule": "disk=none dseed=efb4cfbc49052179 | run H=payments.charge@0-1:drop",
           "verdict": "OK invariants=5 held (payments.charged_at_most_once: payments.charge: 12 effects, every ref at most once)",
-          "fp": "4a990d5626ecc7c7",
-          "ctl": "02df0226c8695b29"
+          "fp": "6f0d7be4a27cfd31",
+          "ctl": "b3093c96e67ab422"
         },
         {
           "schedule": "disk=none dseed=fbb60485ae17b0ba | run H=payments.charge@6-9:reset,p=50",
           "verdict": "OK invariants=5 held (payments.charged_at_most_once: payments.charge: 12 effects, every ref at most once)",
-          "fp": "32bc46b61fd501bd",
-          "ctl": "a2b81171ea521280"
+          "fp": "4a99e30631dede89",
+          "ctl": "a706fc980b10a62f"
         },
         {
           "schedule": "disk=cut dseed=1 | run H=payments.charge@0-1:drop C=6",
           "verdict": "OK invariants=5 held (payments.charged_at_most_once: payments.charge: 6 effects, every ref at most once)",
-          "fp": "003f010f13abd491",
-          "ctl": "b5c1a768ee205950"
+          "fp": "1accd1bbc200514e",
+          "ctl": "6c3f9947e2327fa5"
         }
       ]
     },
@@ -2031,19 +2031,19 @@
         "args": [],
         "owners": "keep"
       },
-      "sha256": "733851a2f07d064976004311a2cf2df1b6fe25e3c7bc179c4c6750c522b9608f",
+      "sha256": "c0ece7de6718c3aaf04cd4e0891b042b8ce02a55b08bb35c08a648498e409f62",
       "runs": [
         {
           "schedule": "disk=none dseed=1 | run",
           "verdict": "OK invariants=4 held (mysql.amounts_valid: rows with a wrong amount: 0)",
-          "fp": "05b205644cd8fe43",
-          "ctl": "df30f4f5cec4436b"
+          "fp": "4e5fc1972bd967a9",
+          "ctl": "e9cd086da4daa434"
         },
         {
           "schedule": "disk=none dseed=1 | run H=orders.place@10-13:drop",
           "verdict": "OK invariants=4 held (mysql.amounts_valid: rows with a wrong amount: 0)",
-          "fp": "0c465b62099202db",
-          "ctl": "0595f50320b4d079"
+          "fp": "0bef89a63106bb0e",
+          "ctl": "e4417ad4ce08997c"
         }
       ],
       "big": true
@@ -2059,19 +2059,19 @@
         "args": [],
         "owners": "keep"
       },
-      "sha256": "11388bc2cb0b1b5e2c4fb7d98a401456b2b8a718c2abe04a30e2667b3e321443",
+      "sha256": "ba8e916a408f7314a322164c15eb5b68f234b0068d4a240cd6f753e417cee1b7",
       "runs": [
         {
           "schedule": "disk=none dseed=1 | run",
           "verdict": "OK invariants=4 held (mysql.amounts_valid: rows with a wrong amount: 0)",
-          "fp": "fe89390a6597aa52",
-          "ctl": "ae2d35dd0de65f5e"
+          "fp": "e6b3b46284a3a16b",
+          "ctl": "b6c3a6ebaa51846e"
         },
         {
           "schedule": "disk=none dseed=1 | run H=orders.place@10-13:drop",
           "verdict": "OK invariants=4 held (mysql.amounts_valid: rows with a wrong amount: 0)",
-          "fp": "7153e60b228815e4",
-          "ctl": "e0a9935693aed56f"
+          "fp": "0ef7937f45e9de5d",
+          "ctl": "48783abc48a41a51"
         }
       ],
       "big": true
@@ -2087,19 +2087,19 @@
         "args": [],
         "owners": "keep"
       },
-      "sha256": "04036164fffb14c869f769074644809e1d68883974c09eb7c3ce8a57e997d851",
+      "sha256": "fcc8d22618792ea16ec3ef8a61b30c8744cbe27bb116fa5e876b1eaa447cde53",
       "runs": [
         {
           "schedule": "disk=none dseed=1 | run",
           "verdict": "OK invariants=4 held (mysql.amounts_valid: rows with a wrong amount: 0)",
-          "fp": "5872f4f18225c9ad",
-          "ctl": "6a809c048a08ea5e"
+          "fp": "1b20f8d7f7cd8f6c",
+          "ctl": "f6ec06970a9da54b"
         },
         {
           "schedule": "disk=none dseed=1 | run H=orders.place@10-13:drop",
           "verdict": "VIOLATION [stack.exactly_once] kafka order=10 present 2 times (must be exactly once)",
-          "fp": "360aa75046bada55",
-          "ctl": "f92e7e09e064c1e8"
+          "fp": "2b91b79afe0c2ffb",
+          "ctl": "16fdf34a5bcb6ac8"
         }
       ],
       "big": true
@@ -2115,24 +2115,24 @@
         "args": [],
         "owners": "keep"
       },
-      "sha256": "3808c8566d74488e52172cac6489ad89dbee993b4dda72128d0fec06b7875267",
+      "sha256": "d1033398efd95b8b6a1b0c5a9cd3e3dc7b57252debd93a15852dc8b829f385de",
       "runs": [
         {
           "schedule": "disk=none | run",
           "verdict": "OK invariants=3 held (mysql.amounts_valid: rows with a wrong amount: 0)",
-          "fp": "760d0efb9a56b49e",
+          "fp": "923d0342beeb9ab0",
           "ctl": "1984404f1d1c486a"
         },
         {
           "schedule": "disk=none | run K=front@10+2",
           "verdict": "OK invariants=3 held (mysql.amounts_valid: rows with a wrong amount: 0)",
-          "fp": "bc1b4dea644d5e1b",
+          "fp": "d8a9ce0240b21c79",
           "ctl": "e26c5d724ea9775b"
         },
         {
           "schedule": "disk=cut | run C=15",
           "verdict": "OK invariants=3 held (mysql.amounts_valid: rows with a wrong amount: 0)",
-          "fp": "8501a7900e043726",
+          "fp": "69e723881769d463",
           "ctl": "b0b54cbae1261c34"
         }
       ],
