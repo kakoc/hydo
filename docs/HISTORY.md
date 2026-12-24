@@ -48689,3 +48689,119 @@ build` gave `ledger-loop` the same image, `eea612e97cb3e59a`, of the epoch 10 on
 - `hydo-bench rebaseline --check --thorough --only hvm/ledger-spin,hvm/release-redis` with this
   branch's programs was the control. Both images were built twice with their recorded bytes. All 9
   schedules gave their recorded verdicts, `fp` and `ctl` values twice.
+## Milestone 548 (tentative number): no fix at the source for the x87 pointers on KVM
+
+Status: done on 2026-12-24, on the branch `m548-kvm-fip` (from `origin/main` at `537dcb405`, the
+fingerprint epoch 10), with every VM run on GitHub's KVM runners and the kernel builds on the
+bare-metal machine and the runners. The number may change at the merge. No VM ran on the Mac or on
+the bare-metal machine. The milestone changes documents only: no candidate made Pulsar's KVM
+fingerprints one value on both vendors, so no engine change was kept and no value moves.
+
+**Why.** Milestone 544's check ran Pulsar's KVM runs at the epoch 10 with Milestone 538's rule.
+Intel and AMD runners gave other `fp` and `wfp` values, with the same `ctl`, stop counts and
+verdicts. At stop 26,000 of the clean run the portable RAM differed in two 8-byte words. Each was
+the last-instruction pointer (FIP) of an FXSAVE image in the 64-bit format, on what had been a
+Java thread's stack: `0x00007fffeae7fe01` on Intel, `0x0000000000000001` on AMD. Later frames had
+covered the image's control word and written 1 into FIP's low byte, so neither the image rule of
+Milestone 457 nor the stale rule of Milestone 538 found it. No live process mapped those pages.
+HotSpot's `push_FPU_state` runs FXSAVE64 whenever it saves the CPU state for a call into the
+runtime. The task was a fix at the source instead of a wider rule, keyed on the epoch 11.
+
+**What the CPUs store.** `tmp-m548/x87ptr.c`, a static program of the one-off branches, runs one
+x87 instruction and then FXSAVE64, FXSAVE, XSAVE with and without the x87 bit, XSAVEOPT and XSAVEC,
+and prints each image. It ran on the runners themselves and in a KVM guest at x86-64-v2 and v3
+(runs 51532254853 and 51533809817).
+
+- Intel Xeon 6975P-C, Platinum 8573C and Platinum 8370C stored the instruction's own address as
+  FIP after `fstp`, `fistp`, `fistp` of an inexact value, `fprem`, `fsqrt` of -1 and a masked
+  divide by 0, in every save form. The address stayed after 200 `sched_yield` calls and a sleep.
+  `fninit` and XRSTOR of the x87 part's initial state cleared it. FXRSTOR64 of an image with FIP
+  `0x1122334455` loaded it.
+- AMD EPYC 7763, 9V74 and 9V45 stored 0 in every case but one: with an unmasked exception
+  pending, both vendors stored the address. FXRSTOR64 of FIP `0x1122334455` left 0. Each AMD host
+  has the CPUID bit `XSaveErPtr` (leaf 0x80000008, EBX bit 2), and still stored 0.
+- FDP was 0 on both vendors after every case, also after `fstp` to memory.
+- XSAVE without the x87 bit left bytes 0 to 23 of the image unwritten.
+- The guests showed the host's values at v2 and v3. The program's own output holds FIP, so its
+  runs gave one `fp` per vendor (`ea2f01cd5f80ed02` on Intel and `7ca1b7b8504c4ad3` on AMD EPYC
+  7763 and 9V45), with the same `ctl`.
+
+**The candidates without a run of Pulsar.**
+
+- CPUID bits. Leaf 7 EBX bit 6 (`FDP_EXCPTN_ONLY`) and bit 13 ("FCS and FDS deprecated") report
+  what an Intel CPU does with FDP and the selectors. The Xeon 6975P-C has both bits, the 8573C and
+  8370C have only bit 13, and all three store FIP. The engine's table shows neither bit to the
+  guest, and the guest saw the host's FIP. Showing them would change nothing.
+- XSAVE and its init optimization. Every save form stores FIP while the x87 state is not in its
+  initial state, and FIP itself makes it so. HotSpot runs FXSAVE64 on every CPU. At x86-64-v3
+  glibc's lazy binding saves with XSAVE without the x87 bit, which would remove Milestone 538's
+  case, but not HotSpot's.
+- Trapping FXSAVE. VMX and SVM have no exit for it. Only CR0.TS or CR0.EM make it fault, and then
+  every SSE instruction faults too. KVM gives a user-space engine no way to intercept that fault.
+- Clearing FIP on Intel at each VM exit, or in the guest kernel at each task switch. The test
+  program saved right after its x87 instruction, with no exit and no switch between, and Intel
+  stored the address. So no clearing at those points keeps it out of a program's own image.
+
+**A guest kernel that zeroes what it frees.** This removes the images of ended threads and
+processes, which was Pulsar's case at stop 26,000. Pulsar's baseline at the epoch 10 with the
+branch's programs (run 51533809817, image `93e4cac85f93a748…`): the clean run gave
+`24c1e07b038d8162` on three Intel runners (Xeon Platinum 8573C, Xeon 6973P-C twice) and
+`be8226503a14ef18` on three AMD runners (EPYC 9V45, 7763, 9V74), with `ctl=7a8d943480bbf827` and
+190,877 stops on all six. Seed 40 gave `141586dec721d44e` and `709f01a1e115883a`.
+
+- Linux's `init_on_free=1`, by `HYDO_KVM_CMDLINE_EXTRA` (run 51533809817) and by a one-off epoch
+  11 that added the word (run 51534549305). Linux also zeroes each page while memblock hands all
+  of RAM to the page allocator at boot, and Pulsar's guest has 5 GiB. On 6 of 9 runners the boot
+  ran longer than the engine's 10 s without a VM exit and ended as `ERROR boot: SPIN` at stop 23:
+  AMD EPYC 9V45 and 7763 and Intel Xeon 6973P-C and 6975P-C (three times). On the other three the
+  boot ended in time. There the clean run gave `805b7d2dbf62963a` on an Intel Xeon Platinum 8573C
+  and an AMD EPYC 9V74, and `4d0cf29376a60608` on an Intel Xeon 6973P-C, with the same `ctl`
+  `7545331eee705ae2`. Seed 40 split the same way. Whether a boot ends in time depends on the host.
+- `hydo-kvm-zerofree.patch`, first form. With the boot parameter `hydo_zero_on_free=1`, a late
+  initcall turned on a static key, and `free_pages_prepare` then wrote zeros into each freed page.
+  The boot stayed as it was. The four KVM kernels with SYN cookies were built with it on the
+  bare-metal machine and twice each on runners (run 51537567726), each to the same bytes. With
+  `HYDO_KVM_KERNEL` set to the variant `containers` and the parameter, the clean run gave
+  `f70ecee57703652f` on AMD EPYC 9V74 (twice) and `3d1a3aacac0a9b52` on an Intel Xeon Platinum
+  8370C, with `ctl=e612a55d217da341`. Seed 40 gave `fdd032ec24708507` and `9ea0021c96f49461`. The
+  recorded KVM list at a one-off epoch 11 with these kernels (run 51539184291) wrote one list on
+  an Intel Xeon Platinum 8573C, an AMD EPYC 7763 and an Intel Xeon 6973P-C. All 19 runs got a new
+  `fp` and `ctl`, and the pause at 235 ms of `kvm/qdrant-flaky-buggy` lost its VIOLATION.
+- The second form zeroed each freed slab object too (`slab_want_init_on_free`), as
+  `init_on_free=1` does. Its four kernels were built the same way (run 51549967195): `49462a9d…`,
+  `7c9a1594…`, `57b11aeb…` and `468eacd9…`. Seed 40 gave `f129965bb2af3a74` on an Intel Xeon
+  Platinum 8573C and `0080d1ad71d01506` on AMD EPYC 9V74 (three runners), with
+  `ctl=1687cb0f74028111`. The clean run ended as `ERROR workload: SPIN` at stop 121,590 in 7 of 8
+  runs on four runners (Intel Xeon Platinum 8573C and AMD EPYC 9V74). On one of those AMD hosts its
+  second run reached its end, with `5ed27733d8d0a6ec`. The zeroing makes long stretches without an
+  exit, and their end is host-timed.
+
+**Where the second form still differs** (the one-off branch `tmp-m548d-1`, run 51561201534, with
+Milestone 544's temporary stop hashes and RAM dump). Seed 40 ran with the second form on three
+AMD EPYC 9V45 runners and an Intel Xeon Platinum 8573C. The three AMD runs gave one value. In the
+measured run the portable RAM hash first differed between Intel and AMD between stops 25,000 and
+30,000, as Milestone 544 found without the patch, and then at 88 of the 93 sampled stops. At stop
+465,000, 818 pages differed as they are and 6 in the portable view, one 8-byte word each. Every
+word was at byte 8 of a 16-byte block, the place of FIP in an FXSAVE image:
+
+| guest page | byte | Intel | AMD |
+|---|---|---|---|
+| `0x1079f1000` | `0xec8` | `0x00007fffeae7fea7` | `0x0000000000000000` |
+| `0x107c80000` | `0x918` | `0x00007fffeae7fea7` | `0x0000000000000000` |
+| `0x108c6e000` | `0xd08` | `0x00007fffeae7fea7` | `0x0000000000000000` |
+| `0x109fc4000` | `0x508` | `0x00007fffeae7fea7` | `0x0000000000000000` |
+| `0x10fab4000` | `0xa28` | `0x00007fffeae7fe01` | `0x0000000000000001` |
+| `0x11152d000` | `0xe68` | `0x00007fffeae7ffff` | `0x000000000000ffff` |
+
+`0x7fffeae7fea7` is the address in HotSpot's code that Milestone 544 found as the return address
+of thousands of stale frames. The pages around the words held stack frames, not zeros, so the
+guest had not freed them. Without the stale rule, 16 words differed. So zeroing freed memory does
+not reach these copies, and no rule finds them without the mask and the control word.
+
+**What stays open** is in open item 261: a copy of an FXSAVE image without its mask and control
+word, in live or freed memory, still reads otherwise on the two vendors, and Pulsar's KVM runs give
+one value per vendor. Their verdicts and `ctl` are the same.
+
+**Checks.** The milestone changes Markdown only. `sh ci/vale.sh` has no findings in the changed
+documents that it covers. The one-off branches `tmp-m548-r1`, `tmp-m548-r2`, `tmp-m548p-1`,
+`tmp-m548p-2`, `tmp-m548z-1`, `tmp-m548z-2` and `tmp-m548d-1` are deleted.

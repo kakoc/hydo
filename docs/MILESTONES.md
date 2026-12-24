@@ -2351,3 +2351,8 @@ build machine, before 2026-10-13.
   loop, and the host adds the loops one round at a time. Pulsar gave one value per host in 25
   runs on 3 runners after the fix. The AMD hosts kept the value of 30 runs before it. Nothing
   recorded moves (open item 311).
+- Milestone 548 (tentative number): the KVM fingerprints of Pulsar differ between Intel and AMD
+  hosts by Intel's x87 pointer in HotSpot's FXSAVE images. Runs on GitHub's runners showed that no
+  CPUID bit, save form or VM exit keeps the pointer out of a guest's own image. Guest kernels that
+  zero freed memory did not make Pulsar one value and made host-timed SPINs, so no engine change
+  was kept and no value moves (open item 261).
