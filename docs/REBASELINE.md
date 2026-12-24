@@ -5095,3 +5095,40 @@ be recorded with a runner's build or with this Mac's build.
 9V74 and two 7763, `--check --thorough` built all 6 images twice with their recorded bytes and gave
 all 19 runs as recorded, twice. No KVM value moves. Its `release` job rebuilt the candidate and its
 sources archive byte for byte.
+
+## 49. hydo 0.15.1 (2026-12-24)
+
+Made with `hydo-bench rebaseline --write --thorough --changed-only --accept-verdicts` on the
+bare-metal machine and on a Mac, with the quick 0.15.1 candidates of the version commit
+`d45f5a8aa` as `--release`, as in section 48 (docs/HISTORY.md "The 0.15.1 release"). The values
+are in `hydo/onboard/recorded.json`, and this section records only the decisions.
+
+**The fingerprint epoch stays 10.** No engine default, controller, agent pin or guest kernel
+changed. Milestones 546 and 549 keep every value of the list: merge batch 14 checked all of it on
+hvx, on the Mac (with programs built on this Mac and on a GitHub runner) and on KVM, with no value
+moved. The version moves the same programs as at 0.15.0: `guest/hydo-world`, `guest/hydo-world-tls` and `guest/hydo-grpc`
+have new pins (docs/BUILD-PINS.md), and the SDK versions are in rust-kv's program, node-kv's
+`package.json` and python-kv's `__init__.py`. `guest/hydo-drive`, the kernels and the kernel
+module (`379B6AA694B6CA42FAE5DFB`) are 0.15.0's.
+
+**What moved.** hvx (the bare-metal machine, the Linux candidate `f7815adf…`, the module
+`379B6AA694B6CA42FAE5DFB`, at most two VMs at a time, 1,500 s): 9 of 43 images have new bytes and
+30 of 141 runs new values (redis-proxy, redis-bridge, rust-kv, the shop's two images, the three
+gRPC stack images and the generated-driver stack), the images of section 48. Every verdict and
+every verdict line is unchanged, every image built twice with the same bytes, and every moved run
+gave the same values twice from fresh boots. The other 34 images built with their recorded bytes,
+so their runs keep their values.
+
+**The Mac** (the unsigned Mac candidate `b9a24b43…`, one VM at a time under the Mac VM lock,
+`HVM_RAM_SHARE` unset, 211 s): 9 of 21 images have new bytes and 36 of 76 runs new values
+(redis-bridge, node-kv, python-kv, python-kv-hist, rust-kv, the shop's two images and the gRPC
+demo's two images), the images of section 48. Every verdict is unchanged, every image built twice
+with the same bytes, and every moved run gave the same values twice from fresh boots.
+`hvm/voting` built twice with its recorded bytes.
+
+**KVM.** The KVM list's images carry none of these programs, so no KVM value moves. Merge
+batch 14's KVM check ran on two Intel Xeon 6975P-C, a 6973P-C and an AMD EPYC 9V74 (run
+51608684009). It built all 6 images twice with their recorded bytes and gave all 19 runs as
+recorded, twice. The
+release check of the final files checks the KVM list again (docs/HISTORY.md "The 0.15.1
+release").
