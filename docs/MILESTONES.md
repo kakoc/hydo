@@ -2356,3 +2356,7 @@ build machine, before 2026-10-13.
   CPUID bit, save form or VM exit keeps the pointer out of a guest's own image. Guest kernels that
   zero freed memory did not make Pulsar one value and made host-timed SPINs, so no engine change
   was kept and no value moves (open item 261).
+- Milestone 549 (tentative number): the same guest CPU from every build of the Mac engine.
+  Hypervisor.framework hid BTI and I8MM from a `hydo-hvm` built with an older macOS SDK, so a
+  runner's build gave other Mac fingerprints. The engine sets both features from the host's CPU,
+  and the program names SDK 26.5. The 0.15.0 values stay, and open item 310 is closed.

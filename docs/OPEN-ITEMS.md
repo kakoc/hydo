@@ -4926,23 +4926,6 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       that the app accepts: an install step, an API key, or a sign-in route that the scan
       places wrong.
 
-310. The Mac fingerprints depend on the machine that built `hydo-hvm` (found by the 0.15.0
-    release's check, docs/REBASELINE.md section 48). With the same code, the `hydo-hvm` that a
-    GitHub macOS runner built gives other fingerprints than every `hydo-hvm` built on the
-    project's Mac: `hvm/release-redis` `disk=none | run` gives `c187440b427caabe` with the
-    runner's build and `1e384ddf7f7f502d` with the Mac's. The verdicts, the `ctl=` values and the
-    number of stops are the same, and each build gives its own value every time. `hydo` itself does
-    not matter: either machine's `hydo` gives the value of the `hydo-hvm` beside it.
-    - What it means for users: the release's Mac tarball, Homebrew and `cargo install hydo` give
-      the recorded values, because `hydo setup` installs the release's signed `hydo-hvm`. A
-      `hydo-hvm` built from the source, as a developer or a CI runner builds it, may give other
-      fingerprints than the release's, with the same verdicts.
-    - Not known yet: what in the build moves the guest's state. Candidates are the macOS SDK and
-      the linker that the build host has. They may change what Hypervisor.framework gives the
-      guest: its ID registers or its timer. A diff of the guest's state at the first
-      differing stop, as Milestone 538 did on KVM, would name it.
-    - Until it is fixed, record Mac values only with a `hydo-hvm` built on the project's Mac, as
-      the releases build it, not with a runner's build.
 311. What Milestone 546 (tentative number) left of one loop per round of the loop clock. The
     number may change at the merge.
     - Done: the Mac engine has the same rule. On the Mac, `ledger-loop`'s three rounds ended with

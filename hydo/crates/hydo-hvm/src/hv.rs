@@ -74,6 +74,54 @@ pub mod sr {
     pub const DBGBCR0_EL1: u16 = 32773;
     pub const DBGWVR0_EL1: u16 = 32774;
     pub const DBGWCR0_EL1: u16 = 32775;
+    pub const ID_AA64PFR1_EL1: u16 = 0xc021;
+    pub const ID_AA64ISAR1_EL1: u16 = 0xc031;
+}
+
+/// The guest's CPU features that Hypervisor.framework shows only to a program built with a new
+/// enough macOS SDK (Milestone 549, tentative number). The framework reads the SDK version that
+/// the linker wrote into the program (`LC_BUILD_VERSION`), not the version of the running macOS.
+/// On macOS 27 on an M2 Pro, a program with SDK 15.x sees neither feature, from SDK 26.0 the guest
+/// sees BTI, and from SDK 26.3 it also sees I8MM. The guest's kernel then patches other code and
+/// its programs choose other routines, so the fingerprints moved with the Xcode of the machine that
+/// built `hydo-hvm` (open item 310). Each entry is (register, field shift, the host's `sysctl`
+/// name). The engine sets each field from the host's CPU, which is what the 0.15.0 release's
+/// build (SDK 26.5) shows, so every build shows the guest the same CPU.
+pub const SDK_GATED_FIELDS: [(u16, u32, &str); 2] = [
+    // ID_AA64PFR1_EL1.BT, bits 3:0: branch target identification
+    (sr::ID_AA64PFR1_EL1, 0, "hw.optional.arm.FEAT_BTI"),
+    // ID_AA64ISAR1_EL1.I8MM, bits 55:52: the 8-bit integer matrix multiply instructions
+    (sr::ID_AA64ISAR1_EL1, 52, "hw.optional.arm.FEAT_I8MM"),
+];
+
+/// The value of an integer `sysctl` of the host (`hw.optional.arm.FEAT_*`), or 0 when the host
+/// does not have it.
+pub fn host_sysctl(name: &str) -> u64 {
+    let Ok(c) = std::ffi::CString::new(name) else {
+        return 0;
+    };
+    let mut v: u64 = 0;
+    let mut len = std::mem::size_of::<u64>();
+    // SAFETY: a NUL-terminated name, an out-buffer of `len` bytes and its length; no new value
+    let rc = unsafe {
+        libc::sysctlbyname(
+            c.as_ptr(),
+            (&mut v as *mut u64).cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    match (rc, len) {
+        (0, 4) => v & 0xffff_ffff,
+        (0, 8) => v,
+        _ => 0,
+    }
+}
+
+/// `value` with the 4-bit ID register field at `shift` set to `field`.
+pub fn with_id_field(value: u64, shift: u32, field: u64) -> u64 {
+    (value & !(0xf << shift)) | ((field & 0xf) << shift)
 }
 
 #[repr(C)]
@@ -193,7 +241,21 @@ impl Vcpu {
         chk("hv_vcpu_create(&vcpu, &ex, NULL)", unsafe {
             hv_vcpu_create(&mut id, &mut ex, std::ptr::null_mut())
         });
-        Vcpu { id, ex }
+        let v = Vcpu { id, ex };
+        v.pin_sdk_gated_fields();
+        v
+    }
+    /// Set the fields of [`SDK_GATED_FIELDS`] from the host's CPU (1 when the host has the
+    /// feature, else 0), so the guest sees the same CPU whichever SDK built this program.
+    fn pin_sdk_gated_fields(&self) {
+        for (reg, shift, name) in SDK_GATED_FIELDS {
+            let have = u64::from(host_sysctl(name) != 0);
+            let old = self.sys_chk("hv_vcpu_get_sys_reg(vcpu, ID register, &v)", reg);
+            let new = with_id_field(old, shift, have);
+            if new != old {
+                self.set_sys("hv_vcpu_set_sys_reg(vcpu, ID register, v)", reg, new);
+            }
+        }
     }
     pub fn id(&self) -> u64 {
         self.id

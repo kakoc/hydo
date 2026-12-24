@@ -5085,7 +5085,10 @@ the `hydo-hvm` beside it. The release ships this Mac's build, so `hydo-bench reb
 the 40 runs of 12 images: their verdicts and `ctl=` values are unchanged, and their images kept
 their bytes. The Mac quickstart's values and the messages tutorial's (`a10942669328ef02`, twice;
 the same failure and minimal schedule) are of this build. Mac fingerprints that depend on where
-the engine was built are docs/OPEN-ITEMS.md open item 310.
+the engine was built were docs/OPEN-ITEMS.md open item 310. Milestone 549 (tentative number) closed
+it: the engine sets the guest's BTI and I8MM fields from the host's CPU, and its program names SDK
+26.5, so a `hydo-hvm` built on a GitHub macOS runner gives these values too. Mac values can again
+be recorded with a runner's build or with this Mac's build.
 
 **KVM.** The KVM list's images carry none of these programs. The one-off workflow
 `tmp-rel0150-kvm` (run 51547707265) checked it with the Linux candidate: on two AMD EPYC 9V45, two
