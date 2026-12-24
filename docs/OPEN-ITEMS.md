@@ -385,6 +385,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       rqlite's regression `queued-writes-lost-at-a-graceful-stop` expects a verdict only. A run
       whose `first_` command fails now reads that command's output, so its `ctl=` and
       fingerprint can move; such runs end with an error.
+    - M550 (tentative number): no value moves at the epochs 9 and 10. From the epoch 11 the
+      HYDO-CHECK line of every check with `acked_outcome` says `unread: undecided`. So those
+      images' bytes move with the epoch, and a run with an unread acknowledged item ends as an
+      ERROR. The hydo-drive change moves values only with its re-pin, as M545's does.
     - M545 (tentative number): no value moves now, because the pin of `hydo-drive` stays. The
       re-pin with the change of its reads, after the release 0.15.0, moves the fingerprints that
       the RESULTS.md files of the 27 examples whose commands call `hydo-drive` give. No value of
@@ -4931,3 +4935,21 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The import takes a port from the image's `EXPOSE` when the Compose file names none. A
       program that does not listen on that port now fails `--auto`'s first run, with a line that
       names the service and the port. No app of the proof showed it.
+
+312. What Milestone 550 (tentative number) left of bug campaign W's problems. The number may
+    change at the merge.
+    - hydo-drive's session header (W2) is in the source only, as Milestone 545's reads are
+      (open item 310). Until hydo-drive's re-pin, a plan with `header Authorization: Basic ...`
+      and `login GET .../token` sends both `Authorization` headers, so SFTPGo's write is still
+      refused with the pinned bytes.
+    - The unread rule (W6) waits for the fingerprint epoch 11. Until then a run with an
+      acknowledged item that the read-back could not read can pass.
+    - SFTPGo's `POST /api/v2/folders` needs an absolute `mapped_path`, and the plan gives `{v}`.
+      A body field that a description calls a path gets no path yet.
+    - SilverBullet signs in with the form `POST /.auth` (`username`, `password`), which the scan
+      does not take for a sign-in route. The plan took `POST /api/login` of the dashboard, which
+      answers `404` in a server with one space.
+    - Etherpad's API is a table of functions (`createPad`, `getText`) behind `/api/:version/:func`,
+      which the route scan does not read, so its write stays the guessed `POST /jserror`. An
+      API key file that the Compose file does not bind is only named: the plan cannot know the
+      random key that the app writes at its first start.
