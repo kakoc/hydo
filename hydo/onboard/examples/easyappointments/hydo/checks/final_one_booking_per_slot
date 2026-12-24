@@ -1,0 +1,3 @@
+#!/bin/sh
+# hydo-msg: no slot of the one-attendant service holds two appointments
+exec /bin/eac check slots

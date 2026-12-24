@@ -1,0 +1,5 @@
+# A candidate in Dufs v0.48.0 (RESULTS.md, "The power cut"). A power cut some seconds after uploads
+# that a PUT answered 201 for leaves the newest files with 0 bytes, or without the file: Dufs never
+# syncs an uploaded file. RESULTS.md has the fingerprints.
+# expect: violation      (change to ok when the bug is fixed)
+disk=cut | run C=10

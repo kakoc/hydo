@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=20
+# One PUSH of a new job (its jid is hydo-job-j<entry>)
+exec /bin/fkc push j$HYDO_CMD_ID

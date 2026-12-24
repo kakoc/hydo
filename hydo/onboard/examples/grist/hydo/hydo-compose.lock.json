@@ -1,0 +1,97 @@
+{
+ "generated_by": "hydo compose",
+ "images": {
+  "gristlabs/grist:1.7.23": {
+   "index_digest": "sha256:5a64d8ab13357582e7846a0fb12b18b23f3273416a62b524d73f174b4353d827",
+   "name": "gristlabs/grist",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "./sandbox/run.sh"
+      ],
+      "Entrypoint": [
+       "./sandbox/docker_entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "NODE_VERSION=22.23.5",
+       "YARN_VERSION=1.22.22",
+       "GRIST_DOCKER_USER=grist",
+       "GRIST_DOCKER_GROUP=grist",
+       "GRIST_ORG_IN_PATH=true",
+       "GRIST_HOST=0.0.0.0",
+       "GRIST_SERVE_SAME_ORIGIN=true",
+       "GRIST_DATA_DIR=/persist/docs",
+       "GRIST_INST_DIR=/persist",
+       "GRIST_SESSION_COOKIE=grist_core",
+       "GRIST_ALLOW_AUTOMATIC_VERSION_CHECKING=true",
+       "GRIST_EXT_FULL_EDITION_BASE_URL=https://grist-static.com/grist-full-edition",
+       "GVISOR_FLAGS=-unprivileged -ignore-cgroups",
+       "NODE_OPTIONS=--no-deprecation --disable-proto=delete",
+       "NODE_ENV=production",
+       "TYPEORM_DATABASE=/persist/home.sqlite3"
+      ],
+      "ExposedPorts": {
+       "8484/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": "/grist"
+     },
+     "digest": "sha256:74c08f783620b4bc4f05abccf1caab45705357c8cef56b6cfd220e481c367e3a",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "./sandbox/run.sh"
+      ],
+      "Entrypoint": [
+       "./sandbox/docker_entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "NODE_VERSION=22.23.5",
+       "YARN_VERSION=1.22.22",
+       "GRIST_DOCKER_USER=grist",
+       "GRIST_DOCKER_GROUP=grist",
+       "GRIST_ORG_IN_PATH=true",
+       "GRIST_HOST=0.0.0.0",
+       "GRIST_SERVE_SAME_ORIGIN=true",
+       "GRIST_DATA_DIR=/persist/docs",
+       "GRIST_INST_DIR=/persist",
+       "GRIST_SESSION_COOKIE=grist_core",
+       "GRIST_ALLOW_AUTOMATIC_VERSION_CHECKING=true",
+       "GRIST_EXT_FULL_EDITION_BASE_URL=https://grist-static.com/grist-full-edition",
+       "GVISOR_FLAGS=-unprivileged -ignore-cgroups",
+       "NODE_OPTIONS=--no-deprecation --disable-proto=delete",
+       "NODE_ENV=production",
+       "TYPEORM_DATABASE=/persist/home.sqlite3"
+      ],
+      "ExposedPorts": {
+       "8484/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": "/grist"
+     },
+     "digest": "sha256:d306d03e33eaeb345fdecd3c4d9483a2a00162f5a6d085462ba578bad38ea049",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    }
+   },
+   "ref": "gristlabs/grist:1.7.23",
+   "registry": "docker.io",
+   "repo": "gristlabs/grist",
+   "tag": "1.7.23"
+  }
+ }
+}

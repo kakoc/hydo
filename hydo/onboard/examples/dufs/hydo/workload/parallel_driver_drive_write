@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=30
+# One write of a new item, recorded in the messages history drive (hydo-drive).
+exec hydo-drive write

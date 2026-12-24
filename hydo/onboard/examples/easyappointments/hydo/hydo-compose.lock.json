@@ -1,0 +1,205 @@
+{
+ "generated_by": "hydo compose",
+ "images": {
+  "alextselegidis/easyappointments:1.6.1": {
+   "index_digest": "sha256:6d3a927dc16db11827018bcbc708e6ee7d4be7f577e5d0967e90a1b08b71e2e0",
+   "name": "alextselegidis/easyappointments",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": null,
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "PHPIZE_DEPS=autoconf \t\tdpkg-dev \t\tfile \t\tg++ \t\tgcc \t\tlibc-dev \t\tmake \t\tpkg-config \t\tre2c",
+       "PHP_INI_DIR=/usr/local/etc/php",
+       "APACHE_CONFDIR=/etc/apache2",
+       "APACHE_ENVVARS=/etc/apache2/envvars",
+       "PHP_CFLAGS=-fstack-protector-strong -fpic -fpie -O2 -D_LARGEFILE_SOURCE -D_FILE_OFFSET_BITS=64",
+       "PHP_CPPFLAGS=-fstack-protector-strong -fpic -fpie -O2 -D_LARGEFILE_SOURCE -D_FILE_OFFSET_BITS=64",
+       "PHP_LDFLAGS=-Wl,-O1 -pie",
+       "GPG_KEYS=1198C0117593497A5EC5C199286AF1F9897469DC 49D9AF6BC72A80D6691719C8AA23F5BE9C7097D4 D95C03BC702BE9515344AE3374E44BC9067701A5",
+       "PHP_VERSION=8.5.12",
+       "PHP_URL=https://www.php.net/distributions/php-8.5.12.tar.xz",
+       "PHP_ASC_URL=https://www.php.net/distributions/php-8.5.12.tar.xz.asc",
+       "PHP_SHA256=08bc2eba2a588654ade1357174aa646b761556c862dda0678345ee29ed481209",
+       "BASE_URL=http://localhost",
+       "LANGUAGE=english",
+       "DEBUG_MODE=FALSE",
+       "DB_HOST=db",
+       "DB_NAME=easyappointments",
+       "DB_USERNAME=root",
+       "DB_PASSWORD=secret",
+       "GOOGLE_SYNC_FEATURE=FALSE",
+       "GOOGLE_PRODUCT_NAME=",
+       "GOOGLE_CLIENT_ID=",
+       "GOOGLE_CLIENT_SECRET=",
+       "GOOGLE_API_KEY=",
+       "MAIL_PROTOCOL=mail",
+       "MAIL_SMTP_DEBUG=0",
+       "MAIL_SMTP_AUTH=0",
+       "MAIL_SMTP_HOST=",
+       "MAIL_SMTP_USER=",
+       "MAIL_SMTP_PASS=",
+       "MAIL_SMTP_CRYPTO=tls",
+       "MAIL_SMTP_PORT=587",
+       "MAIL_FROM_ADDRESS=",
+       "MAIL_FROM_NAME=",
+       "MAIL_REPLY_TO_ADDRESS="
+      ],
+      "ExposedPorts": {
+       "80/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": "/var/www/html"
+     },
+     "digest": "sha256:746438accaad5dadc658c3465db95f9f0f982eb0ebda87fe1e56fb83a709c7d9",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": null,
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "PHPIZE_DEPS=autoconf \t\tdpkg-dev \t\tfile \t\tg++ \t\tgcc \t\tlibc-dev \t\tmake \t\tpkg-config \t\tre2c",
+       "PHP_INI_DIR=/usr/local/etc/php",
+       "APACHE_CONFDIR=/etc/apache2",
+       "APACHE_ENVVARS=/etc/apache2/envvars",
+       "PHP_CFLAGS=-fstack-protector-strong -fpic -fpie -O2 -D_LARGEFILE_SOURCE -D_FILE_OFFSET_BITS=64",
+       "PHP_CPPFLAGS=-fstack-protector-strong -fpic -fpie -O2 -D_LARGEFILE_SOURCE -D_FILE_OFFSET_BITS=64",
+       "PHP_LDFLAGS=-Wl,-O1 -pie",
+       "GPG_KEYS=1198C0117593497A5EC5C199286AF1F9897469DC 49D9AF6BC72A80D6691719C8AA23F5BE9C7097D4 D95C03BC702BE9515344AE3374E44BC9067701A5",
+       "PHP_VERSION=8.5.12",
+       "PHP_URL=https://www.php.net/distributions/php-8.5.12.tar.xz",
+       "PHP_ASC_URL=https://www.php.net/distributions/php-8.5.12.tar.xz.asc",
+       "PHP_SHA256=08bc2eba2a588654ade1357174aa646b761556c862dda0678345ee29ed481209",
+       "BASE_URL=http://localhost",
+       "LANGUAGE=english",
+       "DEBUG_MODE=FALSE",
+       "DB_HOST=db",
+       "DB_NAME=easyappointments",
+       "DB_USERNAME=root",
+       "DB_PASSWORD=secret",
+       "GOOGLE_SYNC_FEATURE=FALSE",
+       "GOOGLE_PRODUCT_NAME=",
+       "GOOGLE_CLIENT_ID=",
+       "GOOGLE_CLIENT_SECRET=",
+       "GOOGLE_API_KEY=",
+       "MAIL_PROTOCOL=mail",
+       "MAIL_SMTP_DEBUG=0",
+       "MAIL_SMTP_AUTH=0",
+       "MAIL_SMTP_HOST=",
+       "MAIL_SMTP_USER=",
+       "MAIL_SMTP_PASS=",
+       "MAIL_SMTP_CRYPTO=tls",
+       "MAIL_SMTP_PORT=587",
+       "MAIL_FROM_ADDRESS=",
+       "MAIL_FROM_NAME=",
+       "MAIL_REPLY_TO_ADDRESS="
+      ],
+      "ExposedPorts": {
+       "80/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": "/var/www/html"
+     },
+     "digest": "sha256:4faa6332dbbf9bcafc4836773c3f3c4bd1a6b896c7dc7416dc2f982eb6588336",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    }
+   },
+   "ref": "alextselegidis/easyappointments:1.6.1",
+   "registry": "docker.io",
+   "repo": "alextselegidis/easyappointments",
+   "tag": "1.6.1"
+  },
+  "mysql:8.0": {
+   "index_digest": "sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b",
+   "name": "mysql",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "mysqld"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "GOSU_VERSION=1.19",
+       "MYSQL_MAJOR=8.0",
+       "MYSQL_VERSION=8.0.46-1.el9",
+       "MYSQL_SHELL_VERSION=8.0.46-1.el9"
+      ],
+      "ExposedPorts": {
+       "3306/tcp": {},
+       "33060/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/var/lib/mysql": {}
+      },
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:62fb722c78b24245ddff1796a0fcee4a49cc5b87e0aaaf20c92d1da9e0a2497b",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "mysqld"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "GOSU_VERSION=1.19",
+       "MYSQL_MAJOR=8.0",
+       "MYSQL_VERSION=8.0.46-1.el9",
+       "MYSQL_SHELL_VERSION=8.0.46-1.el9"
+      ],
+      "ExposedPorts": {
+       "3306/tcp": {},
+       "33060/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/var/lib/mysql": {}
+      },
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:213bbfaf699693a40a20a12bb4342d2589a15a3dc7153db698eaed252a92458e",
+     "variant": "v8",
+     "variants": [
+      "v8"
+     ]
+    }
+   },
+   "ref": "mysql:8.0",
+   "registry": "docker.io",
+   "repo": "library/mysql",
+   "tag": "8.0"
+  }
+ }
+}
