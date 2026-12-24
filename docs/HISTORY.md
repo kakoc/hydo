@@ -48396,9 +48396,10 @@ runner. `sh ci/vale.sh` has no findings.
 
 ## Milestone 546 (tentative number): one loop per round of the loop clock
 
-Status: done on 2026-12-24, on the branch `m546-kvm-repeat` (from `origin/main` at `e9a5f8c79`),
-with tests on the bare-metal machine and on the Mac, and proofs on GitHub's KVM runners. The
-number may change at the merge. No VM ran on the Mac or on the bare-metal machine.
+Status: done on 2026-12-24, on the branch `m546-kvm-repeat`. The branch started from
+`origin/main` at `e9a5f8c79` and was rebased onto `537dcb405`. It has tests on the bare-metal
+machine and on the Mac, proofs on GitHub's KVM runners, and a check of `ledger-loop` on the Mac.
+The number may change at the merge. No VM ran on the bare-metal machine.
 
 **The problem.** Milestone 544's check ran Pulsar's seed 13 of campaign U, `disk=none dseed=0 |
 run K=bookie1@20+4 P=bookie2@30~252:4834 T=4:-86400 W=6311ab23,p4,q2,r1000`, twice on each of
@@ -48449,7 +48450,7 @@ with, and its values, are the same in every run on a host.
 - The search run ends at its SPIN instead of at the end of its phase. Pulsar's search run took
   32 s to 46 s instead of 147 s to 195 s.
 - The Mac's `ledger-loop` spins at three loops, so its first command makes three rounds instead
-  of one. No run on the Mac checked it (open item 310).
+  of one. Its values stay the same (the check on the Mac, below).
 - `HYDO_LOOP_CLOCK=search` keeps Milestone 517's search, for a quick look at a guest's loops.
 
 **The proof on KVM.** Both rounds ran Pulsar's seed 13 ten times per runner with `hydo run`, on
@@ -48498,9 +48499,35 @@ On the Mac, in a scratch target folder that was deleted after: `cargo clippy -p 
 hydo-agents --test it` (16 passed). The macOS leg of
 CI did not start on the temporary branch.
 
-**Recorded values.** Nothing recorded moves, and the fingerprint epoch stays 9. The search was on
+**Recorded values.** Nothing recorded moves, and the fingerprint epoch stays 10. The search was on
 only from the epoch 10 or with `HYDO_LOOP_CLOCK`, so no value of the epoch 9 changes. At the epoch
 10 a value changes only where a search run named more than one loop. Pulsar and the example
 `rocketchat` name one, so their values of the epoch-10 pass stay. The Mac's `ledger-loop` names three. Each
 of its three processes spins at its own fixed address, so its three rounds end with the same
-three loops in `loop=`. A run on the Mac has not checked its values yet (open item 310).
+three loops in `loop=`. The check on the Mac below shows it.
+
+**The check on the Mac** (an M2 Pro, each run under the lock of Mac VMs). A GitHub macOS 15
+runner built the Mac programs of this branch, rebased onto `origin/main` at `537dcb405`, and the
+programs of `537dcb405` itself, in one job (run 51586285425). Open item 310 says that the machine
+that builds `hydo-hvm` can move the Mac values, so both sets came from the same runner. The guest
+files were the 0.14.0 Mac release's, with the Mac kernels of the epoch 10. Both programs' `hydo
+build` gave `ledger-loop` the same image, `eea612e97cb3e59a`, of the epoch 10 on the kernel
+`Image-explore-io-sc`.
+
+| Programs | Schedule | Runs | `fp` | `ctl` | Final `loop=` |
+|---|---|---|---|---|---|
+| `537dcb405` (the search) | `disk=none \| run` | 2 | `2f5ddb4bf82a69e6` | `bded5166fa56483e` | `210254,410254,610254` |
+| This branch | `disk=none \| run` | 2 | `2f5ddb4bf82a69e6` | `bded5166fa56483e` | `210254,410254,610254` |
+| This branch, `HYDO_LOOP_CLOCK=search` | `disk=none \| run` | 1 | `2f5ddb4bf82a69e6` | `bded5166fa56483e` | `210254,410254,610254` |
+| `537dcb405` (the search) | `disk=none \| run P=front@10+2` | 1 | `2de3620738cda96d` | `f15fe45dd75d0f89` | `210254,410254,610254` |
+| This branch | `disk=none \| run P=front@10+2` | 2 | `2de3620738cda96d` | `f15fe45dd75d0f89` | `210254,410254,610254` |
+
+- Every run was `OK` with `acked=10`, and each `hydo run` took 82 s or 83 s.
+- With the search, the first command made one search run, which named the three loops, and one
+  run again with all three.
+- With this branch, the first command made three rounds that ended as a SPIN. They ran again with
+  `loop=210254`, then with `loop=210254,410254`, then with all three. The fourth run gave the
+  values. So the three rounds end with the search's `loop=` and its values.
+- `hydo-bench rebaseline --check --thorough --only hvm/ledger-spin,hvm/release-redis` with this
+  branch's programs was the control. Both images were built twice with their recorded bytes. All 9
+  schedules gave their recorded verdicts, `fp` and `ctl` values twice.

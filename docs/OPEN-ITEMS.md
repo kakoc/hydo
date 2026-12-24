@@ -4919,11 +4919,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
 
 310. What Milestone 546 (tentative number) left of one loop per round of the loop clock. The
     number may change at the merge.
-    - The Mac engine has the same rule through `hydo_engine_proto::loop_clock::search`. Only
-      clippy and the engine's unit tests checked it, no run on the Mac. The Mac's `ledger-loop`
-      spins at three loops, so its first command now makes three rounds where it made one. Run it
-      on the Mac before the epoch-10 pass records its values, to check that the three rounds end
-      with the same `loop=` and the same values.
+    - Done: the Mac engine has the same rule. On the Mac, `ledger-loop`'s three rounds ended with
+      the search's `loop=` and its values, for two schedules (docs/HISTORY.md, Milestone 546).
     - The SPIN limit still depends on the host. A stretch that ends by itself after more than
       10 s of host time is a SPIN on a slow host only (open item 298).
     - At the epoch 10 Pulsar's seed-13 schedule gave `01da156a8413be1c` on AMD hosts and

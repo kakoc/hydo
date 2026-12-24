@@ -754,7 +754,8 @@ schedule again from the start with that loop added. A further loop makes one mor
 loops that a schedule ends with are the same in every run on a host. `HYDO_LOOP_CLOCK=search`
 keeps the old search. Pulsar and the example `rocketchat` spin at one loop and keep their
 values, and Pulsar's search run ends at 32 s instead of 157 s. The Mac's `ledger-loop`, with
-three loops, makes three rounds instead of one (open item 310).
+three loops, makes three rounds instead of one, and gives the values of the search
+(`2f5ddb4bf82a69e6` for `disk=none | run` on the Mac).
 
 **A limit of host time on every engine (M461 and M462, tentative numbers).** hvx ends a phase of
 a run (the workload, the checks, the recovery) after 900 s of host time. The KVM engine
