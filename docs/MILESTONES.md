@@ -2360,3 +2360,16 @@ build machine, before 2026-10-13.
   Hypervisor.framework hid BTI and I8MM from a `hydo-hvm` built with an older macOS SDK, so a
   runner's build gave other Mac fingerprints. The engine sets both features from the host's CPU,
   and the program names SDK 26.5. The 0.15.0 values stay, and open item 310 is closed.
+- Milestone 545 (tentative number): three problems that bug campaign V found. Every folder that
+  `--auto` writes checks that each service's port answers after the faults, and names a silent
+  one. So the first run of Hi Events no longer passes while its web server is down. The import
+  keeps a documented prefix of a secret (`base64:` of Laravel's key). hydo-drive judges a read
+  that ends before its length and follows a redirect. A lost upload is then a lost write, not an
+  error. Its pin stays until after 0.15.0 (open item 312).
+- Milestone 550 (tentative number): five problems that bug campaign W found. From the epoch 11 an
+  acknowledged write that the read-back cannot read keeps the run from passing, so Papra's power
+  cuts no longer pass with lost documents. `--auto` signs in by basic authentication for a token
+  and then sends the token (SFTPGo). It reads a default account from a code block and signs in
+  where a description documents a refusal (Shiori). A Rust setup wizard is the first user, and an
+  OAuth 2.0 registration never is (SilverBullet). An API key from a bound key file goes with
+  every request (Etherpad). hydo-drive's header change waits for its re-pin (open item 313).

@@ -1989,6 +1989,31 @@ its mount for it (`oci_tmp_copy_up`, `oci_tmpfs_overlay`). DocuSeal and Flagsmit
 first run on KVM after the change. Formbricks and Joplin Server got past these causes. The
 details are in `docs/HISTORY.md` Milestone 543; open item 309 has what stays.
 
+**Every port answers, a documented prefix stays, and hydo-drive judges short reads (M545,
+tentative number).** Every folder that `--auto` writes has the invariant `services_answer`: each
+service with an address and a port answers on it within 180 s after the heal. A port that does
+not is named with its service, and `--auto`'s failed first run prints the end of that service's
+log. Before, Hi Events passed with a dead web server, because its readiness probe asked PHP-FPM
+and its plan wrote only to Redis. The import keeps the text that the documentation glues before
+`$(openssl rand ...)`, such as Laravel's `base64:`. hydo-drive's reads judge an answer that ends
+before its `Content-Length` and follow a redirect on the same server. A file that a power cut
+emptied is then a lost write, not `ERROR check could not be evaluated`. That change waits for the
+re-pin of `hydo-drive` after 0.15.0. The details are in `docs/HISTORY.md` Milestone 545; open item
+312 has what stays.
+
+**A sign-in for a token, accounts in code blocks, Rust setup wizards and API key files (M550,
+tentative number).** `--auto` signs in through a description's token operation that alone takes
+basic authentication, and sends the token after it (SFTPGo's `GET /api/v2/token`). Basic
+authentication goes with every request only when the description's own `security` names it. A
+default account may be in a code block after the line that names it (Shiori's `docs/Usage.md`). A
+write that a description documents as refused without a sign-in (`401`, `403`) signs in as an
+account, also when the description declares no security. A setup wizard's finishing step (`POST
+/.setup/api/complete`) is a first-user route, with its body from the Rust handler's serde struct.
+A route of another service's sign-in or an OAuth 2.0 client registration never is. An API key that
+the code reads from a file goes with every request when the Compose file binds that file.
+hydo-drive's session header takes the place of the plan's header of its name from its next pin.
+The details are in `docs/HISTORY.md` Milestone 550; open item 313 has what stays.
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in
@@ -3246,6 +3271,13 @@ count: `f=2` is two records of one request. An id with two or more breaks the cl
 send, acknowledged, refused, or with an unknown outcome. An id without `f=` is undecided, and a
 read-back without any count ends in an ERROR. It is reported as `<id>.one-effect`. The reference
 is the section "At most one effect per request" of `hydo guide checks`.
+
+**An acknowledged write that cannot be read back (M550, tentative number).** From the fingerprint
+epoch 11 (`EpochDefaults::acked_unread`) the HYDO-CHECK line of a check with `acked_outcome`
+says `unread: undecided`. An acknowledged operation whose read-back got no answer then makes the
+claim undecided, and the run ends as an ERROR, also when other operations were read back. Before,
+the claim held with `N judged, M undecided`, and Papra's power cuts passed while documents could
+not be read back. An image of an earlier epoch keeps the old rule.
 
 ## Exploration
 

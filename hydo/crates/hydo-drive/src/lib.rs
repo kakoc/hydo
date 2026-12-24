@@ -526,10 +526,36 @@ fn first_user(r: &Resource, deadline: Instant) -> Result<usize, (bool, String)> 
     Err((true, why.join("; ")))
 }
 
+/// The plan's headers with the session's: a session header takes the place of the plan's
+/// header of the same name, and a session cookie joins the plan's cookies (Milestone 550,
+/// tentative number). An API that signs in by basic authentication and then takes a bearer
+/// token (SFTPGo's `GET /api/v2/token`) has `header Authorization: Basic ...` for its sign-in,
+/// and its other requests sent both `Authorization` headers before.
+pub fn with_session(plan: &[(String, String)], got: &[(String, String)]) -> Vec<(String, String)> {
+    let mut h: Vec<(String, String)> = plan
+        .iter()
+        .filter(|(k, _)| {
+            k.eq_ignore_ascii_case("cookie") || !got.iter().any(|(g, _)| g.eq_ignore_ascii_case(k))
+        })
+        .cloned()
+        .collect();
+    for (k, v) in got {
+        let joined = k.eq_ignore_ascii_case("cookie").then(|| {
+            h.iter_mut()
+                .find(|(x, _)| x.eq_ignore_ascii_case("cookie"))
+                .map(|(_, c)| *c = format!("{c}; {v}"))
+        });
+        if !matches!(joined, Some(Some(()))) {
+            h.push((k.clone(), v.clone()));
+        }
+    }
+    h
+}
+
 /// The headers of a request: the plan's, and the session when the plan signs in (kept in the
 /// state folder, one `name<TAB>value` line per header; `fresh` signs in again).
 fn session(r: &Resource, fresh: bool) -> Result<Vec<(String, String)>, String> {
-    let mut h = r.headers.clone();
+    let h = r.headers.clone();
     if r.login.is_none() {
         return Ok(h);
     }
@@ -542,15 +568,13 @@ fn session(r: &Resource, fresh: bool) -> Result<Vec<(String, String)>, String> {
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect();
             if kept.len() == r.tokens.len() {
-                h.extend(kept);
-                return Ok(h);
+                return Ok(with_session(&h, &kept));
             }
         }
     }
     let got = login(r)?;
     keep_session(r, &got);
-    h.extend(got);
-    Ok(h)
+    Ok(with_session(&h, &got))
 }
 
 /// A request with the session; a 401 signs in again and sends it once more (a 401 had no
@@ -879,6 +903,41 @@ pub fn read_item(r: &Resource, addr: &str, item: &str, sid: &str) -> Found {
     }
 }
 
+/// Milestone 545 (tentative number): the path that a redirect's `Location` leads to on the
+/// server at `addr`: a path, or an address of this server (its own address, or `localhost`,
+/// `127.0.0.1` with its port); `None` for another server or `https`.
+pub fn same_server(addr: &str, loc: &str) -> Option<String> {
+    if loc.starts_with('/') && !loc.starts_with("//") {
+        return Some(loc.to_string());
+    }
+    let rest = loc.strip_prefix("http://")?;
+    let (auth, path) = match rest.find(['/', '?']) {
+        Some(i) if rest[i..].starts_with('/') => (&rest[..i], rest[i..].to_string()),
+        Some(i) => (&rest[..i], format!("/{}", &rest[i..])),
+        None => (rest, "/".to_string()),
+    };
+    let port = |a: &str| match a.rsplit_once(':') {
+        Some((h, p)) => (h.to_string(), p.to_string()),
+        None => (a.to_string(), "80".to_string()),
+    };
+    let (h, p) = port(auth);
+    let (ah, ap) = port(addr);
+    let local = |h: &str| matches!(h, "localhost" | "127.0.0.1" | "[::1]");
+    (p == ap && (h == ah || (local(&h) && local(&ah)) || (local(&h) && ah == "0.0.0.0")))
+        .then_some(path)
+}
+
+/// Whether a redirect's path is a sign-in page (`/login`, `/auth/signin`, `/users/sign_in`).
+pub fn signin_path(path: &str) -> bool {
+    let p = path.split('?').next().unwrap_or(path).to_ascii_lowercase();
+    ["login", "signin", "sign_in", "sign-in", "/auth"]
+        .iter()
+        .any(|w| p.contains(w))
+}
+
+/// How many redirects on the same server a read follows.
+const REDIRECTS: usize = 5;
+
 fn http_read(r: &Resource, addr: &str, item: &str, sid: &str) -> Found {
     let mut taken = String::new();
     let n = r.reads.len();
@@ -887,16 +946,78 @@ fn http_read(r: &Resource, addr: &str, item: &str, sid: &str) -> Found {
         // Milestone 493 (tentative number): a read by another method, with its body
         let body = tpl(&st.body, item, sid).replace("{ref}", &taken);
         let m = st.method.as_str();
-        let h = match session(r, false) {
+        let mut h = match session(r, false) {
             Ok(h) => h,
             Err(e) => return Found::NoAnswer(e),
         };
-        let mut a = net::http(addr, m, &path, &h, &body);
+        let mut a = net::http_whole_or_short(addr, m, &path, &h, &body);
+        let mut fresh = false;
         if matches!(&a, Net::Answer(x) if x.status == 401) && r.login.is_some() {
+            fresh = true;
             match session(r, true) {
-                Ok(h) => a = net::http(addr, m, &path, &h, &body),
+                Ok(nh) => {
+                    h = nh;
+                    a = net::http_whole_or_short(addr, m, &path, &h, &body)
+                }
                 Err(e) => return Found::NoAnswer(e),
             }
+        }
+        // Milestone 545 (tentative number): a redirect on the same server is followed (a
+        // missing item's page that redirects to a not-found page); a redirect to another server
+        // is named, and judged by its `Location` when the plan expects a text (a link
+        // shortener's link, whose target holds the written value)
+        let mut shown = format!("{m} {path}");
+        let (mut fm, mut fb) = (m.to_string(), body.clone());
+        for _ in 0..REDIRECTS {
+            let Net::Answer(x) = &a else { break };
+            if !matches!(x.status, 301 | 302 | 303 | 307 | 308) {
+                break;
+            }
+            let Some(loc) = x.header("location").map(str::to_string) else {
+                break;
+            };
+            let Some(next) = same_server(addr, &loc) else {
+                let want = tpl(&r.expect, item, sid);
+                if k + 1 == n && r.expect != "file" && !want.is_empty() {
+                    return if loc.contains(&want) {
+                        Found::Yes
+                    } else {
+                        Found::No(format!(
+                            "{shown} answered {} to {loc}, without {want}",
+                            x.status
+                        ))
+                    };
+                }
+                return Found::NoAnswer(format!(
+                    "{shown} answered {} to {loc}, another server, which a read does not follow",
+                    x.status
+                ));
+            };
+            // a sign-in page is no answer about the item: sign in again once, else name it
+            if signin_path(&next) {
+                if r.login.is_some() && !fresh {
+                    fresh = true;
+                    match session(r, true) {
+                        Ok(nh) => {
+                            h = nh;
+                            (fm, fb) = (m.to_string(), body.clone());
+                            shown = format!("{m} {path}");
+                            a = net::http_whole_or_short(addr, m, &path, &h, &body);
+                            continue;
+                        }
+                        Err(e) => return Found::NoAnswer(e),
+                    }
+                }
+                return Found::NoAnswer(format!(
+                    "{shown} answered {} to {loc}, a sign-in page",
+                    x.status
+                ));
+            }
+            if x.status == 303 || (fm != "GET" && fm != "HEAD" && x.status <= 302) {
+                (fm, fb) = ("GET".to_string(), String::new());
+            }
+            shown = format!("{shown} (redirected to {fm} {next})");
+            a = net::http_whole_or_short(addr, &fm, &next, &h, &fb);
         }
         match a {
             Net::Answer(a) if a.status / 100 == 2 => {
@@ -906,7 +1027,7 @@ fn http_read(r: &Resource, addr: &str, item: &str, sid: &str) -> Found {
                             Some(v) => taken = v,
                             None => {
                                 return Found::No(format!(
-                                    "{m} {path} answered {} without {f}",
+                                    "{shown} answered {} without {f}",
                                     a.status
                                 ))
                             }
@@ -914,13 +1035,20 @@ fn http_read(r: &Resource, addr: &str, item: &str, sid: &str) -> Found {
                     }
                     continue;
                 }
+                // Milestone 545 (tentative number): an answer that ended before its
+                // Content-Length is the server's answer: the bytes it has (a file that a power
+                // cut left empty, whose recorded length the server still announces)
+                let cut = match a.short {
+                    Some(l) => format!(", and the answer announced {l} bytes and ended"),
+                    None => String::new(),
+                };
                 if r.expect == "file" {
                     let want = file_of(r, item).unwrap_or_default();
                     return if a.body == want {
                         Found::Yes
                     } else {
                         Found::No(format!(
-                            "{m} {path}: other bytes ({} of {} bytes)",
+                            "{shown}: other bytes ({} of {} bytes{cut})",
                             a.body.len(),
                             want.len()
                         ))
@@ -930,13 +1058,13 @@ fn http_read(r: &Resource, addr: &str, item: &str, sid: &str) -> Found {
                 return if a.text().contains(&want) {
                     Found::Yes
                 } else {
-                    Found::No(format!("{m} {path} answered {} without {want}", a.status))
+                    Found::No(format!("{shown} answered {} without {want}{cut}", a.status))
                 };
             }
             Net::Answer(a) if a.status == 404 || a.status == 410 => {
-                return Found::No(format!("{m} {path}: {}", a.status))
+                return Found::No(format!("{shown}: {}", a.status))
             }
-            Net::Answer(a) => return Found::NoAnswer(format!("{m} {path}: {}", a.status)),
+            Net::Answer(a) => return Found::NoAnswer(format!("{shown}: {}", a.status)),
             Net::Fail(e) | Net::Unknown(e) => return Found::NoAnswer(e),
         }
     }
