@@ -1,0 +1,16 @@
+# Grist's simplest Compose example (docker-compose-examples/grist-local-testing) with the README's
+# single-user settings: GRIST_IN_SERVICE=true skips Quick setup, GRIST_DEFAULT_EMAIL is the one user.
+services:
+  grist:
+    image: gristlabs/grist:1.7.23
+    restart: unless-stopped
+    environment:
+      GRIST_IN_SERVICE: "true"
+      GRIST_DEFAULT_EMAIL: hydo@example.com
+      GRIST_SQLITE_MODE: sync
+    ports:
+      - "8484:8484"
+    volumes:
+      - grist-persist:/persist
+volumes:
+  grist-persist:

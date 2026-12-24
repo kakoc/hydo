@@ -1,0 +1,5 @@
+# A candidate in Grist v1.7.23 (RESULTS.md, "The power cut"). With the default GRIST_SQLITE_MODE
+# (nosync: SQLite with synchronous = OFF) a power cut loses the records that the REST API answered
+# 200 for in the seconds before it. RESULTS.md has the fingerprints.
+# expect: violation      (change to ok when the bug is fixed)
+disk=cut | run C=10
