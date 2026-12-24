@@ -4936,3 +4936,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       differing stop, as Milestone 538 did on KVM, would name it.
     - Until it is fixed, record Mac values only with a `hydo-hvm` built on the project's Mac, as
       the releases build it, not with a runner's build.
+    - Closed by Milestone 549 (tentative number). The cause is the macOS SDK version that the
+      linker writes into the program. Hypervisor.framework hides BTI (`ID_AA64PFR1_EL1`) from a
+      program with SDK 15.x and I8MM (`ID_AA64ISAR1_EL1`) up to SDK 26.2. The runner's Xcode
+      has SDK 15.5 and the project's Mac SDK 26.5. The engine now sets both fields from the
+      host's CPU, and the program names SDK 26.5. A runner's build and the Mac's build give the
+      0.15.0 values, so a runner's build can record Mac values again.

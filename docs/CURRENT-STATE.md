@@ -569,6 +569,16 @@ spun until the exit budget ran out. An image built at the fingerprint epoch 7 or
 second, so its recorded values stay (`hydo_image::EpochDefaults::prompt_timer_irq`). The details are
 in Milestones 48, 51, 99, 143, 147, 284, 290, 294, 335, and 459.
 
+**The guest's CPU on the Mac engine (M549, tentative number).** Hypervisor.framework shows the
+guest other CPU features by the macOS SDK version in the engine program, which comes from the
+Xcode of the build machine. With SDK 15.x it hides BTI (`ID_AA64PFR1_EL1`), and up to SDK 26.2 it
+hides I8MM (`ID_AA64ISAR1_EL1`). So a `hydo-hvm` built on a GitHub runner (SDK 15.5) gave other
+fingerprints than the release's build (SDK 26.5). The engine sets both fields from the host's CPU
+(`sysctl hw.optional.arm.FEAT_BTI` and `FEAT_I8MM`) when it creates a vCPU. The program's
+`build.rs` also writes SDK 26.5 into it. Every build then gives the values that 0.15.0 recorded,
+also a runner's build, and runner builds can record Mac values again. A Mac whose CPU lacks a
+feature still shows the guest another CPU.
+
 **The KVM engine.** `hydo/crates/hydo-kvm` runs the x86_64 images on stock Linux KVM, without the
 module or root, with one vCPU and a patched guest kernel (`bzImage-kvm`). With `--vcpus N` it runs
 2 to 8 vCPUs in turns of counted exits with the SMP kernel `bzImage-kvm-smp`

@@ -48552,3 +48552,94 @@ also appear once in `bin/hydo-build`, inside its code signature (`LC_CODE_SIGNAT
 and the Go tag `sdk/go/v0.15.0`; the Homebrew tap's commit `047d78e`; the release index lines of
 0.15.0 in `hydo/dist/releases.txt`, with the seven kernels with SYN cookies.
 
+
+## Milestone 549 (tentative number): the same guest CPU from every build of the Mac engine
+
+The 0.15.0 release's check found that the Mac fingerprints depend on the machine that built
+`hydo-hvm` (open item 310). With the same code, a `hydo-hvm` built on a GitHub macOS runner gave
+`hvm/release-redis` `disk=none | run` `c187440b427caabe`, and a build on the project's Mac gave
+`1e384ddf7f7f502d`. The verdicts and the `ctl=` values were the same. This milestone names the
+cause and makes every build show the guest the same CPU. It keeps the values that 0.15.0 recorded,
+so no epoch moves.
+
+**The two builds.** Both use rustc 1.90.0 (`1159e78c4`), the same `Cargo.lock`, the release
+profile, and no target CPU flags. They differ in the Xcode of the build machine:
+
+| | the runner (`macos-15`) | the project's Mac |
+|---|---|---|
+| macOS | 15.8.3 | 27.2.1 |
+| Xcode | 16.4 (16F6) | 26.6 (17F113) |
+| SDK in the program's `LC_BUILD_VERSION` | 15.5 | 26.5 |
+
+**The cause.** Hypervisor.framework shows the guest other CPU features by the SDK version that the
+linker wrote into the program, not by the running macOS. `vtool -set-build-version macos 11.0
+<sdk>` changed only that field of one runner binary, which was then signed ad hoc. The quickstart's
+Redis example, `disk=none | run`, on macOS 27.2.1 and an M2 Pro:
+
+| SDK field | fingerprint |
+|---|---|
+| 15.5, 15.6 | `c187440b427caabe` (the runner's value) |
+| 16.0, 25.0, 26.0, 26.1, 26.2 | `f0007a286a93306c` |
+| 26.3, 26.4, 26.5, 27.0, 27.2, 28.0 | `1e384ddf7f7f502d` (the Mac's value) |
+
+The release's own binary with its SDK field set to 15.5 gave `c187440b427caabe` too. A probe in C
+created a VM and a vCPU and read every system register that `hv_vcpu_types.h` names, with the SDK
+field at 15.5, 26.0 and 26.5. Two registers differ, and `hv_vcpu_config_get_feature_reg` gives
+the same values:
+
+- `ID_AA64PFR1_EL1` is `0` with SDK 15.5 and `1` from SDK 26.0. Its field BT shows branch target
+  identification (BTI).
+- `ID_AA64ISAR1_EL1` is `0000111110211402` up to SDK 26.2 and `0010111110211402` from SDK 26.3.
+  Its field I8MM shows the 8-bit integer matrix multiply instructions.
+
+The guest's Linux reads these registers at boot. With BTI it marks its code for branch targets,
+and the features change the kernel's patched code and the routines that programs choose. So
+guest RAM, and with it the fingerprint, differs, while the workload's results stay the same. The
+host has both features: `sysctl hw.optional.arm.FEAT_BTI` and `hw.optional.arm.FEAT_I8MM` print
+1.
+
+**The fix.** Two parts, in `hydo/crates/hydo-hvm`:
+
+- When the engine creates a vCPU (`hv::Vcpu::create`, also after a snapshot's restore), it sets
+  both fields from the host's CPU: 1 when the host's `sysctl` for the feature is 1, else 0
+  (`hv::SDK_GATED_FIELDS`). The framework accepts a write of an ID register before the vCPU
+  runs; the probe read each written value back.
+- `build.rs` passes `-Wl,-platform_version,macos,11.0,26.5` to the linker of the `hydo-hvm`
+  program, so its `LC_BUILD_VERSION` names SDK 26.5 whatever Xcode builds it. Any other
+  behaviour that a later macOS keys on the SDK then stays the same for every build. The last
+  `-platform_version` on the command line wins. With the value set to 15.4 as a trial, `otool -l`
+  showed `sdk 15.4`. `MACOSX_DEPLOYMENT_TARGET` sets the first number, and the default is rustc's
+  11.0.
+
+Both parts give the values that the 0.15.0 release recorded, because its build has SDK 26.5 and
+this Mac has both features. `hydo` in the process (`HYDO_HVM=inproc`) gets the first part only.
+`tests/c_layout.rs` reads the SDK field of the built program and checks the fields' registers and
+shifts.
+
+**Proofs.** This branch's `hydo-hvm` was built on this Mac. Copies with the SDK field set to
+15.5, 26.0 and 26.5 ran the Redis example. Each gave the quickstart's recorded values:
+`1e384ddf7f7f502d` for `disk=none | run` and `63d8629815173116` for `disk=cut | run C=12
+R=everysec`. The one-off
+workflow `tmp-m549-hvm` (run 51594886706, branch deleted after) built this branch's `hydo-hvm`
+and `main`'s on a `macos-15` runner. Its program names SDK 26.5 and `main`'s names 15.5, and
+`cargo test -p hydo-hvm` passed there (29 and 2 tests). Then `hydo-bench rebaseline --platform hvm
+--check --thorough --jobs 1` on this Mac, with the 0.15.0 release's `hydo`, `hydo-build` and
+`hydo-fetch-image`. It covered 6 images that moved in 0.15.0 (`redis`, `redis-hist`,
+`release-redis`, `rust-kv`, `node-kv`, `ledger`), 35 schedules, each run twice:
+
+| `hydo-hvm` | result |
+|---|---|
+| this branch, built on this Mac | exit 0: every run as recorded (116 s) |
+| this branch, built on the runner | exit 0: every run as recorded (101 s) |
+| the runner's build of this branch, its SDK field set back to 15.5 | exit 0: every run as recorded (99 s) |
+| `main`, built on the runner | exit 3: all 35 runs moved, `release-redis` `disk=none \| run` gives `c187440b427caabe`; verdicts unchanged |
+
+The third row shows that the vCPU's two fields alone remove the difference. In every row each
+image was built twice with its recorded bytes and each run was twice the same.
+The same check of the whole Mac list, 21 images and 76 schedules, with the runner's build of this
+branch: exit 0, every value as recorded (628 s).
+
+**What stays open.** The fields come from the host's CPU, so a Mac whose CPU lacks a feature
+still shows the guest another CPU than an M2 Pro, as before. The engine sets only the two fields
+that differ on macOS 27. A macOS whose framework hides a feature from a program with SDK 26.5
+would still differ, but no run on another macOS was recorded. Open item 310 is closed.

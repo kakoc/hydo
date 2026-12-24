@@ -2345,3 +2345,7 @@ build machine, before 2026-10-13.
   verified on hvx, the Mac and KVM, where a runner rebuilt the Linux tarball byte for byte. The
   tag's workflow published the crates, `hydo-assert` and the Go tag, and the Homebrew tap names
   0.15.0.
+- Milestone 549 (tentative number): the same guest CPU from every build of the Mac engine.
+  Hypervisor.framework hid BTI and I8MM from a `hydo-hvm` built with an older macOS SDK, so a
+  runner's build gave other Mac fingerprints. The engine sets both features from the host's CPU,
+  and the program names SDK 26.5. The 0.15.0 values stay, and open item 310 is closed.
