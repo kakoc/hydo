@@ -717,8 +717,9 @@ epoch 10 (`EpochDefaults::loop_clock`), and `HYDO_LOOP_CLOCK=1` turns it on for 
 hvx refuses `loop=`, because its clock counts the guest's branches. The section "The loop clock"
 of `docs/design/exit-free-loops.md` has the design.
 
-**One run finds every loop (M517, tentative number).** With the loop clock on, a SPIN at a loop
-does not end the run: the engine counts at the loop from there on and goes on to the next. The
+**One run finds every loop (M517, tentative number).** Until M546, a SPIN at a loop
+did not end the run with the loop clock on. The engine counted at the loop from there on and went
+on to the next. The
 run is invalid, its verdict names every loop, and the host runs the schedule again once with all
 of them. A worker's run that spins after S1 runs again from a fresh boot with `loop=`, as `hydo
 run` does. The guest kernels of the epoch
@@ -754,6 +755,17 @@ again's. A run again runs the reported schedule as given, and one without `loop=
 fresh boot. The KVM engine leaves the host's time at a stop and between runs out of a stretch
 without exits. On GitHub's runners all 21 failures repeated: `rocketchat` on 1 and 2 workers,
 Pulsar on 1 worker. `hydo run` of 6 recorded schedules gave the explorer's values.
+
+**One loop per round (M546, tentative number).** At the epoch 10 one AMD KVM host gave a Pulsar
+schedule two values: one search run named one loop and another named two. The loop search's run
+after its first loop follows the host's timing, so the further loops that it names can differ
+from run to run. The engines now end a run at its first SPIN at a loop, and the host runs the
+schedule again from the start with that loop added. A further loop makes one more round. So the
+loops that a schedule ends with are the same in every run on a host. `HYDO_LOOP_CLOCK=search`
+keeps the old search. Pulsar and the example `rocketchat` spin at one loop and keep their
+values, and Pulsar's search run ends at 32 s instead of 157 s. The Mac's `ledger-loop`, with
+three loops, makes three rounds instead of one, and gives the values of the search
+(`2f5ddb4bf82a69e6` for `disk=none | run` on the Mac).
 
 **A limit of host time on every engine (M461 and M462, tentative numbers).** hvx ends a phase of
 a run (the workload, the checks, the recovery) after 900 s of host time. The KVM engine

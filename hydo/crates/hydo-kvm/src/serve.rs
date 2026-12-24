@@ -2020,9 +2020,10 @@ fn engine_main(
     // Milestone 514 (tentative number): the loop clock, at the addresses of the start schedule's
     // `loop=` (the boot's, or the fresh boot's run), from the start of the conversation
     vo.loops = start_loops(&start.mode);
-    // Milestone 517 (tentative number): the loop search, when the host runs a SPIN at a loop
-    // again (HYDO_LOOP_CLOCK, else the image's epoch)
-    vo.loop_search = hydo_engine_proto::loop_clock::search(o.loop_clock.as_deref(), d.loop_clock);
+    // Milestone 517 (tentative number): the loop search; since Milestone 546 (tentative number)
+    // only with HYDO_LOOP_CLOCK=search, because the loops it finds after the first depend on the
+    // host's timing. Else a SPIN at a loop ends the run, and the host runs it again with the loop
+    vo.loop_search = hydo_engine_proto::loop_clock::search(o.loop_clock.as_deref());
     if !vo.loops.is_empty() || vo.loop_search {
         vo.loop_hook = hydo_engine_proto::loop_clock::switch_symbol(&start.kernel);
     }

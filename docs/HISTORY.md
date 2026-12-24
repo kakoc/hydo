@@ -48552,3 +48552,140 @@ also appear once in `bin/hydo-build`, inside its code signature (`LC_CODE_SIGNAT
 and the Go tag `sdk/go/v0.15.0`; the Homebrew tap's commit `047d78e`; the release index lines of
 0.15.0 in `hydo/dist/releases.txt`, with the seven kernels with SYN cookies.
 
+## Milestone 546 (tentative number): one loop per round of the loop clock
+
+Status: done on 2026-12-24, on the branch `m546-kvm-repeat`. The branch started from
+`origin/main` at `e9a5f8c79` and was rebased onto `537dcb405`. It has tests on the bare-metal
+machine and on the Mac, proofs on GitHub's KVM runners, and a check of `ledger-loop` on the Mac.
+The number may change at the merge. No VM ran on the bare-metal machine.
+
+**The problem.** Milestone 544's check ran Pulsar's seed 13 of campaign U, `disk=none dseed=0 |
+run K=bookie1@20+4 P=bookie2@30~252:4834 T=4:-86400 W=6311ab23,p4,q2,r1000`, twice on each of
+three AMD EPYC 9V74 runners at the epoch 10 (run 51403076237). Five runs gave `7089016e2afd1aaa`
+with 604,161 stops. The second run of the job `pulsar-3` gave `8ef27e3278c45c53` with 609,980
+stops and another `ctl` value. The verdict was the same, `VIOLATION [no_open_transaction]`.
+
+**Where the two runs part.** Each run first ended as a SPIN, and `hydo run` ran the schedule again
+with the loops that the engine named. The five runs ran again with `loop=7ffff0a945aa`. The other
+run ran again with `loop=7ffff0a8e1e7,7ffff0a945aa`. So the runs again were two schedules. The
+loop clock counted at a second address in one of them, and its guest took another path from
+there. The difference came before the run again, in the loop search of Milestone 517.
+
+**The cause.** At a SPIN at a loop of user code, the KVM engine added the loop to its loop clock
+and went on (`Vmm::loop_add`, called from the SPIN branch of `Vmm::run_until` in
+`hydo/crates/hydo-kvm/src/vmm.rs`). The search was on from the epoch 10
+(`hydo_engine_proto::loop_clock::search`, called from `hydo/crates/hydo-kvm/src/serve.rs`). The
+SPIN comes after 10 s of the guest's running without an exit, a time on the host's clock. So the
+loop clock counted at the loop from a point that the host's timing chose, and the rest of the
+search run differed from run to run. A loop that the search named after its first one came from
+that part. The Mac engine had the same search (`hydo/crates/hydo-hvm/src/loops.rs`).
+
+The KVM engine's log of the 30 runs before the fix shows it (run 51459599290, below):
+
+- Every search run met its first SPIN at exit 520,953, at the loop `0x7ffff0a945aa`. Up to that
+  point the run is a function of the schedule.
+- Each search run then went on to S1, as Milestone 524 has it. It reached S1 at 28 different
+  exits in 30 runs, from 2,889,536 to 2,961,472. So the part after the first loop follows the
+  host's timing.
+- The SPIN's own address was sometimes in `0x7ffff0a8e1..`, the code beside the second address
+  of `pulsar-3`'s run.
+- No run again with `loop=7ffff0a945aa` alone spun again: 17 runs of Milestone 544 and 55 of
+  this milestone, of three Pulsar schedules. So the run with the first loop never needs the
+  second.
+
+**The fix.** The engines no longer search on by default. `hydo_engine_proto::loop_clock::search`
+is on only with `HYDO_LOOP_CLOCK=search`. The image's epoch turns on only the host's runs again.
+A run ends at its first SPIN at a loop, as before Milestone 517, and its verdict names that loop.
+The host runs the schedule again from the start with it added to `loop=`
+(`hydo_control::agent::loop_again`). A run again that spins at a further loop makes one more
+round. Each round is a function of its schedule up to its SPIN. So the loops that a schedule ends
+with, and its values, are the same in every run on a host.
+
+- The search sets no breakpoint before its first loop. So a run without a SPIN at a loop is the
+  same with the search on or off.
+- A schedule whose search named one loop gets the same `loop=` and the same values. Pulsar,
+  the example `rocketchat`, and KVM's `ledger-loop` spin at one loop each.
+- The search run ends at its SPIN instead of at the end of its phase. Pulsar's search run took
+  32 s to 46 s instead of 147 s to 195 s.
+- The Mac's `ledger-loop` spins at three loops, so its first command makes three rounds instead
+  of one. Its values stay the same (the check on the Mac, below).
+- `HYDO_LOOP_CLOCK=search` keeps Milestone 517's search, for a quick look at a guest's loops.
+
+**The proof on KVM.** Both rounds ran Pulsar's seed 13 ten times per runner with `hydo run`, on
+temporary branches `tmp-m546-*`. Each was `origin/main` with `EPOCH = 10` and the kernels with SYN
+cookies as `CURRENT`, as Milestone 544's check ran them. The image was `93e4cac85f93a748`. It is
+not Milestone 544's image, because `main` has later milestones of the epoch 10.
+
+| Round | Host | Runs | Value | `ctl` | Stops | Seconds per command |
+|---|---|---|---|---|---|---|
+| Before (51459599290) | AMD EPYC 9V74 | 10 | `01da156a8413be1c` | `6cdc65091144992e` | 593,926 | 1,265 to 1,318 |
+| Before | AMD EPYC 7763 | 10 | `01da156a8413be1c` | `6cdc65091144992e` | 593,926 | 1,523 to 1,575 |
+| Before | AMD EPYC 9V74 | 10 | `01da156a8413be1c` | `6cdc65091144992e` | 593,926 | 1,219 to 1,234 |
+| After (51460796840) | AMD EPYC 9V74 | 10 | `01da156a8413be1c` | `6cdc65091144992e` | 593,926 | 1,155 to 1,196 |
+| After | Intel Xeon Platinum 8370C | 10 | `52e5029ba4cf29e9` | `6cdc65091144992e` | 593,926 | 1,068 to 1,087 |
+| After | Intel Xeon 6975P-C | 5 | `52e5029ba4cf29e9` | `6cdc65091144992e` | 593,926 | 3,634 to 3,664 |
+
+Every run gave one value per host in both rounds. The 6975P-C runner ran out of its job's
+time after 5 runs. The fix moved no value: the AMD hosts gave the same value before and after.
+The Intel hosts give another fingerprint with the same `ctl` value and the same stops. That is
+the vendor difference of Milestone 544's question, which this milestone did not change.
+
+**How often the search parted.** A third round ran only the search runs, with
+`HYDO_LOOP_CLOCK=search`, which is the search as it was (run 51540735570). It stopped each `hydo
+run` when its search run ended and read the engine's log. 290 search runs on four runners (AMD
+EPYC 7763 and 9V74, Intel Xeon 6973P-C and Platinum 8370C) each named one loop,
+`0x7ffff0a945aa` at exit 520,953. The 170 runs whose end the log showed reached S1 at 131
+different exits. So every search run went on along its own path after its first loop. One
+search run in about 340 named a second loop: 18 ran in Milestone 544, 30 before this milestone's
+fix, and 290 in this round. Ten runs per runner cannot show so rare a parting. So the proof of
+the fix is its rule: no run goes on after a loop that the host's timing placed.
+
+**Tests.** On the bare-metal machine, in a copy of the branch:
+
+- `cargo fmt --all --check`, and `cargo clippy -p hydo-engine-proto -p hydo-kvm -p hydo-config
+  --all-targets -- -D warnings`;
+- `cargo test -p hydo-engine-proto`: 32 passed, with the changed `the_addresses_are_a_set`;
+- `HYDO_BLESS=1 cargo test -p hydo-config`: passed, and `INVENTORY.md` was written again for
+  the new value of `HYDO_LOOP_CLOCK`;
+- `cargo test -p hydo-kvm`: 83 and 39 passed. The changed test `one_run_names_every_loop` shows
+  that with `HYDO_LOOP_CLOCK=1` a run ends at the first loop, and that the run again with it ends
+  at the second;
+- `sh ci/vale.sh` on the changed documents.
+
+On the Mac, in a scratch target folder that was deleted after: `cargo clippy -p hydo-hvm
+--all-targets -- -D warnings`, `cargo test -p hydo-hvm --lib` (29 passed), and `cargo test -p
+hydo-agents --test it` (16 passed). The macOS leg of
+CI did not start on the temporary branch.
+
+**Recorded values.** Nothing recorded moves, and the fingerprint epoch stays 10. The search was on
+only from the epoch 10 or with `HYDO_LOOP_CLOCK`, so no value of the epoch 9 changes. At the epoch
+10 a value changes only where a search run named more than one loop. Pulsar and the example
+`rocketchat` name one, so their values of the epoch-10 pass stay. The Mac's `ledger-loop` names three. Each
+of its three processes spins at its own fixed address, so its three rounds end with the same
+three loops in `loop=`. The check on the Mac below shows it.
+
+**The check on the Mac** (an M2 Pro, each run under the lock of Mac VMs). A GitHub macOS 15
+runner built the Mac programs of this branch, rebased onto `origin/main` at `537dcb405`, and the
+programs of `537dcb405` itself, in one job (run 51586285425). Open item 310 says that the machine
+that builds `hydo-hvm` can move the Mac values, so both sets came from the same runner. The guest
+files were the 0.14.0 Mac release's, with the Mac kernels of the epoch 10. Both programs' `hydo
+build` gave `ledger-loop` the same image, `eea612e97cb3e59a`, of the epoch 10 on the kernel
+`Image-explore-io-sc`.
+
+| Programs | Schedule | Runs | `fp` | `ctl` | Final `loop=` |
+|---|---|---|---|---|---|
+| `537dcb405` (the search) | `disk=none \| run` | 2 | `2f5ddb4bf82a69e6` | `bded5166fa56483e` | `210254,410254,610254` |
+| This branch | `disk=none \| run` | 2 | `2f5ddb4bf82a69e6` | `bded5166fa56483e` | `210254,410254,610254` |
+| This branch, `HYDO_LOOP_CLOCK=search` | `disk=none \| run` | 1 | `2f5ddb4bf82a69e6` | `bded5166fa56483e` | `210254,410254,610254` |
+| `537dcb405` (the search) | `disk=none \| run P=front@10+2` | 1 | `2de3620738cda96d` | `f15fe45dd75d0f89` | `210254,410254,610254` |
+| This branch | `disk=none \| run P=front@10+2` | 2 | `2de3620738cda96d` | `f15fe45dd75d0f89` | `210254,410254,610254` |
+
+- Every run was `OK` with `acked=10`, and each `hydo run` took 82 s or 83 s.
+- With the search, the first command made one search run, which named the three loops, and one
+  run again with all three.
+- With this branch, the first command made three rounds that ended as a SPIN. They ran again with
+  `loop=210254`, then with `loop=210254,410254`, then with all three. The fourth run gave the
+  values. So the three rounds end with the search's `loop=` and its values.
+- `hydo-bench rebaseline --check --thorough --only hvm/ledger-spin,hvm/release-redis` with this
+  branch's programs was the control. Both images were built twice with their recorded bytes. All 9
+  schedules gave their recorded verdicts, `fp` and `ctl` values twice.

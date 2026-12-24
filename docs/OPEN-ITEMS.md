@@ -4936,3 +4936,12 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       differing stop, as Milestone 538 did on KVM, would name it.
     - Until it is fixed, record Mac values only with a `hydo-hvm` built on the project's Mac, as
       the releases build it, not with a runner's build.
+311. What Milestone 546 (tentative number) left of one loop per round of the loop clock. The
+    number may change at the merge.
+    - Done: the Mac engine has the same rule. On the Mac, `ledger-loop`'s three rounds ended with
+      the search's `loop=` and its values, for two schedules (docs/HISTORY.md, Milestone 546).
+    - The SPIN limit still depends on the host. A stretch that ends by itself after more than
+      10 s of host time is a SPIN on a slow host only (open item 298).
+    - At the epoch 10 Pulsar's seed-13 schedule gave `01da156a8413be1c` on AMD hosts and
+      `52e5029ba4cf29e9` on an Intel Xeon Platinum 8370C, with the same `ctl` value and the same
+      593,926 stops. This milestone did not change that difference.

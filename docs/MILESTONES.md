@@ -2345,3 +2345,9 @@ build machine, before 2026-10-13.
   verified on hvx, the Mac and KVM, where a runner rebuilt the Linux tarball byte for byte. The
   tag's workflow published the crates, `hydo-assert` and the Go tag, and the Homebrew tap names
   0.15.0.
+- Milestone 546 (tentative number): one loop per round of the loop clock. The loop search went on
+  after its first loop at a point that the host's timing chose. So one AMD KVM host once gave a
+  Pulsar schedule of the epoch 10 a second loop and another value. A run now ends at its first
+  loop, and the host adds the loops one round at a time. Pulsar gave one value per host in 25
+  runs on 3 runners after the fix. The AMD hosts kept the value of 30 runs before it. Nothing
+  recorded moves (open item 311).

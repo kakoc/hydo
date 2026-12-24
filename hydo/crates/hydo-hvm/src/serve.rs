@@ -2148,10 +2148,12 @@ fn engine_main(
         );
         vo.loops.clear();
     }
-    // Milestone 517 (tentative number): the loop search, when the host runs a SPIN at a loop
-    // again (HYDO_LOOP_CLOCK, else the image's epoch); off with the function contracts
-    vo.loop_search = o.contracts.is_none()
-        && hydo_engine_proto::loop_clock::search(o.loop_clock.as_deref(), d.loop_clock);
+    // Milestone 517 (tentative number): the loop search; off with the function contracts. Since
+    // Milestone 546 (tentative number) only with HYDO_LOOP_CLOCK=search, because the loops it
+    // finds after the first depend on the host's timing. Else a SPIN at a loop ends the run, and
+    // the host runs it again with the loop
+    vo.loop_search =
+        o.contracts.is_none() && hydo_engine_proto::loop_clock::search(o.loop_clock.as_deref());
     if !vo.loops.is_empty() || vo.loop_search {
         vo.loop_switch = hydo_engine_proto::loop_clock::switch_call_symbols(&start.kernel);
     }

@@ -103,15 +103,25 @@ impl LoopClock {
 /// address to its loop clock ([`LoopClock::add`]), which counts there from that point on, and
 /// the next SPIN names the next loop. The run is invalid, and its verdict names every address
 /// it found ([`crate::spin_loops_words`]), so the host runs the schedule again once with all of
-/// them in `loop=`. `env` is `HYDO_LOOP_CLOCK` (`0` off, another value on), else the image's
-/// epoch decides (`epoch`: `hydo_image::EpochDefaults::loop_clock`), as the host decides
-/// whether it runs a SPIN at a loop again.
-pub fn search(env: Option<&str>, epoch: bool) -> bool {
-    match env.map(str::trim) {
-        Some("") | None => epoch,
-        Some(v) => v != "0",
-    }
+/// them in `loop=`.
+///
+/// Milestone 546 (tentative number): the search is on only when `env` (`HYDO_LOOP_CLOCK`) is
+/// [`SEARCH`]. The loop clock counts at a found loop from a point that the host's timing chose,
+/// so the run after the first loop differs from run to run, and so can the further loops it
+/// names. One Pulsar schedule on one KVM host ran again once with one loop and once with two,
+/// and gave two values. Without the search, a run ends at its first SPIN at a loop, and the host
+/// runs the schedule again from the start with that one loop added. Each such run is a function
+/// of its schedule up to its SPIN, so the loops that a schedule ends with are the same in every
+/// run. The image's epoch, which turns the host's runs again on (`hydo_image::EpochDefaults::
+/// loop_clock`), no longer turns the search on.
+pub fn search(env: Option<&str>) -> bool {
+    env.map(str::trim) == Some(SEARCH)
 }
+
+/// The value of `HYDO_LOOP_CLOCK` that turns the loop search on (Milestone 546, tentative
+/// number): faster for a guest with several loops, but the loops it names, and so the values of
+/// the run again, can depend on the host's timing ([`search`]).
+pub const SEARCH: &str = "search";
 
 /// Milestone 517 (tentative number): the verdict of a run in which the loop search found the
 /// loops `found` (in the order found): `ERROR <phase>: ` and their words
@@ -323,8 +333,9 @@ mod tests {
         assert_eq!(l.at, vec![0x10, 0x18, 0x20, 0x30]);
         let mut full = LoopClock::new(&(1..=MAX as u64).collect::<Vec<_>>(), 64, 8);
         assert!(!full.add(0x1000), "no room");
-        assert!(search(Some("1"), false) && !search(Some("0"), true));
-        assert!(search(None, true) && !search(Some(""), false));
+        // Milestone 546 (tentative number): only `search` turns the search on
+        assert!(search(Some("search")) && search(Some(" search ")));
+        assert!(!search(Some("1")) && !search(Some("0")) && !search(None) && !search(Some("")));
     }
 
     #[test]
