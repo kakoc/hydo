@@ -2333,3 +2333,9 @@ build machine, before 2026-10-13.
   KVM gives one list on AMD and Intel hosts. A delta pass after batch 12 re-recorded the values
   that Milestones 528, 538 and 543 move, and the quickstarts' explorations with every listed
   fault kind (Milestone 530).
+- Milestone 546 (tentative number): one loop per round of the loop clock. The loop search went on
+  after its first loop at a point that the host's timing chose. So one AMD KVM host once gave a
+  Pulsar schedule of the epoch 10 a second loop and another value. A run now ends at its first
+  loop, and the host adds the loops one round at a time. Pulsar gave one value per host in 25
+  runs on 3 runners after the fix. The AMD hosts kept the value of 30 runs before it. Nothing
+  recorded moves (open item 310).

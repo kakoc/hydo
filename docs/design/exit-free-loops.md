@@ -398,10 +398,36 @@ The next SPIN names the next loop, and so on.
 - From the epoch 10 the guest kernels boot with `norandmaps` (`EpochDefaults::norandmaps`), so the
   layout no longer follows the random numbers. Pulsar's eight Java virtual machines then spin at
   one address, and one search run names it.
-- The search is on where the host runs a SPIN at a loop again: `HYDO_LOOP_CLOCK`, else the
-  image's fingerprint epoch. The engines read the same setting.
+- Milestone 517 turned the search on where the host runs a SPIN at a loop again:
+  `HYDO_LOOP_CLOCK`, else the image's fingerprint epoch. Since Milestone 546 (tentative number)
+  only `HYDO_LOOP_CLOCK=search` turns it on ("One loop per round" below).
 - A worker's next run from S1 counts at its own `loop=` only (`loop_restart`). The addresses that
   an earlier run's search added go out, and so do the breakpoints of the clocks it made.
+
+**One loop per round (Milestone 546, tentative number).** The rest of a search run after its
+first loop follows the host's timing, so the further loops that it names can differ from run to
+run. One host gave two values for one Pulsar schedule at the epoch 10: one search run named one
+loop, and another named a second loop as well. The run again with both loops counted at the second
+address too, and its guest took another path. No run again with the first loop alone ever spun
+at the second address. So the second loop came only from the part of the search run that the
+host's timing chose.
+
+So the engines no longer search on by default. A run ends at its first SPIN at a loop of user
+code, as before Milestone 517, and its verdict names that one loop. The host runs the schedule
+again from the start with the loop added to `loop=`. A run again that spins at a further loop
+makes one more round. Each round is a function of its schedule up to its SPIN. So a schedule
+ends with the same loops, and the same values, in every run on a host.
+
+- `hydo_engine_proto::loop_clock::search` decides for both engines. The image's epoch turns on
+  only the host's runs again. `HYDO_LOOP_CLOCK=search` turns the search on for a quick look at
+  a guest's loops. With it, the loops after the first can depend on the host's timing.
+- A run without a SPIN at a loop is the same with the search on or off: the search sets no
+  breakpoint before its first loop. A schedule whose search named exactly one loop gets the same
+  `loop=`, and so the same value.
+- A guest with several loops pays one round per loop, each up to its SPIN. The Mac's example
+  `ledger-loop` spins at three loops in three processes, so its first command makes three
+  rounds before the run again, where it made one. KVM's `ledger-loop`, Pulsar, and the example
+  `rocketchat` spin at one loop each and pay nothing more.
 
 **A worker's run that spins after S1.** The loop clock counts from the start of a conversation,
 so a loop that a worker's run finds after S1 cannot join that worker's conversation. Since
@@ -469,8 +495,10 @@ out of the stretch, and a restore starts a new stretch with the clocks' counts a
 Since Milestone 524 (tentative number) every printed schedule carries its `loop=`. `hydo run`
 prints the schedule of its run again, and records it in `result.json`, so `hydo repro` of the run
 folder counts at the same addresses on another host. The explorer reports the schedule that each
-worker ran. What stays host-dependent is the search itself: two hosts that run a schedule without
-`loop=` can name different loops and give different values. Pulsar's KVM values also differ
+worker ran. What stays host-dependent is the SPIN limit. A stretch that ends by itself can take
+longer than the limit on one host only. Then two hosts that run a schedule without `loop=` name
+different loops and give different values. Since Milestone 546 (tentative number) the search adds
+no such difference on one host. Pulsar's KVM values also differ
 between AMD and Intel hosts with the same `loop=` (Milestone 517).
 
 **When it applies.** The host's runs again with `loop=` are the default for an image of the
@@ -478,8 +506,10 @@ fingerprint epoch 10 (`hydo_image::EpochDefaults::loop_clock`). `HYDO_LOOP_CLOCK
 for older images. A run that ended without a SPIN never gets `loop=`, so its values do not move.
 hvx refuses `loop=`: its clock counts the guest's branches, so a loop in user code moves it.
 
-**What it costs.** Each loop costs the time to its SPIN, about 10 s to 30 s of host time. Since
-Milestone 517 all of them come in one run, and then the run again from the start. Since
+**What it costs.** Each loop costs the time to its SPIN, about 10 s to 30 s of host time. With
+the search (Milestone 517) all of them came in one run, and then the run again from the start.
+Since Milestone 546 (tentative number) each loop is one round, a run from the start up to its
+SPIN. Since
 Milestone 524 (tentative number) a search run ends at the end of the phase in which it found its
 loops. So a loop of the boot costs a boot, not a whole run. An arrival costs a stop of the vCPU.
 
