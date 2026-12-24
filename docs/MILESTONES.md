@@ -2333,3 +2333,15 @@ build machine, before 2026-10-13.
   KVM gives one list on AMD and Intel hosts. A delta pass after batch 12 re-recorded the values
   that Milestones 528, 538 and 543 move, and the quickstarts' explorations with every listed
   fault kind (Milestone 530).
+- The 0.15.0 release (no milestone number): published from `aa3c4692` on 2026-12-24. It holds
+  Milestones 498 to 540, 542 and 543 at the fingerprint epoch 10, and both tarballs ship the seven
+  guest kernels with SYN cookies. The Linux release ships the kernel module source of `main`. It
+  raises the version in the skill too, pins merge batch 10's `hydo-drive`, and re-pins
+  `hydo-world`, `hydo-world-tls` and `hydo-grpc`, which moved 9 hvx and 9 Mac images
+  (docs/REBASELINE.md section 48). The release's check found that the Mac fingerprints depend
+  on the machine that built `hydo-hvm`, so 40 Mac runs were re-recorded with the release's own
+  build (open item 310). Release step 6a fixed three places in the quickstarts. Both
+  releases were built twice to the same bytes, and the Mac one is signed and notarized. They were
+  verified on hvx, the Mac and KVM, where a runner rebuilt the Linux tarball byte for byte. The
+  tag's workflow published the crates, `hydo-assert` and the Go tag, and the Homebrew tap names
+  0.15.0.
