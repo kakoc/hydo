@@ -188,3 +188,54 @@ fn constants_layouts_and_device_tree() {
     let f2 = hydo_hvm::fdt::build(BOOTARGS, INITRD_IPA, INITRD_IPA + 999, 3 << 30, &devs);
     assert_eq!(p["fdt2"], hex(&f2));
 }
+
+/// The SDK version in a Mach-O program's `LC_BUILD_VERSION` as "major.minor" (the load command's
+/// `sdk` field is xxxx.yy.zz in nibbles).
+fn macho_sdk(path: &Path) -> String {
+    let b = std::fs::read(path).expect("the program");
+    let u32_at = |o: usize| u32::from_le_bytes(b[o..o + 4].try_into().unwrap());
+    assert_eq!(u32_at(0), 0xfeed_facf, "not a 64-bit Mach-O file");
+    let ncmds = u32_at(16) as usize;
+    let mut o = 32;
+    for _ in 0..ncmds {
+        let (cmd, size) = (u32_at(o), u32_at(o + 4) as usize);
+        if cmd == 0x32 {
+            // LC_BUILD_VERSION: cmd, cmdsize, platform, minos, sdk, ntools
+            let sdk = u32_at(o + 16);
+            return format!("{}.{}", sdk >> 16, (sdk >> 8) & 0xff);
+        }
+        o += size;
+    }
+    panic!("{}: no LC_BUILD_VERSION", path.display());
+}
+
+/// Milestone 549 (tentative number): Hypervisor.framework shows the guest other CPU features by
+/// the SDK version in the program, so the program claims one fixed SDK (build.rs), whatever Xcode
+/// built it, and the engine sets the known differing fields from the host's CPU.
+#[test]
+fn sdk_version_and_gated_fields() {
+    let prog = Path::new(env!("CARGO_BIN_EXE_hydo-hvm"));
+    assert_eq!(macho_sdk(prog), env!("HYDO_HVM_SDK"), "{}", prog.display());
+    assert_eq!(
+        env!("HYDO_HVM_SDK"),
+        "26.5",
+        "a new SDK version needs a new epoch"
+    );
+    let f: Vec<(u16, u32)> = hv::SDK_GATED_FIELDS
+        .iter()
+        .map(|(r, s, _)| (*r, *s))
+        .collect();
+    // HV_SYS_REG_ID_AA64PFR1_EL1 and HV_SYS_REG_ID_AA64ISAR1_EL1 (hv_vcpu_types.h)
+    assert_eq!(f, [(0xc021, 0), (0xc031, 52)]);
+    assert_eq!(
+        hv::with_id_field(0x0000_1111_1021_1402, 52, 1),
+        0x0010_1111_1021_1402
+    );
+    assert_eq!(
+        hv::with_id_field(0x0010_1111_1021_1402, 52, 0),
+        0x0000_1111_1021_1402
+    );
+    assert_eq!(hv::with_id_field(0x10, 0, 1), 0x11);
+    assert!(hv::host_sysctl("hw.ncpu") > 0, "sysctl hw.ncpu");
+    assert_eq!(hv::host_sysctl("hw.optional.arm.FEAT_NO_SUCH_FEATURE"), 0);
+}
