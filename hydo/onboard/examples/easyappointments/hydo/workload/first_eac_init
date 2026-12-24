@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=150
+# The web installation (an admin, the service "Service" and its provider Jane Doe)
+exec /bin/eac init

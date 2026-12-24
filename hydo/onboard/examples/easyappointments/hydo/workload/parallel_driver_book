@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=40
+# One customer books a slot of 2026-12-28 (09:00, 10:00 or 11:00, from HYDO_SEED) on the booking page
+exec /bin/eac book b$HYDO_CMD_ID

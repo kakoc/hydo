@@ -1,0 +1,5 @@
+# Easy!Appointments 1.6.1 (RESULTS.md, "Two bookings of one slot"). Customers who book the same free
+# slot at the same time all get an appointment: Booking::register() checks the slot and inserts the
+# appointment without a lock. Fixed on the develop branch (234cb62b), not in a release yet.
+# expect: violation      (change to ok when the bug is fixed)
+disk=none dseed=1 | run
