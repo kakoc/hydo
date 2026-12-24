@@ -1,0 +1,5 @@
+# A candidate in SilverBullet 3.0.1 (RESULTS.md, "The power cut"). A power cut within about half
+# a minute after pages that PUT /.fs/ answered 200 for leaves each page with 0 bytes: the server
+# writes a page to a temporary file and renames it without fsync. RESULTS.md has the fingerprints.
+# expect: violation      (change to ok when the bug is fixed)
+disk=cut | run C=10

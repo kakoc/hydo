@@ -1,0 +1,13 @@
+# Papra's documented Compose file (docs: self-hosting/installation/docker-compose), at the image
+# of the tested tag, with a test AUTH_SECRET.
+services:
+  papra:
+    image: ghcr.io/papra-hq/papra:26.8.0-rootless
+    restart: unless-stopped
+    ports:
+      - "1221:1221"
+    environment:
+      AUTH_SECRET: 3f0c9a6d2b7e41c58a90d1e2f3a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f6071829304a5b6c
+      APP_BASE_URL: http://localhost:1221
+    volumes:
+      - ./app-data:/app/app-data

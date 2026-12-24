@@ -1,0 +1,69 @@
+{
+ "generated_by": "hydo compose",
+ "images": {
+  "ghcr.io/go-shiori/shiori:v1.8.0": {
+   "index_digest": "sha256:d3bdfc1b68b8f267a04cf74d73b8a0e1d99ac71c3a9047375e97202f079eb1f6",
+   "name": "ghcr.io/go-shiori/shiori",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "server"
+      ],
+      "Entrypoint": [
+       "/usr/bin/shiori"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "PORT=8080",
+       "SHIORI_DIR=/shiori"
+      ],
+      "ExposedPorts": {
+       "8080/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": "/shiori"
+     },
+     "digest": "sha256:36b8aa7db6a55979dd591f6520c22e7935ff136ba7028355c76235928d959e59",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "server"
+      ],
+      "Entrypoint": [
+       "/usr/bin/shiori"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "PORT=8080",
+       "SHIORI_DIR=/shiori"
+      ],
+      "ExposedPorts": {
+       "8080/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": "/shiori"
+     },
+     "digest": "sha256:efda3710db1a0cab9cc794a01092ab0387f4474d7945bedb4af191ef40bc975e",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    }
+   },
+   "ref": "ghcr.io/go-shiori/shiori:v1.8.0",
+   "registry": "ghcr.io",
+   "repo": "go-shiori/shiori",
+   "tag": "v1.8.0"
+  }
+ }
+}

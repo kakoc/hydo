@@ -1,0 +1,12 @@
+# Shiori's documented Docker run (docs/Usage.md: -p 8080:8080 -v $(pwd):/shiori) as a Compose file,
+# at the tested tag's image, with the required SHIORI_HTTP_SECRET_KEY (docs/Configuration.md) as a test value.
+services:
+  shiori:
+    image: ghcr.io/go-shiori/shiori:v1.8.0
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      SHIORI_HTTP_SECRET_KEY: hydo-test-secret-key-for-shiori-sessions
+    volumes:
+      - ./shiori-data:/shiori

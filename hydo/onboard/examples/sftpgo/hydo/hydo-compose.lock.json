@@ -1,0 +1,61 @@
+{
+ "generated_by": "hydo compose",
+ "images": {
+  "drakkan/sftpgo:v2.8.0": {
+   "index_digest": "sha256:0696fa76dce518256ab2defbe64be3a2cc8ec3c64e419069ba35a877cc3f236a",
+   "name": "drakkan/sftpgo",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "sftpgo",
+       "serve"
+      ],
+      "Entrypoint": null,
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "SFTPGO_LOG_FILE_PATH="
+      ],
+      "ExposedPorts": null,
+      "Healthcheck": null,
+      "User": "1000:1000",
+      "Volumes": null,
+      "WorkingDir": "/var/lib/sftpgo"
+     },
+     "digest": "sha256:aa49bd4ac3c8dd961ecb05742c6f459603ea9047e3bd6208b599dc29fb6100c4",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "sftpgo",
+       "serve"
+      ],
+      "Entrypoint": null,
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "SFTPGO_LOG_FILE_PATH="
+      ],
+      "ExposedPorts": null,
+      "Healthcheck": null,
+      "User": "1000:1000",
+      "Volumes": null,
+      "WorkingDir": "/var/lib/sftpgo"
+     },
+     "digest": "sha256:158cd8e69fac7913bdf206458b70540353e09342cd0e9330abe55972cf97fa4b",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    }
+   },
+   "ref": "drakkan/sftpgo:v2.8.0",
+   "registry": "docker.io",
+   "repo": "drakkan/sftpgo",
+   "tag": "v2.8.0"
+  }
+ }
+}
