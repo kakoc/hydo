@@ -491,6 +491,15 @@ pub struct EpochDefaults {
     /// stops with a message that names the folder when the tmpfs is full (Milestone 543,
     /// tentative number). It decides the bytes of a new image only: from epoch 10.
     pub oci_tmpfs_overlay: bool,
+    /// The `/etc/resolv.conf` that hydo writes ([`EpochDefaults::resolv_conf`]) names a
+    /// nameserver, `127.0.0.11`, the address of Docker's embedded DNS server, as every
+    /// container's file names one (Milestone 552, tentative number). Nothing answers there in the
+    /// guest, so a name that `/etc/hosts` lacks still fails at once. Before, the file had only
+    /// its options, and a resolver that needs a nameserver stopped: PgBouncer's libevent
+    /// (`evdns_base_new failed`, then SIGSEGV) in Svix's Compose setup (bug campaign Y), and
+    /// Zulip's puppet run needed a setting of its own. It decides the bytes of a new image only:
+    /// from epoch 11.
+    pub resolv_nameserver: bool,
 }
 
 /// The guest's host name, which the guest kernel of `arch` gives itself (`uname -n`): `hvm` on
@@ -583,6 +592,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         kvm_stale_fxsave: epoch >= 10,
         oci_tmp_copy_up: epoch >= 10,
         oci_tmpfs_overlay: epoch >= 10,
+        resolv_nameserver: epoch >= 11,
     }
 }
 
@@ -1265,6 +1275,21 @@ mod tests {
                 assert!(!defaults(e, arch).hvx_disk_base, "epoch {e} {arch}");
             }
             assert_eq!(defaults(10, arch).hvx_disk_base, arch == "x86_64");
+        }
+        // Milestone 552 (tentative number): a nameserver in hydo's /etc/resolv.conf waits for the
+        // epoch 11, on both architectures, and is the epoch 11's only key on this branch
+        for arch in ["x86_64", "arm64"] {
+            for e in 0..=10 {
+                assert!(!defaults(e, arch).resolv_nameserver, "epoch {e} {arch}");
+            }
+            assert_eq!(
+                defaults(11, arch),
+                EpochDefaults {
+                    resolv_nameserver: true,
+                    ..defaults(10, arch)
+                },
+                "{arch}"
+            );
         }
         // Milestone 519 (tentative number): 48 bits of virtual address in the Mac engine's guest
         // kernels, the same kernels as the SYN cookies; x86_64 guests always had 47 bits

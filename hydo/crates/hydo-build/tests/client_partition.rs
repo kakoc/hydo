@@ -123,7 +123,49 @@ fn the_client_files_leave_the_root() {
     let e = client::stage_tree(&p.data, &m.display().to_string(), Some(&r2), &c, "x86_64")
         .unwrap_err()
         .message();
-    assert!(e.contains("is also in the root"), "{e}");
+    assert!(
+        e.contains("is also in the guest's root, one of hydo's own files of the guest"),
+        "{e}"
+    );
+}
+
+/// Milestone 552 (tentative number): a client file at the path of a busybox applet's link
+/// (`/bin/svc`, busybox's daemontools applet) takes the link's place, and a client file at a
+/// path that `root.text` or `root.files` writes is refused with a message that names that entry.
+#[test]
+fn a_client_file_replaces_a_busybox_applet_and_names_a_root_entry() {
+    let d = scratch("applet");
+    let m = project(
+        &d,
+        "client:\n  partition: true\n  files:\n    - {src: ../bin/loadgen, dst: /bin/svc, mode: \"0755\"}\n",
+    );
+    let p = prepared(&m).unwrap();
+    let (r, c) = (d.join("root"), d.join("client"));
+    std::fs::create_dir_all(r.join("bin")).unwrap();
+    std::os::unix::fs::symlink("busybox", r.join("bin/svc")).unwrap();
+    client::stage_tree(&p.data, &m.display().to_string(), Some(&r), &c, "x86_64").unwrap();
+    assert_eq!(
+        std::fs::read_link(r.join("bin/svc")).unwrap(),
+        Path::new("/hydo/.files/bin/svc")
+    );
+    // a file of the project's own root is a conflict, named by its entry
+    let mut data = p.data.clone();
+    data["root"] = serde_json::json!({"text": {"/bin/svc": "#!/bin/sh\n"}});
+    let r2 = d.join("root2");
+    std::fs::create_dir_all(r2.join("bin")).unwrap();
+    std::fs::write(r2.join("bin/svc"), "#!/bin/sh\n").unwrap();
+    let e = client::stage_tree(&data, &m.display().to_string(), Some(&r2), &c, "x86_64")
+        .unwrap_err()
+        .message();
+    assert!(
+        e.contains("/bin/svc is also in the guest's root, from root.text's /bin/svc"),
+        "{e}"
+    );
+    data["root"] = serde_json::json!({"files": [{"src": "../bin/x", "dst": "/bin/svc/"}]});
+    let e = client::stage_tree(&data, &m.display().to_string(), Some(&r2), &c, "x86_64")
+        .unwrap_err()
+        .message();
+    assert!(e.contains("from root.files (src ../bin/x)"), "{e}");
 }
 
 /// A change of the client files' contents keeps the key; a change of what the root is made of

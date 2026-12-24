@@ -108,6 +108,28 @@ pub const RESOLV_CONF: &str =
     "# hydo: the guest has no DNS server; a name that /etc/hosts lacks fails at once\n\
 options timeout:0 attempts:1\n";
 
+/// Milestone 552 (tentative number): [`RESOLV_CONF`] with a nameserver, from the fingerprint
+/// epoch 11 ([`hydo_image::EpochDefaults::resolv_nameserver`]). `127.0.0.11` is the address of
+/// Docker's embedded DNS server, which every container's file on a Compose network names. In the
+/// guest it is the loopback of each service's own network namespace, where nothing listens, so
+/// a name that /etc/hosts lacks fails as at once as before: glibc and Go get `ECONNREFUSED`,
+/// and musl's `timeout:0` stops its loop, as it did with the default server 127.0.0.1 that
+/// each of them takes when the file names none. A resolver that needs a nameserver in the file
+/// works now: PgBouncer's libevent stopped with `evdns_base_new failed` without one.
+pub const RESOLV_CONF_NAMESERVER: &str =
+    "# hydo: the guest has no DNS server; a name that /etc/hosts lacks fails at once\n\
+nameserver 127.0.0.11\n\
+options timeout:0 attempts:1\n";
+
+/// The `/etc/resolv.conf` that hydo writes into an image of `epoch`.
+pub fn resolv_conf_text(epoch: u64) -> &'static str {
+    if hydo_image::defaults(epoch, "x86_64").resolv_nameserver {
+        RESOLV_CONF_NAMESERVER
+    } else {
+        RESOLV_CONF
+    }
+}
+
 /// Whether hydo writes [`RESOLV_CONF`]: `guest.resolv_conf`, else the epoch this hydo builds at.
 pub fn resolv_conf_on(m: &Value) -> bool {
     m.get("guest")
