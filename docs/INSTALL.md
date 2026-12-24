@@ -206,7 +206,7 @@ new module when the old one is loaded. Otherwise, run `hydo module install` afte
 `HYDO_STOP_STATUS=1`, or add `--exit-zero` to `hydo run`.
 From 0.15.0 to 0.15.1 an image you built keeps its fingerprints. Only an image with fakes,
 proxies or generated gRPC drivers gets new bytes when you build it again. On the KVM and Mac
-engines, a run whose guest gets stuck in a loop of a program's own code now ends at that loop, and
-hydo runs the schedule again with that loop on the guest's clock. Such a run ends sooner, and it
-gives the same values each time on one machine. The Mac engine now gives the same fingerprints
+engines, a run whose guest gets stuck in a loop of a program's own code now ends at that loop.
+hydo then runs the schedule again with that loop on the guest's clock. Such a run ends sooner, and
+it gives the same values each time on one machine. The Mac engine now gives the same fingerprints
 whichever machine built it.
