@@ -1843,6 +1843,36 @@ fn openapi_secured(spec: &Value, lines: &[String]) -> bool {
     }
 }
 
+/// Milestone 550 (tentative number): whether the operation of a plan's first `setup` or `write`
+/// line documents a refusal for a caller without a sign-in (`401` or `403`), in a description
+/// that has a sign-in operation but declares no security (Shiori's `POST /api/v1/tags` answers
+/// `403`, and its `POST /api/v1/auth/login` signs in). Such a write gets the sign-in of an
+/// account, as a write that its security marks does.
+fn openapi_refuses_anonymous(spec: &Value, lines: &[String]) -> bool {
+    let Some((method, path)) = lines.iter().find_map(|l| {
+        let t = l.trim_start();
+        let r = t
+            .strip_prefix("setup ")
+            .or_else(|| t.strip_prefix("write "))?;
+        let mut f = r.split_whitespace();
+        Some((f.next()?.to_ascii_lowercase(), f.next()?.to_string()))
+    }) else {
+        return false;
+    };
+    let Some(paths) = spec.get("paths").and_then(Value::as_object) else {
+        return false;
+    };
+    let op = paths
+        .iter()
+        .filter(|(k, _)| tail_matches(&path, k))
+        .max_by_key(|(k, _)| k.len())
+        .and_then(|(_, v)| v.get(&method));
+    op.and_then(|o| o.get("responses"))
+        .and_then(Value::as_object)
+        .is_some_and(|r| r.contains_key("401") || r.contains_key("403"))
+        && login_op(spec, "u", "p").is_some()
+}
+
 /// Whether a plan's path ends with a description's path, part by part, where a `{x}` part of
 /// the description matches any part (Milestone 493, tentative number: Vikunja's `/{username}/
 /// avatar` matched every path that holds a `/` before, and hid the operation's security).
@@ -5600,6 +5630,31 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
                 };
                 found
             }
+            // Milestone 550 (tentative number): a write that the description refuses without a
+            // sign-in, in a description without security (Shiori's), signs in as the first user
+            // or the guide's default account when there is one, and stays as it was otherwise
+            (Some((mut lines, why, false)), None, None)
+                if spec_of
+                    .as_ref()
+                    .is_some_and(|sp| openapi_refuses_anonymous(sp, &lines)) =>
+            {
+                let w = writes
+                    .take()
+                    .unwrap_or_else(|| crate::writescan::scan_writes(top));
+                match first_user_signin(top, spec_of.as_ref(), &w) {
+                    Some((sign, how, sure)) => {
+                        for (i, l) in sign.into_iter().enumerate() {
+                            lines.insert(i, l);
+                        }
+                        Some((
+                            lines,
+                            format!("{why}, which the description refuses without a sign-in, signed in as {how}"),
+                            !sure,
+                        ))
+                    }
+                    None => Some((lines, why, false)),
+                }
+            }
             (f, _, _) => f,
         };
         // Milestone 550 (tentative number): an API key that the app reads from a file, which
@@ -5619,6 +5674,17 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
                         let key = text.trim().to_string();
                         let why = match &k.header {
                             Some(h) => {
+                                // the key, not a guessed sign-in, in that header
+                                let had = lines.len();
+                                lines.retain(|l| {
+                                    !l.to_ascii_lowercase()
+                                        .starts_with(&format!("  header {}:", h.to_ascii_lowercase()))
+                                });
+                                let why = if lines.len() < had {
+                                    format!("{why} (its header {h} gives way to the API key)")
+                                } else {
+                                    why
+                                };
                                 lines.insert(0, format!("  header {h}: {key}"));
                                 format!(
                                     "{why}, with the API key that the Compose file binds at {} ({} reads it), in the header {h}",
@@ -10807,12 +10873,18 @@ mod tests {
                 header: Some("Authorization".into()),
             })
         );
-        let manifest = "format: 1\nname: ep\nroot:\n  files:\n    - {src: ../APIKEY.txt, dst: /etc/hydo/compose/bind/0-APIKEY.txt}\nservices:\n  - name: app\n    image_ref: \"example/pads:1\"\n    port: 9001\n    addr: 10.89.0.11\n    mounts:\n      - {src: /etc/hydo/compose/bind/0-APIKEY.txt, dst: /opt/pads/APIKEY.txt}\n";
+        let manifest = "format: 1\nname: ep\nroot:\n  files:\n    - {src: ../APIKEY.txt, dst: /etc/hydo/compose/bind/0-APIKEY.txt}\nservices:\n  - name: app\n    image_ref: \"example/pads:1\"\n    port: 9001\n    addr: 10.89.0.11\n    env:\n      ADMIN_PASSWORD: \"pw-1\"\n    mounts:\n      - {src: /etc/hydo/compose/bind/0-APIKEY.txt, dst: /opt/pads/APIKEY.txt}\n";
         assert_eq!(
             bound_text(manifest, &d.join("hydo"), "app", "APIKEY.txt").as_deref(),
             Some("hydo-test-key-0123456789\n")
         );
         let g = generate(manifest, &d).unwrap();
+        assert_eq!(
+            g.plan.matches("  header Authorization:").count(),
+            1,
+            "{}",
+            g.plan
+        );
         assert!(
             g.plan
                 .contains("  service app\n  header Authorization: hydo-test-key-0123456789\n"),
@@ -10859,6 +10931,48 @@ mod tests {
         for x in [d, e, f] {
             let _ = std::fs::remove_dir_all(&x);
         }
+    }
+
+    /// Milestone 550 (tentative number): a description without security whose write documents a
+    /// `403` and which has a sign-in operation (Shiori's) signs in as the guide's default account.
+    #[test]
+    fn a_write_that_the_description_refuses_without_a_sign_in() {
+        let spec = r##"{"swagger":"2.0","basePath":"/","paths":{
+          "/api/v1/auth/login":{"post":{"consumes":["application/json"],"parameters":[{"in":"body","name":"payload","schema":{"$ref":"#/definitions/Login"}}],
+            "responses":{"200":{"schema":{"$ref":"#/definitions/LoginAnswer"}}}}},
+          "/api/v1/tags":{"get":{"responses":{"200":{"schema":{"type":"array","items":{"$ref":"#/definitions/Tag"}}},"403":{"description":"no"}}},
+                          "post":{"parameters":[{"in":"body","name":"tag","schema":{"$ref":"#/definitions/Tag"}}],
+                                  "responses":{"201":{"schema":{"$ref":"#/definitions/Tag"}},"403":{"description":"Token not provided/invalid"}}}},
+          "/api/v1/tags/{id}":{"get":{"parameters":[{"in":"path","name":"id","required":true,"type":"integer"}],
+            "responses":{"200":{"schema":{"$ref":"#/definitions/Tag"}},"403":{"description":"no"}}}}},
+          "definitions":{"Tag":{"type":"object","properties":{"id":{"type":"integer"},"name":{"type":"string"}}},
+            "Login":{"type":"object","properties":{"username":{"type":"string"},"password":{"type":"string"},"remember_me":{"type":"boolean"}}},
+            "LoginAnswer":{"type":"object","properties":{"token":{"type":"string"},"session":{"type":"string"}}}}}"##;
+        let d = tree(
+            "refuses-anonymous",
+            &[
+                ("docs/swagger/swagger.json", spec),
+                (
+                    "docs/Usage.md",
+                    "Since this is our first time, we can use the default user to access web interface:\n\n```\nusername: shiori\npassword: gopher\n```\n",
+                ),
+            ],
+        );
+        let m = "services:\n  - name: shiori\n    image: example/bookmarks:1\n    addr: 10.89.0.11\n    port: 8080\n";
+        let g = generate(m, &d).unwrap();
+        assert!(
+            g.plan.contains(
+                r#"  login POST /api/v1/auth/login {"username":"shiori","password":"gopher"}"#
+            ) && g.plan.contains("  token auto\n  write POST /api/v1/tags "),
+            "{}",
+            g.plan
+        );
+        assert!(
+            g.said.iter().any(|l| l.contains("which the description refuses without a sign-in, signed in as the default account that docs/Usage.md:4 documents")),
+            "{:?}",
+            g.said
+        );
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// Milestone 550 (tentative number): a default account in a code block after the line that
