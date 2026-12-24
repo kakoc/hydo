@@ -241,8 +241,8 @@ from M155. An image built at epoch 10 has the defaults that M498 to M543 kept wa
 - the KVM fingerprint's view of stale FXSAVE images, so that AMD and Intel hosts agree (M538);
 - an image service's `/tmp` and `copy_up` tmpfs folders that start with the image's files (M543).
 
-The pass of M522 re-recorded the list at epoch 10 on hvx, KVM, and the Mac. The Mac's voting
-image waits for disk space on the Mac. Every other image and run moved. Six verdicts changed,
+The pass of M522 re-recorded the list at epoch 10 on hvx, KVM, and the Mac. Every image and run
+moved. Six verdicts changed,
 and the schedules of seven runs moved:
 
 - etcd 3.5.5's power cut, to step 21;
@@ -253,8 +253,9 @@ and the schedules of seven runs moved:
 A delta pass after batch 12 re-recorded what the late defaults move. On hvx that is 9 images and
 32 runs, the four images of M528 that name files of `/tmp/hydo` and the five of M543 with image
 services. It also re-recorded the 19 KVM runs (M538) and `hvm/redis-oci`. etcd 3.5.5's pause
-schedule breaks `client.revisions_monotonic` again, as at epoch 9. The check of 15 other Mac images and the Mac
-quickstart's exploration wait for disk space on the Mac.
+schedule breaks `client.revisions_monotonic` again, as at epoch 9. On 2026-12-24 the Mac's part
+re-recorded `hvm/voting` and checked the other 19 Mac images. The Mac quickstart's exploration
+now finds 10 failures and four minimal schedules, and `hydo repro` reproduces 14 of 14.
 
 An image built at epoch 9 has the defaults that M470 to M488 kept waiting for it (docs/REBASELINE.md
 section 45):

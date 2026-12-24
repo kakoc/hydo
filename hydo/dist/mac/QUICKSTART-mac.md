@@ -264,22 +264,20 @@ the minimal schedules and their fingerprints, and a table of properties.
 In this example every problem comes from a fault that the example asks for. `hydo report`
 lists them in this order:
 
-- redis did not start again after disk errors (the class `io-errors`). The report labels it
-  `Worth a look`, because a service that does not start is worth reading about in your own
-  system. Here Redis's log says why (`FATAL AOF MANIFEST FILE ERROR`): Redis refuses by design
-  to start from an append-only file that the disk errors damaged
-  (https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/);
 - Redis lost data it had confirmed after a power cut, with `appendfsync` set to a relaxed value
-  (`unsafe-knob`: a knob such as `R=` set to a relaxed value);
+  (the class `unsafe-knob`: a knob such as `R=` set to a relaxed value). The report labels it
+  `Expected for this setting`;
 - Redis lost data it had confirmed, with a faulty disk that loses acknowledged writes
-  (`lying-disk`);
-- Redis failed your check with a faulty disk (`lying-disk` too): after the power cut the data
-  disk did not mount again.
+  (`lying-disk`). The report labels it `Expected under a failing disk`, as the next one;
+- redis did not start again after disk errors (`io-errors`). Here Redis's log says why (`FATAL
+  AOF MANIFEST FILE ERROR`): Redis refuses by design to start from an append-only file that the
+  disk errors damaged (https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/).
 
 After the problems, the report says what held, how much was explored, and what to run next.
 
 With the default settings and an honest disk Redis loses nothing (the `disk=cut | run C=12` run
-of section 2). The exploration finds 11 failures. The table of properties in `hydo report
+of section 2). The exploration finds 10 failures (io-errors 2, lying-disk 6, unsafe-knob 2). It
+also pauses Redis and steps its clock, and no run fails by them. The table of properties in `hydo report
 --details` lists the invariants and hydo's own properties, named `fault.*` (below), each with
 how many runs passed and failed it. A program can also report properties of its own from inside, with hydo's
 assertion libraries for Rust, Go, Python and JavaScript (the SDKs, `hydo guide sdks`); this
@@ -315,9 +313,9 @@ the exploration again and compare each fingerprint with the recorded one:
 hydo repro hydo-out/explore
 ```
 
-It ends `hydo: 16 of 16 reproduced with the recorded fingerprint` (the 11 failures and the 5
-minimal schedules). One of the 4 problems covers two kinds of failure, each with a minimal
-schedule of its own; `hydo report --details` lists all five.
+It ends `hydo: 14 of 14 reproduced with the recorded fingerprint` (the 10 failures and the 4
+minimal schedules). The problem of the disk errors covers two kinds of failure, each with a
+minimal schedule of its own; `hydo report --details` lists all four.
 
 ## 5. Onboard your own project
 

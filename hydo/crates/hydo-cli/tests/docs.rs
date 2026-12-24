@@ -279,13 +279,14 @@ const CITED_ELSEWHERE: &[(&str, &str)] = &[
     (
         "de2648859907e743",
         "dseed of the Redis quickstart exploration's minimal schedule for a restart after disk \
-         errors with R=everysec (seed 17 of 1-20, swarm, on hvx and KVM at the fingerprint epoch \
-         10 with every listed fault kind; docs/REBASELINE.md section 47, Milestone 522)",
+         errors with R=everysec (seed 17 of 1-20, swarm, on hvx, KVM and the Mac at the \
+         fingerprint epoch 10 with every listed fault kind; docs/REBASELINE.md section 47, \
+         Milestone 522)",
     ),
     (
         "17144527b62d669c",
-        "dseed of a lying-disk minimal schedule of the Redis quickstart's exploration on KVM and the \
-         Mac at the fingerprint epoch 10 (docs/REBASELINE.md section 47, Milestone 522)",
+        "dseed of a lying-disk minimal schedule of the Redis quickstart's exploration on KVM at \
+         the fingerprint epoch 10 (docs/REBASELINE.md section 47, Milestone 522)",
     ),
     (
         "e2404c90d6eb58f5",

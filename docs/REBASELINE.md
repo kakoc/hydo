@@ -4987,11 +4987,9 @@ the rebased branch (`d91d9bff9`). M527 and M530 move no value of the list.
   `hvm/redis-oci` (M543) was built twice with the same new bytes (`4f96fe523699264a…`), and its 3
   runs moved with the same verdicts: `455b5bf2091652a2`, `63c9e6cca8d2bb67` and
   `9e0b61590ce617d6`. A check of `hvm/redis`, `hvm/redis-hist`, `hvm/redis-read` and
-  `hvm/redis-ram` gave their values. The check of the other 15 Mac images stopped before its
-  second part, because the Mac had under 5 GB of free disk. None of them has an image service or
-  names a file of `/tmp/hydo`, so no default of this delta moves them; they are not checked again
-  at the delta. `hvm/voting` is not re-recorded at the epoch 10 and keeps its values of the epoch
-  9: its build needs about 12 GB of free disk on the Mac, which had 5 to 6 GB.
+  `hvm/redis-ram` gave their values. The check of the other 15 Mac images and the record of
+  `hvm/voting` waited until the Mac had more free disk. "The Mac's part of the delta" below has
+  them.
 - The quickstarts' explorations draw pauses and clock jumps now (M530). On hvx the exploration of
   the seeds 1 to 20 found 10 failures (io-errors 2, lying-disk 6, unsafe-knob 2), 4 problems and
   five minimal schedules, and `hydo repro` reproduced 15 of 15. On KVM it found 9 failures and
@@ -4999,7 +4997,7 @@ the rebased branch (`d91d9bff9`). M527 and M530 move no value of the list.
   `disk=ioerr:2 dseed=de2648859907e743 | run K=redis@13+1 R=everysec` replaces
   `disk=ioerr:3 dseed=281cc34161f446f4 | run K=redis@1+1`. Redis was paused in 6 runs on hvx and
   7 on KVM, and its clock stepped in 5, and no failure came from them. The quickstart's other
-  values did not move. The Mac's exploration did not run again, for the lack of disk.
+  values did not move. The Mac's exploration is in "The Mac's part of the delta" below.
 
 **The checks of the delta.** `hydo-bench rebaseline --check --thorough` with the final list:
 hvx, all 43 images and 141 runs (3,123 s); KVM, the one-off workflow `tmp-e10c-kvm` (run
@@ -5009,3 +5007,35 @@ Every value held, and every run gave one result twice. The pinned reproducers of
 runners without `HYDO_BLESS` (run 51442101318) and passed. With `HYDO_BLESS` (run 51429806459)
 they changed the list's hash and the RabbitMQ example's inputs in the two answer files, which this
 pass keeps, and the order of keys in the OCI staging answers, which it does not keep.
+
+**The Mac's part of the delta** (2026-12-24, on this Mac with about 17 GB of free disk). It used
+the same programs as the delta's Mac part, one VM at a time under the Mac VM lock, with
+`HVM_RAM_SHARE` unset.
+
+- `hvm/voting` was re-recorded at the epoch 10 for the first time (`hydo-bench rebaseline
+  --write --thorough --accept-verdicts --only hvm/voting`, 223 s). The image was built twice
+  with the same bytes (`85d8371038676c29…`). Its 4 runs moved, their fingerprints and their
+  `ctl=` values both, and each gave one result twice from fresh boots. No verdict changed:
+  `c29b7a8aec75c2e0` without faults, `446627578a915b0e` with `K=worker@5+5`, `669327909203ad2b`
+  with `C=12` (`votes.counted_soon` 60.68 s after the heal instead of 60.67 s) and
+  `56aebb954ed9be05` with `N=vote-redis@5-12:loss,100%`.
+- `hydo-bench rebaseline --check --thorough` of the other 19 Mac images, with their 69 runs, in
+  seven parts. Every image was built twice to its recorded bytes, and every run gave its recorded
+  fingerprint and `ctl=` value twice. No verdict changed. This includes the 15 images that the
+  delta did not check.
+- The Mac quickstart's exploration of the seeds 1 to 20 (`--strategy swarm`) draws pauses and
+  clock jumps now (M530). It found 10 failures (io-errors 2, lying-disk 6, unsafe-knob 2), 3
+  problems and four minimal schedules, and `hydo repro` reproduced 14 of 14. Redis was paused in
+  7 runs, its clock stepped back in 4 and forward in 1, and a one-way network fault hit 1 run. No
+  failure came from them. `disk=ioerr:2 dseed=de2648859907e743 | run K=redis@13+1 R=everysec`
+  (`2043881cb2b8ea25`) replaces `disk=ioerr:3 dseed=281cc34161f446f4 | run K=redis@1+1`, as on
+  hvx and KVM. The minimal schedule `disk=lying:2 dseed=17144527b62d669c | run
+  N=redis@8-9:loss,1%,corrupt,7% C=17 R=everysec` is gone. Its seed 8 draws another schedule
+  now, which loses a key instead of a data disk that does not mount, so the lying disk gives one
+  problem instead of two. The quickstart's six cited
+  runs gave their values of the list twice, and the image is still `3b87754fbdd504be…`.
+- The messages tutorial of docs/ONBOARD.md gave `e2404c90d6eb58f5` twice. Its exploration of the
+  seeds 1 to 20 found the same one failure and the same minimal schedule, and `hydo repro`
+  reproduced 2 of 2.
+
+With this part every value of the list is of the epoch 10.

@@ -256,7 +256,7 @@ which order, so that a replay runs the same ones. Copy it as it is.
 
 ```text
 - minimal schedule: `disk=cut dseed=0 | run C=10 S=never W=:p1,r50,cparallel_driver_produce,1.1.0.1802048978`
-- verdict: `HYDO-ORACLE: VIOLATION [queue.no-loss] m1 was acknowledged to process 1 at 0.104 s and never delivered in channel orders, which was drained`
+- verdict: `HYDO-ORACLE: VIOLATION [queue.no-loss] m1 was acknowledged to process 1 at 0.156 s and never delivered in channel orders, which was drained`
 ```
 
 ### Reading the result
