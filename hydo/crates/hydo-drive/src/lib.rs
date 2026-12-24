@@ -526,10 +526,36 @@ fn first_user(r: &Resource, deadline: Instant) -> Result<usize, (bool, String)> 
     Err((true, why.join("; ")))
 }
 
+/// The plan's headers with the session's: a session header takes the place of the plan's
+/// header of the same name, and a session cookie joins the plan's cookies (Milestone 550,
+/// tentative number). An API that signs in by basic authentication and then takes a bearer
+/// token (SFTPGo's `GET /api/v2/token`) has `header Authorization: Basic ...` for its sign-in,
+/// and its other requests sent both `Authorization` headers before.
+pub fn with_session(plan: &[(String, String)], got: &[(String, String)]) -> Vec<(String, String)> {
+    let mut h: Vec<(String, String)> = plan
+        .iter()
+        .filter(|(k, _)| {
+            k.eq_ignore_ascii_case("cookie") || !got.iter().any(|(g, _)| g.eq_ignore_ascii_case(k))
+        })
+        .cloned()
+        .collect();
+    for (k, v) in got {
+        let joined = k.eq_ignore_ascii_case("cookie").then(|| {
+            h.iter_mut()
+                .find(|(x, _)| x.eq_ignore_ascii_case("cookie"))
+                .map(|(_, c)| *c = format!("{c}; {v}"))
+        });
+        if !matches!(joined, Some(Some(()))) {
+            h.push((k.clone(), v.clone()));
+        }
+    }
+    h
+}
+
 /// The headers of a request: the plan's, and the session when the plan signs in (kept in the
 /// state folder, one `name<TAB>value` line per header; `fresh` signs in again).
 fn session(r: &Resource, fresh: bool) -> Result<Vec<(String, String)>, String> {
-    let mut h = r.headers.clone();
+    let h = r.headers.clone();
     if r.login.is_none() {
         return Ok(h);
     }
@@ -542,15 +568,13 @@ fn session(r: &Resource, fresh: bool) -> Result<Vec<(String, String)>, String> {
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect();
             if kept.len() == r.tokens.len() {
-                h.extend(kept);
-                return Ok(h);
+                return Ok(with_session(&h, &kept));
             }
         }
     }
     let got = login(r)?;
     keep_session(r, &got);
-    h.extend(got);
-    Ok(h)
+    Ok(with_session(&h, &got))
 }
 
 /// A request with the session; a 401 signs in again and sends it once more (a 401 had no

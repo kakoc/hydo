@@ -35,6 +35,10 @@
 //!                                 counts, Milestone 445); kept in $HYDO_DRIVE_STATE (/tmp/hydo-drive),
 //!                                 signed in again after a 401
 //!   setup POST /collections {...} a setup line after `login` carries the session
+//!   header Authorization: Basic YWRtaW46cHc=   (Milestone 550, tentative number) a session
+//!   login GET /api/v2/token       header takes the place of the plan's header of its name
+//!   token json access_token       (a cookie joins the plan's): basic authentication signs
+//!                                 in, and the bearer token goes with every other request
 //!   firstuser POST /api/setup {...}   (Milestone 493, tentative number) a request that makes
 //!                                 the app's first user, sent once by `init` without a session
 //!                                 before the `login` line that follows it. Several `login`
