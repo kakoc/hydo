@@ -73,9 +73,9 @@ main checkout's file. It stops with a message that names the file when the file 
   - It syncs `hvx.c` and `hvx_abi.h` only with `load`, which also rebuilds and reloads the main
     module. `load` refuses when `~/bin/hvx-reload` does not build in `~/$HVX_METAL_TREE/hv/hvx`.
   - `flagships` also runs every real-service verify.
-- The main module loaded now is from `main` at `c175f1113`, the module that 0.15.0 ships. Its
-  srcversion is `379B6AA694B6CA42FAE5DFB`. It was reloaded on 2026-12-23 with `deploy-metal.sh load`, which
-  printed `ALL PASS (42 checks)`. It adds these opt-in features to M203's module:
+- The main module loaded now is from `main` at `c175f1113`, the module that 0.15.0 and 0.15.1
+  ship. Its srcversion is `379B6AA694B6CA42FAE5DFB`. It was reloaded on 2026-12-23 with
+  `deploy-metal.sh load`, which printed `ALL PASS (42 checks)`. It adds these opt-in features to M203's module:
   - M451's sparse disks (`HVX_DISK_SPARSE`) and M454's seeded clock reads (`HVX_VM_TSC_JITTER`).
   - M470's CMOS clock (`HVX_VM_CMOS_CLOCK`) and M476's ticks at the guest's exits
     (`HVX_VM_EXIT_TICK`), so images of the fingerprint epoch 9 run on it.
@@ -232,25 +232,26 @@ The user decided this policy (updated 2026-10-30).
 This section gives the current values that every agent needs. `docs/CURRENT-STATE.md` gives the
 current values of every feature, one section per area (the list at the end of this section).
 
-**Releases.** hydo 0.15.0 was published on 2026-12-24 from the release commit `aa3c4692` (the
-branch `release-0.15.0`, merged into `main`). It holds Milestones 498 to 540, 542, and 543 at the
-fingerprint epoch 10, with the seven guest kernels with SYN cookies. The Linux release ships the
-kernel module source of `main` (srcversion `379B6AA694B6CA42FAE5DFB`). The GitHub release
-`v0.15.0` holds both tarballs, their sources archives, the Mac signatures, the skill archive and
-`SHA256SUMS`: `hydo-linux-0.15.0.tar.gz` `5d14dbaf…`, `hydo-mac-0.15.0.tar.gz` (signed and notarized)
-`dec99f3f…` and `hydo-skill-0.15.0.tar.gz` `ebce3ddb…`. Each platform was built twice to the same bytes,
-and a KVM runner rebuilt the Linux tarball byte for byte. The tag's workflow (run 51578674938) published
-the crates of `cargo install hydo`, `hydo-assert` on crates.io, PyPI and npm, and the Go tag
-`sdk/go/v0.15.0`. The Homebrew tap names 0.15.0. The re-pin of `hydo-world`, `hydo-world-tls` and
-`hydo-grpc` moved 9 hvx and 9 Mac images and no KVM image. 40 more Mac runs got the values of the
-release's own `hydo-hvm` (docs/REBASELINE.md section 48, open item 310). The final
-files reproduce every recorded value on hvx, on the Mac and on KVM (AMD and Intel hosts). The
-record is the section "The 0.15.0 release" of `docs/HISTORY.md`.
+**Releases.** hydo 0.15.1 was published on 2026-12-24 from the release commit `88ed6c0b` (the
+branch `release-0.15.1`, merged into `main`). It is a release of small fixes on top of 0.15.0,
+at the fingerprint epoch 10. It holds Milestones 546, 548, and 549, and the five examples of bug
+campaign W. Its guest kernels, pinned assets, `hydo-drive` and kernel module source (srcversion
+`379B6AA694B6CA42FAE5DFB`) are 0.15.0's. The GitHub release `v0.15.1` holds both tarballs, their
+sources archives, the Mac signatures, the skill archive and `SHA256SUMS`:
+`hydo-linux-0.15.1.tar.gz` `cab737e3…`, `hydo-mac-0.15.1.tar.gz` (signed and notarized) `a46c28d4…` and
+`hydo-skill-0.15.1.tar.gz` `a5450d21…`. Each platform was built twice to the same bytes, and a KVM
+runner rebuilt the Linux tarball byte for byte. The tag's workflow (run 51664627337) published the crates
+of `cargo install hydo`, `hydo-assert` on crates.io, PyPI and npm, and the Go tag `sdk/go/v0.15.1`.
+The Homebrew tap names 0.15.1. The re-pin of `hydo-world`, `hydo-world-tls` and `hydo-grpc` moved
+9 hvx and 9 Mac images and no KVM image (docs/REBASELINE.md section 49). The final files reproduce
+every recorded value on hvx, on the Mac and on KVM (AMD and Intel hosts). The record is the section
+"The 0.15.1 release" of `docs/HISTORY.md`.
 
 Each older release was published from its release commit. The files, the sha256 values, and the
 registries of each are in the section "Releases and publishing" of `docs/CURRENT-STATE.md` and in
 the release's section of `docs/HISTORY.md`:
 
+- 0.15.0, 2026-12-24, `aa3c4692`, with Milestones 498 to 540, 542 and 543, at the epoch 10.
 - 0.14.0, 2026-12-22, `f1c2651e`, with Milestones 448, 454, 456 to 458 and 460 to 497, at the
   epoch 9.
 - 0.13.1, 2026-12-19, `b2ea6bf9`, which is 0.13.0 with Milestone 472's fix, at the epoch 8.
