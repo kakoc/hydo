@@ -1,0 +1,16 @@
+# Faktory's documented Docker run (wiki "Docker": contribsys/faktory, /var/lib/faktory, production
+# mode with a password) as a Compose file.
+services:
+  faktory:
+    image: contribsys/faktory:1.10.0
+    command: ["/faktory", "-b", ":7419", "-w", ":7420", "-e", "production"]
+    restart: unless-stopped
+    environment:
+      FAKTORY_PASSWORD: hydo-faktory-pass
+    ports:
+      - "7419:7419"
+      - "7420:7420"
+    volumes:
+      - faktory-data:/var/lib/faktory
+volumes:
+  faktory-data:

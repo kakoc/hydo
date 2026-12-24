@@ -1,0 +1,5 @@
+# A candidate in Faktory 1.10.0 (RESULTS.md, "A crash of the container"). One job pushed (answered
+# +OK), then a kill of the service: Redis ends without saving its RDB snapshot, and the job is gone
+# after the restart. RESULTS.md has the fingerprints.
+# expect: violation      (change to ok when the bug is fixed)
+disk=none dseed=0 | run K=faktory@7+1 W=:p1,r300,cparallel_driver_push,0.0.0.646625532

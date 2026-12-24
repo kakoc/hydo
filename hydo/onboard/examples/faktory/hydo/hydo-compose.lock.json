@@ -1,0 +1,71 @@
+{
+ "generated_by": "hydo compose",
+ "images": {
+  "contribsys/faktory:1.10.0": {
+   "index_digest": "sha256:0e05c863670026d18cf93270357750fa62e28c56f6adc5c6946341ca4b2c7b2a",
+   "name": "contribsys/faktory",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "/faktory",
+       "-w",
+       "0.0.0.0:7420",
+       "-b",
+       "0.0.0.0:7419"
+      ],
+      "Entrypoint": null,
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      ],
+      "ExposedPorts": {
+       "7419/tcp": {},
+       "7420/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:f3369701dcf510b83f0f338bc55f62a35017a3c21e2e51c56e2d7f417099f53a",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "/faktory",
+       "-w",
+       "0.0.0.0:7420",
+       "-b",
+       "0.0.0.0:7419"
+      ],
+      "Entrypoint": null,
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      ],
+      "ExposedPorts": {
+       "7419/tcp": {},
+       "7420/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:cf97e5f5f49114d7b4e85b44610199bd2104322000e48e6d8af4766da2d33855",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    }
+   },
+   "ref": "contribsys/faktory:1.10.0",
+   "registry": "docker.io",
+   "repo": "contribsys/faktory",
+   "tag": "1.10.0"
+  }
+ }
+}

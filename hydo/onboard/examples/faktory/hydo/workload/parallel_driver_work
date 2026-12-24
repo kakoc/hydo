@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=20
+# One in three: one FETCH, 2 s of work, then the ACK (the others take nothing, so a backlog builds up)
+exec /bin/fkc work $HYDO_CMD_ID
