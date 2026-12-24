@@ -1,7 +1,7 @@
 //! What the import writes for NSQ's Compose file of the 0.6.0 trial (Milestone 363): the
 //! workload's placeholder names `nsqd`, which takes the writes, not `nsqlookupd`, the first
-//! service, which only tells the clients where `nsqd` is. A volume whose mount the import leaves
-//! out (on `/data`, the data disk's root) gets no folder of `data.dirs`.
+//! service, which only tells the clients where `nsqd` is. Since Milestone 551 (tentative number) a
+//! volume on `/data` is a folder of its own, as Docker's is, and no longer the data disk's root.
 
 use crate::tmpdir::TmpDir;
 use hydo_compose::registry::Registry;
@@ -64,11 +64,48 @@ fn the_placeholder_names_the_service_that_takes_the_writes() {
     assert!(!m.contains("against nsqlookupd"), "{m}");
 }
 
+/// Milestone 551 (tentative number): one service's volume on /data, with no other volume in the
+/// file, is a folder of its own on the data disk. Before, the mount was left out, and the service
+/// saw the data disk's root, with its lost+found and hydo's own folders (Dufs's `dufs-data:/data`,
+/// bug campaign X: the file server listed them all).
 #[test]
-fn a_volume_that_is_not_mounted_gets_no_data_folder() {
+fn a_volume_on_data_is_a_folder_of_its_own() {
     let m = import("nsq-dirs", NSQ);
     assert!(m.contains("on /data"), "the import says why: {m}");
-    assert!(!m.contains("vol/nsqd-data"), "{m}");
+    assert!(m.contains("{src: /data/vol/nsqd-data, dst: /data}"), "{m}");
+    assert!(m.contains("vol/nsqd-data"), "{m}");
+    assert!(!m.contains("the mount was not added"), "{m}");
+    let m = import(
+        "files",
+        "services:
+  files:
+    image: example/files:1
+    command: [\"/data\", \"-A\"]
+    ports: ['5000:5000']
+    volumes:
+      - files-data:/data
+volumes:
+  files-data:
+",
+    );
+    assert!(m.contains("{src: /data/vol/files-data, dst: /data}"), "{m}");
+    assert!(m.contains("dirs: [vol/files-data]"), "{m}");
+    assert!(m.contains("a Compose volume is a folder of its own"), "{m}");
+    // an anonymous volume on /data too
+    let m = import(
+        "anon",
+        "services:
+  app:
+    image: example/app:1
+    ports: ['8080']
+    volumes: ['/data']
+",
+    );
+    assert!(
+        m.contains("{src: /data/vol/anon-app-data, dst: /data}"),
+        "{m}"
+    );
+    assert!(!m.contains("the mount was not added"), "{m}");
 }
 
 /// An application whose database the Compose file lists first: the placeholder names the

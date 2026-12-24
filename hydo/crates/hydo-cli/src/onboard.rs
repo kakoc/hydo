@@ -49,7 +49,9 @@ pub const HELP: &str =
      (hydo guide workflow, \"The first hour of exploring\"). A guest that used far less than its
      guest.ram_mib in the run without faults gets a smaller one first. A resource of the plan
      that the app refuses in that run is left out, and the run goes on without it; a plan without
-     a resource runs without a workload, and its last line names what to add. A step that needs
+     a resource runs without a workload, and its last line names what to add. A run whose
+     workload writes only to a database or a store beside the app says so in its last line,
+     because none of its writes went through the app's own API. A step that needs
      a person stops with one line that names what to add. No skill is installed. Run it again
      to go on.
   --seeds A-B: the seeds of --auto's exploration (default 1-20); --workers N: its workers
