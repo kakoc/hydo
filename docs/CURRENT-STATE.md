@@ -1922,6 +1922,16 @@ its mount for it (`oci_tmp_copy_up`, `oci_tmpfs_overlay`). DocuSeal and Flagsmit
 first run on KVM after the change. Formbricks and Joplin Server got past these causes. The
 details are in `docs/HISTORY.md` Milestone 543; open item 309 has what stays.
 
+**Overlayfs on every engine for a tmpfs with `copy_up`, from the epoch 11 (M547, tentative
+number).** From the fingerprint epoch 11 (`EpochDefaults::oci_overlayfs`) an image whose image
+service has a tmpfs with `copy_up` gets overlayfs on all three engines. The x86_64 image carries
+hvx's module `/lib/modules/overlay.ko` (486,832 bytes), which the launcher loads. The Mac and KVM
+engines boot their kernels for containers, also with `network: loopback`. Before, on hvx the
+launcher copied such a folder into RAM, and a home over 32 MiB stayed read-only. On hvx at the
+epoch 11, Joplin Server's home of 501 MiB is an overlay, and the server gets past it to its
+check of the clock, as on KVM. `hydo_image::EPOCH` stays 9. The details are in
+`docs/HISTORY.md` Milestone 547.
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in

@@ -2326,3 +2326,8 @@ build machine, before 2026-10-13.
   folder of an image service starts with the image's files: the own `/tmp` gets a copy, and a
   tmpfs with `copy_up` is an overlay. DocuSeal and Flagsmith pass their first run now; Formbricks
   and Joplin Server get past these causes (open item 309).
+- Milestone 547 (tentative number): overlayfs on every engine for a tmpfs with `copy_up`, from
+  the epoch 11. An image whose image service has such a tmpfs carries hvx's module `overlay.ko`,
+  and the Mac and KVM engines boot their kernels for containers. On hvx Joplin Server's home of
+  501 MiB is now writable, and the server gets past it, as on KVM. Nothing recorded moves (open
+  item 309).

@@ -48266,3 +48266,136 @@ Sentry fixture's eight cases of `hydo-compose`'s `golden.json` change (`--days` 
 milestone re-records them. The launcher's changes take effect from the epoch 10. They change the
 bytes of every image with an image service built at that epoch, whose values move on every engine
 anyway. An image built before keeps its launcher.
+
+## Milestone 547 (tentative number): overlayfs on every engine for a tmpfs with `copy_up`, from the epoch 11
+
+Status: done on 2026-12-24, on the branch `m547-hvx-overlay` (from `main` at `e9a5f8c79`), with
+tests and proofs on the bare-metal machine. The number may change at the merge. Nothing recorded
+moves, and the fingerprint epoch stays 9.
+
+**The gap.** Milestone 543 made a tmpfs with `copy_up` an overlay on the image's folder from the
+fingerprint epoch 10, when the guest kernel has overlayfs. Such a tmpfs is a service's home
+(`dst: "~"`), `/run` or `/var/tmp`, and `hydo compose` gives `/run` and `/var/tmp` to every image
+service. The kernels for containers of the Mac and KVM engines have overlayfs built in. hvx's
+guest kernel is nixpkgs's `linux_6_6` build, which has overlayfs as the module
+`fs/overlayfs/overlay.ko.xz`. An image carried that module only for `writable: overlay`
+(Milestone 434). So on hvx the launcher still copied such a folder into RAM, and a home larger
+than 32 MiB stayed read-only (open item 309). Joplin Server's home holds 501 MiB, so on hvx the
+server still stopped at `mkdir '/home/joplin/packages/server/logs'` with ENOENT.
+
+The Mac and KVM engines had a smaller form of the same gap. They boot their kernels for
+containers only for `writable: overlay`, `pid_namespace: true`, or the services' own host names
+of `network: bridge`. A system imported with `--network loopback`, or a hand-written manifest
+without a bridge, booted the default kernels, which lack overlayfs. Such an image copied on every
+engine.
+
+**The options, with their costs.** Each option had to give the three engines overlayfs for the
+same image.
+
+1. The image carries `overlay.ko` when an image service has a tmpfs with `copy_up`. The launcher
+   already runs `insmod /lib/modules/overlay.ko` when `/proc/filesystems` lacks overlayfs. The
+   module is 486,832 bytes in the root, which the measurement below compares with a whole
+   image. The build takes the module from the release's `guest/modules`, as for `writable:
+   overlay`.
+2. hvx's guest kernel with overlayfs built in. The kernel would then no longer be nixpkgs's
+   build, which Milestone 158 checked byte for byte. It would need its own reproducible build,
+   pins and release asset. Every module that an image carries (`sch_netem`, `bridge`, `veth`,
+   the iptables modules) would need to come from the same build, because a module loads only into
+   the kernel build that made it. The built-in code is the same code without the load, so its
+   run time is at most option 1's. No such kernel was built, because its other costs settle the
+   choice.
+3. The host controller loads the module at every boot. This costs the same bytes as option 1
+   and a load in every run, also for an image that does not need it.
+
+Option 1 costs the least, so this milestone builds it.
+
+**The change.** A new key of `hydo_image::EpochDefaults`, `oci_overlayfs`, is on from the
+fingerprint epoch 11. `hydo_image::EPOCH` stays 9, as Milestone 510 prepared the epoch 10's keys.
+For an image whose image service has a tmpfs with `copy_up` (`oci::copy_up_tmpfs`):
+
+- the x86_64 image carries `/lib/modules/overlay.ko` (`x86.rs`), which the launcher loads on hvx;
+- the image's record names the kernel variant `containers` (`record::kernel_variant_at`), so the
+  Mac and KVM engines boot their kernels with overlayfs, also with `network: loopback`. A
+  manifest's `guest.kernel` still decides when it is set. hvx boots its own kernel for every
+  variant.
+
+The launcher does not change. The epoch 11 is the first epoch with a key of its own.
+
+**The proof on hvx.** One copy of the branch on the bare-metal machine was built three times:
+
+- as committed (`EPOCH` 9);
+- with `EPOCH` set to 10, the state of Milestone 543 ("before");
+- with `EPOCH` set to 11 ("after").
+
+Each build ran with the guest files of the published Linux release 0.14.0, and with this tree's
+`hydo-drive`. The main module was `379B6AA694B6CA42FAE5DFB`. Each app ran `hydo onboard <app>
+--auto --workers 1 --no-explore` on hvx, in a fresh clone of the release tag that Milestone 543
+used, one job at a time through `~/bin/hvx-run`. The seconds are `--auto`'s whole time.
+
+| app | before (epoch 10) | after (epoch 11) |
+|---|---|---|
+| Joplin Server `v3.7.27` | stopped at `mkdir '/home/joplin/packages/server/logs'` ENOENT, 662 s | past its home; stopped at its check of the clock against `pool.ntp.org`, 745 s |
+| Flagsmith `v2.300.1` | passed, 397 s | passed, 579 s (one more round of `--auto`'s RAM sizing) |
+
+The log of Joplin Server's service before the change has the launcher's line `hydo-oci:
+/home/joplin stays read-only: the image holds more there than the launcher copies into RAM, and
+the guest kernel has no overlayfs`. After the change, the server stopped where it stopped on KVM
+in Milestone 543: `Cannot retrieve the network time from pool.ntp.org:123: getaddrinfo
+EAI_AGAIN`. This is a cause of one app (open item 309). Flagsmith passed on both sides on hvx,
+because the own `/tmp`'s copy of Milestone 543 needs no overlayfs. Its "after" run took a third
+round of `--auto`. The first run measured 1,845 MiB of services and raised `guest.ram_mib` to
+3,072 MiB. The second measured 1,907 MiB and raised it to 3,328 MiB. "Before" measured 1,916 MiB
+at once.
+
+`hydo inspect start hydo-out/auto/clean --at end` on each "after" run showed the guest:
+
+- Joplin Server: `/proc/mounts` lists overlays on `/oci/app/run`, `/oci/app/var/tmp` and
+  `/oci/app/home/joplin`, and `lsmod` lists `overlay 225280 6 - Live`. The upper layer of the home
+  holds `packages/server/logs` and `packages/server/temp`, owned by the user `joplin` (1001). Its
+  tmpfs uses 0 of 484.6 MiB, while the image's home holds 501 MiB.
+- Flagsmith: the service's `/tmp/prometheus` holds `counter_422.db` and
+  `gauge_livemax_422.db`. The guest has 8 overlays of the image services, among them `/oci/flagsmith/run` and
+  `/oci/flagsmith/var/tmp`.
+
+**The cost, measured.** Flagsmith's final images of both sides have `guest.ram_mib` 3,328. Each
+ran `hydo run <image> "disk=none | run"` twice, the two sides alternately, through
+`~/bin/hvx-run`:
+
+| | before (epoch 10) | after (epoch 11) |
+|---|---|---|
+| the root's files | 659,942,097 bytes | 659,942,097 + 486,832 bytes (`overlay.ko`, 0.07 %) |
+| the disk image | 2,349,858,816 bytes | 2,349,858,816 bytes |
+| run 1 | OK, `1eb215ff0507942b`, 138.4 s | OK, `cea94f87c1eedba7`, 131.5 s |
+| run 2 | OK, `1eb215ff0507942b`, 137.5 s | OK, `cea94f87c1eedba7`, 133.8 s |
+
+The disk image keeps its size, because the root partition of 960 MiB has room for the module.
+Each side gave one fingerprint in both runs, so the module's load at each start is deterministic
+on hvx. The runs "after" took 3.8 % less host time, though they load the module: the overlays
+copy no files of the 8 folders into RAM.
+
+**The pinned reproducers.** With the branch as committed, through `~/bin/hvx-run`, `hydo run`
+gave `a76d7fe857fdb37c` (VIOLATION) and `efbde7b57264be0f` (OK) on the images of `~/hydo/build/m204`,
+and `db33d71069816103` (VIOLATION) and `c421af1ccb714225` (OK) on those of `~/hydo/build/rel080`.
+These are the recorded values.
+
+**Tests.** On the bare-metal machine, in a copy of the branch:
+
+- `cargo fmt --all --check`, and `cargo clippy -p hydo-image -p hydo-build --all-targets -- -D
+  warnings`;
+- `cargo test -p hydo-image`: 13 and 11 passed. `epoch_defaults` now checks that `oci_overlayfs`
+  is off at the epochs 0 to 10, and that the epoch 11 differs from the epoch 10 by that key only;
+- `cargo test -p hydo-build`: 91 and 41 passed, with the new test
+  `a_tmpfs_with_copy_up_boots_the_kernels_for_containers_from_epoch_11`;
+- `cargo test -p hydo --bin hydo`: 396 passed;
+- `cargo test -p hydo-agents --test it`: 16 passed;
+- `sh ci/vale.sh` on the changed documents.
+
+**Recorded values.** Nothing recorded moves at the epochs 9 and 10. From the epoch 11 an image
+with an image service's tmpfs with `copy_up` carries `overlay.ko` and records the kernel variant
+`containers`. Four images of `hydo/onboard/recorded.json` have such a tmpfs: `hvx/voting`,
+`hvx/voting-generated`, `hvx/voting-loopback` and `hvm/voting`. On hvx their launchers then put
+an overlay where they copied, so their 8 runs there move. `hvx/voting-loopback` also records the
+kernels for containers. `hvm/voting` has `network: bridge`, so it boots the Mac's kernel for
+containers already, and this change adds nothing to it. The KVM list has no such image. An image
+of `clock: own` with such a tmpfs also gets the build of `hydo-clock` for the kernels for
+containers (Milestone 379).
