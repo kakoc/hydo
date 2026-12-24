@@ -2368,3 +2368,8 @@ build machine, before 2026-10-13.
   is signed and notarized. The checks on hvx, on the Mac, and on KVM passed, and a KVM runner
   rebuilt the Linux tarball byte for byte. The tag's workflow published the crates, `hydo-assert` and the Go
   tag, and the Homebrew tap names 0.15.1.
+- Milestone 551 (tentative number): three problems of bug campaign X. Every Compose volume on
+  `/data` is a folder of its own, as Docker's is, so Dufs no longer serves the data disk's root.
+  `--auto` takes a write that the README or the docs show as a `curl` command or an HTTP request,
+  and Dufs's first run writes through its own API. A run that passed with no write through the
+  app's own API says so in its last line. Nothing recorded moves.

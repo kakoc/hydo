@@ -4368,8 +4368,13 @@ impl<'a> Importer<'a> {
             .src
             .as_deref()
             .is_some_and(|s| s.starts_with("/data/vol/"));
-        let own_volume =
-            self.own_data && what.starts_with("volume ") && what != "volume (anonymous)" && on_vol;
+        // Milestone 551 (tentative number): every volume of the Compose file on /data, named or
+        // anonymous, is a folder of its own, as Docker's volume is. Before, a service's one volume
+        // on /data (Dufs's `dufs-data:/data`) was left out unless another service had a volume
+        // too, and the service saw the data disk's root: its lost+found, hydo's `.hydo` folder of
+        // the overlays, and every bind folder of the other services under `vol/`. A file server
+        // that serves its /data listed them all
+        let own_volume = what.starts_with("volume ") && on_vol;
         // Milestone 427: a bind or the image's VOLUME on /data, while the data disk holds other
         // services' volumes (Redis's entrypoint chowns everything under its /data, which took
         // over PostgreSQL's folder beside it)
@@ -4384,8 +4389,10 @@ impl<'a> Importer<'a> {
             // hydo-build mounts a data-disk directory over the image's /data
             self.notes.push(format!(
                 "{wh}: {what} on /data: {}, so it is mounted as this service's /data",
-                if own_volume {
+                if own_volume && self.own_data && what != "volume (anonymous)" {
                     self.own_data_why
+                } else if own_volume {
+                    "a Compose volume is a folder of its own, as Docker's is, and the data disk's root holds other folders"
                 } else if own_other {
                     "the data disk also holds other services' volumes"
                 } else {

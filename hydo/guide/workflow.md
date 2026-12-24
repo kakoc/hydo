@@ -109,7 +109,10 @@ build and run after each of these fixes:
 A plan without a resource does not stop `--auto`. Then the runs have no workload of their own.
 They check that the services start, stay ready, come back after each fault, and log no errors.
 No acknowledged write is read back. The last line says so, and names the `resource` to add
-for the system's writes. `--auto` prints each step with its time. A step that needs a person
+for the system's writes. A run whose workload writes only beside the app passes the same way.
+hydo-sql's writes to the database and a store's own protocol never reach the app's code. Its last
+line says so too, and names a readiness check that only connects to the app's port (`nc -z`).
+`--auto` prints each step with its time. A step that needs a person
 stops with one line that names what to add. Run `hydo onboard --auto` again after the fix: it
 keeps the folder and goes on from the images. `--seeds` and `--workers` set
 the exploration, and `--no-explore` stops after the clean run. `--auto` installs no skill. The plan's format is the section

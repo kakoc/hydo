@@ -4935,3 +4935,16 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - At the epoch 10 Pulsar's seed-13 schedule gave `01da156a8413be1c` on AMD hosts and
       `52e5029ba4cf29e9` on an Intel Xeon Platinum 8370C, with the same `ctl` value and the same
       593,926 stops. This milestone did not change that difference.
+
+314. What Milestone 551 (tentative number) left of bug campaign X's problems of `--auto`. The
+    number may change at the merge, because Milestone 550 uses 312.
+    - `Easy!Appointments`' and Wakapi's first runs still write through hydo-sql only. Their last
+      line now says so. `Easy!Appointments`' OpenAPI `POST /customers` may need a sign-in that
+      the plan lacks, and hydo-build's warning that `/var/www/html` needs a writable mount is not
+      acted on. Wakapi's guessed `POST /checkout` stays a comment.
+    - An app without a Compose healthcheck keeps the readiness check `nc -z`, which passes as
+      soon as the port opens. `--auto` names it in the last line and does not replace it.
+    - The guide's examples give only `POST` and `PUT` writes. A body from a file (`-d @x.json`)
+      becomes hydo-drive's own JSON text, and examples of HTTPie or of a client library are not read.
+    - Campaign X's Grist problem stays: `--auto` guessed the browser's log route, and missed the
+      records API and the sign-in by `GET /login`. Faktory's work protocol has no driver.

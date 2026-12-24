@@ -4352,7 +4352,7 @@ pub fn rails_body(controller: &str) -> Option<String> {
 
 /// Milestone 479 (tentative number): verbs of a route that removes or ends something, which a
 /// trial write must not be (Docmost's first data route was `POST /attachments/delete`).
-const REMOVE_WORDS: &[&str] = &[
+pub(crate) const REMOVE_WORDS: &[&str] = &[
     "delete",
     "remove",
     "destroy",
@@ -4382,13 +4382,13 @@ const REMOVE_WORDS: &[&str] = &[
 ];
 
 /// Words of a route of an account's sign-in, which a trial write comes after.
-const ACCOUNT_WORDS: &[&str] = &[
+pub(crate) const ACCOUNT_WORDS: &[&str] = &[
     "auth", "login", "logout", "verify", "session", "sessions", "token", "password", "register",
     "signup", "signin", "oauth", "account", "otp", "mfa", "2fa",
 ];
 
 /// Verbs of a route that makes something: a trial write's first choice.
-const CREATE_WORDS: &[&str] = &[
+pub(crate) const CREATE_WORDS: &[&str] = &[
     "create", "add", "new", "insert", "save", "upload", "store", "make", "append", "post",
     "publish", "submit", "send", "write",
 ];
@@ -5226,6 +5226,15 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
             writes = Some(w);
             f
         });
+        // Milestone 551 (tentative number): else a write that the README or the docs show as a
+        // curl command or an HTTP request (Dufs's `curl -T` upload with its `GET` download,
+        // bug campaign X). Such a write needs no sign-in that the plan lacks unless the example
+        // sends a header or a user that the guide names by a placeholder
+        let found = found.or_else(|| {
+            let mut names: Vec<String> = svcs.iter().map(|x| x.name.clone()).collect();
+            names.extend(s.addr.clone());
+            crate::docroutes::plan_of(top, s.port, &names)
+        });
         // Milestone 445 (tentative number): an app with a documented default sign-in sends it
         // with every request (Grafana's admin:admin by basic authentication, campaign N), so
         // its writes need no sign-in that the plan lacks. Milestone 479 (tentative number): an
@@ -5331,7 +5340,7 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
                 )
             } else {
                 format!(
-                    "{}: no resource (no known protocol, OpenAPI description or write route for it)",
+                    "{}: no resource (no known protocol, OpenAPI description or write route for it, and no curl command or HTTP request of a write in its README or docs)",
                     s.name
                 )
             });
@@ -6051,6 +6060,135 @@ const NO_WORKLOAD_RUN: &str = "  run: \"sleep $((HYDO_TO - HYDO_FROM))\"   # hyd
 /// Milestone 540 (tentative number): what `--auto` says when its first run passed without a
 /// workload of its own.
 pub const NO_WORKLOAD: &str = "no workload writes to the system: the runs check that the services start, stay ready, come back after each fault and log no errors, and no acknowledged write is read back. To test the system's writes, add a `resource` with its `write` and `read` lines to hydo/workload/helper_drive.conf (the commented lines there say what the app refused; hydo/onboard/MANIFEST.md, \"A client without code\"), then run `hydo onboard --auto` again";
+
+/// Milestone 551 (tentative number): what `--auto` says when its run passed while no write went
+/// through the app's own API, but the folder has other workloads: hydo-sql's writes to the
+/// database, or a resource of a store beside the app. Easy!Appointments' first run passed with
+/// hydo-sql's writes to MySQL and a readiness check `nc -z`, and no request ever reached the app
+/// (bug campaign X). The app is each service with a port that is no known store and no one-shot
+/// job; a resource of the plan writes through its API when the resource names it (`service`) or
+/// its address. None when a resource writes through an app's API, when no service is an app, or
+/// when the folder has no workload at all ([`NO_WORKLOAD`] says that).
+pub fn app_untested(manifest: &str, plan: &str, sql: bool) -> Option<String> {
+    let svcs = services(manifest).ok()?;
+    let store = |s: &Svc| {
+        let n = image_name(&s.image);
+        INFRA.iter().any(|i| n.contains(i)) || REDIS_IMAGES.iter().any(|i| n.contains(i))
+    };
+    let apps: Vec<&Svc> = svcs
+        .iter()
+        .filter(|s| s.port.is_some() && !s.job && !store(s))
+        .collect();
+    if apps.is_empty() {
+        return None;
+    }
+    // the plan's resources: (kind, address, service)
+    let mut res: Vec<(String, String, String)> = Vec::new();
+    for l in plan.lines() {
+        if let Some(r) = l.strip_prefix("resource ") {
+            let w: Vec<&str> = r.split_whitespace().collect();
+            res.push((
+                w.get(1).unwrap_or(&"").to_string(),
+                w.get(2).unwrap_or(&"").to_string(),
+                String::new(),
+            ));
+        } else if let (Some(last), Some(n)) = (res.last_mut(), l.trim().strip_prefix("service ")) {
+            if l.starts_with(' ') {
+                last.2 = n.trim().to_string();
+            }
+        }
+    }
+    let writes_app = res.iter().any(|(_, addr, svc)| {
+        apps.iter().any(|a| {
+            a.name == *svc
+                || a.addr
+                    .as_deref()
+                    .is_some_and(|x| addr.rsplit_once(':').map(|(h, _)| h).unwrap_or(addr) == x)
+        })
+    });
+    if writes_app || (res.is_empty() && !sql) {
+        return None;
+    }
+    let mut to: Vec<String> = Vec::new();
+    if sql {
+        to.push("the database, through hydo-sql".into());
+    }
+    for (kind, _, svc) in &res {
+        let who = if svc.is_empty() { "a store" } else { svc };
+        to.push(format!("{who} by its own protocol ({kind})"));
+    }
+    let names: Vec<&str> = apps.iter().map(|a| a.name.as_str()).collect();
+    let ready = hydo_manifest::yaml::parse_yaml(manifest, "hydo.yaml").ok();
+    let tcp: Vec<&str> = names
+        .iter()
+        .copied()
+        .filter(|n| {
+            ready
+                .as_ref()
+                .and_then(|v| v["services"].as_array())
+                .and_then(|a| a.iter().find(|x| x["name"].as_str() == Some(n)))
+                .and_then(|x| x["ready"].as_str())
+                .is_some_and(|r| r.trim_start().starts_with("nc ") || r.contains(" nc -z"))
+        })
+        .collect();
+    let ready_s = if tcp.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " The readiness check of {} is a TCP connect to its port (`nc -z`), which passes as soon as the port opens, also when the app cannot serve a request.",
+            tcp.join(", ")
+        )
+    };
+    Some(format!(
+        "no write through the app's own API: the workload writes only to {}, so no request of the runs reached the code of {}, and no write that the app acknowledged is read back.{ready_s} hydo/workload/helper_drive.conf says in its comments why the app's write was left out. To test the app, give it a `resource` with its `write` and `read` lines there (hydo/onboard/MANIFEST.md, \"A client without code\"), then run `hydo onboard --auto` again",
+        and_list(&to),
+        names.join(", ")
+    ))
+}
+
+/// `a`, `a and b`, `a, b and c`.
+fn and_list(v: &[String]) -> String {
+    match v {
+        [] => String::new(),
+        [a] => a.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// What a run of `--auto` that passed did not test, for its last line: [`NO_WORKLOAD`] for a
+/// folder without a workload (Milestone 540), [`app_untested`] for one that writes only beside
+/// the app (Milestone 551). None when the plan writes through the app's own API.
+fn untested(hydo: &Path) -> Option<String> {
+    if !folder_has_commands(hydo) {
+        return Some(NO_WORKLOAD.to_string());
+    }
+    // a command of a person's own (a client of the app) may write through the app; a SQL check
+    // (`checks/*.sql`, hydo sql-gen's `final_sql_no_negative_balance.sql`) only reads the database
+    let own = ["workload", "checks"].iter().any(|d| {
+        std::fs::read_dir(hydo.join(d))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| {
+                let n = e.file_name().to_string_lossy().to_string();
+                is_command(&format!("{d}/{n}")) && !n.ends_with(".sql")
+            })
+            .any(|e| {
+                let t = std::fs::read_to_string(e.path()).unwrap_or_default();
+                !t.contains("hydo-drive") && !t.contains("hydo-sql")
+            })
+    });
+    if own {
+        return None;
+    }
+    let manifest = std::fs::read_to_string(hydo.join("hydo.yaml")).ok()?;
+    let plan = std::fs::read_to_string(hydo.join("workload/helper_drive.conf")).unwrap_or_default();
+    app_untested(
+        &manifest,
+        &plan,
+        hydo.join("workload/helper_sql.conf").is_file(),
+    )
+}
 
 /// Milestone 540 (tentative number): the resources that a failed run's `hydo-drive: plan:`
 /// lines name ([`plan_lines`]), each with what the app answered: (`r0`, `the write failed: POST
@@ -7811,7 +7949,7 @@ pub fn run_auto(
                 println!("hydo: auto: {e}");
                 return 1;
             }
-            println!("hydo: auto:   no service has an API that hydo-drive can write to by itself (no Redis-compatible store, no SQL database, no NATS, S3 or Kafka, no known web app, no OpenAPI description and no write route that the scan reads): the run goes on without a workload");
+            println!("hydo: auto:   no service has an API that hydo-drive can write to by itself (no Redis-compatible store, no SQL database, no NATS, S3 or Kafka, no known web app, no OpenAPI description, no write route that the scan reads, and no write that the README or the docs show as a curl command or an HTTP request): the run goes on without a workload");
         }
     }
     // 2. the images
@@ -8393,9 +8531,12 @@ pub fn run_auto(
         _ => t0.elapsed().as_secs_f64(),
     };
     println!("hydo: auto: the run without faults passed: {text} ({run_s:.0} s; {to_clean:.0} s from the start of --auto)");
-    // Milestone 540 (tentative number): a pass without a workload says what it did not test
-    if !folder_has_commands(&hydo) {
-        println!("hydo: auto: the run passed with {NO_WORKLOAD}");
+    // Milestone 540 (tentative number): a pass without a workload says what it did not test.
+    // Milestone 551 (tentative number): so does a pass whose workload wrote nothing through the
+    // app's own API, and the line is the last one of `--auto`, also after an exploration
+    let untested = untested(&hydo);
+    if let Some(u) = &untested {
+        println!("hydo: auto: the run passed with {u}");
     }
     if !explore {
         return 0;
@@ -8436,6 +8577,9 @@ pub fn run_auto(
         "hydo: auto: {f} of {n} schedules failed{known_s}, {:.0} minutes from the start of --auto; `hydo report hydo-out/auto/explore` lists the problems, and each one's command replays it",
         t0.elapsed().as_secs_f64() / 60.0
     );
+    if let Some(u) = &untested {
+        println!("hydo: auto: the exploration's runs had {u}");
+    }
     0
 }
 
@@ -11456,5 +11600,103 @@ mod tests {
         assert!(!t.contains("checks:"), "{t}");
         assert!(!t.contains("run:"), "{t}");
         assert!(!t.contains("invariants:"), "{t}");
+    }
+
+    /// Milestone 551 (tentative number): a file server whose README shows its API only as curl
+    /// commands (Dufs's, bug campaign X): no OpenAPI description, no route of the scan. The plan
+    /// uploads each item with the README's `curl -T` and reads it back with a GET of its path.
+    #[test]
+    fn a_write_that_the_readme_shows_as_curl() {
+        let d = tree(
+            "docs-curl",
+            &[
+                (
+                    "README.md",
+                    "# files\n\n## API\n\nUpload a file\n\n```sh\ncurl -T path-to-file http://127.0.0.1:5000/new-path/path-to-file\n```\n\nDownload a file\n```sh\ncurl http://127.0.0.1:5000/path-to-file\n```\n",
+                ),
+                ("src/main.rs", "fn main() {}\n"),
+            ],
+        );
+        let m = "format: 1\nname: files\nservices:\n  - name: files\n    image_ref: \"example/files:1\"\n    port: 5000\n    addr: 10.89.0.11\n    ready: \"nc -z -w 2 10.89.0.11 5000\"\n";
+        let g = generate(m, &d).unwrap();
+        assert!(
+            g.plan.contains("resource r0 http 10.89.0.11:5000\n  service files\n  write PUT /new-path/{id} {\"item\":\"{v}\"}\n  sid client\n  read /new-path/{id}\n  expect {v}\n"),
+            "{}",
+            g.plan
+        );
+        assert!(
+            g.said.iter().any(|l| l.starts_with(
+                "files: resource r0, the write PUT /new-path/path-to-file that the guide shows as a curl command (README.md:8)"
+            )),
+            "{:?}",
+            g.said
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Milestone 551 (tentative number): a run whose workload writes only to the database
+    /// (Easy!Appointments' with hydo-sql on MySQL, bug campaign X) says that no write went
+    /// through the app's own API, and that the app's readiness check is a TCP connect; a plan
+    /// that writes through the app, a folder without a workload, and a system of stores only
+    /// say nothing of it.
+    #[test]
+    fn a_pass_without_a_write_through_the_apps_api() {
+        let m = "format: 1\nname: x\nservices:\n  - name: easyappointments\n    image_ref: \"example/booking:1\"\n    port: 80\n    addr: 10.89.0.11\n    ready: \"nc -z -w 2 10.89.0.11 80\"\n  - name: mysql\n    image_ref: \"mysql:8.0\"\n    port: 3306\n    addr: 10.89.0.12\n";
+        let plan = "settle 60\n# resource r0 http 10.89.0.11:80\n#   service easyappointments\n";
+        let u = app_untested(m, plan, true).unwrap();
+        assert!(
+            u.starts_with("no write through the app's own API: the workload writes only to the database, through hydo-sql, so no request of the runs reached the code of easyappointments"),
+            "{u}"
+        );
+        assert!(
+            u.contains(
+                "The readiness check of easyappointments is a TCP connect to its port (`nc -z`)"
+            ),
+            "{u}"
+        );
+        // a resource of the app's API, by its service or its address
+        let through = "settle 60\nresource r0 http 10.89.0.11:80\n  service easyappointments\n";
+        assert!(app_untested(m, through, true).is_none());
+        let by_addr = "settle 60\nresource r0 http 10.89.0.11:80\n  write POST /x {}\n";
+        assert!(app_untested(m, by_addr, false).is_none());
+        // a store's resource beside the app
+        let m2 = format!("{m}  - name: cache\n    image_ref: \"redis:7\"\n    port: 6379\n    addr: 10.89.0.13\n");
+        let store = "settle 60\nresource r0 redis 10.89.0.13:6379\n  service cache\n";
+        let u = app_untested(&m2, store, false).unwrap();
+        assert!(
+            u.contains("writes only to cache by its own protocol (redis)"),
+            "{u}"
+        );
+        // no workload at all: Milestone 540's line says it
+        assert!(app_untested(m, "settle 60\n", false).is_none());
+        // the folder of such a run: hydo-sql's commands and SQL check, a plan whose app write is
+        // a comment; a person's own command in the folder says nothing
+        let d = tree(
+            "untested-app",
+            &[
+                ("hydo.yaml", m),
+                ("workload/helper_drive.conf", plan),
+                ("workload/helper_sql.conf", "dialect mysql\n"),
+                (
+                    "workload/parallel_driver_sql_set_add",
+                    "#!/bin/sh\nexec hydo-sql set add\n",
+                ),
+                (
+                    "checks/final_sql_no_negative_balance.sql",
+                    "SELECT id FROM hydo_accounts WHERE bal < 0\n",
+                ),
+            ],
+        );
+        assert!(untested(&d).is_some_and(|u| u.starts_with("no write through the app's own API")));
+        std::fs::write(
+            d.join("workload/parallel_driver_book"),
+            "#!/bin/sh\nexec /bin/eac book\n",
+        )
+        .unwrap();
+        assert!(untested(&d).is_none());
+        let _ = std::fs::remove_dir_all(&d);
+        // a system of stores only: the store is the app
+        let stores = "format: 1\nname: x\nservices:\n  - name: cache\n    image_ref: \"redis:7\"\n    port: 6379\n    addr: 10.89.0.13\n";
+        assert!(app_untested(stores, store, false).is_none());
     }
 }

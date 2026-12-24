@@ -27,6 +27,7 @@ mod configs;
 mod ctx;
 mod delegated;
 mod diff;
+mod docroutes;
 mod doctor;
 mod explain;
 mod fetch;

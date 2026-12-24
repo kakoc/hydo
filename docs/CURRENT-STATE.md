@@ -2000,6 +2000,21 @@ its mount for it (`oci_tmp_copy_up`, `oci_tmpfs_overlay`). DocuSeal and Flagsmit
 first run on KVM after the change. Formbricks and Joplin Server got past these causes. The
 details are in `docs/HISTORY.md` Milestone 543; open item 309 has what stays.
 
+**A Compose volume on `/data`, writes from the guide's examples, and a pass that never used the
+app (M551, tentative number).** Three problems of bug campaign X, fixed for every project:
+
+- The import mounts every Compose volume on `/data`, named or anonymous, as a folder of its own
+  (`{src: /data/vol/<name>, dst: /data}`). Before, one service's only volume there was the data
+  disk's root, and Dufs served the root's `lost+found` and hydo's own folders.
+- `--auto` takes a write that the README or the docs show as a `curl` command or an HTTP request,
+  when no OpenAPI description and no route of the code scan gives one. Dufs's `curl -T` upload
+  became its plan's write, read back with a `GET` of the same path.
+- A run that passed while no write went through the app's own API says so in its last line. Such
+  a workload writes only to a database through hydo-sql or to a store by its own protocol.
+  `Easy!Appointments` passed that way before, with a readiness check `nc -z`.
+
+The details are in `docs/HISTORY.md` Milestone 551; open item 314 has what stays.
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in

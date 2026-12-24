@@ -49023,3 +49023,147 @@ files.
 (run 51664627337) with the crates of `cargo install hydo`, `hydo-assert` on crates.io, PyPI and npm,
 and the Go tag `sdk/go/v0.15.1`; the Homebrew tap's commit `6c1fef4`; the release index lines of
 0.15.1 in `hydo/dist/releases.txt`.
+
+## Milestone 551 (tentative number): three problems that bug campaign X found in the import and `--auto`
+
+Status: done on 2026-12-24, on the branch `m551-campaign-x-fixes` (from `origin/main` at
+`38e50ead0`), with tests on the bare-metal machine and proofs on GitHub's KVM runners. The number
+may change at the merge. No VM ran on the Mac or on the bare-metal machine. Nothing recorded moves.
+
+Bug campaign X ran `hydo onboard --auto` with the published hydo 0.15.0 on Dufs, Grist,
+`Easy!Appointments` and Faktory. Dufs is a file server, and `Easy!Appointments` is a booking web
+app on PHP and MySQL. Its notes name the problems X1 to X6. This milestone fixes three of them for
+every project.
+
+**X1, the import: a Compose volume on `/data` was left out.** Dufs's Compose file mounts
+`dufs-data:/data`. The import warned `the image's /data is already the data disk's root (shared
+by every service); the mount was not added`. The data disk is the guest's second disk, which
+holds every volume and is the target of the disk faults. Its root holds `lost+found`, hydo's own
+`.hydo` folder of the overlays, and the other services' folders under `vol/`. Dufs served them
+all.
+
+The cause was a rule of the import (`add_mount` in `hydo-compose/src/lib.rs`). A volume on
+`/data` got a folder of its own only when several services had one there, or when another service
+kept a named volume elsewhere. One service's only volume on `/data` was the root. Now every named
+or anonymous volume of the Compose file on `/data` is a folder of its own, as Docker's volume is:
+`{src: /data/vol/dufs-data, dst: /data}`, with `vol/dufs-data` in `data.dirs`. The launcher
+already mounted such a folder for the nodes of a cluster. An image's own `VOLUME /data` and a
+bind mount keep their rules.
+
+The change is in the import only, which writes a new folder. An image that hydo built before keeps
+its `hydo.yaml`, and the guest of a recorded image sees the same `/data`. So no key of the
+fingerprint epoch 11 is needed. A second import of a changed Compose file takes the new mount as
+a change of the import.
+
+**X2, `--auto`: no write route for Dufs.** Dufs has no OpenAPI description, and the route scan
+reads no route from its Rust server. Its README shows its API as `curl` commands:
+`curl -T path-to-file http://127.0.0.1:5000/new-path/path-to-file` uploads a file, and `curl
+http://127.0.0.1:5000/path-to-file` downloads it. `--auto` said `dufs: no resource (no known
+protocol, OpenAPI description or write route for it)`.
+
+The plan writer has a fourth source now (`hydo-cli/src/docroutes.rs`), which it reads when the
+description and the scan give no write. It reads the `README*` files and the pages under
+`docs/`, `doc/` and `documentation/`:
+
+- each `curl` command, in a code block or on a line of its own, with its continued lines. The
+  method comes from `-X`, `-T`, `-d`, `-F` and `-G`, the body from `-d`, `--data-*`, `--json`,
+  `-F` and `-T`, and the headers from `-H`, `-u` and `--oauth2-bearer`;
+- each HTTP request in a code block: `POST /api/items HTTP/1.1`, its headers, an empty line, and
+  its body.
+
+Only a request to the app counts. Its host is a loopback name, a placeholder (`<host>`, `$URL`,
+`your-domain.com`), a Compose service, or the app's port. The write is a `POST` or a `PUT` whose
+path names no account and no removal. The body is the guide's, with the item's value in the field
+that holds its text. A `PUT` that uploads a file, or whose last part names one item, names the
+item by the client's id and is read back at its path. A `POST` is read back at
+`<path>/{sid}` when the guide reads one item there, else in the list that the guide reads. A
+header of the example goes with every request. A header or a `-u` user that is a placeholder means
+that the write may need a sign-in that the plan lacks, as a route of the scan may. The rules read
+curl's options and HTTP's lines, and name no app.
+
+**X3, `--auto`: a pass that never used the app.** `Easy!Appointments`' first run passed with
+hydo-sql's writes to MySQL only. Its OpenAPI write `POST /customers` stayed a comment, because it
+may need a sign-in that the plan lacks. The app's readiness check was `nc -z`, which passes when
+the port opens. So no request of the run reached the app, and the run's last line was a plain
+pass. Milestone 540 added such a line for a run without any workload.
+
+Now a run that passes while no write goes through the app's own API ends with a line that says
+so (`autogen::app_untested`). The app is each service with a port that is no known store and no
+one-shot job. A resource writes through its API when its `service` line names it or its address
+is the service's. The line names where the writes go and each app whose readiness check is
+`nc -z`. It is the last line of `--auto`, also after an exploration. A folder with a command of a
+person's own says nothing of it, since that command may drive the app. `hydo guide workflow` and
+`hydo onboard --help` say so.
+
+**The proofs.** The workflow `tmp-m551` ran on the temporary branches `tmp-m551-proof` (run
+51674523800, at `4a7dbadf1`) and `tmp-m551-proof2` (run 51676403718, at `26ffdd482`), both deleted
+after their runs. Each job ran `hydo onboard . --auto --workers 1 --no-explore` in a fresh clone
+of the app's tag, once with each side. "Before" is the published hydo 0.15.0 Linux tarball,
+installed with `install.sh --no-module`, as campaign X ran it. "After" is the same installation
+with this branch's `hydo`, `hydo-kvm`, `hydo-build` and `hydo-fetch-image`. Dufs and
+`Easy!Appointments` used campaign X's Compose files; Planka and Wakapi, the controls of Milestones
+540 and 543, used their own. The seconds are `--auto`'s whole time.
+
+| app | before | after |
+|---|---|---|
+| Dufs `v0.48.0` | `/data` not mounted; `dufs: no resource`; passed without a workload, 8 s | `{src: /data/vol/dufs-data, dst: /data}`; resource r0 from the README's `curl -T` (`README.md:161`), read as its `GET` (`README.md:166`); passed with 33 acknowledged uploads, 33 judged and 0 undecided, 11 s |
+| `Easy!Appointments` `1.6.1` | `POST /customers` a comment; passed with hydo-sql only, no other line, 124 s | round 1: the same, 119 s. Round 2 (before 107 s): passed, then the new last line, 95 s |
+| Wakapi `2.20.0` (control) | passed with hydo-sql only, `POST /checkout` a comment, no other line, 154 s | round 1: the same, 82 s. Round 2 (before 116 s): passed, then the new last line, without the `nc -z` sentence, 61 s |
+| Planka `v2.3.1` (control) | passed with 9 acknowledged writes through its API, 66 s | the same, 61 s |
+
+After each Dufs run, `hydo inspect start hydo-out/auto/clean --at end` opened the guest at the
+run's end. `wget -qO- 'http://10.89.0.11:5000/?simple'` asked Dufs for its folder's listing:
+
+| side | Dufs lists | the guest's `/data` |
+|---|---|---|
+| before | `lost+found/` | `lost+found` |
+| after | `new-path/`, the folder of the plan's uploads | `lost+found` and `vol/dufs-data` |
+
+Dufs's plan of the after side:
+
+```text
+resource r0 http 10.89.0.11:5000
+  service dufs
+  write PUT /new-path/{id} {"item":"{v}"}
+  sid client
+  read /new-path/{id}
+  expect {v}
+```
+
+Round 1 showed a gap of the first version. hydo sql-gen's SQL check
+`checks/final_sql_no_negative_balance.sql` names neither hydo-sql nor hydo-drive, so it counted as
+a command of a person's own, and neither `Easy!Appointments` nor Wakapi printed the new line. A
+SQL check reads the database only, so it no longer counts (`26ffdd482`). Round 2 ran both apps
+again. `Easy!Appointments`' run ended with this line:
+
+```text
+hydo: auto: the run passed with no write through the app's own API: the workload writes only to the database, through hydo-sql, so no request of the runs reached the code of easyappointments, and no write that the app acknowledged is read back. The readiness check of easyappointments is a TCP connect to its port (`nc -z`), which passes as soon as the port opens, also when the app cannot serve a request. hydo/workload/helper_drive.conf says in its comments why the app's write was left out. To test the app, give it a `resource` with its `write` and `read` lines there (hydo/onboard/MANIFEST.md, "A client without code"), then run `hydo onboard --auto` again
+```
+
+Wakapi's readiness check is its Compose healthcheck, so its line has no sentence about `nc -z`.
+
+**Tests.** On the bare-metal machine, in a copy of the branch:
+
+- `cargo fmt --all --check`, and `cargo clippy --locked -p hydo -p hydo-compose --all-targets --
+  -D warnings`;
+- `cargo test -p hydo --bin hydo`: 404 passed, among them the new
+  `a_write_that_the_readme_shows_as_curl`, `a_pass_without_a_write_through_the_apps_api`, and
+  `docroutes`' six tests;
+- `cargo test -p hydo-compose`: all passed except `equivalence::compose_equals_python`, whose
+  4 Immich cases of `golden.json` differ (`rw-immich-default`, `-loopback`, `-noaddr` and
+  `-noresolve`). Immich's server has an anonymous volume on `/data` (`${UPLOAD_LOCATION}:/data`
+  with the variable unset), which now gets its folder and loses the warning. The batch records
+  them again. `a_volume_on_data_is_a_folder_of_its_own` replaces Milestone 363's
+  `a_volume_that_is_not_mounted_gets_no_data_folder`;
+- `cargo test -p hydo-agents --test it`: 16 passed;
+- `cargo test -p hydo --test it equivalence::cli_matches_golden`: 2 differences, both the size of
+  `hydo guide manifest` (`sha256:3f36150250a19ad1 len=386105` became `sha256:969fdcfb1badd58f
+  len=387270` on Linux and the Mac), from this milestone's lines in `hydo/onboard/MANIFEST.md`.
+  The batch records it again;
+- `sh ci/vale.sh` on the changed lines of the documents.
+
+**Recorded values.** Nothing moves, and the fingerprint epoch stays 10. The import's change
+reaches only a folder that `hydo compose` or `hydo onboard` writes now. The other two changes are
+in the plan that `--auto` writes for a new app and in its output. The goldens that change are the
+4 Immich cases of `hydo-compose`'s `golden.json` and the size of `hydo guide manifest`. Open item
+314 has what stays.
