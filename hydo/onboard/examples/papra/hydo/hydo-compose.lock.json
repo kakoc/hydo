@@ -1,0 +1,93 @@
+{
+ "generated_by": "hydo compose",
+ "images": {
+  "ghcr.io/papra-hq/papra:26.8.0-rootless": {
+   "index_digest": "sha256:05f71d94948fb63b3db76154e292cf5a81521ee15f9f0289a39633b6f2f5e678",
+   "name": "ghcr.io/papra-hq/papra",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "pnpm",
+       "start:with-migrations"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "NODE_VERSION=26.15.1",
+       "PAPRA_VERSION=26.8.0",
+       "GIT_COMMIT=8475d32791d0bc3bb5f45c8da9daf164d6ff3c0c",
+       "BUILD_DATE=2026-12-18T14:56:36+01:00",
+       "NODE_ENV=production",
+       "SERVER_SERVE_PUBLIC_DIR=true",
+       "DATABASE_URL=file:./app-data/db/db.sqlite",
+       "DOCUMENT_STORAGE_FILESYSTEM_ROOT=./app-data/documents",
+       "PAPRA_CONFIG_DIR=./app-data",
+       "INGESTION_FOLDER_ROOT=./ingestion",
+       "EMAILS_DRY_RUN=true",
+       "CLIENT_BASE_URL=http://localhost:1221",
+       "BETTER_AUTH_TELEMETRY=0"
+      ],
+      "ExposedPorts": {
+       "1221/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": "nonroot",
+      "Volumes": null,
+      "WorkingDir": "/app"
+     },
+     "digest": "sha256:c71c04ba7fdf5f073b0853625aeb1ac6976b70cd5ff89206ea22272f44b24218",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "pnpm",
+       "start:with-migrations"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "NODE_VERSION=26.15.1",
+       "PAPRA_VERSION=26.8.0",
+       "GIT_COMMIT=8475d32791d0bc3bb5f45c8da9daf164d6ff3c0c",
+       "BUILD_DATE=2026-12-18T14:56:36+01:00",
+       "NODE_ENV=production",
+       "SERVER_SERVE_PUBLIC_DIR=true",
+       "DATABASE_URL=file:./app-data/db/db.sqlite",
+       "DOCUMENT_STORAGE_FILESYSTEM_ROOT=./app-data/documents",
+       "PAPRA_CONFIG_DIR=./app-data",
+       "INGESTION_FOLDER_ROOT=./ingestion",
+       "EMAILS_DRY_RUN=true",
+       "CLIENT_BASE_URL=http://localhost:1221",
+       "BETTER_AUTH_TELEMETRY=0"
+      ],
+      "ExposedPorts": {
+       "1221/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": "nonroot",
+      "Volumes": null,
+      "WorkingDir": "/app"
+     },
+     "digest": "sha256:16616ae79bd50294b4029db277008f9ca25a39682d062f3e93879b9205edd6f0",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    }
+   },
+   "ref": "ghcr.io/papra-hq/papra:26.8.0-rootless",
+   "registry": "ghcr.io",
+   "repo": "papra-hq/papra",
+   "tag": "26.8.0-rootless"
+  }
+ }
+}
