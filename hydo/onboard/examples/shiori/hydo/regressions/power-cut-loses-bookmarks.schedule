@@ -1,0 +1,5 @@
+# A candidate in Shiori v1.8.0 (RESULTS.md, "The power cut"). A power cut within a few seconds after
+# bookmarks that the API answered 200 for loses them: Shiori opens SQLite in WAL mode with
+# synchronous=NORMAL, which does not sync a commit. RESULTS.md has the fingerprints.
+# expect: violation      (change to ok when the bug is fixed)
+disk=cut dseed=0 | run C=11 W=3d74f1b0,p2,q1,r600
