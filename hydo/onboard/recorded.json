@@ -7,7 +7,7 @@
     {
       "id": "hvm/redis",
       "platform": "hvm",
-      "recorded": "hydo-bench rebaseline --write, 2026-12-23",
+      "recorded": "hydo-bench rebaseline --write, 2026-12-24",
       "build": {
         "stage": "mac-redis",
         "dir": "hydo/onboard/examples-mac/redis",
@@ -19,49 +19,49 @@
         {
           "schedule": "disk=none | run",
           "verdict": "OK invariants=1 held (redis.acked_writes_survive: acked=20 all present)",
-          "fp": "3ce0eede38ec82d0",
+          "fp": "dfc052c0de68f544",
           "ctl": "4da42b8cd97f5af9"
         },
         {
           "schedule": "disk=none | run K=redis@5+2",
           "verdict": "OK invariants=1 held (redis.acked_writes_survive: acked=18 all present)",
-          "fp": "126a1f77117282ea",
+          "fp": "4b927d9804a5e067",
           "ctl": "5886c0f2ff9f4493"
         },
         {
           "schedule": "disk=none | run P=redis@5+2",
           "verdict": "OK invariants=1 held (redis.acked_writes_survive: acked=18 all present)",
-          "fp": "5243a08d28e53acd",
+          "fp": "b2afe9b73593241f",
           "ctl": "d70a8c9a96f76ee9"
         },
         {
           "schedule": "disk=cut | run C=12 R=everysec",
           "verdict": "VIOLATION [redis.acked_writes_survive] key k:0 lost",
-          "fp": "47eda3cc245b3fce",
+          "fp": "863dbb2b4baa6bcc",
           "ctl": "91fcdb1d375bf2c8"
         },
         {
           "schedule": "disk=cut | run C=12 R=always",
           "verdict": "OK invariants=1 held (redis.acked_writes_survive: acked=12 all present)",
-          "fp": "5712e96bd28dd6fd",
+          "fp": "c59dd83d85bd0fa6",
           "ctl": "0f3c6d1f4b4eaecc"
         },
         {
           "schedule": "disk=none | run O=redis@5-8:resp:loss,100%",
           "verdict": "OK invariants=1 held (redis.acked_writes_survive: acked=17 all present)",
-          "fp": "f15059227e4d4f7f",
+          "fp": "5b31c869557c56d0",
           "ctl": "1b587adb408e80e3"
         },
         {
           "schedule": "disk=none | run N=redis@5-10:loss,60%",
           "verdict": "OK invariants=1 held (redis.acked_writes_survive: acked=17 all present)",
-          "fp": "d2a974a5460eb100",
+          "fp": "eb2ab2d9e1110ce7",
           "ctl": "b798d78905809b71"
         },
         {
           "schedule": "disk=none | run T=10:3600",
           "verdict": "OK invariants=1 held (redis.acked_writes_survive: acked=20 all present)",
-          "fp": "2a5044616bf09d09",
+          "fp": "5e6ac29bb0575bf3",
           "ctl": "c2c1b5f35108ecf0"
         }
       ]
@@ -69,7 +69,7 @@
     {
       "id": "hvm/redis-hist",
       "platform": "hvm",
-      "recorded": "hydo-bench rebaseline --write, 2026-12-23",
+      "recorded": "hydo-bench rebaseline --write, 2026-12-24",
       "build": {
         "stage": "mac-redis",
         "dir": "hydo/onboard/examples-mac/redis",
@@ -81,13 +81,13 @@
         {
           "schedule": "disk=cut dseed=1 | run C=12",
           "verdict": "OK invariants=0 held (); history OK checks=2 held (redis.kv_linearizable: 32 operations on 20 keys linearizable)",
-          "fp": "c6b66be948c4a195",
+          "fp": "ee88ea48a901f6e6",
           "ctl": "f3e7aeaf5e17743c"
         },
         {
           "schedule": "disk=cut dseed=1 | run C=12 R=everysec",
           "verdict": "OK invariants=0 held (); history VIOLATION [redis.kv_linearizable] key k:0: an acknowledged write is lost or a read is stale: a read that began after the write of v0 completed returned nil: p0 write k:0=v0 (ok, t=0.08-0.08s); p9 read k:0 -> nil (ok, t=0.06-0.06s (recovery boot)) (12 keys not linearizable)",
-          "fp": "ccb32229ab6cdbe7",
+          "fp": "54428494a6f33f85",
           "ctl": "5f369303cb815ce9"
         }
       ]
@@ -95,7 +95,7 @@
     {
       "id": "hvm/redis-read",
       "platform": "hvm",
-      "recorded": "hydo-bench rebaseline --write, 2026-12-23",
+      "recorded": "hydo-bench rebaseline --write, 2026-12-24",
       "build": {
         "stage": "mac-redis",
         "dir": "hydo/onboard/examples-mac/redis",
@@ -107,13 +107,13 @@
         {
           "schedule": "disk=none | run",
           "verdict": "OK invariants=1 held (redis.acked_writes_survive: subset holds: all 20 items of acked are in redis (redis has 20 items))",
-          "fp": "c4b6d79166883464",
+          "fp": "f7ecaf5e2da46205",
           "ctl": "178e3616b0293a33"
         },
         {
           "schedule": "disk=cut dseed=1 | run C=12 R=everysec",
           "verdict": "VIOLATION [redis.acked_writes_survive] subset violated: 12 items of 12 in acked not in redis: k:0=v0, k:1=v1, k:2=v2, k:3=v3, k:4=v4 (+7 more)",
-          "fp": "600e8d63ac944107",
+          "fp": "5b4b0f6105f01089",
           "ctl": "538cb5c332071ba8"
         }
       ]
@@ -121,7 +121,7 @@
     {
       "id": "hvm/redis-ram",
       "platform": "hvm",
-      "recorded": "hydo-bench rebaseline --write, 2026-12-23",
+      "recorded": "hydo-bench rebaseline --write, 2026-12-24",
       "build": {
         "stage": "mac-redis",
         "dir": "hydo/onboard/examples-mac/redis-ram",
@@ -133,13 +133,13 @@
         {
           "schedule": "disk=none | run",
           "verdict": "OK invariants=2 held (redis.acked_writes_survive: acked=20 all present)",
-          "fp": "a0558ab12a394cab",
+          "fp": "edb13044d093a4be",
           "ctl": "848514dc7daf9cec"
         },
         {
           "schedule": "disk=cut | run C=12 R=everysec",
           "verdict": "VIOLATION [redis.acked_writes_survive] key k:0 lost",
-          "fp": "e7c8fe7742d3d7dd",
+          "fp": "dc4c2cfeca58366e",
           "ctl": "ed54788fcbce61ad"
         }
       ]
@@ -215,7 +215,7 @@
     {
       "id": "hvm/ledger",
       "platform": "hvm",
-      "recorded": "hydo-bench rebaseline --write, 2026-12-23",
+      "recorded": "hydo-bench rebaseline --write, 2026-12-24",
       "build": {
         "stage": "mac-ledger",
         "dir": "hydo/onboard/examples-mac/ledger",
@@ -227,37 +227,37 @@
         {
           "schedule": "disk=none | run",
           "verdict": "OK invariants=2 held (ledger.acked_exactly_once: acked=30 each stored once)",
-          "fp": "2edfd764b16e0d8e",
+          "fp": "d029265b18058283",
           "ctl": "4444b60729b672bd"
         },
         {
           "schedule": "disk=none | run O=front@5-8:resp:loss,100%",
           "verdict": "OK invariants=2 held (ledger.acked_exactly_once: acked=30 each stored once)",
-          "fp": "c5c2d1387c8de585",
+          "fp": "6ab22bb205267fef",
           "ctl": "ca822a6b0f00cb37"
         },
         {
           "schedule": "disk=none | run O=front@0-30:resp:loss,70%",
           "verdict": "VIOLATION [ledger.acked_exactly_once] entry 3 stored 2 times",
-          "fp": "f4bd18549a7aa958",
+          "fp": "e28f3c73fdde08a2",
           "ctl": "8c3dd4bc810bc044"
         },
         {
           "schedule": "disk=none | run O=front@0-30:resp:loss,50%",
           "verdict": "VIOLATION [ledger.acked_exactly_once] entry 3 stored 2 times",
-          "fp": "2fdab4824183849f",
+          "fp": "55711eaa7f72d562",
           "ctl": "f2e93cf339263c7e"
         },
         {
           "schedule": "disk=none | run N=front@0-30:loss,60%",
           "verdict": "VIOLATION [ledger.acked_exactly_once] entry 6 stored 2 times",
-          "fp": "ee1a3ec8cca06bdb",
+          "fp": "3c9ae041158bbdf8",
           "ctl": "53b329a7a6ccfd9d"
         },
         {
           "schedule": "disk=none | run P=front@10+2",
           "verdict": "VIOLATION [ledger.acked_exactly_once] entry 10 stored 2 times",
-          "fp": "420b9ea5dfc88320",
+          "fp": "75a56bebb0679bf4",
           "ctl": "18f30b5ca87ef223"
         }
       ]
@@ -265,7 +265,7 @@
     {
       "id": "hvm/ledger-spin",
       "platform": "hvm",
-      "recorded": "hydo-bench rebaseline --write, 2026-12-23",
+      "recorded": "hydo-bench rebaseline --write, 2026-12-24",
       "build": {
         "stage": "mac-ledger",
         "dir": "hydo/onboard/examples-mac/ledger-spin",
@@ -277,13 +277,13 @@
         {
           "schedule": "disk=none | run",
           "verdict": "OK invariants=2 held (ledger.acked_exactly_once: acked=30 each stored once)",
-          "fp": "d3bff49226005ba1",
+          "fp": "b9fd8e0d3d954b00",
           "ctl": "63af4ba974c29227"
         },
         {
           "schedule": "disk=none | run P=front@10+2",
           "verdict": "VIOLATION [ledger.acked_exactly_once] entry 10 stored 2 times",
-          "fp": "f97b87fb26319c0a",
+          "fp": "f5e1449c6dc9114b",
           "ctl": "9686d690b18a67f0"
         }
       ]
@@ -291,7 +291,7 @@
     {
       "id": "hvm/redis-composed",
       "platform": "hvm",
-      "recorded": "hydo-bench rebaseline --write, 2026-12-23",
+      "recorded": "hydo-bench rebaseline --write, 2026-12-24",
       "build": {
         "stage": "mac-redis",
         "dir": "hydo/onboard/examples-mac/redis-composed/hydo",
@@ -303,7 +303,7 @@
         {
           "schedule": "disk=none | run W=0000002a,p4,q2,r100",
           "verdict": "OK invariants=5 held (compose.commands: started=34 ok=34 failed=0 timeout=0 violation=0 killed=0 skipped=0)",
-          "fp": "c91a5601865e0967",
+          "fp": "cbfb10f208d9d33d",
           "ctl": "7d2d8eca6c78bd42"
         }
       ]
@@ -311,7 +311,7 @@
     {
       "id": "hvm/redis-composed-racy",
       "platform": "hvm",
-      "recorded": "hydo-bench rebaseline --write, 2026-12-23",
+      "recorded": "hydo-bench rebaseline --write, 2026-12-24",
       "build": {
         "stage": "mac-redis-racy",
         "dir": "hydo/onboard/examples-mac/redis-composed-racy/hydo",
@@ -323,7 +323,7 @@
         {
           "schedule": "disk=none | run W=0000002a,p4,q4,r100",
           "verdict": "VIOLATION [total_conserved] balances sum to 502, not 500",
-          "fp": "27b668b72469d9cc",
+          "fp": "0d44d1464c3c239f",
           "ctl": "b996b299cdf83767"
         }
       ]
@@ -629,25 +629,25 @@
         {
           "schedule": "disk=none | run",
           "verdict": "OK invariants=1 held (votes.counted: all 20 acknowledged votes counted)",
-          "fp": "c29b7a8aec75c2e0",
+          "fp": "784847d965a25af7",
           "ctl": "cb1af5076f7b0097"
         },
         {
           "schedule": "disk=none | run K=worker@5+5",
           "verdict": "OK invariants=1 held (votes.counted: all 20 acknowledged votes counted)",
-          "fp": "446627578a915b0e",
+          "fp": "bcb1ec3ee17ef221",
           "ctl": "b4be70666c155d77"
         },
         {
           "schedule": "disk=cut | run C=12",
           "verdict": "VIOLATION [votes.counted_soon] not satisfied 60.68s after heal, deadline 60s (last check rc=1: too few votes counted: 0 of 12 acknowledged votes are in PostgreSQL; voter0 (vote a) is not)",
-          "fp": "669327909203ad2b",
+          "fp": "0036d084ecd01c02",
           "ctl": "0f7e1f088da24202"
         },
         {
           "schedule": "disk=none | run N=vote-redis@5-12:loss,100%",
           "verdict": "OK invariants=1 held (votes.counted: all 13 acknowledged votes counted)",
-          "fp": "56aebb954ed9be05",
+          "fp": "3710a739b7b45813",
           "ctl": "d48c60228943a687"
         }
       ]
@@ -655,7 +655,7 @@
     {
       "id": "hvm/redis-oci",
       "platform": "hvm",
-      "recorded": "hydo-bench rebaseline --write, 2026-12-23",
+      "recorded": "hydo-bench rebaseline --write, 2026-12-24",
       "build": {
         "stage": "mac-redis-oci",
         "dir": "hydo/onboard/examples/redis-oci",
@@ -667,19 +667,19 @@
         {
           "schedule": "disk=none | run",
           "verdict": "OK invariants=1 held (redis.acked_writes_survive: acked=20 all present)",
-          "fp": "455b5bf2091652a2",
+          "fp": "88f7febf5f67fbf1",
           "ctl": "eb48ddda78dbf22f"
         },
         {
           "schedule": "disk=cut | run C=12 R=everysec",
           "verdict": "VIOLATION [redis.acked_writes_survive] key k:1 lost",
-          "fp": "63c9e6cca8d2bb67",
+          "fp": "6494aed12d36f5dc",
           "ctl": "7f6597b381bf5026"
         },
         {
           "schedule": "disk=none | run K=redis@5+2",
           "verdict": "OK invariants=1 held (redis.acked_writes_survive: acked=18 all present)",
-          "fp": "9e0b61590ce617d6",
+          "fp": "b2d3412cc58f015c",
           "ctl": "2db047fbb3eaabdb"
         }
       ]
@@ -2211,7 +2211,7 @@
     {
       "id": "hvm/release-redis",
       "platform": "hvm",
-      "recorded": "hydo-bench rebaseline --write, 2026-12-23",
+      "recorded": "hydo-bench rebaseline --write, 2026-12-24",
       "build": {
         "stage": "release",
         "dir": "release/examples/redis",
@@ -2223,43 +2223,43 @@
         {
           "schedule": "disk=none | run",
           "verdict": "OK invariants=1 held (redis.acked_writes_survive: acked=20 all present)",
-          "fp": "c187440b427caabe",
+          "fp": "1e384ddf7f7f502d",
           "ctl": "4da42b8cd97f5af9"
         },
         {
           "schedule": "disk=cut | run C=12 R=everysec",
           "verdict": "VIOLATION [redis.acked_writes_survive] key k:0 lost",
-          "fp": "ea33f2946b86a023",
+          "fp": "63d8629815173116",
           "ctl": "91fcdb1d375bf2c8"
         },
         {
           "schedule": "disk=cut | run C=12",
           "verdict": "OK invariants=1 held (redis.acked_writes_survive: acked=12 all present)",
-          "fp": "08de9485aca6909d",
+          "fp": "663b88d3014adc31",
           "ctl": "a06d0ccf378b0448"
         },
         {
           "schedule": "disk=none | run O=redis@5-10:resp:loss,100%",
           "verdict": "OK invariants=1 held (redis.acked_writes_survive: acked=15 all present)",
-          "fp": "3b755936124481b3",
+          "fp": "ed82b880be5f314c",
           "ctl": "9c049d230fdcc012"
         },
         {
           "schedule": "disk=none tj=7 tjpm=500 tjmax=500 | run",
           "verdict": "OK invariants=1 held (redis.acked_writes_survive: acked=20 all present)",
-          "fp": "bd62693f1d26df04",
+          "fp": "7ee37260d7ca8de6",
           "ctl": "6896871a4e248044"
         },
         {
           "schedule": "disk=lying:3 dseed=eac0b527c5ac67d9 | run C=20",
           "verdict": "VIOLATION [redis.acked_writes_survive] key k:6 lost",
-          "fp": "d6e8489e72c41e2c",
+          "fp": "0832d6a9139b3bd3",
           "ctl": "b74641c6bab90280"
         },
         {
           "schedule": "disk=cut dseed=1f16055b6d41c6d9 | run C=9 R=no",
           "verdict": "VIOLATION [redis.acked_writes_survive] key k:0 lost",
-          "fp": "2e85f1a3b857734e",
+          "fp": "9f53994ac4641ea1",
           "ctl": "33d52307cbb0578c"
         }
       ]
@@ -2267,7 +2267,7 @@
     {
       "id": "hvm/release-ledger-spin",
       "platform": "hvm",
-      "recorded": "hydo-bench rebaseline --write, 2026-12-23",
+      "recorded": "hydo-bench rebaseline --write, 2026-12-24",
       "build": {
         "stage": "release",
         "dir": "release/examples/ledger-spin",
@@ -2279,13 +2279,13 @@
         {
           "schedule": "disk=none | run",
           "verdict": "OK invariants=2 held (ledger.acked_exactly_once: acked=30 each stored once)",
-          "fp": "cd37ff29a404e6c6",
+          "fp": "afb754e0cf3cea91",
           "ctl": "63af4ba974c29227"
         },
         {
           "schedule": "disk=none | run P=front@10+2",
           "verdict": "VIOLATION [ledger.acked_exactly_once] entry 10 stored 2 times",
-          "fp": "657c372a7a764e7c",
+          "fp": "003dc816a5cb88cf",
           "ctl": "9686d690b18a67f0"
         }
       ]

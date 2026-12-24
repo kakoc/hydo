@@ -5047,10 +5047,10 @@ bare-metal machine and on a Mac, with the quick 0.15.0 candidates of the version
 `0aa9dd905` as `--release`, as in section 46 (docs/HISTORY.md "The 0.15.0 release"). The values
 are in `hydo/onboard/recorded.json`, and this section records only the decisions.
 
-**The fingerprint epoch stays 10.** The version moves the same programs as at 0.14.0:
-`guest/hydo-world`, `guest/hydo-world-tls` and `guest/hydo-grpc` have new pins
-(docs/BUILD-PINS.md), and the SDK versions are in rust-kv's program, node-kv's `package.json` and
-python-kv's `__init__.py`. `guest/hydo-drive` gets merge batch 10's build, and no image of the
+**The fingerprint epoch stays 10.** No engine, controller, agent pin or guest kernel changed. The
+version moves the same programs as at 0.14.0: `guest/hydo-world`, `guest/hydo-world-tls` and
+`guest/hydo-grpc` have new pins (docs/BUILD-PINS.md), and the SDK versions are in rust-kv's
+program, node-kv's `package.json` and python-kv's `__init__.py`. `guest/hydo-drive` gets merge batch 10's build, and no image of the
 list moved by it. The release ships the kernel module of `main` (`379B6AA694B6CA42FAE5DFB`), which
 the runs of section 47 used, and the seven kernels with SYN cookies that section 47 put beside
 the guest files of 0.14.0.
@@ -5070,6 +5070,22 @@ their runs keep their values.
 demo's two images), the images of section 46. Every verdict and every verdict line is unchanged,
 every image built twice with the same bytes, and every moved run gave the same values twice from
 fresh boots. `hvm/voting` built twice with its recorded bytes.
+
+**The Mac values of the release's engine.** The check of the final files (release step 4) with
+the signed Mac programs built every image twice with its recorded bytes, kept every verdict and
+every `ctl=` value, and gave other fingerprints for the other 40 of the 76 runs, the same twice
+each. They are the runs that Milestone 522's Mac part recorded with programs built on a GitHub
+macOS runner (section 47); the 36 runs recorded above with this Mac's build kept their values. The
+cause is the build of `hydo-hvm` alone: with the same code, the runner's `hydo-hvm` gives
+`hvm/release-redis` `disk=none | run` `c187440b427caabe`, and every `hydo-hvm` built on this Mac
+gives `1e384ddf7f7f502d`, the release build and a plain `cargo build --release` alike, from the
+release commit and from `main` at `537dcb405`. `hydo` built on either machine gives the value of
+the `hydo-hvm` beside it. The release ships this Mac's build, so `hydo-bench rebaseline --write
+--thorough --accept-verdicts` of all 21 Mac images with the signed programs (541 s) re-recorded
+the 40 runs of 12 images: their verdicts and `ctl=` values are unchanged, and their images kept
+their bytes. The Mac quickstart's values and the messages tutorial's (`a10942669328ef02`, twice;
+the same failure and minimal schedule) are of this build. Mac fingerprints that depend on where
+the engine was built are docs/OPEN-ITEMS.md open item 310.
 
 **KVM.** The KVM list's images carry none of these programs. The one-off workflow
 `tmp-rel0150-kvm` (run 51547707265) checked it with the Linux candidate: on two AMD EPYC 9V45, two
