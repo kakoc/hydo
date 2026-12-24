@@ -2373,3 +2373,8 @@ build machine, before 2026-10-13.
   where a description documents a refusal (Shiori). A Rust setup wizard is the first user, and an
   OAuth 2.0 registration never is (SilverBullet). An API key from a bound key file goes with
   every request (Etherpad). hydo-drive's header change waits for its re-pin (open item 313).
+- Milestone 547 (tentative number): overlayfs on every engine for a tmpfs with `copy_up`, from
+  the epoch 11. An image whose image service has such a tmpfs carries hvx's module `overlay.ko`,
+  and the Mac and KVM engines boot their kernels for containers. On hvx Joplin Server's home of
+  501 MiB is now writable, and the server gets past it, as on KVM. Nothing recorded moves (open
+  item 309).

@@ -425,6 +425,41 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       milestone recorded the new values of the runs without faults and of the saved
       regressions. The values of the explorations and of the other single runs there are the
       older client's.
+    - M498 (tentative number): nothing recorded moves at the epoch 9; the 19 KVM values of
+      `recorded.json` gave their values on four AMD hosts. The KVM engine's system-call clock is
+      the default from the epoch 10. With it all 19 KVM values move, and two verdicts change.
+      Qdrant's flaky test `P=workload/tests::wal_reco@0~243:500` passes, so its regression needs a
+      new pause point. The Redis quickstart's `disk=cut | run C=11 R=everysec` keeps `k:1`. The
+      next pass re-records them with the epoch 10.
+    - M507 (tentative number): nothing recorded moves at the epoch 9. The Mac quickstart's image
+      gave its three recorded values without the variable. The Mac engine's system-call clock is
+      the default from the epoch 10 too. With it the Mac values move: the three runs of the Mac
+      quickstart's image that were checked moved, with their verdicts. The next pass re-records
+      the Mac list with the epoch 10.
+    - M510 (tentative number): nothing recorded moves at the epoch 9; the 19 KVM values and the
+      Mac quickstart's three values gave their recorded values with the new programs. From the
+      epoch 10 the KVM and Mac engines boot the kernels with SYN cookies, so every Mac and KVM
+      value moves. hvx's values do not move with this change.
+    - M515 (tentative number): nothing recorded moves at the epoch 9. From the epoch 10 the KVM
+      engine keeps KVM's guest debugging on (`EpochDefaults::kvm_guest_debug`). The checked runs
+      kept their values with it: the Redis quickstart's `disk=cut | run C=11 R=everysec` gave
+      `69340308380d36c1` without the system-call clock and `f4a847027479d5d1` with it. A run
+      whose guest reads DR6 can move, because DR6 then reads as KVM models it.
+    - M528 (tentative number): nothing recorded moves at the epoch 9. From the epoch 10 a power
+      cut carries the files of `/tmp/hydo` that the test names (`EpochDefaults::files_after_cut`).
+      Four recorded images name such files in their invariants: `hvx/etcd-3.5.5` and
+      `hvx/etcd-3.5.6` (`kv`, `rev.0`, `rev.1`, `rev.2`, one power-cut run each), `hvx/miniflux`
+      (`cats`, two power-cut runs) and `hvx/miniflux-read` (`cats`, one power-cut run). Their
+      images get the file `/etc/hydo/carry`, so every run of the four can move, and the control
+      transcripts of their power-cut runs move with the reads at the cut. The etcd check
+      `client.revisions_monotonic` then also sees the first boot's revisions in the recovery boot.
+      An image whose test names no such file keeps its bytes and its commands.
+    - M547 (tentative number): nothing recorded moves at the epochs 9 and 10. From the epoch 11
+      an image whose image service has a tmpfs with `copy_up` carries `overlay.ko` and records
+      the kernel variant `containers` (`EpochDefaults::oci_overlayfs`). The 8 hvx runs of
+      `hvx/voting`, `hvx/voting-generated` and `hvx/voting-loopback` move, because their
+      launchers put an overlay where they copied. `hvx/voting-loopback` also records the
+      kernels for containers. `hvm/voting` booted the Mac's kernel for containers already.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
@@ -4914,11 +4949,13 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       finds a needed variable only where the Compose file shows the need. A program that
       refuses an empty value that the file passes through plainly still stops once. `--auto`'s
       repair then gives the value to every service with the same key.
-    - The overlay of Milestone 543 needs overlayfs in the guest kernel. hvx's kernel has it as
-      a module, which an image carries only for `writable: overlay`. So on hvx a tmpfs with
-      `copy_up` is still a copy, and a home larger than 32 MiB stays read-only. A folder
-      larger than the tmpfs stops the start with a message. Both launcher changes wait for
-      the fingerprint epoch 10.
+    - The overlay of Milestone 543 needs overlayfs in the guest kernel. Both launcher changes
+      wait for the fingerprint epoch 10. From the epoch 11 Milestone 547 (tentative number)
+      gives every engine overlayfs for such a tmpfs. hvx's image carries the module, and the
+      Mac and KVM engines boot their kernels for containers. On hvx Joplin Server's home is
+      writable then. No run proved the loopback case on the Mac or KVM; a unit test checks the
+      kernel's choice. With `guest.kernel: default` the Mac and KVM engines still copy, and a
+      folder larger than the tmpfs stops the start with a message.
     - The import or the fetch of the images stops before the build, each for a cause of its
       own. Fider's Compose file is for development, and the registry refuses its old `minio`
       tag. wallabag's local build does not give the pinned image again. Leantime's `.env` in
