@@ -11,7 +11,7 @@
 #   traceback; Rust must exit 1 with a hydo-build: line and no stdout)
 # A group ^ is the line before's; an argv ^ <rest> has the line before's first argument; a stderr ^
 #   is the line before's.
-I	.claude-plugin/marketplace.json	5c2e66dcc158eec0fd3fd83dd1ed06ad37b381c51ba4b28a1b93fb3565f9e73a
+I	.claude-plugin/marketplace.json	6bf08f81e299d2b43791262eddb4e2d0cd137feeac0fd53378f95214818c38d4
 I	.github/workflows/ci-full.yml	068483317f716968083ea6d5503d03d453c6a3300517b1fb3ba114214d694342
 I	.github/workflows/ci.yml	177e2ac67bf9a052a376c81b029752e9fe91157776d1e157c6238abf75371015
 I	.github/workflows/docs.yml	f13e7cfd757f3e1abf2d9180eac7c5c581afa9868192c6fe00fbfb9d60539241
@@ -27,10 +27,10 @@ I	.vale/styles/hydo/NotJustButAlso.yml	3869c1279468665df0a60cb96eace5c08aeb9f5d4
 I	.vale/styles/hydo/Questions.yml	25eb633d5549ed09db0b0f5bad677de039a455658a491904e733c8d78ff6fd76
 I	.vale/styles/hydo/SentenceLength.yml	84d7971d99f3bb5e72c916170d084ebc3f40c5c0af3617579664fbf6681f08d4
 I	.vale/styles/hydo/Weasel.yml	56bfd2653ac78826108af62cd1687ad08f7609821542d72777556c7bbb31ac8b
-I	action/action.yml	83bef6c193ea9d19c22537cd9249c853b15759e22ea246c224d3b36a4e643ff2
-I	action/examples/hydo-record.yml	2849317d8fc2e49a5b09ea3486bb19697c7fb19c5b125c39f8daeff5516ca507
-I	action/examples/hydo.yml	65d3ef245622402fc7368c69b7ac4413ee466863c144bc7bb5c84eed1c849246
-I	action/gitlab/hydo.gitlab-ci.yml	71fb925fcb5de6900cb02f9a15e7c981b87e7493bbf8b05b12a7336caad3dc31
+I	action/action.yml	21f1cb16e1083c0742b8dda0e11f85e4c3b3fb6a3fe3aa8e6623413b73cc6e39
+I	action/examples/hydo-record.yml	b2f0d164bcf792b4d225f55390d2ec0b42cb647c41d64b544fc8c4b381f4b6f0
+I	action/examples/hydo.yml	d057155a90a429b8b217803cae88c286d582adde997f36ad5904aca20ee139c4
+I	action/gitlab/hydo.gitlab-ci.yml	5bbe46f08d135d762e5a3d111b727c583f1f735c1244e1c639230cf23573ddd5
 I	docs/design/rule-suggestion/blnk-bulk.yaml	9022001efee8d771f75e333dcf25244fc1492b8af2c22d295a138e1d9082e5bf
 I	docs/design/rule-suggestion/blnk-failed-operations.yaml	5eacf33f30c29ad80a399131843889f363594c63f1dda3a472cc808a24c9ce7a
 I	docs/design/rule-suggestion/blnk.yaml	240b1ccdcdb9f79fbd1665a144e72ae1214271266ebfbd155575220616fd539d
@@ -536,9 +536,9 @@ I	hydo/onboard/examples/yugabyte/hydo/hydo.yaml	8c82003d875efd2b21f00223d1c569e8
 I	hydo/onboard/examples/zipline/hydo/hydo-compose.lock.json	2d8e3b0d6bf666bd8802e818a8a4506505be62abdab100a849d093b6421ea0c4
 I	hydo/onboard/examples/zipline/hydo/hydo.yaml	7816d6b375ea9a3a2de4fbcd6e0d9a481dca55452b34fbc68abcb8f558695fe1
 I	hydo/onboard/examples/zulip/hydo/hydo.yaml	a76243f615168d17120fed5fc6d5026b21f54db14d40847fd51392984d872315
-I	hydo/onboard/recorded.json	3ca068309a3c0e1cf34528a6fc6230ea285ec954ae56313b13b13d32f35fe341
+I	hydo/onboard/recorded.json	6644cdebc54e637cc2c922ca8b4a29467f1a9848b8de84be89f6b26eaf9af069
 I	hydo/stack/grpc-hints.yaml	14affe885365284f669ce608060c39376e7f7a6ee42df7ad4f1f46334ee465c9
-I	plugin/.claude-plugin/plugin.json	845b887895f61df4781e4388a6c715b4a930a26c44e43cf9dcfdc5cfbc729cdd
+I	plugin/.claude-plugin/plugin.json	e95e8aaece83a5dac356ea854fde6f658c8892dc636c27751112d474075c6294
 I	sdk/cases/assert/always.json	60ca493f4722fd2400e8f95141732ee6eb470e1807e815733c103f41493d2de1
 I	sdk/cases/assert/always_or_unreachable.json	7daf932e0a7d183e433eb83541c085ba951dda333380aa52a21656e4eb0c4e53
 I	sdk/cases/assert/details_absent_or_empty.json	96ad7cd6f524f739721a374de7916347b2376544968f848cff5bfec4baaa4f1b
@@ -610,7 +610,7 @@ I	sdk/cases/programs/rust.json	4c01f91f15d568be3e4f150f4bee16987a4134680de0980f2
 I	sdk/cases/steer/at_most_64_records.json	8ec66f0769db8dfde2feaba07f20278d02876d630b20404818458375bde7e71a
 I	sdk/cases/steer/maximize_and_two_ids.json	9de5fb509efb14ab139094d90fc4129a55cdfd61966696cd93d9ca5cf9db21d8
 I	sdk/cases/steer/minimize.json	66c431eb263f8db842766306519b38862da75cf601f4447e8faed5593cddab0d
-I	sdk/js/package.json	3ab0bd779a6babac72d2be05ab4f74ee6f75684ec7a3f5ed2734e21100264e34
+I	sdk/js/package.json	d670100d1b24278338fa1eb3969d168f6f7d8aa59ff76185e1791ccc103911ab
 G	hydo/history/hydo_hist.sh	1ea4d05fad96aafe522a14608702de49eccbdbe8bd57228966c5bf9b901da8a7
 R	--set and flag combinations	<root>/.claude-plugin/marketplace.json --set version=zz --print-shell	run	1	""	"hydo-build: --set version: the manifest declares no paramete…#c37a0be20138383f"
 R	^	^ --print-world --print-init	run	2	""	"hydo-build: --print-init was removed in Milestone 136: image…#194bde69b6657365"
@@ -2518,7 +2518,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/case117.json --arch x86_64 --check	run	1	""	"hydo-build: format: this file is written in project format 2…#7268b11ff1ebe0f8"
+R	^	<tmp>/case117.json --arch x86_64 --check	run	1	""	"hydo-build: format: this file is written in project format 2…#f84310b8385f60b7"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -2530,7 +2530,7 @@ R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	^ --arch arm64 --check	run	0	#2dd66e9143ca87b6/231	^
 R	^	^ --arch arm64 --print-shell	run	0	#acaf7405be948095/1278	^
 R	^	^ --arch arm64 --print-world	run	0	"{}\n"	^
-R	^	<tmp>/case119.json --arch x86_64 --check	run	1	""	"hydo-build: format: the project format, a whole number; this…#08251676e04d59be"
+R	^	<tmp>/case119.json --arch x86_64 --check	run	1	""	"hydo-build: format: the project format, a whole number; this…#6f6f07de763a4ccd"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -2812,7 +2812,7 @@ R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	^ --arch arm64 --check	run	0	#ae0840b3cca6cf22/231	^
 R	^	^ --arch arm64 --print-shell	run	0	#acaf7405be948095/1278	^
 R	^	^ --arch arm64 --print-world	run	0	"{}\n"	^
-R	^	<tmp>/case166.json --arch x86_64 --check	run	1	""	"hydo-build: hydo_version: the plan needs hydo at least 1.0, …#f2114d31b6d60c73"
+R	^	<tmp>/case166.json --arch x86_64 --check	run	1	""	"hydo-build: hydo_version: the plan needs hydo at least 1.0, …#980d5ca24a3984a7"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	^ --arch arm64 --check	run	1	""	^
@@ -6769,7 +6769,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant155.12.json --arch arm64 --check	run	1	""	^
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant155.13.json --arch x86_64 --check	run	1	""	"hydo-build: format: the project format, a whole number; this…#139d6863a3541556"
+R	^	<tmp>/mutant155.13.json --arch x86_64 --check	run	1	""	"hydo-build: format: the project format, a whole number; this…#1d594e978a48b2e7"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant155.14.json --arch x86_64 --check	run	1	""	"hydo-build: test.check_every: a whole number in [1, 3600] (got {'x': 'y'})\n"
@@ -6826,7 +6826,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant156.15.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant157.0.json --arch arm64 --check	run	1	""	"hydo-build: format: the project format, a whole number; this…#139d6863a3541556"
+R	^	<tmp>/mutant157.0.json --arch arm64 --check	run	1	""	"hydo-build: format: the project format, a whole number; this…#1d594e978a48b2e7"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant157.1.json --arch x86_64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
@@ -7198,7 +7198,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant167.11.json --arch x86_64 --check	run	1	""	"hydo-build: services[0] (v3): image <tmp>/../hydo/images/cli…#cad1108ea9a6c9f8"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant167.12.json --arch arm64 --check	run	1	""	"hydo-build: format: this file is written in project format 4…#1cbb0b97eb463d3b"
+R	^	<tmp>/mutant167.12.json --arch arm64 --check	run	1	""	"hydo-build: format: this file is written in project format 4…#79fbabe232b2cde2"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant167.13.json --arch x86_64 --check	run	1	""	"hydo-build: services[0].mounts[0]: {{p}} is not a declared parameter\n"
@@ -7276,7 +7276,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant171.5.json --arch x86_64 --check	run	1	""	"hydo-build: test: unknown field(s) bogus (known: budget_ms, …#fb03673609370df6"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant171.6.json --arch x86_64 --check	run	1	""	"hydo-build: format: the project format, a whole number; this…#d48e3d6b5bebda2b"
+R	^	<tmp>/mutant171.6.json --arch x86_64 --check	run	1	""	"hydo-build: format: the project format, a whole number; this…#760cbe36b9105aa9"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant171.7.json --arch x86_64 --check	run	1	""	"hydo-build: services[2]: unknown field(s) bogus (known: addr…#a4507e332c252366"
@@ -8809,7 +8809,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant218.4.json --arch arm64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant218.5.json --arch x86_64 --check	run	1	""	"hydo-build: hydo_version: the plan needs hydo 1 or newer, th…#8b9c527335d2d435"
+R	^	<tmp>/mutant218.5.json --arch x86_64 --check	run	1	""	"hydo-build: hydo_version: the plan needs hydo 1 or newer, th…#a9dfa421a7cb2503"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant218.6.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -8833,7 +8833,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant218.12.json --arch arm64 --check	run	1	""	"hydo-build: top level: unknown field(s) bogus (known: browse…#a9ecf0552978583a"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant218.13.json --arch x86_64 --check	run	1	""	"hydo-build: format: the project format, a whole number; this…#cabdf470e82e7a17"
+R	^	<tmp>/mutant218.13.json --arch x86_64 --check	run	1	""	"hydo-build: format: the project format, a whole number; this…#433ef0a078f1fb7b"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant218.14.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -9019,7 +9019,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant235.10.json --arch x86_64 --check	run	1	""	"hydo-build: faults: unknown kind 'A b' (known: clock, corrup…#e1be9ea61383a9fd"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant235.11.json --arch x86_64 --check	run	1	""	"hydo-build: format: the project format, a whole number; this…#9dfedec76f628426"
+R	^	<tmp>/mutant235.11.json --arch x86_64 --check	run	1	""	"hydo-build: format: the project format, a whole number; this…#aaf3e4445bf8a336"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant235.12.json --arch arm64 --check	run	1	""	"hydo-build: faults: unknown kind '12' (known: clock, corrupt…#e80c64cad5585640"
@@ -9241,7 +9241,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant247.4.json --arch arm64 --check	run	1	""	"hydo-build: services[3]: name '0' must match [a-z][a-z0-9_]*…#afc30fffa1f2cbc9"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant247.5.json --arch x86_64 --check	run	1	""	"hydo-build: format: the project format, a whole number; this…#d60dd3446eb0ae90"
+R	^	<tmp>/mutant247.5.json --arch x86_64 --check	run	1	""	"hydo-build: format: the project format, a whole number; this…#fbe0bac173d1cce0"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant247.6.json --arch x86_64 --check	run	1	""	"hydo-build: services[0] (postgres): image <tmp>/images/postg…#89d7cf35d07d1380"
@@ -10540,7 +10540,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant302.5.json --arch x86_64 --check	run	1	""	"hydo-build: services[0] (meilisearch): image <tmp>/../hydo/i…#4388d05ec0206f53"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant302.6.json --arch x86_64 --check	run	1	""	"hydo-build: hydo_version: the plan needs hydo 12 or newer, t…#bb76a28e81fe96b1"
+R	^	<tmp>/mutant302.6.json --arch x86_64 --check	run	1	""	"hydo-build: hydo_version: the plan needs hydo 12 or newer, t…#3a6ac1beea85a59a"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant302.7.json --arch x86_64 --check	run	1	""	"hydo-build: services[0] (meilisearch): image <tmp>/../hydo/i…#4388d05ec0206f53"
@@ -10639,7 +10639,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant308.6.json --arch x86_64 --check	run	1	""	"hydo-build: services: must be a list (it may be empty: a pro…#a73c150f25d1fea2"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant308.7.json --arch x86_64 --check	run	1	""	"hydo-build: format: the project format, a whole number; this…#9ca01369de13a376"
+R	^	<tmp>/mutant308.7.json --arch x86_64 --check	run	1	""	"hydo-build: format: the project format, a whole number; this…#4b77de463161098e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant308.8.json --arch arm64 --check	run	1	""	"hydo-build: guest: unknown field(s) bogus (known: branch_tic…#abb7a8edf1e334cd"
@@ -10906,7 +10906,7 @@ R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant313.15.json --arch x86_64 --check	run	1	""	"hydo-build: faults: unknown kind 4096 (known: clock, corrupt…#4ab914bcd88c5310"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant316.0.json --arch arm64 --check	run	1	""	"hydo-build: hydo_version: the plan needs hydo 1 or newer, th…#8b9c527335d2d435"
+R	^	<tmp>/mutant316.0.json --arch arm64 --check	run	1	""	"hydo-build: hydo_version: the plan needs hydo 1 or newer, th…#a9dfa421a7cb2503"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant316.1.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -12409,7 +12409,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant376.4.json --arch arm64 --check	run	1	""	"hydo-build: workload: field 'steps' must be a int\n"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
-R	^	<tmp>/mutant376.5.json --arch x86_64 --check	run	1	""	"hydo-build: format: this file is written in project format 5…#b66e05e632579fe1"
+R	^	<tmp>/mutant376.5.json --arch x86_64 --check	run	1	""	"hydo-build: format: this file is written in project format 5…#6fd70fbcd307783e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant376.6.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -13822,7 +13822,7 @@ R	^	^ --arch x86_64 --print-world	run	0	"{}\n"	^
 R	^	<tmp>/mutant422.11.json --arch x86_64 --check	run	1	""	"hydo-build: name: use lowercase letters, digits and '-' (got '5000')\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant422.12.json --arch arm64 --check	run	1	""	"hydo-build: format: the project format, a whole number; this…#c478f49e4c706731"
+R	^	<tmp>/mutant422.12.json --arch arm64 --check	run	1	""	"hydo-build: format: the project format, a whole number; this…#d763183a42e67bcf"
 R	^	^ --arch arm64 --print-shell	run	1	""	^
 R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant422.13.json --arch x86_64 --check	run	0	#98a91bec82244983/243	""
@@ -15148,7 +15148,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant469.5.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant469.6.json --arch x86_64 --check	run	1	""	"hydo-build: format: the project format, a whole number; this…#9ca01369de13a376"
+R	^	<tmp>/mutant469.6.json --arch x86_64 --check	run	1	""	"hydo-build: format: the project format, a whole number; this…#4b77de463161098e"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant469.7.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -15304,7 +15304,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant474.9.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant474.10.json --arch x86_64 --check	run	1	""	"hydo-build: format: this file is written in project format 5…#50629df26a2c9c07"
+R	^	<tmp>/mutant474.10.json --arch x86_64 --check	run	1	""	"hydo-build: format: this file is written in project format 5…#15fc35cea5af98b5"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant474.11.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -15475,7 +15475,7 @@ R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant482.2.json --arch x86_64 --check	run	1	""	^
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant482.3.json --arch x86_64 --check	run	1	""	"hydo-build: format: the project format, a whole number; this…#08251676e04d59be"
+R	^	<tmp>/mutant482.3.json --arch x86_64 --check	run	1	""	"hydo-build: format: the project format, a whole number; this…#6f6f07de763a4ccd"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant482.4.json --arch arm64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
@@ -15844,7 +15844,7 @@ R	^	^ --arch arm64 --print-world	run	1	""	^
 R	^	<tmp>/mutant518.13.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
-R	^	<tmp>/mutant518.14.json --arch x86_64 --check	run	1	""	"hydo-build: format: the project format, a whole number; this…#32259bc16f38131d"
+R	^	<tmp>/mutant518.14.json --arch x86_64 --check	run	1	""	"hydo-build: format: the project format, a whole number; this…#55c76aa6b34a0b15"
 R	^	^ --arch x86_64 --print-shell	run	1	""	^
 R	^	^ --arch x86_64 --print-world	run	1	""	^
 R	^	<tmp>/mutant518.15.json --arch x86_64 --check	run	1	""	"hydo-build: workload: missing required field 'run'\n"

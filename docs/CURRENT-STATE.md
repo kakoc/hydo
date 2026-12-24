@@ -12,6 +12,16 @@ Each paragraph gives the current values and where the details are.
 
 `AGENTS.md` gives the newest release. These are the releases before it.
 
+hydo 0.14.0 was published on 2026-12-22 from the release commit `f1c2651e` (the branch
+`release-0.14.0`, merged into `main`). It holds Milestones 448, 454, 456 to 458, and 460 to 497 at
+the fingerprint epoch 9, and the Linux release ships the kernel module source of `main` at
+`921a64f50` (srcversion `0A6E3C6949244C0115815E0`). The GitHub release `v0.14.0` holds both
+tarballs, their sources archives, the Mac signatures, the skill archive and `SHA256SUMS`:
+`hydo-linux-0.14.0.tar.gz` `a78b30f0…`, `hydo-mac-0.14.0.tar.gz` (signed and notarized) `d15591f0…`
+and `hydo-skill-0.14.0.tar.gz` `9686176d…`. The tag's workflow (run 51014244290) published the
+crates of `cargo install hydo`, `hydo-assert` on crates.io, PyPI and npm, and the Go tag
+`sdk/go/v0.14.0`. The record is the section "The 0.14.0 release" of `docs/HISTORY.md`.
+
 hydo 0.13.1 was published on 2026-12-19 from the release commit `b2ea6bf9` (the branch
 `release-0.13.1`, merged into `main`). It is 0.13.0 with one fix: an imported service whose user is
 not root gets ready at the fingerprint epoch 8 (Milestone 472). `hydo build --check` warns of a
@@ -392,8 +402,8 @@ bare-metal machine has it since M478 (tentative number), loaded on 2026-12-19 (o
 The main module loaded now is from `main` at `c175f1113`, srcversion `379B6AA694B6CA42FAE5DFB`,
 loaded on 2026-12-23 with `deploy-metal.sh load` (`ALL PASS (42 checks)`). It has M476's ticks
 at the guest's exits, M480's bounds, M491's exit window and M527's disk read from the image file.
-The module before it, `0A6E3C6949244C0115815E0`, is the module source that hydo 0.14.0 ships in
-`module/`. Details:
+It is the module source that hydo 0.15.0 ships in `module/`. The module before it,
+`0A6E3C6949244C0115815E0`, is the one that hydo 0.14.0 ships. Details:
 `docs/HISTORY.md` Milestones 33, 66–69, 132, 137, 138, 156, 179, 451 and 478; the module's safety
 net is `hv/hvx/SAFETY.md`.
 
@@ -971,7 +981,7 @@ epoch 7: `bzImage-kvm-io-sc`, `bzImage-kvm-smp-io-sc`, `bzImage-kvm-containers-i
 `Image-explore-containers-io-sc`. Each was built twice to the same bytes, and docs/BUILD-PINS.md
 "The guest kernels with SYN cookies" has the pins. `hydo_image::EpochDefaults::syn_cookies`
 chooses them for an image of the epoch 10 or later, and M522 raised `hydo_image::EPOCH` to 10.
-The 0.14.0 release does not ship them; the release after it does. hvx's kernel has the option
+The 0.14.0 release does not ship them; 0.15.0 ships them, with their symbol files. hvx's kernel has the option
 already. On KVM and on the Mac, an image of the epoch
 10 gave a stream its three replicas on three RabbitMQ nodes. The RabbitMQ example's provisioning
 passed too. At the epoch 9 both failed with `Possible SYN flooding` in the guest's log.

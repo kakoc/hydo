@@ -17,11 +17,11 @@ hydo doctor
 Without Homebrew:
 
 ```sh
-curl -LO https://github.com/kakoc/hydo/releases/download/v0.14.0/hydo-mac-0.14.0.tar.gz
-curl -LO https://github.com/kakoc/hydo/releases/download/v0.14.0/SHA256SUMS
+curl -LO https://github.com/kakoc/hydo/releases/download/v0.15.0/hydo-mac-0.15.0.tar.gz
+curl -LO https://github.com/kakoc/hydo/releases/download/v0.15.0/SHA256SUMS
 shasum -a 256 -c --ignore-missing SHA256SUMS
-tar xzf hydo-mac-0.14.0.tar.gz
-./hydo-mac-0.14.0/install.sh
+tar xzf hydo-mac-0.15.0.tar.gz
+./hydo-mac-0.15.0/install.sh
 export PATH="$HOME/.hydo/bin:$PATH"
 ```
 
@@ -48,10 +48,10 @@ run several virtual CPUs.
 Download and check the release for both engines:
 
 ```sh
-curl -LO https://github.com/kakoc/hydo/releases/download/v0.14.0/hydo-linux-0.14.0.tar.gz
-curl -LO https://github.com/kakoc/hydo/releases/download/v0.14.0/SHA256SUMS
+curl -LO https://github.com/kakoc/hydo/releases/download/v0.15.0/hydo-linux-0.15.0.tar.gz
+curl -LO https://github.com/kakoc/hydo/releases/download/v0.15.0/SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS
-tar xzf hydo-linux-0.14.0.tar.gz
+tar xzf hydo-linux-0.15.0.tar.gz
 ```
 
 For the KVM engine, your user must be able to open `/dev/kvm`. Install, then let
@@ -59,7 +59,7 @@ For the KVM engine, your user must be able to open `/dev/kvm`. Install, then let
 module's engine):
 
 ```sh
-./hydo-linux-0.14.0/install.sh --no-module
+./hydo-linux-0.15.0/install.sh --no-module
 export PATH="$HOME/.hydo/bin:$PATH"
 hydo doctor --backend kvm
 ```
@@ -77,7 +77,7 @@ kernel's headers. Do not install it while other virtual machines run under KVM: 
 unloads the kernel modules `kvm_intel` and `kvm`.
 
 ```sh
-./hydo-linux-0.14.0/install.sh
+./hydo-linux-0.15.0/install.sh
 export PATH="$HOME/.hydo/bin:$PATH"
 hydo doctor
 ```
@@ -93,8 +93,8 @@ hydo doctor                  # on Linux: hydo doctor --backend kvm
 ```
 
 `cargo install` builds only the `hydo` command. `hydo setup` downloads the release for your
-platform into `~/.hydo/versions/0.14.0` (`HYDO_HOME` names another folder than `~/.hydo`) and
-checks every file by sha256. The examples are in `~/.hydo/versions/0.14.0/examples`.
+platform into `~/.hydo/versions/0.15.0` (`HYDO_HOME` names another folder than `~/.hydo`) and
+checks every file by sha256. The examples are in `~/.hydo/versions/0.15.0/examples`.
 
 On Linux this gives the KVM engine, and your user must be able to open `/dev/kvm`, as for the
 tarball. For hydo's kernel module `hvx.ko`, use the tarball.
@@ -131,7 +131,7 @@ installed it:
 - Homebrew: `brew update && brew upgrade kakoc/tap/hydo`.
 - cargo: `cargo install hydo --locked`, then `hydo setup`.
 - The release archive: download your platform's archive and `SHA256SUMS`, check the archive,
-  unpack it, and run `install.sh`. The preceding sections show these commands for 0.14.0.
+  unpack it, and run `install.sh`. The preceding sections show these commands for 0.15.0.
   You do not need the large `-sources.tar.gz` archives, which hold the third-party sources.
 
 Then update the skill: run `hydo skill update` for its copies. For Claude Code's plugin, run
@@ -191,3 +191,16 @@ of a release archive builds and loads the new module when the old one is loaded.
 `hydo module install` after the upgrade. A second `hydo compose` now keeps your edits of
 `hydo.yaml`, through a copy of its own output. A manifest that 0.13.x imported has no such copy.
 For it, give the earlier import with `--base FILE`, or use `--replace`.
+From 0.14.0 to 0.15.0 an image you built keeps its fingerprints, because it keeps the defaults of
+its own fingerprint epoch. An image that 0.15.0 builds is of the epoch 10 and gets new bytes and
+new fingerprints on every engine. On the KVM and Mac engines its guest's clock also moves at
+system calls and in loops of a program's own code, and its kernels accept SYN cookies. Each
+service gets Docker's network settings and the variable `HOSTNAME`. A verdict that depends on
+where a fault falls can change.
+
+On Linux, the kernel module of 0.15.0 reads a disk larger than 4 GiB from the image file. The
+module of 0.14.0 still runs every image. `hydo update` of a release archive builds and loads the
+new module when the old one is loaded. Otherwise, run `hydo module install` after the upgrade.
+`hydo run` now exits with status 1 for a VIOLATION, and every command that stops exits with status
+2. A script that needs the statuses of 0.14.0 can set `HYDO_RUN_EXIT_ZERO=1` or
+`HYDO_STOP_STATUS=1`, or add `--exit-zero` to `hydo run`.

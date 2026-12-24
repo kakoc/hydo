@@ -48393,3 +48393,162 @@ runner. `sh ci/vale.sh` has no findings.
 
 - A release that ships the seven kernels with SYN cookies (open item 295).
 - A schedule of the RabbitMQ example's finding 1 that fails on both hvx and KVM (open item 295).
+
+## The 0.15.0 release (2026-12-24)
+
+0.15.0 holds Milestones 498 to 540, 542 and 543, which were merged into `main` after 0.14.0, and
+the examples of bug campaigns S to V, at the fingerprint epoch 10 (Milestone 522). Milestone 541
+is not in it: its code was not merged. It is a release with features, so it raises the middle
+number (docs/RELEASING.md step 1). Plans keep `hydo_version: "0.3"`. Both tarballs ship the seven
+guest kernels with SYN cookies of the epoch 10 and their symbol files (open item 295): the four
+KVM kernels of Milestone 510 and the three Mac kernels of Milestone 519, with 48 bits of virtual
+address. Their sha256 values are the pins of both `assets.sha256` files, and the local copies of
+run 51109439730's artifacts gave the same values. The Linux release ships the kernel module source
+of `main` (`hydo/dist/linux/module/`), which reads a disk larger than 4 GiB from the image file
+(Milestone 527).
+
+**The commits**, on the branch `release-0.15.0` from `main` at `537dcb405`:
+
+| Commit | What |
+|---|---|
+| `0aa9dd905` | the version 0.15.0, the skill's four version fields, the released schemas, the module of `main`, and the re-pins |
+| `f4fcadb81` | the findings of the release docs review (step 6a) in both quickstarts |
+| `afb1f7877` | the values that the version moves, docs/REBASELINE.md section 48 |
+| `710fc960f` | the goldens that hold the version |
+| `600da7cb9` | the goldens with the re-recorded list: the first release commit candidate |
+| `fda71dbcc` | the Mac values of the release's `hydo-hvm` (section 48, open item 310) |
+| `aa3c46929` | the goldens with that list: the release commit |
+
+**The version** (`0aa9dd905`). The same files as at 0.14.0, and docs/INSTALL.md's paragraph "From
+0.14.0 to 0.15.0". `ci-v1`, `project-v1` and `results-v1` differ from their released copies and
+were copied into `hydo/schema/released/`. `hydo-drive` gets merge batch 10's build of Milestones
+503, 521 and 523, x86_64 `ca6c5d5a…` and aarch64 `06bc3805…` (docs/BUILD-PINS.md "hydo-drive"),
+and the bare-metal machine built the same bytes from this commit. The guest programs that carry
+the version were re-pinned, built on the bare-metal machine; both Mac builds made the arm64 ones
+with the pinned bytes: `hydo-world` x86_64 `ff43fb1f…`, arm64 `a527894c…`; `hydo-world-tls`
+`a4f81f14…`, `affd2be4…`; `hydo-grpc` `436b89b3…`, arm64 `f222cb96…`.
+
+**The kernel module.** `hydo/dist/linux/module/` now holds `hv/hvx/hvx.c` (`fafd7587…`) and
+`hvx_abi.h` (`8a72f5eb…`) of `main`, unchanged since Milestone 527 and the same as at `c175f1113`,
+from which the module loaded on the bare-metal machine since 2026-12-23 was built (srcversion
+`379B6AA694B6CA42FAE5DFB`). `hydo module build` of the release builds the same srcversion (step 4
+below). The module of 0.14.0 still runs every image; with it, hvx copies a disk larger than 4 GiB
+into the VM as before.
+
+**Release step 6a.** The brief allowed no other agent, so the release's own session read
+`README.md` and both quickstarts as a newcomer and checked each value they cite against the
+release checks; no separate reader ran. It found three places, fixed in `f4fcadb81`: the Linux
+quickstart named the epoch 9 as this release's, the Mac quickstart's example of `hydo build`'s
+epoch line said 9, and the Linux quickstart's KVM section said that every image this hydo builds
+gives the same fingerprints on Intel and AMD CPUs, which the Pulsar example does not (Milestone
+538's view does not read its stale 64-bit FXSAVE image alike). No finding was deferred. `sh ci/vale.sh` printed no findings, and `docs::` passed.
+
+**Re-recording** (docs/REBASELINE.md section 48; the epoch stays 10), with the quick candidates
+of `0aa9dd905` (Linux `0d5ed0bc…`, Mac `3f5c6a19…`, unsigned) and `--changed-only`: hvx 9 of 43
+images and 30 of 141 runs moved (1,741 s, at most two VMs at a time, module `379B6AA6…`), the Mac
+9 of 21 images and 36 of 76 runs (371 s). These are the images of section 46. Every verdict is
+unchanged; `hvx/shop-buggy`'s verdict line names the records 22 and 26 instead of 23 and 26.
+KVM's images carry none of the moved programs: the KVM check of the Linux candidate (run
+51547707265, two AMD EPYC 9V45, two 9V74 and two 7763) gave every KVM value as recorded on every
+host, and its runner rebuilt the candidate and its sources archive byte for byte.
+
+**The Mac values of the release's engine.** The check of the final files with the signed Mac
+programs of `600da7cb9` (release step 4) kept every image's bytes, every verdict and every `ctl=`
+value, and gave other fingerprints for the other 40 Mac runs, twice each. Those runs were the ones
+that Milestone 522's Mac part had recorded with programs built on a GitHub macOS runner. With the
+same code, that runner's `hydo-hvm` (artifact `e10-macbins` of run 51429806459) gives
+`hvm/release-redis` `disk=none | run` `c187440b427caabe` today, and every `hydo-hvm` built on this
+Mac gives `1e384ddf7f7f502d`: the release build, and plain `cargo build --release` of `600da7cb9`
+and of `main` at `537dcb405` (version 0.14.0). Swapping the programs showed that `hydo-hvm` alone
+decides. The release ships this Mac's build, so `fda71dbcc` re-records all 21 Mac images with the
+signed programs (541 s): 40 runs of 12 images got new fingerprints, with the same verdicts, `ctl=`
+values and image bytes. The Mac quickstart and docs/ONBOARD.md's messages tutorial
+(`a10942669328ef02`, twice) cite them, and open item 310 records the dependence on the build host.
+The release commit `aa3c46929` holds that list's hash in hydo-build's and hydo-manifest's
+answers.
+
+**The goldens.** The version is in the CLI goldens, the explorer's fake-engine goldens and
+hydo-build's and hydo-manifest's answers (`710fc960f`, 56 files, from the bless of every test list
+on four GitHub runners, run 51545890550); every changed line differs from 0.14.0's only in the
+version and in the hashes of files that hold it. The OCI staging answers changed only in their key
+order (equal as data), so they keep their committed form. The list's hash is in hydo-build's and
+hydo-manifest's answers (`600da7cb9`, then `aa3c46929`). On the bare-metal machine hydo-build
+(41 and 90 tests), hydo-manifest (28 and 88), `hydo --test it` (93, `docs::` too) and hydo-bench
+passed after the bless.
+
+**The release commit** is `aa3c46929d627fd39bb3f188f95c4d54ee89e036`. On it, `ci-full`
+(51563983636, the full test tier: 2,034 tests passed on Linux and 2,025 on macOS, none failed), `docs` (51563961033) and the release workflow's dry run (51563987913: every version,
+`cargo install hydo` rehearsed on Linux and macOS, both Python packages and the npm package
+checked) passed. `git grep -i` of the competitor names finds only research notes.
+
+**The release files**, each platform built twice from clean targets with the same bytes:
+
+- Linux on the bare-metal machine, with 0.14.0's assets plus the twelve files of the kernels with
+  SYN cookies and the sources cache of 0.14.0: `hydo-linux-0.15.0.tar.gz`
+  `5d14dbaf1346bd372485fca835d5d9758c56de3f712cc723960e723a7e364388` and
+  `hydo-linux-0.15.0-sources.tar.gz`
+  `5a94bf643a7978d8e79b4e2a9e3acbefe41c6177bfaffc8085e788df085508dd`.
+- Mac on this Mac (428 s for the first build), with 0.14.0's kernels and symbols, the three Mac
+  kernels with SYN cookies of Milestone 519, and the upstream files of 0.14.0's sources archive as
+  the sources cache: unsigned `hydo-mac-0.15.0.tar.gz` `cf7ea824…` (not published).
+  `sign-release.sh` on the first build: notarization `ce0e1f92-e105-46bf-b2ae-e174134828ad`
+  Accepted; `attach-signatures.sh` with the asset on the second build gave the signed tarball byte
+  for byte: `hydo-mac-0.15.0.tar.gz`
+  `dec99f3f2fd7ea7f9f60a2f3495eb49841f52ba98fe9870932fa2efac8238b60` (78,083,152 bytes),
+  `hydo-mac-0.15.0-signatures.tar.gz`
+  `69bc7bb1a975e448b269bb6626d4c3029cea9272f6fe1d9ea9246dd1f5492afb` (120,144 bytes),
+  `hydo-mac-0.15.0-sources.tar.gz`
+  `59d0434b624fdaf3bc897bae62cf39d5b8be4dc94cdebb545d091c82cb078c10` (690,086,070 bytes).
+- `hydo-skill-0.15.0.tar.gz` `ebce3ddb2247c5413ba519ad246125cc23b975c4fa8e239572d8c97d4995ff97`
+  (13,530 bytes), the same from all four builds.
+
+**Compared with 0.14.0** (step 3): on Linux 12 files are added, the four KVM kernels with SYN
+cookies and their symbol files; on the Mac 9, the three Mac kernels with SYN cookies and their
+symbol files. No file is removed. On Linux the documents, the version, the programs,
+`guest/hydo-world`, `hydo-world-tls`, `hydo-grpc` and `hydo-drive`, `libexec/hydo-grpc-gen`, the
+skill's two files and `module/hvx.c` and `hvx_abi.h` differ; on the Mac the same without the
+module and `hydo-grpc`. No earlier guest kernel and no other pinned asset differs. **The scans**
+(step 5) found what they found at 0.14.0: the owner's name only in public names, a city name in
+libstdc++'s time-zone data, the letters of the hosting company only in third-party bytes, and
+dotted quads that are versions, OIDs and examples of third-party files. On the Mac those letters
+also appear once in `bin/hydo-build`, inside its code signature (`LC_CODE_SIGNATURE` at offset
+`0x60488a`, hash bytes), and so in that program's file of the signatures asset; the Linux
+`bin/hydo-build` no longer has the instruction bytes that 0.14.0 had.
+
+**Verified** (step 4):
+
+- Linux, a clean prefix with traps for the build tools (none called): `install.sh --no-module`,
+  `hydo doctor` (0 failed, 1 warning), the Redis image `1fc0643c…` three times, every value of the
+  page (`da4ffac0d3946b84`, `0f340119b2c98f5d`, `de6de8a3d165f830`, `d902a85b78dafbb1`), each twice
+  as the user and twice as root, `hydo repro` 1 of 1, the exploration's 10 failures (io-errors 2,
+  lying-disk 6, unsafe-knob 2) in 4 problems and 15 of 15 reproduced, netem `a42d43fa162347d7`
+  twice, `hydo init`, `hydo onboard`, and `hydo module build` of the release with srcversion
+  `379B6AA694B6CA42FAE5DFB`, the loaded module's. The pinned reproducers with the release's `hydo`:
+  `a76d7fe857fdb37c`, `efbde7b57264be0f`, `db33d71069816103` and `c421af1ccb714225`.
+- hvx, the bare-metal machine with the module `379B6AA694B6CA42FAE5DFB`: `hydo-bench rebaseline
+  --check --thorough` with the release's programs, in six parts (240 + 500 + 1,300 + 481 + 440 + 300 = 3,261 s, at most two VMs at
+  a time): all 43 images built twice with their recorded bytes and all 141 schedules twice as
+  recorded.
+- The Mac, the signed tarball in a clean prefix with stubs for the build tools (none called):
+  `hydo setup --check` (480 files, 77 pinned), `hydo doctor` with the Developer ID, `codesign` and
+  Gatekeeper's "Notarized Developer ID" for all four programs, the image `3b87754f…` twice, every
+  value of the page twice (`1e384ddf7f7f502d`, `63d8629815173116`, `663b88d3014adc31`,
+  `ed82b880be5f314c`, `7ee37260d7ca8de6` with `tjk=18-29 tjn=5`, `0832d6a9139b3bd3`), 10 of 20
+  failed in 3 problems, 14 of 14 reproduced, the busy-wait example's two values twice
+  (`afb754e0cf3cea91`, `003dc816a5cb88cf`), and the messages tutorial (`a10942669328ef02` twice,
+  its one failure and minimal schedule, 2 of 2 reproduced). `hydo-bench rebaseline --check
+  --thorough` with the signed programs (541 s): all 21 images built twice with their recorded
+  bytes and all 76 schedules twice as recorded.
+- KVM, the one-off workflow `tmp-rel0150-kvm` (run 51566359697): its `release` job rebuilt the
+  Linux tarball and its sources archive on a runner byte for byte with the pinned C compiler. Six
+  jobs on Intel Xeon 6975P-C and 6973P-C and AMD EPYC 9V45, 9V74 and two 7763 installed it with
+  `--no-module` and gave the page's values twice (`0d9c955dce472d0b`, `ad824fa1d5e55bc0`, netem
+  `bd05e7804107ebe9`), 9 failures of 20 and 14 of 14 reproduced, `hydo-bench rebaseline --check
+  --thorough` of the KVM list with every value as recorded on every host (AMD and Intel alike),
+  15 checks of `kvm-check.sh` and 13 of `smp-check.sh`.
+
+**Published** (steps 7 to 10): the GitHub release `v0.15.0` on `aa3c46929`, the release workflow
+(run 51578674938) with the crates of `cargo install hydo`, `hydo-assert` on crates.io, PyPI and npm,
+and the Go tag `sdk/go/v0.15.0`; the Homebrew tap's commit `047d78e`; the release index lines of
+0.15.0 in `hydo/dist/releases.txt`, with the seven kernels with SYN cookies.
+

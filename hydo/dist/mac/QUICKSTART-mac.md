@@ -35,7 +35,7 @@ Words this page uses:
   so each `hydo run` prints `hydo: an agent image: the host controller drives the run
   (/etc/hydo/control)`.
 - Fingerprint epoch: the generation of hydo's fingerprints. `hydo build` prints it, for example
-  `fingerprint epoch 9`. Runs of one epoch give the same fingerprints.
+  `fingerprint epoch 10`. Runs of one epoch give the same fingerprints.
 - `hydo inspect`: opens a finished run's last state to read its logs, files, and thread stacks.
   A failing run and `hydo report` name it; `hydo guide inspect` explains it.
 
@@ -56,19 +56,19 @@ Homebrew, `~/.hydo` in the rest of this guide is that `libexec` directory:
 `brew uninstall hydo` removes it again.
 
 With `cargo install hydo` (the README), `hydo setup` puts the release into
-`~/.hydo/versions/0.14.0`, and `~/.hydo` in the rest of this guide is that folder:
-`cp -R ~/.hydo/versions/0.14.0/examples/redis ~/hydo-redis` copies the first example.
+`~/.hydo/versions/0.15.0`, and `~/.hydo` in the rest of this guide is that folder:
+`cp -R ~/.hydo/versions/0.15.0/examples/redis ~/hydo-redis` copies the first example.
 
 Without Homebrew, download the release and its checksums, check the tarball, unpack it, and run
 its installer. The installer copies hydo into `~/.hydo` and runs `hydo setup` there, then
 `hydo doctor`.
 
 ```sh
-curl -LO https://github.com/kakoc/hydo/releases/download/v0.14.0/hydo-mac-0.14.0.tar.gz
-curl -LO https://github.com/kakoc/hydo/releases/download/v0.14.0/SHA256SUMS
+curl -LO https://github.com/kakoc/hydo/releases/download/v0.15.0/hydo-mac-0.15.0.tar.gz
+curl -LO https://github.com/kakoc/hydo/releases/download/v0.15.0/SHA256SUMS
 shasum -a 256 -c --ignore-missing SHA256SUMS
-tar xzf hydo-mac-0.14.0.tar.gz
-./hydo-mac-0.14.0/install.sh
+tar xzf hydo-mac-0.15.0.tar.gz
+./hydo-mac-0.15.0/install.sh
 export PATH="$HOME/.hydo/bin:$PATH"
 ```
 
@@ -149,14 +149,14 @@ is such a setting of the system that a guest token changes; the example's `hydo.
 knobs under `knobs:`. Each command prints a `RESULT` line. Its `verdict=` field is the outcome,
 and `HYDO-ORACLE:` marks the verdict of the invariants. `fp=` is the fingerprint; the other
 fields are hydo's own counters and hashes. The first ends `verdict=HYDO-ORACLE: OK invariants=1
-held (redis.acked_writes_survive: acked=20 all present)` (fingerprint `c187440b427caabe`). The second prints a violation: an acknowledged key is gone after the power
-cut (`key k:0 lost`, fingerprint `ea33f2946b86a023`; the check stops at the first lost key).
+held (redis.acked_writes_survive: acked=20 all present)` (fingerprint `1e384ddf7f7f502d`). The second prints a violation: an acknowledged key is gone after the power
+cut (`key k:0 lost`, fingerprint `63d8629815173116`; the check stops at the first lost key).
 That is the window of `appendfsync everysec` that Redis documents
 (https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/), and the run
 reproduces it every time. Run either command again and the fingerprint
 (`fp=`) is the same. With the default `appendfsync always`, the same cut loses nothing:
 `hydo run "disk=cut | run C=12"` ends `OK` with `acked=12 all present` (fingerprint
-`08de9485aca6909d`).
+`663b88d3014adc31`).
 
 `hydo run` exits with the status of its verdict: 0 for OK, 1 for a VIOLATION, and 2 for an
 ERROR or a run that could not start. A script tells a pass from a failure by this status, or by
@@ -173,7 +173,7 @@ hydo run "disk=none | run O=redis@5-10:resp:loss,100%"
 ```
 
 It ends `OK ... acked=15 all present`: the 15 writes the client saw acknowledged are all there.
-Again, a second run gives the same fingerprint (`3b755936124481b3`).
+Again, a second run gives the same fingerprint (`ed82b880be5f314c`).
 
 hydo can also vary thread timing. The host part of a schedule can delay the guest's timer
 interrupts by a seeded number of VM exits. That changes where the guest switches threads. In the
@@ -186,7 +186,7 @@ hydo run "disk=none tj=7 tjpm=500 tjmax=500 | run"
 
 The `RESULT` line gains `tjk=` (the first and last tick period touched) and `tjn=` (how many
 ticks were delayed). The fingerprint differs from the untimed run, because the timing changed
-the guest's state, and it is the same on every run of this schedule (`bd62693f1d26df04`, with
+the guest's state, and it is the same on every run of this schedule (`7ee37260d7ca8de6`, with
 `tjk=18-29 tjn=5`). `hydo explore --timing`
 adds such timing to the schedules it generates.
 
@@ -215,7 +215,7 @@ can compute. hydo switches to it on its own. The second pauses the example's web
 `front`, for two requests (`P=front@10+2`: a pause before step 10 that lasts two steps). The
 client's retry stores entry 10 twice, and the invariant catches it
 (`entry 10 stored 2 times`). This example's server is deliberately not idempotent. Each command
-gives the same fingerprint every time: `cd37ff29a404e6c6` and `657c372a7a764e7c`. A busy-wait run takes several times as long as a run
+gives the same fingerprint every time: `afb754e0cf3cea91` and `003dc816a5cb88cf`. A busy-wait run takes several times as long as a run
 without counter loops: about eight seconds instead of two on an idle M2 Pro. A failing run takes
 longer again, because `hydo run` replays it once more for its diagnosis.
 
@@ -304,7 +304,7 @@ hydo run "disk=lying:3 dseed=eac0b527c5ac67d9 | run C=20"
 
 `disk=lying:3` is a disk that drops some writes it acknowledged, at the rate 3 (larger drops
 more), with the seed `dseed=`. It ends with the same verdict and the same fingerprint
-(`d6e8489e72c41e2c`) every time.
+(`0832d6a9139b3bd3`) every time.
 The run's folder under `hydo-out/runs/` keeps the console, `one.log`, so you can read what the
 software printed, and the engine's log, `engine.log`. To run every failure of
 the exploration again and compare each fingerprint with the recorded one:
@@ -409,7 +409,7 @@ third-party software:
 `THIRD-PARTY.md` lists each one with its version, its license, the files it is in, and where its
 source is. `licenses/` holds the full text of every license.
 
-The archive `hydo-mac-0.14.0-sources.tar.gz` accompanies this release; it is published next to
+The archive `hydo-mac-0.15.0-sources.tar.gz` accompanies this release; it is published next to
 the tarball, with the same `SHA256SUMS`. It contains the corresponding source:
 
 - the exact upstream source archives of every third-party component, including every GPL- and

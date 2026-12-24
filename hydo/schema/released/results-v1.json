@@ -6783,6 +6783,17 @@
             "type": "string"
           },
           "default": []
+        },
+        "fail_on_failing_disk": {
+          "description": "Whether a finding seen only while hydo made the disk fail fails the run too (`hydo ci run\n--fail-on-failing-disk`, `fail_on_failing_disk` in `hydo/ci.yaml`; Milestone 533,\ntentative number). Without it such a finding is listed in `failing_disk` instead of\n`failed_by`.",
+          "type": "boolean"
+        },
+        "failing_disk": {
+          "description": "The findings in a state of `fail_on` that did not fail the run because they were seen\nonly with a failing disk, one line each (Milestone 533, tentative number).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [

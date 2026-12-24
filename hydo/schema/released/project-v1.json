@@ -417,6 +417,14 @@
           ],
           "default": false
         },
+        "files_after_cut": {
+          "description": "After a power cut the recovery boot has the files of the run's folder (/tmp/hydo) that the\ntest's commands and checks name, as the first boot left them at the cut: a sign-in, a\ntoken or the last value a check saw (without it /tmp is empty there, as on a real machine).\nOn by default for images built at fingerprint epoch 10 and later; an image built earlier\nkeeps it off (the schema's default is that of the released format). false: no file is\ncarried.",
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": false
+        },
         "cpu": {
           "anyOf": [
             {
@@ -569,6 +577,20 @@
         },
         "service_hostnames": {
           "description": "With network: bridge, each service has a host name of its own (`uname -n`): its\n`hostname:`, else the name of its address in the manifest's own /etc/hosts (its name\nwhen that line has it, else the line's first name), else its name, which hydo's\n/etc/hosts names at the service's address, as Docker gives each container its own host\nname. A cluster member that sends its peers its own host name (Kafka's brokers with a\nlistener without an address, Erlang's node names) then sends one that they reach. Not\nwith network: loopback, where every service has the guest's one host name. The default\nfor images built at the fingerprint epoch 9 and later (Milestones 488 and 492).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "container_sysctls": {
+          "description": "Each service's network namespace (network: bridge), or the guest's (network: loopback),\ngets the two kernel settings that Docker sets in every container's before the services\nstart: `net.ipv4.ip_unprivileged_port_start=0`, so a program that runs as a user that is\nnot root may listen on a port below 1024 (Caddy as www-data on port 80), and\n`net.ipv4.ping_group_range=0 2147483647`, so every user may ping. A service's own\n`sysctls:` come after them. The default for images built at the fingerprint epoch 10 and\nlater; an image built earlier keeps the runs it had (Milestone 512, tentative number).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "hostname_env": {
+          "description": "Each image service's programs get the variable HOSTNAME with the host name they run\nunder, as Docker gives every container, unless the image or the service's env: sets it\n(a supervisord configuration that names `%(ENV_HOSTNAME)s` needs it). The default for\nimages built at the fingerprint epoch 10 and later; an image built earlier keeps its bytes\n(Milestone 512, tentative number).",
           "type": [
             "boolean",
             "null"
@@ -1288,6 +1310,16 @@
           ],
           "additionalProperties": {
             "$ref": "#/$defs/Ulimit"
+          }
+        },
+        "sysctls": {
+          "description": "Kernel settings for the service, as Compose's `sysctls:` (Milestone 512, tentative\nnumber): each name (`net.core.somaxconn`) with its value. hydo writes them before the\nservices start: a `net.` setting in the service's own network namespace (network:\nbridge), every other one in the guest's, which every service shares. A setting that the\nguest kernel lacks is left out with a line in the run's log; a write that the kernel\nrefuses ends the run with an ERROR (MANIFEST.md \"Kernel settings\").",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "$ref": "#/$defs/Scalar"
           }
         },
         "storage": {
