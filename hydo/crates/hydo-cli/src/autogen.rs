@@ -1928,6 +1928,57 @@ fn spec_base(spec: &Value) -> String {
         .unwrap_or_default()
 }
 
+/// The words of a variable that name another service's account, not the app's: a database,
+/// a mail server, a broker ([`named_signin`], [`env_auth`]).
+const NAMED_OTHER: &[&str] = &[
+    "DB",
+    "DATABASE",
+    "POSTGRES",
+    "POSTGRESQL",
+    "PG",
+    "MYSQL",
+    "MARIADB",
+    "MONGO",
+    "MONGODB",
+    "REDIS",
+    "SMTP",
+    "MAIL",
+    "EMAIL",
+    "S3",
+    "MINIO",
+    "RABBITMQ",
+    "AMQP",
+    "LDAP",
+    "KEYSTORE",
+    "TRUSTSTORE",
+    "SSL",
+    "TLS",
+    "CERT",
+    "PROXY",
+    "ELASTIC",
+    "ELASTICSEARCH",
+    "CLICKHOUSE",
+    "NATS",
+    "KAFKA",
+    "MQTT",
+    "SQL",
+    "CACHE",
+    "QUEUE",
+    "BROKER",
+    "SFTP",
+    "FTP",
+    "IMAP",
+    "SMB",
+    "VNC",
+    "REGISTRY",
+    "DOCKER",
+    "GIT",
+    "MEILI",
+    "TYPESENSE",
+    "OPENSEARCH",
+    "VALKEY",
+];
+
 /// Milestone 479 (tentative number): the user and the password of an account that a service's
 /// environment names, and the names of the variables: `<P>_PASSWORD` (or `_PASS`, `_PASSWD`,
 /// `_PWD`) with `<P>_USER` (or `_USERNAME`, `_NAME`, `_LOGIN`, `_EMAIL`), where `<P>` names an
@@ -1958,54 +2009,7 @@ pub fn named_signin(s: &Svc) -> Option<(String, String, String)> {
         "SUPERADMIN",
         "ROOTUSER",
     ];
-    const OTHER: &[&str] = &[
-        "DB",
-        "DATABASE",
-        "POSTGRES",
-        "POSTGRESQL",
-        "PG",
-        "MYSQL",
-        "MARIADB",
-        "MONGO",
-        "MONGODB",
-        "REDIS",
-        "SMTP",
-        "MAIL",
-        "EMAIL",
-        "S3",
-        "MINIO",
-        "RABBITMQ",
-        "AMQP",
-        "LDAP",
-        "KEYSTORE",
-        "TRUSTSTORE",
-        "SSL",
-        "TLS",
-        "CERT",
-        "PROXY",
-        "ELASTIC",
-        "ELASTICSEARCH",
-        "CLICKHOUSE",
-        "NATS",
-        "KAFKA",
-        "MQTT",
-        "SQL",
-        "CACHE",
-        "QUEUE",
-        "BROKER",
-        "SFTP",
-        "FTP",
-        "IMAP",
-        "SMB",
-        "VNC",
-        "REGISTRY",
-        "DOCKER",
-        "GIT",
-        "MEILI",
-        "TYPESENSE",
-        "OPENSEARCH",
-        "VALKEY",
-    ];
+    const OTHER: &[&str] = NAMED_OTHER;
     let get = |k: &str| {
         s.env
             .iter()
@@ -2465,6 +2469,340 @@ fn signin_lines(
         "by basic authentication, a guess: no sign-in route was found".into(),
         false,
     )
+}
+
+/// Milestone 552 (tentative number): the credentials that a service's Compose environment gives
+/// its own API, and the kind of authentication that it names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EnvAuth {
+    /// Basic authentication: the user, the password, and the names of their variables.
+    Basic {
+        user: String,
+        pw: String,
+        names: String,
+    },
+    /// A token or an API key: its value and the name of its variable.
+    Token { value: String, name: String },
+}
+
+/// The words of a variable that name another program's credentials, not the app's own API.
+const FOREIGN_TOKEN: &[&str] = &[
+    "GITHUB",
+    "GITLAB",
+    "GITEA",
+    "SLACK",
+    "TELEGRAM",
+    "DISCORD",
+    "CLOUDFLARE",
+    "OPENAI",
+    "ANTHROPIC",
+    "SENTRY",
+    "STRIPE",
+    "AWS",
+    "GOOGLE",
+    "GCP",
+    "AZURE",
+    "TWILIO",
+    "SENDGRID",
+    "MAILGUN",
+    "POSTMARK",
+    "NPM",
+    "HUGGINGFACE",
+    "HF",
+    "MAPBOX",
+    "OAUTH",
+    "OIDC",
+    "REFRESH",
+    "CSRF",
+    "BOT",
+    "WEBHOOK",
+    "VAPID",
+    "PUSH",
+    "UPSTREAM",
+    "REMOTE",
+    "LICENSE",
+];
+
+/// Milestone 552 (tentative number): how a service's Compose environment says that its API takes
+/// credentials. Dagu's documented Compose setup sets `DAGU_AUTH_MODE=basic` with
+/// `DAGU_AUTH_BASIC_USERNAME` and `DAGU_AUTH_BASIC_PASSWORD`, and its OpenAPI description's
+/// `POST /api/v1/auth/login` then answers 401 "Authentication is not enabled" (bug campaign Y).
+///
+/// - A variable of the mode (`*_AUTH_MODE`, `*_AUTH_TYPE`, `*_AUTH_METHOD`) decides: `basic`
+///   takes the pair of a user and a password, `token`, `bearer` or `api_key` takes a token, and
+///   any other value (a built-in sign-in, OIDC, none) leaves the sign-in to the description.
+/// - Without one, a pair whose names say `BASIC` (`<P>_BASIC_USERNAME` and
+///   `<P>_BASIC_PASSWORD`, `BASIC_AUTH_USER` and `BASIC_AUTH_PASSWORD`) is basic
+///   authentication, else a variable of the app's own token (`*_TOKEN`, `*_API_KEY`,
+///   `*_APIKEY` whose name says `AUTH` or `API`, and no other program or service) is a token.
+pub fn env_auth(s: &Svc) -> Option<EnvAuth> {
+    const PASS: &[&str] = &["_PASSWORD", "_PASSWD", "_PASS", "_PWD"];
+    const USER: &[&str] = &["_USERNAME", "_USER_NAME", "_USER", "_LOGIN", "_NAME"];
+    let get = |k: &str| {
+        s.env
+            .iter()
+            .find(|(x, v)| x == k && !v.is_empty())
+            .map(|(_, v)| v.clone())
+    };
+    let words = |k: &str| -> Vec<String> { k.split('_').map(str::to_string).collect() };
+    let placeholder = |v: &str| v.contains("${") || v.starts_with('<') || v.trim().is_empty();
+    let mode = s.env.iter().find_map(|(k, v)| {
+        ["_AUTH_MODE", "_AUTH_TYPE", "_AUTH_METHOD"]
+            .iter()
+            .any(|x| k.ends_with(x) || k == &x[1..])
+            .then(|| v.trim().to_ascii_lowercase())
+    });
+    let basic_pair = s.env.iter().find_map(|(k, pw)| {
+        let pre = PASS.iter().find_map(|x| k.strip_suffix(x))?;
+        if pw.is_empty() || placeholder(pw) || !words(pre).iter().any(|w| w == "BASIC") {
+            return None;
+        }
+        USER.iter().find_map(|x| {
+            let uk = format!("{pre}{x}");
+            get(&uk)
+                .filter(|u| !placeholder(u))
+                .map(|u| EnvAuth::Basic {
+                    user: u,
+                    pw: pw.clone(),
+                    names: format!("{uk} and {k}"),
+                })
+        })
+    });
+    let token = s.env.iter().find_map(|(k, v)| {
+        let own = [
+            "_TOKEN",
+            "_API_KEY",
+            "_APIKEY",
+            "_API_TOKEN",
+            "_ACCESS_TOKEN",
+        ]
+        .iter()
+        .any(|x| k.ends_with(x))
+            || matches!(
+                k.as_str(),
+                "API_KEY" | "APIKEY" | "API_TOKEN" | "AUTH_TOKEN"
+            );
+        let w = words(k);
+        let app = w.iter().any(|x| x == "AUTH" || x == "API" || x == "APIKEY");
+        let other = w.iter().any(|x| {
+            FOREIGN_TOKEN.contains(&x.as_str())
+                || x == "SECRET"
+                || x == "JWT"
+                || named_other_service(x)
+        });
+        (own && app && !other && !v.is_empty() && !placeholder(v)).then(|| EnvAuth::Token {
+            value: v.clone(),
+            name: k.clone(),
+        })
+    });
+    match mode.as_deref() {
+        Some("basic") => basic_pair.or_else(|| {
+            named_signin(s).map(|(user, pw, names)| EnvAuth::Basic { user, pw, names })
+        }),
+        Some("token" | "bearer" | "api_key" | "apikey" | "api-key" | "key") => token,
+        Some(_) => None,
+        None => basic_pair.or(token),
+    }
+}
+
+/// Whether a word of a variable's name names another service's account ([`named_signin`]'s
+/// list: a database, a mail server, a broker).
+fn named_other_service(w: &str) -> bool {
+    NAMED_OTHER.contains(&w)
+}
+
+/// The header of an API key that an OpenAPI description declares (`type: apiKey`, `in:
+/// header`), if any.
+fn api_key_header(spec: &Value) -> Option<String> {
+    spec.pointer("/components/securitySchemes")
+        .and_then(Value::as_object)?
+        .values()
+        .find_map(|v| {
+            (v["type"] == "apiKey" && v["in"] == "header")
+                .then(|| v["name"].as_str().map(str::to_string))
+                .flatten()
+        })
+}
+
+/// Whether an OpenAPI description declares a bearer token (`scheme: bearer` of `type: http`).
+fn declares_bearer(spec: &Value) -> bool {
+    spec.pointer("/components/securitySchemes")
+        .and_then(Value::as_object)
+        .is_some_and(|m| {
+            m.values().any(|v| {
+                v["type"] == "http"
+                    && v["scheme"]
+                        .as_str()
+                        .is_some_and(|x| x.eq_ignore_ascii_case("bearer"))
+            })
+        })
+}
+
+/// Milestone 552 (tentative number): the plan's line that sends the credentials of
+/// [`env_auth`], how, and whether the description agrees (else the line is a guess): basic
+/// authentication always, since the Compose file names its mode or its variables say `BASIC`;
+/// a token as the API key's header that the description declares, else as a bearer token.
+fn env_auth_lines(a: &EnvAuth, spec: Option<&Value>) -> (String, String, bool) {
+    match a {
+        EnvAuth::Basic { user, pw, names } => (
+            format!(
+                "  header Authorization: Basic {}",
+                crate::htmlreport::base64(format!("{user}:{pw}").as_bytes())
+            ),
+            format!("by basic authentication as the user that the Compose file sets ({names})"),
+            true,
+        ),
+        EnvAuth::Token { value, name } => match spec.and_then(api_key_header) {
+            Some(h) => (
+                format!("  header {h}: {value}"),
+                format!(
+                    "with the API key that the Compose file sets ({name}), in the header {h} that the description declares"
+                ),
+                true,
+            ),
+            None => (
+                format!("  header Authorization: Bearer {value}"),
+                format!("with the token that the Compose file sets ({name}), as a bearer token"),
+                spec.is_some_and(declares_bearer),
+            ),
+        },
+    }
+}
+
+/// Milestone 552 (tentative number): whether an app's answer says that a way of signing in is
+/// off (Dagu's `POST /api/v1/auth/login` answers 401 "Authentication is not enabled" when its
+/// Compose setup takes basic authentication). Only the part after `answered` counts, the app's
+/// own words.
+fn signin_off(why: &str) -> bool {
+    let answer = why
+        .split_once(" answered ")
+        .map_or(why, |(_, a)| a)
+        .to_ascii_lowercase();
+    let off = [
+        "not enabled",
+        "disabled",
+        "is off",
+        "turned off",
+        "not configured",
+    ]
+    .iter()
+    .any(|w| answer.contains(w));
+    let auth = [
+        "auth",
+        "login",
+        "log in",
+        "sign in",
+        "sign-in",
+        "signin",
+        "password",
+        "credential",
+        "basic",
+    ]
+    .iter()
+    .any(|w| answer.contains(w));
+    off && auth
+}
+
+/// Milestone 552 (tentative number): resource `id` of the plan signed in another way, when the
+/// app answered that the way of the plan is off ([`signin_off`]): a `login` step gives way to
+/// basic authentication with the credentials that the Compose file names ([`env_auth`], else
+/// [`named_signin`]), and basic authentication gives way to the description's sign-in
+/// ([`login_op`]) with the same credentials. The new plan and what changed; `None` when the
+/// answer does not say so or there is no other way.
+pub fn switch_signin(
+    plan: &str,
+    id: &str,
+    why: &str,
+    manifest: &str,
+    top: &Path,
+) -> Option<(String, String)> {
+    if !signin_off(why) {
+        return None;
+    }
+    let lines: Vec<&str> = plan.lines().collect();
+    let head = format!("resource {id} ");
+    let start = lines.iter().position(|l| l.starts_with(&head))?;
+    let end = lines[start + 1..]
+        .iter()
+        .position(|l| !(l.starts_with(' ') || l.starts_with('\t')))
+        .map_or(lines.len(), |k| start + 1 + k);
+    let block = &lines[start + 1..end];
+    let name = block
+        .iter()
+        .find_map(|l| l.trim().strip_prefix("service "))?
+        .trim()
+        .to_string();
+    let svc = services(manifest)
+        .ok()?
+        .into_iter()
+        .find(|s| s.name == name)?;
+    let creds = match env_auth(&svc) {
+        Some(EnvAuth::Basic { user, pw, names }) => Some((user, pw, names)),
+        _ => named_signin(&svc),
+    }?;
+    let is_login = |l: &str| {
+        let t = l.trim_start();
+        t.starts_with("login ") || t.starts_with("token ")
+    };
+    let is_basic = |l: &str| l.trim_start().starts_with("header Authorization: Basic ");
+    let answer = why.to_ascii_lowercase();
+    let (new_lines, what): (Vec<String>, String) = if block
+        .iter()
+        .any(|l| l.trim_start().starts_with("login "))
+    {
+        let a = EnvAuth::Basic {
+            user: creds.0.clone(),
+            pw: creds.1.clone(),
+            names: creds.2.clone(),
+        };
+        let (line, how, _) = env_auth_lines(&a, None);
+        let mut v = vec![line];
+        v.extend(
+            block
+                .iter()
+                .filter(|l| !is_login(l) && !is_basic(l))
+                .map(|l| l.to_string()),
+        );
+        (
+            v,
+            format!("the app's sign-in route is off, so the resource signs in {how}"),
+        )
+    } else if block.iter().any(|l| is_basic(l)) && answer.contains("basic") {
+        let spec = openapi_files(top).into_iter().find_map(|p| {
+            let t = std::fs::read_to_string(&p).ok()?;
+            let spec = as_openapi3(hydo_compose::openapi::load_spec(&t).ok()?);
+            login_op(&spec, &creds.0, &creds.1).map(|l| (l, p))
+        });
+        let ((path, body, token), p) = spec?;
+        let mut v = vec![
+            format!("  login POST {path} {body}"),
+            format!("  token json {token}"),
+        ];
+        v.extend(block.iter().filter(|l| !is_basic(l)).map(|l| l.to_string()));
+        (
+                v,
+                format!(
+                    "the app's basic authentication is off, so the resource signs in through the description's POST {path} ({}) as the user that the Compose file names ({})",
+                    p.strip_prefix(top).unwrap_or(&p).display(),
+                    creds.2
+                ),
+            )
+    } else {
+        return None;
+    };
+    // the `service` line stays first, as the generator writes it
+    let mut body: Vec<String> = Vec::new();
+    let (svc_lines, rest): (Vec<String>, Vec<String>) = new_lines
+        .into_iter()
+        .partition(|l| l.trim_start().starts_with("service "));
+    body.extend(svc_lines);
+    body.extend(rest);
+    let mut out: Vec<String> = lines[..=start].iter().map(|l| l.to_string()).collect();
+    out.extend(body);
+    out.extend(lines[end..].iter().map(|l| l.to_string()));
+    let mut t = out.join("\n");
+    t.push('\n');
+    Some((t, what))
 }
 
 /// Milestone 493 (tentative number): the last words of a request that makes an app's first
@@ -5234,8 +5572,16 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
         // sign-in operation, else by basic authentication that the description declares; a
         // sign-in that only a guess gives (a route of the scan, or basic authentication that
         // nothing declares) leaves the write as uncertain as before
-        let found = match (found, default_signin(s), named_signin(s)) {
-            (Some((mut lines, why, _)), Some(h), _) => {
+        // Milestone 552 (tentative number): the credentials and the kind of authentication that
+        // the Compose environment sets come first (Dagu's `DAGU_AUTH_MODE=basic`, whose
+        // description's sign-in route then answers that it is off)
+        let found = match (found, default_signin(s), named_signin(s), env_auth(s)) {
+            (Some((mut lines, why, secured)), None, _, Some(a)) => {
+                let (line, how, sure) = env_auth_lines(&a, spec_of.as_ref());
+                lines.insert(0, line);
+                Some((lines, format!("{why}, signed in {how}"), secured && !sure))
+            }
+            (Some((mut lines, why, _)), Some(h), _, _) => {
                 lines.insert(0, h);
                 Some((
                     lines,
@@ -5243,7 +5589,7 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
                     false,
                 ))
             }
-            (Some((mut lines, why, secured)), None, Some((u, pw, names))) => {
+            (Some((mut lines, why, secured)), None, Some((u, pw, names)), _) => {
                 let (sign, how, sure) = signin_lines(spec_of.as_ref(), writes.as_ref(), &u, &pw);
                 for (i, l) in sign.into_iter().enumerate() {
                     lines.insert(i, l);
@@ -5258,7 +5604,7 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
             }
             // Milestone 493 (tentative number): no account in the Compose file: the first user
             // that a setup or sign-up request makes, or the guide's default account
-            (Some((mut lines, why, true)), None, None) => {
+            (Some((mut lines, why, true)), None, None, _) => {
                 let w = writes
                     .take()
                     .unwrap_or_else(|| crate::writescan::scan_writes(top));
@@ -5273,7 +5619,7 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
                 };
                 found
             }
-            (f, _, _) => f,
+            (f, _, _, _) => f,
         };
         // Milestone 437 (tentative number): such a write, beside resources that hydo-drive or
         // hydo-sql write by their protocol, is a comment: its refusal at the trial write stopped
@@ -7954,6 +8300,7 @@ pub fn run_auto(
     let mut disk_refits = 0;
     let mut cpu_raised = false;
     let mut left_out = false;
+    let mut switched = false;
     let (text, run_s, explored) = loop {
         tries += 1;
         let (ok, _) = step(
@@ -8327,6 +8674,29 @@ pub fn run_auto(
         // itself had started. Such a resource is left out of the plan, its lines kept as
         // comments with the app's answer, and the run goes once more with the other resources,
         // or without hydo-drive's workload when none is left, once
+        // Milestone 552 (tentative number): a resource whose sign-in the app answered is off
+        // (Dagu's "Authentication is not enabled" for its login route under basic
+        // authentication) signs in the other way that the Compose file and the description
+        // give, once, before anything is left out
+        if !had_hydo && !switched && !left_out && text.contains("provision failed") {
+            let pf = hydo.join("workload/helper_drive.conf");
+            let mut plan = std::fs::read_to_string(&pf).unwrap_or_default();
+            let mut said: Vec<String> = Vec::new();
+            for (id, why) in refused_resources(&planned) {
+                if let Some((p, what)) = switch_signin(&plan, &id, &why, &manifest, dir) {
+                    plan = p;
+                    said.push(format!("{id}: {what}"));
+                }
+            }
+            if !said.is_empty() && std::fs::write(&pf, &plan).is_ok() {
+                switched = true;
+                println!(
+                    "hydo: auto: the run without faults did not pass ({text}): {}; hydo/workload/helper_drive.conf changed, and the image and the run once more",
+                    said.join("; ")
+                );
+                continue;
+            }
+        }
         if !had_hydo && !left_out && text.contains("provision failed") {
             let refused = refused_resources(&planned);
             let pf = hydo.join("workload/helper_drive.conf");
@@ -10038,6 +10408,169 @@ mod tests {
         let pair = svc("app", &[("KIMAI_USERNAME", "u"), ("KIMAI_PASSWORD", "p")]);
         assert_eq!(named_signin(&pair).unwrap().0, "u");
     }
+
+    /// Milestone 552 (tentative number): the kind of authentication and the credentials that a
+    /// Compose environment sets for the app's own API.
+    #[test]
+    fn the_compose_environment_names_the_apps_authentication() {
+        let dagu = svc(
+            "dagu",
+            &[
+                ("DAGU_HOST", "0.0.0.0"),
+                ("DAGU_AUTH_MODE", "basic"),
+                ("DAGU_AUTH_BASIC_USERNAME", "hydo"),
+                ("DAGU_AUTH_BASIC_PASSWORD", "hydo-dagu-pass"),
+            ],
+        );
+        let basic = EnvAuth::Basic {
+            user: "hydo".into(),
+            pw: "hydo-dagu-pass".into(),
+            names: "DAGU_AUTH_BASIC_USERNAME and DAGU_AUTH_BASIC_PASSWORD".into(),
+        };
+        assert_eq!(env_auth(&dagu), Some(basic.clone()));
+        // the variables say BASIC without a mode
+        let mut no_mode = dagu.clone();
+        no_mode.env.retain(|(k, _)| k != "DAGU_AUTH_MODE");
+        assert_eq!(env_auth(&no_mode), Some(basic.clone()));
+        // a mode of basic with an administrator's pair
+        let admin = svc(
+            "app",
+            &[
+                ("APP_AUTH_TYPE", "Basic"),
+                ("APP_ADMIN_USER", "root"),
+                ("APP_ADMIN_PASSWORD", "pw"),
+            ],
+        );
+        assert!(
+            matches!(env_auth(&admin), Some(EnvAuth::Basic { user, .. }) if user == "root"),
+            "{:?}",
+            env_auth(&admin)
+        );
+        // another mode (a built-in sign-in) leaves the sign-in to the description
+        let builtin = svc(
+            "dagu",
+            &[
+                ("DAGU_AUTH_MODE", "builtin"),
+                ("DAGU_AUTH_BASIC_USERNAME", "hydo"),
+                ("DAGU_AUTH_BASIC_PASSWORD", "x"),
+                ("DAGU_AUTH_TOKEN", "t0k"),
+            ],
+        );
+        assert_eq!(env_auth(&builtin), None);
+        // the app's own token, by the mode and without it
+        let token = svc(
+            "dagu",
+            &[("DAGU_AUTH_MODE", "token"), ("DAGU_AUTH_TOKEN", "t0k")],
+        );
+        let t = EnvAuth::Token {
+            value: "t0k".into(),
+            name: "DAGU_AUTH_TOKEN".into(),
+        };
+        assert_eq!(env_auth(&token), Some(t.clone()));
+        let key = svc("app", &[("APP_API_KEY", "k3y")]);
+        assert!(
+            matches!(env_auth(&key), Some(EnvAuth::Token { name, .. }) if name == "APP_API_KEY")
+        );
+        // another program's token, a database's password, a placeholder: nothing
+        for env in [
+            vec![("GITHUB_API_TOKEN", "x"), ("OPENAI_API_KEY", "y")],
+            vec![("SENTRY_AUTH_TOKEN", "x"), ("REDIS_AUTH_TOKEN", "y")],
+            vec![("APP_JWT_SECRET", "x"), ("TELEGRAM_BOT_TOKEN", "y")],
+            vec![("APP_API_KEY", "${APP_API_KEY}")],
+            vec![("DB_BASIC_PASSWORD", "")],
+        ] {
+            assert_eq!(env_auth(&svc("app", &env)), None, "{env:?}");
+        }
+        // the plan's lines: basic authentication is sure; a token takes the description's
+        // header of an API key, else it is a bearer token
+        let (line, how, sure) = env_auth_lines(&basic, None);
+        assert_eq!(
+            line,
+            "  header Authorization: Basic aHlkbzpoeWRvLWRhZ3UtcGFzcw=="
+        );
+        assert!(sure && how.contains("DAGU_AUTH_BASIC_USERNAME"), "{how}");
+        let keyed = serde_json::json!({"components": {"securitySchemes": {"k": {"type": "apiKey", "in": "header", "name": "X-Api-Key"}}}});
+        let (line, _, sure) = env_auth_lines(&t, Some(&keyed));
+        assert_eq!(line, "  header X-Api-Key: t0k");
+        assert!(sure);
+        let bearer = serde_json::json!({"components": {"securitySchemes": {"b": {"type": "http", "scheme": "bearer"}}}});
+        let (line, _, sure) = env_auth_lines(&t, Some(&bearer));
+        assert_eq!(line, "  header Authorization: Bearer t0k");
+        assert!(sure);
+        assert!(!env_auth_lines(&t, None).2);
+    }
+
+    /// Milestone 552 (tentative number): Dagu's case. The description has a sign-in route and
+    /// declares basic authentication, and the Compose file sets basic authentication: the plan
+    /// sends the Compose file's user by basic authentication, not through the route.
+    #[test]
+    fn the_compose_files_basic_authentication_before_the_descriptions_sign_in() {
+        let top = std::env::temp_dir().join(format!("hydo-envauth-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        std::fs::create_dir_all(top.join("api/v1")).unwrap();
+        std::fs::write(top.join("api/v1/openapi.yaml"), DAGU_LIKE).unwrap();
+        let m = "format: 1\nname: d\nservices:\n  - name: dagu\n    image_ref: \"example/dagu:2\"\n    port: 8080\n    addr: 10.89.0.11\n    env:\n      DAGU_AUTH_MODE: \"basic\"\n      DAGU_AUTH_BASIC_USERNAME: \"hydo\"\n      DAGU_AUTH_BASIC_PASSWORD: \"hydo-dagu-pass\"\n    mounts:\n      - {src: /etc/hosts, dst: /etc/hosts}\nworkload:\n  steps: 20\n";
+        let g = generate(m, &top).unwrap();
+        assert!(
+            g.plan.contains("resource r0 http 10.89.0.11:8080\n  service dagu\n  header Authorization: Basic aHlkbzpoeWRvLWRhZ3UtcGFzcw==\n  write POST /api/v1/dags "),
+            "{}",
+            g.plan
+        );
+        assert!(!g.plan.contains("login POST"), "{}", g.plan);
+        assert!(
+            g.said.iter().any(|l| l.contains("signed in by basic authentication as the user that the Compose file sets (DAGU_AUTH_BASIC_USERNAME and DAGU_AUTH_BASIC_PASSWORD)")),
+            "{:?}",
+            g.said
+        );
+        // without the Compose file's credentials the description's sign-in stays
+        let plain = m
+            .replace("      DAGU_AUTH_MODE: \"basic\"\n", "")
+            .replace("_BASIC", "_ADMIN");
+        let g = generate(&plain, &top).unwrap();
+        assert!(
+            g.plan.contains("  login POST /api/v1/auth/login {"),
+            "{}",
+            g.plan
+        );
+        // the app answers that its sign-in route is off: the resource signs in by basic
+        // authentication with the named account, once; an answer that says nothing of it
+        // changes nothing
+        let why = "the write failed: login POST /api/v1/auth/login answered 401: {\"code\":\"unauthorized\",\"message\":\"Authentication is not enabled\"}";
+        let (p, what) = switch_signin(&g.plan, "r0", why, &plain, &top).unwrap();
+        assert!(
+            p.contains("resource r0 http 10.89.0.11:8080\n  service dagu\n  header Authorization: Basic aHlkbzpoeWRvLWRhZ3UtcGFzcw==\n  write POST /api/v1/dags "),
+            "{p}"
+        );
+        assert!(
+            !p.contains("login POST") && !p.contains("token json"),
+            "{p}"
+        );
+        assert!(what.contains("sign-in route is off"), "{what}");
+        let refused = "the write failed: login POST /api/v1/auth/login answered 401: {\"message\":\"invalid credentials\"}";
+        assert!(switch_signin(&g.plan, "r0", refused, &plain, &top).is_none());
+        // and the other way: the app answers that basic authentication is off, so the resource
+        // signs in through the description's route
+        let basic_plan = p;
+        let why = "the write failed: POST /api/v1/dags answered 401: {\"message\":\"basic auth is disabled\"}";
+        let (p, what) = switch_signin(&basic_plan, "r0", why, &plain, &top).unwrap();
+        assert!(
+            p.contains("  service dagu\n  login POST /api/v1/auth/login {\"username\":\"hydo\",\"password\":\"hydo-dagu-pass\"}\n  token json token\n  write POST /api/v1/dags "),
+            "{p}"
+        );
+        assert!(!p.contains("Basic "), "{p}");
+        assert!(
+            what.contains("through the description's POST /api/v1/auth/login"),
+            "{what}"
+        );
+        let _ = std::fs::remove_dir_all(&top);
+        assert!(signin_off("x answered 403: Authentication is not enabled"));
+        assert!(!signin_off("x answered 400: the feature is not enabled"));
+        assert!(!signin_off("x answered 401: unauthorized"));
+    }
+
+    /// A description in Dagu's shape (Milestone 552): a sign-in route, basic authentication and
+    /// a bearer token, and a collection of DAGs.
+    const DAGU_LIKE: &str = "openapi: 3.0.0\nservers:\n  - url: /api/v1\npaths:\n  /auth/login:\n    post:\n      requestBody:\n        content:\n          application/json:\n            schema:\n              type: object\n              properties:\n                username: {type: string}\n                password: {type: string}\n      responses:\n        '200':\n          content:\n            application/json:\n              schema:\n                type: object\n                properties:\n                  token: {type: string}\n  /dags:\n    get:\n      responses:\n        '200': {description: ok}\n    post:\n      requestBody:\n        content:\n          application/json:\n            schema:\n              type: object\n              required: [name]\n              properties:\n                name: {type: string}\n      responses:\n        '201':\n          content:\n            application/json:\n              schema:\n                type: object\n                properties:\n                  name: {type: string}\n  /dags/{fileName}:\n    get:\n      parameters:\n        - {name: fileName, in: path, required: true, schema: {type: string}}\n      responses:\n        '200':\n          content:\n            application/json:\n              schema:\n                type: object\n                properties:\n                  name: {type: string}\ncomponents:\n  securitySchemes:\n    basicAuth: {type: http, scheme: basic}\n    apiToken: {type: http, scheme: bearer}\nsecurity:\n  - apiToken: []\n  - basicAuth: []\n  - {}\n";
 
     /// Milestone 479 (tentative number): a Swagger 2.0 description in OpenAPI 3's shape; a PUT
     /// beside the collection's POST is an update, so the POST makes the trial item; the
