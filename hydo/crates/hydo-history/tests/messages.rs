@@ -2050,6 +2050,75 @@ fn acked_outcome_is_undecided_without_a_read_back() {
     assert_eq!(st(&run(&h.text(), OUTCOME), "acked-outcome"), Status::Held);
 }
 
+/// Milestone 550 (tentative number): with `unread: undecided` (hydo-build writes it from the
+/// fingerprint epoch 11) an acknowledged operation that the read-back could not read leaves the
+/// claim undecided, also when others were read back; an item found gone is still a violation,
+/// and an operation with an unknown outcome that was not read decides nothing.
+#[test]
+fn acked_outcome_with_unread_undecided() {
+    const UNREAD: &str = r#"{"id":"c","type":"messages","history":"q","claims":{"acked_outcome":{"effect":"recorded","unread":"undecided"}}}"#;
+    const BEFORE: &str = r#"{"id":"c","type":"messages","history":"q","claims":{"acked_outcome":{"effect":"recorded"}}}"#;
+    let mut h = H::default();
+    for (k, m) in ["m1", "m2", "m3"].iter().enumerate() {
+        sent(&mut h, 1 + k as i64, 2 * k as i64, m, "ok");
+    }
+    status(&mut h, 100, "m1", "m1;s=ok;f=1", "ok");
+    status(&mut h, 102, "m2", "m2", "info");
+    status(&mut h, 104, "m3", "m3", "info");
+    // the images before the epoch 11: the claim holds with the one that was read back
+    let r = run(&h.text(), BEFORE);
+    assert_eq!(st(&r, "acked-outcome"), Status::Held, "{r:?}");
+    assert!(
+        r["acked-outcome"].1.contains("(1 judged, 2 undecided)"),
+        "{r:?}"
+    );
+    // from the epoch 11: undecided, naming the count and the first
+    let r = run(&h.text(), UNREAD);
+    assert_eq!(st(&r, "acked-outcome"), Status::Undecided, "{r:?}");
+    let s = &r["acked-outcome"].1;
+    assert!(
+        s.starts_with("2 of the 3 acknowledged operations have no final state")
+            && s.contains("(the first: m2)")
+            && s.contains("1 other operations were read back"),
+        "{s}"
+    );
+    // a status item without a state is no final state either
+    let mut g = H::default();
+    sent(&mut g, 1, 0, "m1", "ok");
+    sent(&mut g, 2, 2, "m2", "ok");
+    status(&mut g, 100, "m1", "m1;s=ok;f=1", "ok");
+    status(&mut g, 102, "m2", "m2;o=7", "ok");
+    assert_eq!(
+        st(&run(&g.text(), UNREAD), "acked-outcome"),
+        Status::Undecided
+    );
+    assert_eq!(st(&run(&g.text(), BEFORE), "acked-outcome"), Status::Held);
+    // an item that the read-back found gone breaks the claim, whatever was not read
+    status(&mut h, 106, "m1", "m1;s=ok;f=0", "ok");
+    let r = run(&h.text(), UNREAD);
+    assert_eq!(st(&r, "acked-outcome"), Status::Violated, "{r:?}");
+    // every acknowledged operation read back: it holds as before
+    let mut k = H::default();
+    sent(&mut k, 1, 0, "m1", "ok");
+    sent(&mut k, 2, 2, "m2", "info");
+    status(&mut k, 100, "m1", "m1;s=ok;f=1", "ok");
+    status(&mut k, 102, "m2", "m2", "info");
+    let r = run(&k.text(), UNREAD);
+    assert_eq!(st(&r, "acked-outcome"), Status::Held, "{r:?}");
+    // the results show the key only when it is on
+    let d = |j: &str| from_spec(&json_loads(j).unwrap()).unwrap();
+    let j = hydo_history::py::dumps_sorted(&decl::to_pyval(&d(UNREAD)));
+    assert!(
+        j.contains(r#""effect":"recorded","unread":"undecided""#),
+        "{j}"
+    );
+    let j = hydo_history::py::dumps_sorted(&decl::to_pyval(&d(BEFORE)));
+    assert!(!j.contains("unread"), "{j}");
+    let e = from_spec(&json_loads(r#"{"claims":{"acked_outcome":{"unread":"lost"}}}"#).unwrap())
+        .unwrap_err();
+    assert!(e.contains("ignored, undecided"), "{e}");
+}
+
 #[test]
 fn acked_outcome_declaration() {
     let d = |j: &str| from_spec(&json_loads(j).unwrap());

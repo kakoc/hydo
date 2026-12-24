@@ -350,7 +350,10 @@ The claim judges the last answered read of each id:
   send. Two cases break it: `s=ok` with `f=0`, and `s=fail` with `f=1`. A client error does not
   excuse a failure whose effect is there.
 - An acknowledged id that the read-back did not read is undecided. When no id was read back,
-  the claim is undecided, and the run's verdict is an ERROR.
+  the claim is undecided, and the run's verdict is an ERROR. In an image of the fingerprint
+  epoch 11 or later, one such id is enough: the claim is undecided although the read-back
+  judged other ids, so a run does not pass while an acknowledged write cannot be read back. In
+  an image of an earlier epoch, the claim judges only the ids that were read back.
 
 A violation names up to five ids with their system ids and final states:
 

@@ -477,6 +477,14 @@ pub struct EpochDefaults {
     /// stops with a message that names the folder when the tmpfs is full (Milestone 543,
     /// tentative number). It decides the bytes of a new image only: from epoch 10.
     pub oci_tmpfs_overlay: bool,
+    /// The HYDO-CHECK line of a messages check with `claims.acked_outcome` says `unread:
+    /// undecided` (Milestone 550, tentative number): an acknowledged operation whose read-back
+    /// got no answer leaves the claim undecided, so the run does not pass, also when the
+    /// read-back judged others. Before, the claim held with the others: Papra's power cuts lost
+    /// documents whose reads got no answer, and the runs passed with "7 judged, 5 undecided"
+    /// (bug campaign W). The line is in the image, so it decides the verdicts of a new image
+    /// only: from epoch 11.
+    pub acked_unread: bool,
 }
 
 /// The guest's host name, which the guest kernel of `arch` gives itself (`uname -n`): `hvm` on
@@ -569,6 +577,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         kvm_stale_fxsave: epoch >= 10,
         oci_tmp_copy_up: epoch >= 10,
         oci_tmpfs_overlay: epoch >= 10,
+        acked_unread: epoch >= 11,
     }
 }
 
@@ -1249,6 +1258,21 @@ mod tests {
                 assert!(!defaults(e, arch).hvx_disk_base, "epoch {e} {arch}");
             }
             assert_eq!(defaults(10, arch).hvx_disk_base, arch == "x86_64");
+        }
+        // Milestone 550 (tentative number): an acknowledged operation without a final state
+        // leaves the claim undecided from the epoch 11, its only key, on both architectures
+        for arch in ["x86_64", "arm64"] {
+            for e in 0..=10 {
+                assert!(!defaults(e, arch).acked_unread, "epoch {e} {arch}");
+            }
+            assert_eq!(
+                defaults(11, arch),
+                EpochDefaults {
+                    acked_unread: true,
+                    ..defaults(10, arch)
+                },
+                "{arch}"
+            );
         }
         // Milestone 519 (tentative number): 48 bits of virtual address in the Mac engine's guest
         // kernels, the same kernels as the SYN cookies; x86_64 guests always had 47 bits
