@@ -6162,13 +6162,17 @@ fn untested(hydo: &Path) -> Option<String> {
     if !folder_has_commands(hydo) {
         return Some(NO_WORKLOAD.to_string());
     }
-    // a command of a person's own (a client of the app) may write through the app
+    // a command of a person's own (a client of the app) may write through the app; a SQL check
+    // (`checks/*.sql`, hydo sql-gen's `final_sql_no_negative_balance.sql`) only reads the database
     let own = ["workload", "checks"].iter().any(|d| {
         std::fs::read_dir(hydo.join(d))
             .into_iter()
             .flatten()
             .flatten()
-            .filter(|e| is_command(&format!("{d}/{}", e.file_name().to_string_lossy())))
+            .filter(|e| {
+                let n = e.file_name().to_string_lossy().to_string();
+                is_command(&format!("{d}/{n}")) && !n.ends_with(".sql")
+            })
             .any(|e| {
                 let t = std::fs::read_to_string(e.path()).unwrap_or_default();
                 !t.contains("hydo-drive") && !t.contains("hydo-sql")
@@ -11665,6 +11669,32 @@ mod tests {
         );
         // no workload at all: Milestone 540's line says it
         assert!(app_untested(m, "settle 60\n", false).is_none());
+        // the folder of such a run: hydo-sql's commands and SQL check, a plan whose app write is
+        // a comment; a person's own command in the folder says nothing
+        let d = tree(
+            "untested-app",
+            &[
+                ("hydo.yaml", m),
+                ("workload/helper_drive.conf", plan),
+                ("workload/helper_sql.conf", "dialect mysql\n"),
+                (
+                    "workload/parallel_driver_sql_set_add",
+                    "#!/bin/sh\nexec hydo-sql set add\n",
+                ),
+                (
+                    "checks/final_sql_no_negative_balance.sql",
+                    "SELECT id FROM hydo_accounts WHERE bal < 0\n",
+                ),
+            ],
+        );
+        assert!(untested(&d).is_some_and(|u| u.starts_with("no write through the app's own API")));
+        std::fs::write(
+            d.join("workload/parallel_driver_book"),
+            "#!/bin/sh\nexec /bin/eac book\n",
+        )
+        .unwrap();
+        assert!(untested(&d).is_none());
+        let _ = std::fs::remove_dir_all(&d);
         // a system of stores only: the store is the app
         let stores = "format: 1\nname: x\nservices:\n  - name: cache\n    image_ref: \"redis:7\"\n    port: 6379\n    addr: 10.89.0.13\n";
         assert!(app_untested(stores, store, false).is_none());
