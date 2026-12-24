@@ -1,0 +1,57 @@
+{
+ "generated_by": "hydo compose",
+ "images": {
+  "sigoden/dufs:v0.48.0": {
+   "index_digest": "sha256:edaa694b073a502b040d2c6cb5ba3aa2115c385ea42baf4f1a24c1c707ec082d",
+   "name": "sigoden/dufs",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": null,
+      "Entrypoint": [
+       "/bin/dufs"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      ],
+      "ExposedPorts": null,
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:3d2236a4e5123f38e5671577e2849ea21765452e81c144cb46dfc5b8ce762e85",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": null,
+      "Entrypoint": [
+       "/bin/dufs"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      ],
+      "ExposedPorts": null,
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:245c2e4ae9c73c9858c50cf4ef784854dce3cd8f8df597eac37cf3aabf9cbe7a",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    }
+   },
+   "ref": "sigoden/dufs:v0.48.0",
+   "registry": "docker.io",
+   "repo": "sigoden/dufs",
+   "tag": "v0.48.0"
+  }
+ }
+}

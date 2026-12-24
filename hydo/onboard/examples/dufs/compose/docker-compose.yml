@@ -1,0 +1,13 @@
+# Dufs's documented Docker run (README "Docker": sigoden/dufs /data -A, port 5000) as a Compose
+# file: every operation allowed, the served folder on a volume.
+services:
+  dufs:
+    image: sigoden/dufs:v0.48.0
+    command: ["/data", "-A"]
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    volumes:
+      - dufs-data:/data
+volumes:
+  dufs-data:
