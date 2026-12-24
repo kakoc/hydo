@@ -35,7 +35,7 @@ Words this page uses:
   so each `hydo run` prints `hydo: an agent image: the host controller drives the run
   (/etc/hydo/control)`.
 - Fingerprint epoch: the generation of hydo's fingerprints. `hydo build` prints it, for example
-  `fingerprint epoch 9`. Runs of one epoch give the same fingerprints.
+  `fingerprint epoch 10`. Runs of one epoch give the same fingerprints.
 - `hydo inspect`: opens a finished run's last state to read its logs, files, and thread stacks.
   A failing run and `hydo report` name it; `hydo guide inspect` explains it.
 

@@ -22,7 +22,7 @@ Words this page uses:
 - Verdict: the run's outcome: `OK`, `VIOLATION` (an invariant, a property that must always hold,
   failed), or `ERROR` (the run could not finish its workload).
 - Fingerprint epoch: the generation of hydo's fingerprints. A change that moves recorded
-  fingerprints raises it; this release's is 9. Runs of different epochs compare only verdicts.
+  fingerprints raises it; this release's is 10. Runs of different epochs compare only verdicts.
 - Recovery: after a power cut, hydo boots the guest again on what the disk kept and runs the
   invariants there.
 - Engine: the program that runs the virtual machine: hvx (hydo's kernel module) or KVM.
@@ -403,8 +403,9 @@ machines. hydo's release checks run it on GitHub's hosted runners, which are suc
 Linux 5.10 or later with `/dev/kvm` usable by your user. Run
 `hydo doctor --backend kvm` first. Add yourself to the group `kvm` only if it says that
 `/dev/kvm` is not usable (`sudo usermod -aG kvm "$USER"`, then log in again). It runs on Intel
-and AMD CPUs. An image that this hydo builds gives the same fingerprints on Intel and AMD
-CPUs.
+and AMD CPUs. The images of hydo's recorded examples that this hydo builds give the same
+fingerprints on Intel and AMD CPUs. The Pulsar example still gives other fingerprints on the two
+vendors.
 
 ```sh
 ./hydo-linux-0.15.0/install.sh --no-module     # nothing to build or load
