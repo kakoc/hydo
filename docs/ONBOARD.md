@@ -34,8 +34,8 @@ changes a `hydo/` folder that already exists. The next steps depend on what your
 **A Docker Compose file.** `hydo onboard` imports it with `hydo compose`. The import writes one
 service per Compose service, with its image, ports, readiness check, and restart policy. Named
 volumes go on the data disk (the image's second disk, for the services' data), which keeps its
-files across a restart. A volume on `/data` needs no
-mount, because `/data` is already the data disk; the import prints a warning that says so. The
+files across a restart. A volume on `/data` is a folder of its own on the data disk, as Docker's
+volume is. The
 import also writes `hydo/fetch-images.sh`, which copies the images in once. The workload and the
 check it writes are placeholders that fail every run. Once the images are fetched,
 `hydo build hydo/hydo.yaml --check` warns about the placeholders; before that it stops and names

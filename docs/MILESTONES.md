@@ -2360,3 +2360,8 @@ build machine, before 2026-10-13.
   Hypervisor.framework hid BTI and I8MM from a `hydo-hvm` built with an older macOS SDK, so a
   runner's build gave other Mac fingerprints. The engine sets both features from the host's CPU,
   and the program names SDK 26.5. The 0.15.0 values stay, and open item 310 is closed.
+- Milestone 551 (tentative number): three problems of bug campaign X. Every Compose volume on
+  `/data` is a folder of its own, as Docker's is, so Dufs no longer serves the data disk's root.
+  `--auto` takes a write that the README or the docs show as a `curl` command or an HTTP request,
+  and Dufs's first run writes through its own API. A run that passed with no write through the
+  app's own API says so in its last line. Nothing recorded moves.
