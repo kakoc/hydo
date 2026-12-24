@@ -880,7 +880,8 @@ Not covered (docs/OPEN-ITEMS.md, open item 261):
   Without the mask nothing marks the pointers, which are ordinary 8-byte words, so no rule of the
   view can find them without hiding differences in pointers everywhere in RAM. Milestone 538
   (tentative number) found such a copy and reads the common kind alike from the fingerprint epoch
-  10 ("Stale FXSAVE images from the epoch 10");
+  10 ("Stale FXSAVE images from the epoch 10"). Milestone 548 (tentative number) found no fix at
+  the source on stock KVM ("The x87 pointers in a guest's own save images");
 - CF and OF after DIV, BSF or BSR, which leave them undefined. No run showed a difference there;
 - a guest program that reads its own FXSAVE image or XSAVE header and branches on MXCSR_MASK,
   FIP or XSTATE_BV. It would run otherwise on the two vendors; no such program is known.
@@ -1002,6 +1003,68 @@ with the rule (docs/HISTORY.md, Milestone 538).
   code;
 - a stale image whose control word was written over too;
 - FIP or FDP that a program copies to another place.
+
+## The x87 pointers in a guest's own save images (Milestone 548, tentative number)
+
+Pulsar's clean run (`disk=none | run`) gave one `fp` on Intel hosts and another on AMD hosts at
+the epoch 10, with Milestone 538's rule. The verdicts, `ctl` and the stop counts were the same. Two
+8-byte words differed in the RAM at stop 26,000 (Milestone 544's check). Each was FIP of an
+FXSAVE image in the 64-bit format, on what had been a Java thread's stack. Later frames had
+written over the image's control word, so the rule did not find it. No process mapped those pages
+any more (docs/HISTORY.md, Milestone 548).
+
+**What the CPUs store.** A small program ran one x87 instruction, then each save instruction, and
+printed the image. It ran on GitHub's runners and in a KVM guest at x86-64-v2 and v3.
+
+| | Intel Xeon 6975P-C, 8573C, 8370C | AMD EPYC 7763, 9V74, 9V45 |
+|---|---|---|
+| FIP after `fstp`, `fistp`, `fprem`, `fsqrt`, or a masked divide by 0 | the instruction's address | 0 |
+| the same after 200 `sched_yield` calls and a sleep | the instruction's address | 0 |
+| FIP after `fninit`, or after XRSTOR of the x87 part's initial state | 0 | 0 |
+| FIP after FXRSTOR64 of an image with FIP `0x1122334455` | `0x1122334455` | 0 |
+| FIP with an unmasked exception pending | the instruction's address | the instruction's address |
+| FDP after these instructions | 0 | 0 |
+
+FXSAVE64, FXSAVE, XSAVE, XSAVEOPT, and XSAVEC store the same FIP. XSAVE without the x87 bit in its
+mask leaves bytes 0 to 23 of the image as they were. The guest saw the same values as the host.
+
+**What does not remove the difference.**
+
+- The CPUID bits of leaf 7 that Intel defines for the x87 pointers report what the CPU does. They
+  do not change it. `FDP_EXCPTN_ONLY` (EBX bit 6) concerns FDP only, and "FCS and FDS deprecated"
+  (EBX bit 13) concerns the selectors. The Xeon 6975P-C has both bits, the 8573C has only bit 13,
+  and both store FIP. The engine's CPUID table shows the guest neither bit, and the guest's FIP
+  was the host's.
+- XSAVE instead of FXSAVE. Every save form stores FIP while the x87 state is not in its initial
+  state, and FIP itself makes it so. HotSpot runs FXSAVE64 on every CPU (its `push_FPU_state`).
+  At x86-64-v3, glibc's lazy binding saves with XSAVE without the x87 bit, which would remove
+  Milestone 538's case, but not HotSpot's.
+- Trapping FXSAVE. VMX and SVM have no exit for FXSAVE. Only CR0.TS or CR0.EM make it fault, and
+  they make every SSE instruction fault too. KVM gives a user-space engine no way to intercept
+  that fault.
+- Clearing FIP at each VM exit or in the guest kernel at each task switch. An x87 instruction and
+  a save in user code between two exits leave Intel's FIP in the image. The test program saved
+  right after the instruction, with no exit between.
+- A guest kernel that writes zeros into what it frees. It removes the images of ended threads and
+  processes, but not the copies in live memory, and Pulsar still gave one value per vendor:
+
+  | kernel | Pulsar's runs on GitHub's runners |
+  |---|---|
+  | Linux's `init_on_free=1` | It also zeroes all of RAM while memblock frees it at boot. Pulsar's guest has 5 GiB. On 6 of 9 runners its boot ran longer than the engine's 10 s without a VM exit and ended as a SPIN, a host-timed end. |
+  | a patch that zeroes every page freed after boot | Intel and AMD gave other `fp` values for the clean run and campaign U's seed 40. |
+  | a patch that zeroes every page and slab object freed after boot | Intel and AMD gave other `fp` values for seed 40. The clean run ended as a SPIN in 7 of 8 runs. Once, on an AMD host, it ran to its end. The zeroing makes long stretches without an exit, whose end is host-timed. |
+
+  With the second patch, the guest RAM at stop 465,000 of seed 40 differed in 6 words of the
+  portable view. The hosts were an Intel Xeon Platinum 8573C and an AMD EPYC 9V45. Each was at byte 8 of a
+  16-byte block, where an FXSAVE image keeps FIP. Four held `0x00007fffeae7fea7` on Intel and 0
+  on AMD, an address in HotSpot's code. The pages around them held stack frames, not zeros, so the
+  guest had not freed them.
+
+So the guest's own save images keep the vendor's FIP on stock KVM, and nothing in this list
+removes it without a cost in determinism. A guest may run x87 instructions and then save its x87
+state. Where the rules of Milestones 457 and 538 do not find the copy, its KVM fingerprints stay
+one value per CPU vendor. The verdicts and `ctl` are the same on both vendors. No change was
+kept (docs/HISTORY.md, Milestone 548; open item 261).
 
 ## The protocol
 

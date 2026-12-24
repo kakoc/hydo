@@ -597,7 +597,10 @@ pointer stayed in what glibc's lazy binding left of an FXSAVE image on the .NET 
 The stack's next frames had covered the image's mask. From the epoch 10 the view reads such
 blocks alike (`hydo_image::EpochDefaults::kvm_stale_fxsave`), and the voting app's exploration of
 the seeds 1 to 40 gives one list on AMD and Intel runners. The rule moves every KVM value of the
-epoch 10 (open items 105 and 261). The KVM guest
+epoch 10 (open items 105 and 261). Pulsar's runs still give one value per vendor, with the same
+`ctl` and verdicts. HotSpot's FXSAVE64 images keep Intel's x87 pointer where later frames covered
+their control words. M548 (tentative number) found no fix at the source on stock KVM, and guest
+kernels that zero freed memory did not make the runs one value (open item 261). The KVM guest
 kernel never reads the CMOS clock, so the epoch 9 does not change its boot (open item 270). Details:
 `docs/design/kvm-engine.md`, Milestones 159, 161, 175 and 189, and open item 45 in
 `docs/HISTORY.md` Milestone 187. Some guest loops make no VM exits and store to memory, for

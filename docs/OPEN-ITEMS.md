@@ -3820,6 +3820,13 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       - An image of the epoch 9 or before keeps the old view. There a system like the voting app
         gives one value per CPU vendor: its programs run x87 instructions and bind symbols
         lazily. The voting app has no recorded KVM value.
+      - Pulsar's KVM runs give one value per vendor at the epoch 10, with the same `ctl` and
+        verdicts (Milestones 544 and 548, tentative numbers). HotSpot saves FXSAVE64 images on
+        Java threads' stacks, and later frames cover their control words. Milestone 548 found no
+        fix at the source on stock KVM. No CPUID bit, save form or VM exit keeps Intel's FIP out
+        of a guest's own image. Guest kernels that zero freed pages, or freed pages and slab
+        objects, did not make Pulsar one value. They also made long stretches without an exit,
+        whose end as a SPIN is host-timed. Pulsar has no recorded KVM value.
     - The view's blind spots grew. A change of bits 2, 4, 6 or 7 alone in a small number with
       the shape of RFLAGS is not seen, for example 2 against 6. Neither is a change of the x87 or
       SSE bit alone in a v3 guest's XSAVE header.

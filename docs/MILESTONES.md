@@ -2333,3 +2333,8 @@ build machine, before 2026-10-13.
   KVM gives one list on AMD and Intel hosts. A delta pass after batch 12 re-recorded the values
   that Milestones 528, 538 and 543 move, and the quickstarts' explorations with every listed
   fault kind (Milestone 530).
+- Milestone 548 (tentative number): the KVM fingerprints of Pulsar differ between Intel and AMD
+  hosts by Intel's x87 pointer in HotSpot's FXSAVE images. Runs on GitHub's runners showed that no
+  CPUID bit, save form or VM exit keeps the pointer out of a guest's own image. Guest kernels that
+  zero freed memory did not make Pulsar one value and made host-timed SPINs, so no engine change
+  was kept and no value moves (open item 261).
