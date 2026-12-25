@@ -3800,7 +3800,7 @@ fn unpack(
     if o.resolv_conf.unwrap_or(defaults.resolv_conf) {
         t.put_file(
             "etc/resolv.conf",
-            crate::shell::RESOLV_CONF.as_bytes(),
+            crate::shell::resolv_conf_text(hydo_image::EPOCH).as_bytes(),
             0o644,
         )?;
     }
@@ -6603,7 +6603,7 @@ esac
             let got = fs::read_to_string(root.join("etc/resolv.conf")).unwrap();
             let on = key.unwrap_or(hydo_image::defaults(hydo_image::EPOCH, "x86_64").resolv_conf);
             if on {
-                assert_eq!(got, crate::shell::RESOLV_CONF);
+                assert_eq!(got, crate::shell::resolv_conf_text(hydo_image::EPOCH));
             } else {
                 assert_eq!(got, "nameserver 192.0.2.53\n");
             }
@@ -6611,6 +6611,14 @@ esac
         let _ = fs::remove_dir_all(&d);
         assert!(crate::shell::RESOLV_CONF.contains("\noptions timeout:0 attempts:1\n"));
         assert!(!crate::shell::RESOLV_CONF.contains("nameserver"));
+        // Milestone 552 (tentative number): from the epoch 11 the file names Docker's address of
+        // its DNS server, with the same options; the epochs before keep the file without it
+        let named = crate::shell::RESOLV_CONF_NAMESERVER;
+        assert!(named.contains("\nnameserver 127.0.0.11\noptions timeout:0 attempts:1\n"));
+        for e in 8..=10 {
+            assert_eq!(crate::shell::resolv_conf_text(e), crate::shell::RESOLV_CONF);
+        }
+        assert_eq!(crate::shell::resolv_conf_text(11), named);
     }
 
     /// Milestone 453 (tentative number): a layer applied from a build folder's kept layer gives

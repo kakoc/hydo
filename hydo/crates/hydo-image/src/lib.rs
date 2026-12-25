@@ -511,6 +511,15 @@ pub struct EpochDefaults {
     /// stayed read-only (Joplin Server's case). It decides the bytes and the kernel of a new
     /// image only: from epoch 11.
     pub oci_overlayfs: bool,
+    /// The `/etc/resolv.conf` that hydo writes ([`EpochDefaults::resolv_conf`]) names a
+    /// nameserver, `127.0.0.11`, the address of Docker's embedded DNS server, as every
+    /// container's file names one (Milestone 552, tentative number). Nothing answers there in the
+    /// guest, so a name that `/etc/hosts` lacks still fails at once. Before, the file had only
+    /// its options, and a resolver that needs a nameserver stopped: PgBouncer's libevent
+    /// (`evdns_base_new failed`, then SIGSEGV) in Svix's Compose setup (bug campaign Y), and
+    /// Zulip's puppet run needed a setting of its own. It decides the bytes of a new image only:
+    /// from epoch 11.
+    pub resolv_nameserver: bool,
 }
 
 /// The guest's host name, which the guest kernel of `arch` gives itself (`uname -n`): `hvm` on
@@ -605,6 +614,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         oci_tmpfs_overlay: epoch >= 10,
         acked_unread: epoch >= 11,
         oci_overlayfs: epoch >= 11,
+        resolv_nameserver: epoch >= 11,
     }
 }
 
@@ -1288,19 +1298,22 @@ mod tests {
             }
             assert_eq!(defaults(10, arch).hvx_disk_base, arch == "x86_64");
         }
-        // Milestones 547 and 550 (tentative numbers): overlayfs on every engine for a tmpfs with
-        // copy_up, and an acknowledged operation without a final state leaves the claim
-        // undecided, wait for the epoch 11, its only two keys so far, on both architectures
+        // Milestones 547, 550 and 552 (tentative numbers): overlayfs on every engine for a
+        // tmpfs with copy_up, an acknowledged operation without a final state that leaves the
+        // claim undecided, and a nameserver in hydo's /etc/resolv.conf wait for the epoch 11,
+        // its only three keys, on both architectures
         for arch in ["x86_64", "arm64"] {
             for e in 0..=10 {
                 assert!(!defaults(e, arch).oci_overlayfs, "epoch {e} {arch}");
                 assert!(!defaults(e, arch).acked_unread, "epoch {e} {arch}");
+                assert!(!defaults(e, arch).resolv_nameserver, "epoch {e} {arch}");
             }
             assert_eq!(
                 defaults(11, arch),
                 EpochDefaults {
                     oci_overlayfs: true,
                     acked_unread: true,
+                    resolv_nameserver: true,
                     ..defaults(10, arch)
                 },
                 "{arch}"

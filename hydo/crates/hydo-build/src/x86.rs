@@ -452,11 +452,13 @@ pub fn default_etc(r: &Path, hosts: &str) -> Result<(), Fail> {
 }
 
 /// Milestone 431 (`guest.resolv_conf`, from the fingerprint epoch 8): the guest's
-/// /etc/resolv.conf ([`crate::shell::RESOLV_CONF`]) unless the project gave one.
+/// /etc/resolv.conf ([`crate::shell::RESOLV_CONF`], with a nameserver from the epoch 11:
+/// [`crate::shell::resolv_conf_text`], Milestone 552, tentative number) unless the project gave
+/// one.
 pub fn default_resolv(r: &Path, m: &serde_json::Value) -> Result<(), Fail> {
     let p = r.join("etc/resolv.conf");
     if crate::shell::resolv_conf_on(m) && !p.exists() && !p.is_symlink() {
-        fsx::write_text(&p, crate::shell::RESOLV_CONF)?;
+        fsx::write_text(&p, crate::shell::resolv_conf_text(hydo_image::EPOCH))?;
     }
     Ok(())
 }

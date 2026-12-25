@@ -2628,6 +2628,25 @@ The details are in `docs/HISTORY.md` Milestone 521.
 The Novu example (`hydo/onboard/examples/novu`) is campaign U's. The details are in
 `docs/HISTORY.md` Milestone 535.
 
+**Three problems of bug campaign Y (M552, tentative number).** Nothing recorded moves at the epoch
+10, and `EPOCH` stays 10:
+
+- From the fingerprint epoch 11 hydo's `/etc/resolv.conf` names `nameserver 127.0.0.11`, Docker's
+  address of its DNS server, before its options (`resolv_nameserver`). Nothing answers there, so
+  a name that `/etc/hosts` lacks still fails at once in glibc, musl, and Go. PgBouncer's libevent
+  resolver stopped at its start without a nameserver in Svix's Compose setup.
+- A `client.files` entry takes the place of a busybox applet's link in the guest's `/bin`, such as
+  `/bin/svc`. A real conflict names the `root.text` or `root.files` entry, or hydo's own files.
+- `--auto` sends the authentication that the Compose environment sets: a mode variable
+  (`*_AUTH_MODE`), a pair whose names say `BASIC`, or the app's own token. It switches a
+  resource once between a `login` line and basic authentication when the app answers that one
+  of them is off. A create's answer without an id gives the field that the read's parameter
+  names (Dagu's `name` for `{fileName}`).
+  Dagu's `--auto` run passed with a resource that writes through its API with basic
+  authentication, on a KVM runner.
+
+The details are in `docs/HISTORY.md` Milestone 552; open item 315 has what stays open.
+
 ## Rules and audits
 
 **Rules nobody wrote (M236, first version).** The skill proposes a project's business rules from
