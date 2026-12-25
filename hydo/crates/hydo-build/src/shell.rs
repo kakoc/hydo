@@ -370,17 +370,7 @@ fn check_spec_at(c: &Value, epoch: u64) -> String {
         // the resolved declaration (docs/design/messaging.md), as given
         hydo_manifest::messages::spec_fields(c, &mut sp);
         if hydo_image::defaults(epoch, "x86_64").acked_unread {
-            if let Some(a) = sp
-                .get_mut("claims")
-                .and_then(|c| c.get_mut("acked_outcome"))
-            {
-                if a.as_str() == Some("success") {
-                    *a = Value::Object(Map::new());
-                }
-                if let Some(o) = a.as_object_mut() {
-                    o.entry("unread").or_insert_with(|| "undecided".into());
-                }
-            }
+            hydo_manifest::messages::unread_undecided(&mut sp);
         }
     } else {
         sp.insert(
