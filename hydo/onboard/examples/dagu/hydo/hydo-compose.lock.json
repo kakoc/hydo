@@ -1,0 +1,89 @@
+{
+ "generated_by": "hydo compose",
+ "images": {
+  "ghcr.io/dagucloud/dagu:2.31.1": {
+   "index_digest": "sha256:1fd2fc5805409759ec26b4a5e4edd978f511aabe5700826e1668cf2d068c1c77",
+   "name": "ghcr.io/dagucloud/dagu",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "dagu",
+       "start-all"
+      ],
+      "Entrypoint": [
+       "/usr/local/bin/tini",
+       "-g",
+       "--",
+       "/entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "DEBIAN_FRONTEND=noninteractive",
+       "DAGU_HOST=0.0.0.0",
+       "DAGU_PORT=8080",
+       "DAGU_HOME=/var/lib/dagu",
+       "DAGU_TZ=Etc/UTC",
+       "PUID=1000",
+       "PGID=1000",
+       "DOCKER_GID=-1"
+      ],
+      "ExposedPorts": {
+       "8080/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": "/home/dagu"
+     },
+     "digest": "sha256:839facd82f7a3df9883dac777ad4e91b6740cced5fe78638ccbf43399dc29864",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "dagu",
+       "start-all"
+      ],
+      "Entrypoint": [
+       "/usr/local/bin/tini",
+       "-g",
+       "--",
+       "/entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "DEBIAN_FRONTEND=noninteractive",
+       "DAGU_HOST=0.0.0.0",
+       "DAGU_PORT=8080",
+       "DAGU_HOME=/var/lib/dagu",
+       "DAGU_TZ=Etc/UTC",
+       "PUID=1000",
+       "PGID=1000",
+       "DOCKER_GID=-1"
+      ],
+      "ExposedPorts": {
+       "8080/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": "/home/dagu"
+     },
+     "digest": "sha256:16e80ba44506f700b8580306f3db2a164a929a020f6d1d00c0dd7ff19f1da277",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    }
+   },
+   "ref": "ghcr.io/dagucloud/dagu:2.31.1",
+   "registry": "ghcr.io",
+   "repo": "dagucloud/dagu",
+   "tag": "2.31.1"
+  }
+ }
+}

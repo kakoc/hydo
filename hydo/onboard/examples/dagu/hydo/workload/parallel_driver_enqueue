@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=30
+# One enqueue of a job run (dagRunId j<entry>) through POST /api/v1/dags/job/enqueue
+exec /bin/dgc enqueue job j$HYDO_CMD_ID

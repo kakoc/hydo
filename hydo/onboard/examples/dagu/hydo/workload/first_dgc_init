@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=150
+# The DAGs job and flaky in Dagu's DAG folder, then one trial run that must succeed with its effect
+exec /bin/dgc init

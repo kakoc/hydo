@@ -1,0 +1,23 @@
+# Dagu's documented minimal Compose file (deploy/docker/compose.minimal.yaml at v2.31.1): the
+# all-in-one process (server, scheduler and coordinator) under tini, with the release's image,
+# basic authentication instead of the setup page, and the DAG folder inside the data volume (no
+# Docker socket: the DAGs run local shell steps only).
+services:
+  dagu:
+    image: ghcr.io/dagucloud/dagu:2.31.1
+    entrypoint: ["/usr/local/bin/tini", "-g", "--"]
+    command: ["dagu", "start-all"]
+    ports:
+      - "8080:8080"
+    environment:
+      - DAGU_HOST=0.0.0.0
+      - DAGU_PORT=8080
+      - DAGU_DAGS_DIR=/var/lib/dagu/dags
+      - DAGU_AUTH_MODE=basic
+      - DAGU_AUTH_BASIC_USERNAME=hydo
+      - DAGU_AUTH_BASIC_PASSWORD=hydo-dagu-pass
+    volumes:
+      - dagu-data:/var/lib/dagu
+    user: "0:0"
+volumes:
+  dagu-data:

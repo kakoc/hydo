@@ -1,0 +1,5 @@
+#!/bin/sh
+# hydo: timeout=30
+# One in four: one enqueue of a flaky run (its step always fails; retry_policy limit 2)
+[ $((HYDO_CMD_ID % 4)) = 0 ] || exit 0
+exec /bin/dgc enqueue flaky f$HYDO_CMD_ID
