@@ -63,6 +63,12 @@ every request with a token made before it answers `422 {"msg":"The token is not 
 `401`, so it keeps the old token, and the check `drive_serves` fails 180 s after the faults end.
 Each replay gave the same fingerprint twice (`f8c28a7551f49323`, `330513af0da11b82`).
 
+At the fingerprint epoch 11 (Milestone 553, tentative number), with the re-pinned hydo-drive
+(`d2172da5…`) and the programs of the epoch 11's pass over the published 0.15.1 Linux release, a
+KVM runner with an AMD EPYC 9V45 explored the seeds 64 and 65 again. Both drew the same
+schedules and failed the same way, `422 {"msg":"The token is not yet valid (iat)"}`, and each
+replay gave the same fingerprint twice (`82c93d0dcaba276e`, `e0ffdfa1bcfd969d`).
+
 No data is lost, and the effect ends when the clock passes the token's issue time, so this is not
 reported.
 

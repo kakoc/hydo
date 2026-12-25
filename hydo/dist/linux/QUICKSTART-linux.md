@@ -22,7 +22,7 @@ Words this page uses:
 - Verdict: the run's outcome: `OK`, `VIOLATION` (an invariant, a property that must always hold,
   failed), or `ERROR` (the run could not finish its workload).
 - Fingerprint epoch: the generation of hydo's fingerprints. A change that moves recorded
-  fingerprints raises it; this release's is 10. Runs of different epochs compare only verdicts.
+  fingerprints raises it; this release's is 11. Runs of different epochs compare only verdicts.
 - Recovery: after a power cut, hydo boots the guest again on what the disk kept and runs the
   invariants there.
 - Engine: the program that runs the virtual machine: hvx (hydo's kernel module) or KVM.
@@ -173,7 +173,7 @@ This writes `hydo-out/explore-ob-redis-disk.img`, and next to it the steps of th
 and `hydo-agent`, plus a data partition. `hydo-agent` is a small program that is the guest's first
 process and only carries out what the host tells it. Every decision (when to start Redis, when to
 inject a fault, when to check the invariant) is made by `hydo` on the host, which also records it.
-Building the same `hydo.yaml` again gives the same bytes (sha256 `1fc0643cc31fe7f1…`).
+Building the same `hydo.yaml` again gives the same bytes (sha256 `aeb88fc561e9f229…`).
 
 Run one schedule with no faults. Then run one with a power cut before step 12, while Redis is set
 to sync its log only once a second. The workload's 20 steps count from 0, and step 5, for
@@ -191,8 +191,8 @@ fingerprints of this page were recorded on a Xeon E3-1270 v6 with the PMU branch
 CPU, or the exit-count clock, gives other fingerprints with the same verdicts.
 
 ```
-RESULT one fp=da4ffac0d3946b84 wfp=0ec07bb21cb02f57 secs=0.8 stops=9439 typed=23 … inh=… ctl=072b9a4abaa7b57a verdict=HYDO-ORACLE: OK invariants=1 held (redis.acked_writes_survive: acked=20 all present)
-RESULT one fp=0f340119b2c98f5d wfp=3bc0eb918f3cdb20 secs=1.3 stops=9613 typed=36 … inh=… ctl=c506079766fd1fe2 verdict=HYDO-ORACLE: VIOLATION [redis.acked_writes_survive] key k:1 lost
+RESULT one fp=357e424630e6c1fd wfp=ac6b71070e336aca secs=0.3 stops=9439 typed=23 … inh=… ctl=072b9a4abaa7b57a verdict=HYDO-ORACLE: OK invariants=1 held (redis.acked_writes_survive: acked=20 all present)
+RESULT one fp=a44e4119fa1ce2ce wfp=2bf336e4d2189276 secs=0.5 stops=9613 typed=36 … inh=… ctl=c506079766fd1fe2 verdict=HYDO-ORACLE: VIOLATION [redis.acked_writes_survive] key k:1 lost
 ```
 
 - `verdict=` is the outcome. `HYDO-ORACLE: OK` means every invariant held; `VIOLATION` names the
@@ -219,8 +219,8 @@ With this example's default setting, `appendfsync always`, the same cut loses no
 hydo run "disk=cut | run C=12"
 ```
 
-It ends `OK` with `acked=12 all present` (`de6de8a3d165f830`; with `--backend kvm`
-`ad824fa1d5e55bc0`).
+It ends `OK` with `acked=12 all present` (`87322a23bc2bf7a8`; with `--backend kvm`
+`ba5d803466a010d3`).
 
 `hydo run` exits with the status of its verdict: 0 for OK, 1 for a VIOLATION, and 2 for an
 ERROR or a run that could not start. A script tells a pass from a failure by this status, or by
@@ -244,7 +244,7 @@ Run either command again: the fingerprint is the same. Each run leaves a directo
 
 ```
 $ hydo repro hydo-out/runs/run-…
-REPRODUCED   run  fp=0f340119b2c98f5d (recorded 0f340119b2c98f5d)  disk=cut | run C=12 R=everysec
+REPRODUCED   run  fp=a44e4119fa1ce2ce (recorded a44e4119fa1ce2ce)  disk=cut | run C=12 R=everysec
              HYDO-ORACLE: VIOLATION [redis.acked_writes_survive] key k:1 lost
 hydo: 1 of 1 reproduced with the recorded fingerprint (consoles under hydo-out/runs/run-…/repro-…)
 ```
@@ -351,8 +351,8 @@ hydo build hydo-netem.yaml
 hydo run --image hydo-out/explore-ob-redis-netem-disk.img "disk=none | run N=redis@3-6:delay,300ms"
 ```
 
-It ends `OK` with `retrans=0` (`a42d43fa162347d7`; on the KVM engine `bd05e7804107ebe9`; image
-sha256 `eedff647b344bf26…`): no packet was sent twice. With two images in `hydo-out`, `hydo
+It ends `OK` with `retrans=0` (`dd9af879c790b60e`; on the KVM engine `4957c21843a6458e`; image
+sha256 `8fe70ed24e276bf9…`): no packet was sent twice. With two images in `hydo-out`, `hydo
 run` and `hydo explore` need `--image` to know which one you mean.
 
 ## 5. Onboard your own project
@@ -444,10 +444,10 @@ the same verdicts as with hvx, but they are counted differently:
 
 A host power cut at the k-th disk flush (`cf=`) and inserted ticks (`pp=`, `xt…`) are hvx's
 alone; the explorer draws the faults both engines apply. With the image of section 2, the two
-schedules end `OK` (`0d9c955dce472d0b`) and `VIOLATION … key k:1 lost` (`c2f39cb9822880bf`).
+schedules end `OK` (`9ea21ee726c73a3b`) and `VIOLATION … key k:1 lost` (`ef499d4863b1e37b`).
 On KVM the page cuts the power before step 10. The cut before step 12 loses nothing there.
-AMD EPYC CPUs (the 7763, the 9V45 and the 9V74) and Intel Xeon CPUs (the 6975P-C and the Platinum
-8573C) give these same values.
+AMD EPYC CPUs (the 7763 and the 9V74) and Intel Xeon CPUs (the 6975P-C and the 6973P-C) give
+these same values.
 
 The exploration finds 9 failures, and its report gives five minimal schedules:
 

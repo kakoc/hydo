@@ -354,11 +354,20 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     `skill-v1.0.0` to `skill-v2.4.0` wait for deletion after 0.5.0 is published.
 105. Recorded values waiting for the next re-recording pass (the batch rule in "Safety and
     coordination rules"). Each change that moves recorded values adds a line here with its
-    milestone and the values it moves; the pass removes the lines. The pass of Milestone
-    522 (docs/REBASELINE.md section 47) recorded every value of `recorded.json` at the fingerprint
-    epoch 10. They include the values that Milestones 498, 507, 510, 512, 514, 515, 517, 519,
-    528, 538, and 543 moved. The pass of Milestone 497 (section 45) recorded those of the epoch 9. The
-    lines below stay open for the values of the examples' RESULTS.md files:
+    milestone and the values it moves; the pass removes the lines. Milestone 553's pass
+    (docs/REBASELINE.md section 50) recorded every value of `recorded.json` at the fingerprint
+    epoch 11. They include the values that Milestones 547, 550, and 552 moved. It also re-ran the
+    schedules of the examples' RESULTS.md files that cite values of the re-pinned `hydo-drive`
+    (Milestones 545 and 550). Milestone 522's pass (section 47) recorded the epoch 10's values, and
+    Milestone 497's pass (section 45) the epoch 9's. The lines below stay open for the values of
+    the examples' RESULTS.md files:
+    - M553 (tentative number): the other values keep their epochs. An image of that epoch still
+      gives them. Built at the epoch 11, every image gets other bytes (`resolv_nameserver`), so
+      all their fingerprints move. The images with a tmpfs with `copy_up` (99 example folders)
+      also boot with overlayfs on every engine. The runs of the about 60 examples with
+      `acked_outcome` can end as `ERROR` where an acknowledged item was never read back. The
+      exploration counts of Hi Events, Kanboard, Kutt and Etherpad, which ran with the older
+      `hydo-drive`, were not run again.
     - M413 (tentative number): no value of `hydo/onboard/recorded.json` moves, because no
       recorded image has a restart policy. Values that the examples' RESULTS.md files give can
       move where a service with `restart: always`, `unless-stopped` or `on-failure` exits during
@@ -382,14 +391,6 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       rqlite's regression `queued-writes-lost-at-a-graceful-stop` expects a verdict only. A run
       whose `first_` command fails now reads that command's output, so its `ctl=` and
       fingerprint can move; such runs end with an error.
-    - M550 (tentative number): no value moves at the epochs 9 and 10. From the epoch 11 the
-      HYDO-CHECK line of every check with `acked_outcome` says `unread: undecided`. So those
-      images' bytes move with the epoch, and a run with an unread acknowledged item ends as an
-      ERROR. The hydo-drive change moves values only with its re-pin, as M545's does.
-    - M545 (tentative number): no value moves now, because the pin of `hydo-drive` stays. The
-      re-pin with the change of its reads, after the release 0.15.0, moves the fingerprints that
-      the RESULTS.md files of the 27 examples whose commands call `hydo-drive` give. No value of
-      `hydo/onboard/recorded.json` moves, because no recorded run calls `hydo-drive`.
     - M427 (tentative number): the re-pin of `hydo-drive` (x86_64 `3ae771fd…`, arm64
       `5caafbb8…`; docs/BUILD-PINS.md). No value of `hydo/onboard/recorded.json` moves, because
       no example's commands call `hydo-drive`. The fingerprints of the proofs of Milestone 402
@@ -425,19 +426,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       milestone recorded the new values of the runs without faults and of the saved
       regressions. The values of the explorations and of the other single runs there are the
       older client's.
-    - M547 (tentative number): nothing recorded moves at the epochs 9 and 10. From the epoch 11
-      an image whose image service has a tmpfs with `copy_up` carries `overlay.ko` and records
-      the kernel variant `containers` (`EpochDefaults::oci_overlayfs`). The 8 hvx runs of
-      `hvx/voting`, `hvx/voting-generated` and `hvx/voting-loopback` move, because their
-      launchers put an overlay where they copied. `hvx/voting-loopback` also records the
-      kernels for containers. `hvm/voting` booted the Mac's kernel for containers already.
 
-    - M552 (tentative number): nothing recorded moves at the epochs 9 and 10. From the epoch 11
-      hydo's `/etc/resolv.conf` names `nameserver 127.0.0.11`
-      (`EpochDefaults::resolv_nameserver`). The file is in the root of every image and in the
-      tree of every image service. So the bytes of every image of that epoch move, and with them
-      every fingerprint. A run that looks up a name that `/etc/hosts` lacks takes the same
-      time as before.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
@@ -4961,10 +4950,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
 
 312. What Milestone 545 (tentative number) left of bug campaign V's three problems. The number
     may change at the merge.
-    - The fix of hydo-drive's reads (H3) is in the source only. Images take the pinned bytes of
-      docs/BUILD-PINS.md. The lead re-pins hydo-drive after the release 0.15.0. Until then a
-      power cut that leaves an acknowledged file empty, as Zipline's do, still ends as `ERROR
-      check could not be evaluated`.
+    - Done in Milestone 553 (tentative number): hydo-drive is re-pinned with the fix of its reads
+      (H3), `d2172da5…` (docs/BUILD-PINS.md). Zipline's power cuts now end as `VIOLATION`
+      (hydo/onboard/examples/zipline/RESULTS.md).
     - `services_answer` asks a port with `nc -z`, so a server that takes the connection and
       answers every request with `500` passes it. Hi Events with plain base64 in `APP_KEY` (H2)
       was such a server. An HTTP probe needs hydo-drive in every image, which a folder without a
@@ -4975,12 +4963,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
 
 313. What Milestone 550 (tentative number) left of bug campaign W's problems. The number may
     change at the merge.
-    - hydo-drive's session header (W2) is in the source only, as Milestone 545's reads are
-      (open item 312). Until hydo-drive's re-pin, a plan with `header Authorization: Basic ...`
-      and `login GET .../token` sends both `Authorization` headers, so SFTPGo's write is still
-      refused with the pinned bytes.
-    - The unread rule (W6) waits for the fingerprint epoch 11. Until then a run with an
-      acknowledged item that the read-back could not read can pass.
+    - Done in Milestone 553 (tentative number): hydo-drive is re-pinned with the session header
+      (W2), and the fingerprint epoch 11 turns on the unread rule (W6). An image of the epoch 10
+      or before keeps the old rule, so a run with an acknowledged item that the read-back could
+      not read can still pass there.
     - SFTPGo's `POST /api/v2/folders` needs an absolute `mapped_path`, and the plan gives `{v}`.
       A body field that a description calls a path gets no path yet.
     - SilverBullet signs in with the form `POST /.auth` (`username`, `password`), which the scan

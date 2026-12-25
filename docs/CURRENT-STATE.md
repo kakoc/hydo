@@ -245,9 +245,22 @@ dry-runs the packages on every pull request that changes one. The details are in
 
 ## Fingerprints and epochs
 
-**Fingerprints.** The fingerprint epoch is 10 (M522, tentative number). It was 9 from M497, 8
-from M447, 7 from M376, 6 from M353, 5 from M317, 4 from M269, 3 from M234, 2 from M204, and 1
-from M155. An image built at epoch 10 has the defaults that M498 to M543 kept waiting for it
+**Fingerprints.** The fingerprint epoch is 11 (M553, tentative number). It was 10 from M522 and 9
+from M497. Before, it was 8 from M447, 7 from M376, 6 from M353, 5 from M317, 4 from M269, 3 from
+M234, 2 from M204, and 1 from M155. An image built at epoch 11 has the defaults that M547, M550, and M552 kept
+waiting for it (docs/REBASELINE.md section 50):
+
+- overlayfs on every engine for an image service's tmpfs with `copy_up` (M547);
+- an acknowledged operation that the read-back could not read leaves a messages check's claim
+  undecided, so such a run ends as `ERROR` (M550);
+- a nameserver, `127.0.0.11`, in hydo's `/etc/resolv.conf` (M552).
+
+The pass of M553 re-recorded the list at epoch 11 on hvx, KVM, and the Mac. Every image and run
+moved. One verdict changed: on hvx `stack-errors-fix`'s
+`disk=ioerr:5` run fails the restart of mysql instead of redis, the same class. It also re-pinned hydo-drive with M545's and M550's changes (`d2172da5…` and
+`c851dd35…`) and re-ran the schedules of the examples' RESULTS.md files that cite its values.
+
+An image built at epoch 10 has the defaults that M498 to M543 kept waiting for it
 (docs/REBASELINE.md section 47):
 
 - the KVM and Mac engines' system-call clocks;
@@ -2047,7 +2060,7 @@ hvx's module `/lib/modules/overlay.ko` (486,832 bytes), which the launcher loads
 engines boot their kernels for containers, also with `network: loopback`. Before, on hvx the
 launcher copied such a folder into RAM, and a home over 32 MiB stayed read-only. On hvx at the
 epoch 11, Joplin Server's home of 501 MiB is an overlay, and the server gets past it to its
-check of the clock, as on KVM. `hydo_image::EPOCH` stays 10. The details are in
+check of the clock, as on KVM. M553 raised `hydo_image::EPOCH` to 11. The details are in
 `docs/HISTORY.md` Milestone 547.
 
 ## Fixes from onboardings and trials
@@ -2629,7 +2642,7 @@ The Novu example (`hydo/onboard/examples/novu`) is campaign U's. The details are
 `docs/HISTORY.md` Milestone 535.
 
 **Three problems of bug campaign Y (M552, tentative number).** Nothing recorded moves at the epoch
-10, and `EPOCH` stays 10:
+10. M553 raised `EPOCH` to 11:
 
 - From the fingerprint epoch 11 hydo's `/etc/resolv.conf` names `nameserver 127.0.0.11`, Docker's
   address of its DNS server, before its options (`resolv_nameserver`). Nothing answers there, so

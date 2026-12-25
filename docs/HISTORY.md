@@ -49781,3 +49781,72 @@ and every image service's tree has the new `/etc/resolv.conf`, so every image of
 other bytes and fingerprints (open item 105). The client file at a busybox applet's path and
 `--auto`'s plans change no recorded image, because the build refused such a file before and no
 recorded example comes from `--auto`. Open item 315 has what stays open.
+
+## Milestone 553 (tentative number): the fingerprint epoch 11, and its re-recording pass
+
+Milestones 547, 550 and 552 made defaults keyed on the fingerprint epoch 11: overlayfs on every
+engine for an image service's tmpfs with `copy_up` (`oci_overlayfs`), an acknowledged operation
+that the read-back could not read leaving a messages check's claim undecided (`acked_unread`),
+and a nameserver in hydo's `/etc/resolv.conf` (`resolv_nameserver`). Milestones 545 and 550 also
+changed hydo-drive, whose re-pin waited for the release after 0.15.1. This milestone merges the
+four branches, raises `hydo_image::EPOCH` to 11, re-pins hydo-drive, and re-records
+`hydo/onboard/recorded.json` at the epoch 11 on hvx, the Mac and KVM. docs/REBASELINE.md section
+50 has every value and decision. The branch `e11-pass` starts from `main` at `9f4aa8127` (merge
+batch 15 after the release 0.15.1).
+
+**The merges.** `e11-prep`'s two merges were made again on `main`: `m550-campaign-w-fixes`
+(Milestones 545 and 550) and `m547-hvx-overlay` (Milestone 547), then `m552-campaign-y-fixes`
+(Milestone 552). `hydo_image::EpochDefaults` has the three keys of the epoch 11, and the test
+`epoch_defaults` checks that the epoch 11 differs from the epoch 10 by exactly these three. The
+sign-in match of `--auto` takes Milestone 552's environment authentication and keeps Milestone
+550's arm for a description that refuses an anonymous write. The help of `hydo onboard` has the
+sentences of Milestones 545 and 551. The open items of the branches take the next free numbers:
+Milestone 545's is 312, Milestone 550's 313, and Milestone 552's 315 (Milestone 551 has 314).
+
+**The raise.** `hydo_image::EPOCH` is 11. The hvx module, the guest kernels and the KVM engine's
+current kernels do not change. The engine test that names this hydo's epoch names 11.
+
+**hydo-drive's re-pin.** The bare-metal machine built hydo-drive twice from the tree of
+`0c4db90d1`, in two copies at two paths, and a GitHub runner built it once (run 51716269384). All
+three gave the same bytes: x86_64 `d2172da5…` (992,400 bytes) and aarch64 `c851dd35…` (825,048
+bytes). docs/BUILD-PINS.md records them. The 0.16.0 version commit puts them into
+`guest-programs.sha256`.
+
+**What moved.** Every image of the list has new bytes, because its record says epoch 11 and its
+`/etc/resolv.conf` names a nameserver, and every run moved: hvx 43 images and 141 runs, KVM 6 and
+19, the Mac 21 and 76. Each image was built twice with the same bytes, and each run gave one
+result twice from fresh boots. One verdict changed, on hvx: `hvx/stack-errors-fix` `disk=ioerr:5
+dseed=1 | run` fails the restart of mysql instead of redis after the faults, the same class, as
+at earlier epochs. The other verdict lines are unchanged but one number: `hvx/voting` `C=12`
+fails 61.02 s after the heal instead of 60.06 s. Six KVM runners, four with Intel and two with
+AMD CPUs, wrote the same list. docs/REBASELINE.md section 50 has the details.
+
+Milestone 547's overlay works on hvx with the loaded module `379B6AA694B6CA42FAE5DFB`: `hvx/voting`
+built again gave its recorded bytes, and `hydo inspect exec` at the end of a run showed the module
+`overlay` loaded and an overlay on `/run` of each of its five image services.
+
+**The quickstarts and the reproducers.** The quickstarts' explorations give the counts and the
+minimal schedules of the epoch 10 on all three engines, with new fingerprints: hvx 10 failures
+and 15 of 15 reproduced, KVM 9 and 14 of 14, the Mac 10 and 14 of 14. Both quickstart pages,
+docs/ONBOARD.md, AGENTS.md and the docs test's cited values give the values of the epoch 11. The
+pinned reproducers of the epochs 2 and 7 gave their recorded values.
+
+**The examples that call hydo-drive.** The schedules of the RESULTS.md files whose values come
+from images with hydo-drive ran again at the epoch 11 with the re-pin, each twice with the same
+fingerprint: Zipline, Papra, SFTPGo, Shiori, SilverBullet, InvoiceShelf and KitchenOwl on GitHub's
+KVM runners (run 51717339329), and Gotify's `auto/` folder on hvx. Each RESULTS.md has a paragraph
+with the new values.
+
+- Zipline's four power cuts and Papra's seed 22 end as `VIOLATION [writes.acked-outcome]`
+  instead of `ERROR check could not be evaluated`, because hydo-drive now judges a read whose body
+  ends before its length (Milestone 545). Papra's regression file expects `violation` now.
+- SFTPGo's cut before step 10 loses all 16 files instead of the 6 newest, and Shiori's cut
+  before step 10 loses all 15 bookmarks instead of passing. With 0.15.1's hydo-drive the same
+  schedules at the epoch 11 lost the same (run 51718624208), so the epoch's timing causes it:
+  the cut comes before the kernel writes the files out. Both are the findings these examples
+  report.
+- InvoiceShelf's verdict adds `(committed data unrecoverable)`; SilverBullet, KitchenOwl and
+  Gotify keep their verdicts.
+
+The exploration counts of Hi Events, Kanboard, Kutt and Etherpad were not run again (open item
+105).

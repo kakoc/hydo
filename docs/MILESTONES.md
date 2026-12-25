@@ -2399,3 +2399,9 @@ build machine, before 2026-10-13.
   between a sign-in route and basic authentication when the app says that one is off. It reads a
   create's key when the answer has no id. Dagu's `--auto` run passed with a resource on KVM
   (open item 315).
+- Milestone 553 (tentative number): the fingerprint epoch 11. Its defaults are on: overlayfs on
+  every engine for a tmpfs with `copy_up`, an unread acknowledged write that keeps a messages
+  check from passing, and a nameserver in hydo's `/etc/resolv.conf`. hydo-drive is re-pinned
+  with Milestones 545 and 550. Every value of `recorded.json` moved on hvx, KVM and the Mac, and
+  one verdict changed in its class. The examples that call hydo-drive ran again, and Zipline's and
+  Papra's power cuts now end as lost writes.
