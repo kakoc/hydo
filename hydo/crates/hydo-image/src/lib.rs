@@ -113,7 +113,13 @@ pub const VERSION: u64 = 1;
 /// ([`EpochDefaults::files_after_cut`]), the KVM fingerprint's view of stale FXSAVE images
 /// ([`EpochDefaults::kvm_stale_fxsave`]), and an image service's writable folders that start with
 /// the image's files ([`EpochDefaults::oci_tmp_copy_up`], [`EpochDefaults::oci_tmpfs_overlay`]).
-pub const EPOCH: u64 = 10;
+/// Epoch 11 (Milestone 553, tentative number) turns on the defaults that Milestones 547, 550 and
+/// 552 kept waiting for it: overlayfs on every engine for an image service's tmpfs with `copy_up`
+/// ([`EpochDefaults::oci_overlayfs`]), an acknowledged operation that the read-back could not read
+/// leaving a messages check's claim undecided ([`EpochDefaults::acked_unread`]), and a nameserver
+/// in hydo's `/etc/resolv.conf` ([`EpochDefaults::resolv_nameserver`]). The hvx module needs
+/// nothing new: the overlay module is a file of the image.
+pub const EPOCH: u64 = 11;
 
 /// The epoch of a run, exploration or cache entry that recorded none (written before M155).
 pub const EPOCH_BEFORE_RECORDS: u64 = 1;
@@ -1239,8 +1245,10 @@ mod tests {
                 );
             }
         }
-        // epoch 10 (Milestone 522, tentative number): this hydo's
-        assert_eq!(defaults(EPOCH, "x86_64"), defaults(10, "x86_64"));
+        // epoch 11 (Milestone 553, tentative number): this hydo's
+        for arch in ["x86_64", "arm64"] {
+            assert_eq!(defaults(EPOCH, arch), defaults(11, arch), "{arch}");
+        }
         assert_eq!(
             defaults(10, "x86_64"),
             EpochDefaults {

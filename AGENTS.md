@@ -183,8 +183,8 @@ These rules are in force. Do not break them.
 - Keep existing fingerprints stable. A new module feature must be opt-in and inert when off, so
   that every recorded baseline stays the same. Check this with `deploy-metal.sh` and the pinned
   reproducers before and after the change.
-- The fingerprint epoch rule. `hydo_image::EPOCH` names the generation of fingerprints. It is 10
-  since M522. It was 9 from M497, 8 from M447, 7 from M376, 6 from M353, 5 from M317, 4 from
+- The fingerprint epoch rule. `hydo_image::EPOCH` names the generation of fingerprints. It is 11
+  since M553. It was 10 from M522, 9 from M497, 8 from M447, 7 from M376, 6 from M353, 5 from M317, 4 from
   M269, 3 from M234, 2 from M204, and 1 from M155. Raise it by one in the same commit as any change that
   moves a recorded fingerprint. Such changes are changes of an engine, the host controller, the agent pin
   or the guest kernels, or of a default that an image's run depends on. Add a section of

@@ -5132,3 +5132,27 @@ batch 14's KVM check ran on two Intel Xeon 6975P-C, a 6973P-C and an AMD EPYC 9V
 recorded, twice. The
 release check of the final files checks the KVM list again (docs/HISTORY.md "The 0.15.1
 release").
+
+## 50. The fingerprint epoch 11, and its re-recording pass (M553, 2026-12-25)
+
+Milestones 547, 550 and 552 made defaults that change an image's bytes or its verdicts. Each
+waited for the next fingerprint epoch (docs/OPEN-ITEMS.md open item 105). Milestone 553 (tentative
+number) raises `hydo_image::EPOCH` to 11 and turns them on together, and this section records the
+pass that re-records the list at the epoch 11 before the 0.16.0 release.
+
+**The fingerprint epoch is 11.** An image built at epoch 11 or later has these defaults
+(`hydo_image::defaults`), on both architectures:
+
+- Its record `/etc/hydo/image.json` says epoch 11.
+- `resolv_nameserver`: the `/etc/resolv.conf` that hydo writes names `nameserver 127.0.0.11`
+  (Milestone 552). The file is in the root of every image and in the tree of every image
+  service, so the bytes of every image move.
+- `oci_overlayfs`: an image whose image service has a tmpfs with `copy_up` gets overlayfs on
+  every engine (Milestone 547). On hvx the image carries the module `overlay.ko`, which the
+  launcher loads. The Mac and KVM engines boot their kernels for containers.
+- `acked_unread`: a messages check with `claims.acked_outcome` leaves its claim undecided when
+  an acknowledged operation's read-back got no answer, so such a run ends as `ERROR` instead of
+  passing (Milestone 550). The line that says it is in the image.
+
+An image built at epoch 10 or before keeps the defaults of its own epoch, so it runs as it did.
+The hvx module needs nothing new, and the guest kernels do not change.
