@@ -1,0 +1,43 @@
+# Synapse's configuration for the hydo example: one homeserver "hydo.test" on PostgreSQL (the
+# service db of the Compose file), no federation, registration only with the shared secret.
+server_name: "hydo.test"
+pid_file: /data/homeserver.pid
+listeners:
+  - port: 8008
+    tls: false
+    type: http
+    x_forwarded: true
+    bind_addresses: ["0.0.0.0"]
+    resources:
+      - names: [client]
+        compress: false
+database:
+  name: psycopg2
+  args:
+    user: synapse
+    password: changeme
+    database: synapse
+    host: db
+    cp_min: 5
+    cp_max: 10
+media_store_path: /data/media_store
+signing_key_path: /config/hydo.signing.key
+registration_shared_secret: "hydo-registration-shared-secret"
+macaroon_secret_key: "hydo-macaroon-secret-key-0123456789"
+form_secret: "hydo-form-secret-0123456789"
+report_stats: false
+enable_registration: false
+trusted_key_servers: []
+suppress_key_server_warning: true
+federation_domain_whitelist: []
+presence:
+  enabled: false
+rc_message:
+  per_second: 1000
+  burst_count: 1000
+rc_login:
+  address: {per_second: 1000, burst_count: 1000}
+  account: {per_second: 1000, burst_count: 1000}
+  failed_attempts: {per_second: 1000, burst_count: 1000}
+rc_joins:
+  local: {per_second: 1000, burst_count: 1000}

@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=300
+# Register alice and bob with the shared secret; alice creates the room and bob joins it
+exec /bin/mxc init

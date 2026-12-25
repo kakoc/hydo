@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# alice sends the message m<id> with the transaction id t<id>, retried with the same transaction id
+exec /bin/mxc send $HYDO_CMD_ID
