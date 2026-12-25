@@ -49023,3 +49023,164 @@ files.
 (run 51664627337) with the crates of `cargo install hydo`, `hydo-assert` on crates.io, PyPI and npm,
 and the Go tag `sdk/go/v0.15.1`; the Homebrew tap's commit `6c1fef4`; the release index lines of
 0.15.1 in `hydo/dist/releases.txt`.
+
+## Milestone 552 (tentative number): three problems that bug campaign Y found
+
+Bug campaign Y onboarded Svix, Dagu and BullMQ with the published hydo 0.15.0 on GitHub's KVM
+runners. It met three problems of hydo, which it worked around. This milestone fixes them. The
+branch `m552-campaign-y-fixes` starts from `main` at `164ab824d` (the release 0.15.1, the
+fingerprint epoch 10), with tests on the bare-metal machine and proofs on GitHub's KVM runners.
+The number may change at the merge. Nothing recorded moves at the epochs 9 and 10.
+
+**Y2, a resolv.conf without a nameserver.** Since Milestone 431 hydo writes `/etc/resolv.conf`
+into the guest's root and into every image service's tree with only `options timeout:0
+attempts:1`. Docker's file always names a nameserver. Svix's documented Compose setup puts
+PgBouncer (`edoburu/pgbouncer:v1.24.1-p1`) between the server and PostgreSQL. PgBouncer's
+resolver is libevent's, whose `evdns_base_new` refuses a file that names no nameserver. So
+PgBouncer logged `ERROR evdns_base_new failed` at its start and then died of SIGSEGV. `--auto`
+gave it `writable: overlay`, which did not help, and the campaign mounted a `root.text`
+`/etc/resolv.conf` with `nameserver 127.0.0.1` into the service.
+
+From the fingerprint epoch 11 the file names a nameserver, keyed on
+`hydo_image::EpochDefaults::resolv_nameserver`. `EPOCH` stays 10, as Milestone 547 prepared the
+epoch 11's first key:
+
+```text
+# hydo: the guest has no DNS server; a name that /etc/hosts lacks fails at once
+nameserver 127.0.0.11
+options timeout:0 attempts:1
+```
+
+`127.0.0.11` is the address of Docker's DNS server on a Compose network. In the guest it is the
+loopback of each service's own network namespace, where nothing listens. glibc, musl and Go take
+127.0.0.1 or `[::1]` when the file names no server, so the line changes only where their queries
+go. A name that `/etc/hosts` lacks still fails at once: glibc and Go get `ECONNREFUSED`, and
+musl's `timeout:0` ends its loop of sends. The guest has no DNS server that answers the service
+names, because `/etc/hosts` names them already and each of these resolvers reads it first
+(`hydo_build::shell::resolv_conf_text`).
+
+**Y3, a client file at `/bin/svc`.** The campaign's Svix client was `/bin/svc`, and `hydo build`
+stopped:
+
+```text
+hydo-build: client.files: /bin/svc is also in the root (root.files, root.text or the image); give the client's file another dst
+```
+
+The only other `/bin/svc` in the folder was the mount target of the receiver service, inside that
+service's own tree. The file in the guest's root was the link of busybox's applet `svc`, the
+daemontools command. hydo-build links every applet that `busybox --list` names into `/bin`, and
+the pinned busybox 1.37.0 lists `svc`, `sv`, and `svok`. A client file now takes the place of
+such a link (`client::stage_tree`). Any other file there is still a conflict, and the message
+names its source: the `root.text` entry, the `root.files` entry with its `src`, or hydo's own
+files of the guest. The applet links are conveniences for the folder's commands, and no image
+before had a client file at an applet's path, because the build refused it.
+
+**Y1, `--auto`'s sign-in under basic authentication.** Dagu's documented Compose file, as the
+campaign ran it, sets `DAGU_AUTH_MODE=basic` with `DAGU_AUTH_BASIC_USERNAME` and
+`DAGU_AUTH_BASIC_PASSWORD`. `--auto` found the pair as a named account (Milestone 479) and signed
+in through the description's `POST /api/v1/auth/login`. Dagu answered 401 `{"code":
+"unauthorized","message":"Authentication is not enabled"}`, so Milestone 540 left the resource
+out, and the plan had none. The description declares the sign-in route, basic authentication, and
+a bearer token. The changes, all in `hydo/crates/hydo-cli/src/autogen.rs`:
+
+- `env_auth` reads the authentication that the Compose environment sets. A mode variable
+  (`*_AUTH_MODE`, `*_AUTH_TYPE`, `*_AUTH_METHOD`) decides: `basic` takes the account,
+  `token`, `bearer` or `api_key` takes the app's token, and any other value leaves the
+  description's sign-in. Without a mode, a pair whose names say `BASIC` is basic
+  authentication, else a variable of the app's own token (`*_TOKEN`, `*_API_KEY` whose name says
+  `AUTH` or `API`, without another program's or service's name).
+- The plan sends it before the description's sign-in operation (`env_auth_lines`): a `header
+  Authorization: Basic ...` line, or the token in the API key's header that the description
+  declares, else as a bearer token.
+- `switch_signin`: the run without faults can stop because the app answered that a way of
+  signing in is off. Its answer then has `not enabled`, `disabled`, `is off`, `turned off` or
+  `not configured`, and a word of authentication. `--auto` changes the resource once, before it
+  leaves anything out. A `login` line gives way to basic authentication with the Compose file's account, and
+  basic authentication gives way to the description's sign-in operation.
+
+The first proof below showed a second cause. Dagu's `POST /dags` answers `201 {"name": ...}`,
+and its read is `GET /dags/{fileName}`. The plan said `sid json id`, a field that the answer
+lacks, so `hydo-drive init` tried its trial write again with the same name, and Dagu answered
+409 `already_exists`. A create's answer without an id now gives the field whose name ends the
+read's parameter's name, else its only text field (`answer_key_of`): `sid json name` for Dagu.
+
+**The proofs.** The workflow `tmp-m552` ran on the temporary branches `tmp-m552-proof` (run
+51688032225, the branch at `2fcbc9d4c`) and `tmp-m552-proof2` (run 51689981192, at `3a3cba46d`),
+both deleted after their runs. "Before" is the published hydo 0.15.1 (`hydo-linux-0.15.1.tar.gz`,
+checked against the release's `SHA256SUMS`), installed with `install.sh --no-module`. "After" is
+the same installation with this branch's `hydo`, `hydo-kvm`, `hydo-build` and
+`hydo-fetch-image`, built with `EPOCH` set to 11.
+
+Svix (`svix/svix-server:v1.107.1`, campaign Y's folder without its `/etc/resolv.conf` of
+`root.text` and its mount), on an AMD EPYC 7763 runner:
+
+| folder and schedule | before | after |
+|---|---|---|
+| the client at `/bin/svc`, `hydo build` | stops: `client.files: /bin/svc is also in the root (root.files, root.text or the image)` | builds |
+| the client at `/bin/svx`, `disk=none \| run` | ERROR `56d06ffb5f1bef1b`: `service start (pgbouncer)`, its log `ERROR evdns_base_new failed`, then SIGSEGV (status 139) | |
+| the client at `/bin/svc`, `disk=none \| run` | | OK `63cb7535ee7087f4`, 33 commands passed, 33 deliveries judged |
+| the client at `/bin/svc`, `disk=none \| run K=pgbouncer@8+1` | | OK `e44aff76ac2d55b2`, PgBouncer killed before step 8 and ready again after its restart before step 9 |
+
+The resolver probe (`m552ex/resolv`: `debian:bookworm-slim` with glibc's `getent`,
+`alpine:3.20` with musl's `getent`, and a Go program built with `CGO_ENABLED=0` in the Alpine
+service), `disk=none | run` on an AMD EPYC 9V74 runner. Its invariant printed each service's
+`/etc/resolv.conf` and each lookup with its time in guest milliseconds (from `/proc/uptime`,
+10 ms steps):
+
+| lookup | before (OK `acd1d7ee6f6c32cd`) | after (OK `9ea4aa66c8b20706`) |
+|---|---|---|
+| `/etc/resolv.conf` of both services | the comment and `options timeout:0 attempts:1` | the comment, `nameserver 127.0.0.11` and the options |
+| glibc: `getent hosts alp` | `10.89.0.12`, 10 ms | `10.89.0.12`, 10 ms |
+| glibc: `getent hosts nosuch.invalid` | exit 2, 0 ms | exit 2, 0 ms |
+| musl: `getent hosts deb` | `10.89.0.11`, 0 ms | `10.89.0.11`, 0 ms |
+| musl: `getent hosts nosuch.invalid` | exit 2, 0 ms | exit 2, 0 ms |
+| Go: `deb` | `[10.89.0.11]`, 0 ms | `[10.89.0.11]`, 0 ms |
+| Go: `nosuch.invalid` | `connection refused` from `[::1]:53`, 0 ms | `connection refused` from `127.0.0.11:53`, 0 ms |
+
+Dagu (`dagu-org/dagu` at `v2.31.1`, `ghcr.io/dagucloud/dagu:2.31.1`, campaign Y's Compose file),
+`hydo onboard . --auto --workers 1 --no-explore` in a fresh clone:
+
+| | before | after, round 1 (`2fcbc9d4c`, Intel Xeon Platinum 8573C) | after, round 2 (`3a3cba46d`, AMD EPYC 7763) |
+|---|---|---|---|
+| the plan's sign-in | `login POST /api/v1/auth/login` | `header Authorization: Basic ...` (`DAGU_AUTH_BASIC_USERNAME` and `DAGU_AUTH_BASIC_PASSWORD`) | the same |
+| the trial write | 401 `Authentication is not enabled` | `POST /api/v1/dags` 409 `already_exists` (`sid json id`) | `sid json name`; the item is written and read back |
+| the run without faults | passed without a resource, 43 s | passed without a resource, 41 s | passed with the resource, 33 s, OK `f6eea6b230dfd97c`, 33 commands passed, 18 acknowledged writes judged |
+
+The round 2 plan, as `--auto` wrote it:
+
+```text
+resource r0 http 10.89.0.11:8080
+  service dagu
+  header Authorization: Basic aHlkbzpoeWRvLWRhZ3UtcGFzcw==
+  write POST /api/v1/dags {"name":"{v}"}
+  sid json name
+  read /api/v1/dags/{sid}
+  list /api/v1/dags
+```
+
+**Tests** (the bare-metal machine; `hydo-image` and `hydo-build` at `2fcbc9d4c`, whose code
+the last commit does not change, and `hydo` at `3a3cba46d` with these documents):
+
+- `cargo fmt --all --check` and `cargo clippy --locked -p hydo -p hydo-image -p hydo-build
+  --all-targets -- -D warnings`: clean.
+- `cargo test -p hydo-image`: 13 and 11 passed. `epoch_defaults` checks that
+  `resolv_nameserver` is off at the epochs 0 to 10, and that the epoch 11 differs from the epoch
+  10 by that key only.
+- `cargo test -p hydo-build`: 90 and 42 passed (1 ignored). New:
+  `client_partition::a_client_file_replaces_a_busybox_applet_and_names_a_root_entry`;
+  `oci::tests::the_tree_gets_the_guests_resolv_conf` checks both texts by epoch.
+- `cargo test -p hydo --bin hydo`: 398 passed. New:
+  `the_compose_environment_names_the_apps_authentication` and
+  `the_compose_files_basic_authentication_before_the_descriptions_sign_in` (the plan, the
+  switch both ways, and `sid json name` for a description in Dagu's shape).
+- `cargo test -p hydo-agents --test it`: 16 passed.
+- `cargo test -p hydo --test it equivalence::cli_matches_golden`: fails on one value only, the
+  size of `hydo guide manifest` (cases linux c007 and mac c033), because `MANIFEST.md` has the
+  three new passages: `sha256:c3258d6a5ccd6b82 len=386105` becomes `sha256:32e340c8c8b623c4
+  len=388333`. The lead re-records the golden.
+
+**Recorded values.** Nothing moves at the epochs 9 and 10. From the epoch 11 every image's root
+and every image service's tree has the new `/etc/resolv.conf`, so every image of that epoch has
+other bytes and fingerprints (open item 105). The client file at a busybox applet's path and
+`--auto`'s plans change no recorded image, because the build refused such a file before and no
+recorded example comes from `--auto`. Open item 314 has what stays open.

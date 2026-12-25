@@ -2368,3 +2368,11 @@ build machine, before 2026-10-13.
   is signed and notarized. The checks on hvx, on the Mac, and on KVM passed, and a KVM runner
   rebuilt the Linux tarball byte for byte. The tag's workflow published the crates, `hydo-assert` and the Go
   tag, and the Homebrew tap names 0.15.1.
+- Milestone 552 (tentative number): three problems that bug campaign Y found. From the fingerprint
+  epoch 11 hydo's `/etc/resolv.conf` names `nameserver 127.0.0.11`, so PgBouncer's resolver starts
+  in Svix's Compose setup, and a missing name still fails at once in glibc, musl, and Go. A client
+  file takes the place of a busybox applet's link such as `/bin/svc`. A real conflict names its
+  source. `--auto` sends the authentication that the Compose environment sets. It switches
+  between a sign-in route and basic authentication when the app says that one is off. It reads a
+  create's key when the answer has no id. Dagu's `--auto` run passed with a resource on KVM
+  (open item 314).

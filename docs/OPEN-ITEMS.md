@@ -417,6 +417,12 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       milestone recorded the new values of the runs without faults and of the saved
       regressions. The values of the explorations and of the other single runs there are the
       older client's.
+    - M552 (tentative number): nothing recorded moves at the epochs 9 and 10. From the epoch 11
+      hydo's `/etc/resolv.conf` names `nameserver 127.0.0.11`
+      (`EpochDefaults::resolv_nameserver`). The file is in the root of every image and in the
+      tree of every image service. So the bytes of every image of that epoch move, and with them
+      every fingerprint. A run that looks up a name that `/etc/hosts` lacks takes the same
+      time as before.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
@@ -4935,3 +4941,17 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - At the epoch 10 Pulsar's seed-13 schedule gave `01da156a8413be1c` on AMD hosts and
       `52e5029ba4cf29e9` on an Intel Xeon Platinum 8370C, with the same `ctl` value and the same
       593,926 stops. This milestone did not change that difference.
+
+314. What Milestone 552 (tentative number) left of bug campaign Y's three problems. The number
+    may change at the merge.
+    - Until the fingerprint epoch 11 is the default, an image of the epoch 10 still gives its
+      services a `/etc/resolv.conf` without a nameserver. PgBouncer's image then stops at its
+      start, and `--auto`'s answer for an exit without a named cause (`writable: overlay`) does
+      not help. The way round is campaign Y's: a `root.text` `/etc/resolv.conf` with
+      `nameserver 127.0.0.1`, mounted into the service.
+    - The token rule of `--auto` (`*_TOKEN`, `*_API_KEY` with `AUTH` or `API` in the name) has
+      unit tests only. No onboarded app has set the token of its own API in its Compose file
+      yet.
+    - The switch between a `login` line and basic authentication reads the app's answer for
+      `not enabled` or `disabled`. An app that names a sign-in that is off with other words still
+      loses its resource as before.

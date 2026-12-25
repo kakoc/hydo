@@ -1925,6 +1925,19 @@ learn at once that nobody listens on 127.0.0.1's port 53. A service that mounts 
 `/etc/resolv.conf` keeps it. The key is on by default for an image built at the fingerprint
 epoch 8 or later, because the file is in the image. `guest.resolv_conf: false` turns it off.
 
+From the fingerprint epoch 11 the file also names a nameserver, as every container's file does
+(Milestone 552, tentative number):
+
+```text
+nameserver 127.0.0.11
+options timeout:0 attempts:1
+```
+
+`127.0.0.11` is the address of Docker's DNS server on a Compose network. In the guest nothing
+answers there, so a missing name still fails at once. Some resolvers stop at their start when
+the file names no server. PgBouncer's resolver (libevent) logged `evdns_base_new failed` and
+then crashed in Svix's Compose setup.
+
 ### The guest's own host name (`guest.hosts_own_name`)
 
 The guest has one host name, which every service shares: `hvm` on the Mac engine, and `(none)` on
@@ -3569,6 +3582,9 @@ client:
   their paths `/hydo/workload/<file>`.
 - A `client.files` entry is in `/hydo/.files/<dst>`, and the root has a symbolic link at `dst`.
   A `dst` under `/hydo/` is the file itself. A `dst` that the root has already is refused.
+  The message names the `root.text` or `root.files` entry, or hydo's own files of the guest.
+  The links of busybox's commands in the guest's `/bin` (for example `/bin/svc`) are the
+  exception: a client file takes the place of such a link (Milestone 552, tentative number).
 - On x86_64 the client file system is partition 4 (`/dev/vda4`), after the data disk. The host
   controller mounts it at every boot, before the data disk. On arm64 it is a second archive
   after the root's in the initramfs (`<image>-arm64.cpio.gz`). An arm64 image with its root on
@@ -4586,6 +4602,27 @@ server's account does not count. The plan's sign-in is, in this order:
 - a `header Authorization: Basic ...` line when the description declares basic authentication;
 - a guess: a sign-in route of the scan, else basic authentication. A guessed sign-in leaves
   the write a comment of the plan beside other resources, as before.
+
+Milestone 552 (tentative number): the authentication that the Compose file sets comes before
+the description's sign-in operation. Dagu's Compose file sets `DAGU_AUTH_MODE=basic`
+with `DAGU_AUTH_BASIC_USERNAME` and `DAGU_AUTH_BASIC_PASSWORD`, and its description's `POST
+/api/v1/auth/login` then answers 401 with the message `Authentication is not enabled`. The
+rules:
+
+- A variable of the mode (`*_AUTH_MODE`, `*_AUTH_TYPE` or `*_AUTH_METHOD`) decides. `basic` gives
+  a `header Authorization: Basic ...` line with the named account. `token`, `bearer` or
+  `api_key` gives a header with the app's token. Any other value leaves the description's
+  sign-in.
+- Without a mode, a pair whose names say `BASIC` (`<P>_BASIC_USERNAME` and
+  `<P>_BASIC_PASSWORD`) gives basic authentication.
+- Else a variable of the app's own token (`*_TOKEN`, `*_API_KEY` whose name says `AUTH` or
+  `API`, and no other program such as `GITHUB` or `OPENAI`) gives a header. That header is the
+  API key's header that the description declares, else `Authorization: Bearer <token>`.
+
+The run without faults can stop because the app answered that a way of signing in is off: its
+answer says `not enabled` or `disabled`. `--auto` then changes that resource once, before it
+leaves anything out. A refused `login` line gives way to basic authentication with the Compose file's account.
+A refused basic authentication gives way to the description's sign-in operation.
 
 Milestone 493 (tentative number): an app whose Compose file names no account gets the first user
 that the repository says how to reach, with test values only (`hydo-drive`,
