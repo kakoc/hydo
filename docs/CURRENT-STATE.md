@@ -2670,6 +2670,29 @@ The Novu example (`hydo/onboard/examples/novu`) is campaign U's. The details are
 
 The details are in `docs/HISTORY.md` Milestone 552; open item 315 has what stays open.
 
+**Two problems of bug campaign Y and open item 316 (M555, tentative number).** Nothing recorded
+moves at the epoch 10 or 11:
+
+- A messages check's `effects: at-most-one` holds vacuously when no send was acknowledged and the
+  read-back reported none of the ids (section "Messaging checks"). Dagu's seed 23 is OK, with the
+  same fingerprint `d2e744461b82d51d`, where it was an ERROR.
+- `hydo onboard --auto` gives its run without faults `--run-limit 900`. When that run ends with a
+  busy guest (an exit budget, a SPIN, a phase's host time), `--auto` reads the run's directory
+  first (`hydo-cli/src/busyrun.rs`). Take a service whose kept log is one line repeated, while
+  nothing names memory. `--auto` then stops with the line, the log's size, the error scan's read
+  of that log, and the service's `start_after: started`. Guest RAM is raised only when memory is
+  named or no loop is seen. On a KVM runner campaign Y's BullMQ app ended `TIMEOUT check` after
+  979 s, and `--auto` named the workers' loop after 1,026 s in all. Before, it ran 4,046 s, doubled
+  the RAM, and named no cause.
+- The diagnosis of a service that refused a file in the recovery boot after a power cut reads
+  the file's end in a replay. Zero bytes there are the first likely cause: real ext4's
+  `data=ordered` leaves them too (Milestone 554, redis/redis#5177), the verdict stands, and
+  `data.mount: "rw,data=journal"` tests past it. Svix's cut `C=10` names 127 zero bytes at the end
+  of Redis's 11,945-byte `appendonly.aof.1.incr.aof`, and with `rw,data=journal` the same
+  schedule passes.
+
+The details are in `docs/HISTORY.md` Milestone 555. Open item 317 has what stays.
+
 ## Rules and audits
 
 **Rules nobody wrote (M236, first version).** The skill proposes a project's business rules from
@@ -3348,7 +3371,11 @@ of a messages check (a format-1 addition, default `any`) reads `f=` of each stat
 count: `f=2` is two records of one request. An id with two or more breaks the claim for any
 send, acknowledged, refused, or with an unknown outcome. An id without `f=` is undecided, and a
 read-back without any count ends in an ERROR. It is reported as `<id>.one-effect`. The reference
-is the section "At most one effect per request" of `hydo guide checks`.
+is the section "At most one effect per request" of `hydo guide checks`. Since M555 (tentative
+number) a run in which no send was acknowledged and the read-back reported none of the ids has
+nothing to judge. The claim then holds with the summary `nothing was acknowledged`, as the other
+claims hold with an empty history, and the check's warning says that it holds vacuously. Dagu's
+seed 23 of bug campaign Y ended ERROR before: its only send got no answer before a power cut.
 
 **An acknowledged write that cannot be read back (M550, tentative number).** From the fingerprint
 epoch 11 (`EpochDefaults::acked_unread`) the HYDO-CHECK line of a check with `acked_outcome`

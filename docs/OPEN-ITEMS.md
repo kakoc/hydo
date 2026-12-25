@@ -5008,8 +5008,27 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     number may change at the merge, because other branches add items too.
     - An exploration of a project with Redis's append-only file, beside a database on the same
       data disk, ends almost every power cut with `service cannot recover (redis)`. That is real
-      (redis/redis#5177), but it hides the other findings of those cuts. Today the user sets
-      `data.mount: "rw,data=journal"` by hand. hydo could name the cause when a service's start
-      fails on a file whose tail is zeros after a cut, or suggest the mount.
+      (redis/redis#5177), but it hides the other findings of those cuts. Since Milestone 555 the
+      diagnosis names the zero bytes at the file's end and suggests `data.mount:
+      "rw,data=journal"` (open item 317). The user still sets the mount by hand, and the
+      exploration still counts each such cut as a failure.
     - Redis with `appendfsync always` was not run. The same commit can come between its write and
       its `fdatasync()`, so it can stop at a zero tail too, without a lost acknowledged write.
+
+317. What Milestone 555 (tentative number) left of open item 316 and of the problems Y4 and Y5
+    that bug campaign Y found. The number may change at the merge, because other branches add
+    items too.
+    - `errors:` makes hydo scan each service's whole log. Each request through the agent reads
+      3,000 bytes. A service that writes 660 MiB of one error kept BullMQ's check phase busy for
+      about 30 minutes on KVM. A bound on the bytes read changes the transcript of every run with
+      a larger log, so it waits for a fingerprint epoch.
+    - `--auto` gives `--run-limit 900` to its whole first exploration as well, because an
+      engine's worker reads the limit once for all its runs.
+    - The loop rule needs a kept log in which one line makes at least half of the kept lines. A
+      service that loops through several different lines, or loops in silence, is not named, and
+      `--auto` then raises guest RAM after an exit budget as before. The other way round, take a
+      service that logs one harmless line often, in a guest short of memory that nothing shows.
+      It is named as a loop, and `--auto` stops without raising the RAM.
+    - The zero-tail rule needs the failing service's log that the run kept (`guest.violation_logs`,
+      from the epoch 8) with a damaged file's name in it, and looks for the file under `/data`
+      only. It reads the last 4 KiB of each file.

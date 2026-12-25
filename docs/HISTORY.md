@@ -50013,3 +50013,193 @@ machine:
   `hydo guide faults` names the file, not its size;
 - `cargo test -p hydo --test it docs::` (14 passed) and `readme::` (3 passed);
 - `sh ci/vale.sh` on the changed lines.
+
+## Milestone 555 (tentative number): two problems of bug campaign Y and open item 316
+
+Status: done on 2026-12-25, on the branch `m555-campaign-y-followups` (from `origin/main` at
+`9f4aa8127`, the fingerprint epoch 10), with tests on the bare-metal machine and proofs on
+GitHub's KVM runners. The number may change at the merge. No VM ran on the Mac. Nothing recorded
+moves, so no default waits for the epoch 12.
+
+Bug campaign Y onboarded Svix, Dagu and BullMQ with the published hydo 0.15.0 on GitHub's KVM
+runners. Two of its problems of hydo, Y4 and Y5, and the first point of open item 316 of
+Milestone 554 (the branch `m554-power-cut-model`) are fixed here.
+
+**Y4, a messages check with nothing acknowledged.** Dagu's seed 23 of campaign Y (`disk=cut
+dseed=0 | run N=dagu@14-17:loss,50% C=3 P=dagu@1+3 W=3cab7453,p1,q1,r150`) ended:
+
+```text
+HYDO-ORACLE: ERROR check runs.one-effect could not be evaluated: no count of effects of the 1 request ids was read back; the check's final: writes a status record of each id with f=<the number of its records>
+```
+
+The run's only send (`j2`) had no answer before the power cut. The client had not synced the id
+into its journal, so the read-back after the cut could not ask for it. The other two
+claims of the check, `no-phantom` and `acked-outcome`, had nothing to judge and held vacuously,
+each with the warning `claim <name>: nothing to judge (0 undecided); it holds vacuously`. Only
+`effects: at-most-one` (Milestone 431) treated an empty input as an error. Its rule was: an id
+that the client sent and the read-back did not count is undecided, and a claim that counted no id
+ends in an ERROR.
+
+The honest result is the one the other claims give. Nothing was promised, so nothing can be
+broken, and the run did not test the claim. `one_effect`
+(`hydo/crates/hydo-history/src/messages/claims.rs`) now counts the ids with an acknowledged send
+and the ids that the read-back reported. When it judged none, no send was acknowledged, and the
+read-back reported none of the ids, the claim holds with this summary:
+
+```text
+nothing was acknowledged: none of the 1 request ids got an acknowledged answer, and the read-back reported none of them, so no effect was counted (0 judged, 1 undecided)
+```
+
+The check then carries the warning `claim one-effect: nothing to judge (1 undecided); it holds
+vacuously`, and `hydo explore` counts the run among its vacuous passes, as it does for the other
+claims (`hydo-explore/src/results.rs`, `vacuous`). Such a run does not fail CI. Two cases still end
+in an ERROR, because the read-back owed an answer there: an acknowledged id without a count, and a
+read-back that reports an id without `f=`. The section "At most one effect per request" of `hydo
+guide checks` says so.
+
+**Y5, `--auto` on a run without faults whose services loop.** Campaign Y's `hydo onboard . --auto
+--workers 1 --no-explore` on its BullMQ app (one API and two workers on BullMQ 6.9.1's PostgreSQL
+backend; GitHub run 51681019147) ran its run without faults twice. The first took 1,881 s and the
+second 2,138 s, and each ended `ERROR check: exit budget exhausted (the guest was busy)`. After
+the first, `--auto` said `the run used up the engine's exit budget, which a guest out of memory
+gives on the Mac and KVM engines` and doubled `guest.ram_mib` from 1536 to 3072 (Milestone 472's
+rule). After the second it stopped. The run's own files named another cause:
+
+- Both workers started once the API had started (`start_after: started`, the import's form of
+  Compose's short `depends_on`), before the API's migrations. BullMQ keeps the failed first
+  connection (taskforcesh/bullmq#5207), so each worker logged `worker error: BullMQ: PostgreSQL
+  schema "bullmq" is not initialized. ...` again and again. `logs/worker1.log` begins with
+  `[hydo: the first 692542065 bytes of the log left out]`, and 115 of its 116 kept lines are that
+  line.
+- No log names memory, and the kernel killed nothing.
+- `budget-at-end.json` says that the check phase's last 1,000,000 exits were 637,783 reads of the
+  guest's clock and 357,713 writes to the serial port, by `init`, hydo's agent.
+- `control.jsonl` shows why: the error scan of `errors: true` reads each service's log whole, in
+  reads of 3,000 bytes (`hydo-control/src/schedule/errlog.rs`, `report`). Its 4,516 reads of
+  `/tmp/hydo/worker1.log` started at the transcript's time `at` 3,436,480 of 53,326,912, so they
+  took 94% of the run. They had reached the offset 13,545,000 of a 660 MiB log when the budget ran
+  out.
+
+The new module `hydo/crates/hydo-cli/src/busyrun.rs` reads that evidence from a failed run's
+directory (`read`):
+
+- each kept log in `logs/`: a service whose kept lines are at least 20 times one line, and at
+  least half of them, loops. Lines that differ only in their digits count as one line. The log's
+  size includes the bytes that the header says were left out;
+- memory, from four sources. A log names it in a program's own words (`out_of_memory`,
+  Milestone 479). The diagnosis has a kernel line with `Out of memory`, `oom-kill`, `Killed
+  process` or `page allocation failure`. A thread of `stacks-at-end.json` is in a reclaim
+  function, such as `shrink_*`, `try_to_free_pages` or `__alloc_pages_slowpath`. Or the memory
+  counters of `resources.json` show less than a tenth of the guest's memory available;
+- the last read of a service's log in `control.jsonl`.
+
+`loop_advice` applies to a run without faults whose verdict is a busy guest's: an exit budget used
+up, a SPIN, `TIMEOUT <phase>`, or `ERROR host time`. When a service loops and nothing names
+memory, `--auto` prints what it read and stops, before Milestone 472's rule can raise the RAM. It
+names the loop's line, how often it came, the log's size, the read of the error scan, and each
+looping service that has `start_after: started`, with the way out. With a memory cause, the old
+rules run as before.
+
+`--auto` also gives its run without faults `--run-limit 900`, in `hydo run` and in `hydo explore
+--first-run` (`AUTO_RUN_LIMIT`). That is the host time that each phase of a run on hvx has by
+default. On KVM and the Mac the default is 7,200 s, so a looping run without faults ended at the
+exit budget, after about 30 minutes in one phase. A phase that runs out of the 900 s ends `TIMEOUT
+<phase>`, or `ERROR host time <phase>` when the guest's clock crawled. The evidence stays: the
+engine ends the run at a stop where the host reads the logs from the guest's memory (Milestone
+449). The limit is an engine setting that a worker reads once, so `--auto`'s
+exploration gets it too.
+
+**Item 316, zero bytes at the end of a file after a power cut.** Milestone 554 showed that a
+power cut on real ext4 with `data=ordered` can leave zero bytes at the end of a file that a program
+appends and syncs. It happens most often when another program on the same disk syncs too
+(redis/redis#5177). Redis then stops at its next start with `Bad file format reading the append
+only file`. A project with Redis's append-only file beside a database on one data disk then
+ends almost every power cut with `VIOLATION service cannot recover (committed data unrecoverable)
+(redis)`. In campaign Y, 14 cuts of Svix and 3 of BullMQ on Redis ended so. The verdict is
+true, and the diagnosis said only `its log ends: ... Bad file format ...`.
+
+The diagnosis (`hydo/crates/hydo-cli/src/inspect/diagnose.rs`) now looks at such a file:
+
+- `refused_files` takes the words that look like a file's name from the service's last 30 kept
+  log lines that name damaged data (the words of Milestone 316's `DATA_WORDS` without `no such
+  file or directory`, and `bad file format`). It takes at most three names, of the characters of
+  a plain name, never a placeholder in `<...>`. Redis's line gives `appendonly.aof.1.incr.aof`.
+- For a service that exited in the recovery boot after a cut with such a line, `replay_reason`
+  asks for the replay, because only the guest's disk has the file's bytes. The replay runs a
+  script at the verdict's stop: `find /data -xdev -type f -name <name>`, then each file's size and
+  the zero bytes at the end of its last 4 KiB (`tail -c 4096 | od -An -v -tx1 | awk`).
+- `refine` reads that evidence. A file that ends in 8 or more zero bytes gives the summary's last
+  part and the first likely cause. The cause says that real hardware leaves the same zeros, that
+  the verdict stands, and that `data.mount: "rw,data=journal"` tests past it. For Redis's words it
+  adds that `aof-load-truncated` accepts only a file that ends early.
+
+The verdict, its class and the fingerprint stay, and nothing reaches the recorded run: the replay
+is a separate engine run.
+
+**The proofs.** GitHub run 51733333368 ran each case twice on KVM runners. Its temporary branch
+`tmp-m555-p1` held this branch's `350d5746a` and a workflow, and was deleted after. Before is the
+published hydo 0.15.1 Linux tarball installed with `install.sh --no-module`. After is the same
+install with the `hydo` program of this branch. The Dagu and Svix folders are campaign Y's
+examples (the local branch `campaign-y`). The BullMQ folder is the app of campaign Y's run
+51681019147: the API, workers and client of commit `4595ea220`, before the campaign fixed the
+start race.
+
+| case | before | after |
+|---|---|---|
+| Dagu seed 23 (AMD EPYC 9V74, both sides) | ERROR `runs.one-effect could not be evaluated`, `d2e744461b82d51d`, twice | OK, `d2e744461b82d51d`, twice; `runs.one-effect` held: `nothing was acknowledged: none of the 1 request ids ...` |
+| Dagu `disk=cut dseed=0 \| run C=3 W=3cab7453,p1,q1,r150` | OK `9b77b7a81ca52a31` | OK `9b77b7a81ca52a31` |
+| Svix `disk=cut dseed=0 \| run C=10 W=efeb48a8,p1,q1,r600` | VIOLATION `service cannot recover (committed data unrecoverable) (redis)`, `c6d57c3e70c0c299`; the diagnosis quotes the log only | the same verdict, `d111af3b1afc57bd` twice; the diagnosis replays and names 127 zero bytes at the end of the 11,945-byte `appendonly.aof.1.incr.aof` |
+| Svix seed 27 of campaign Y (`C=18` with pgbouncer faults) | the same verdict, `f0f0a68cf20f932b` | the same verdict, `2fc16cfb27484a54`; 795 zero bytes at the end of 73,019 bytes |
+| Svix with `data.mount: "rw,data=journal"`, after only | | `C=10` passes (`fbca52655bff02f7`, 10 deliveries judged); seed 27 passes (`7dc8de6c9664ed89`, 25 judged) |
+| BullMQ `--auto --workers 1 --no-explore` | campaign Y's run 51681019147 with 0.15.0: the run without faults ended `ERROR check: exit budget exhausted (the guest was busy)` after 1,881 s, `--auto` doubled `guest.ram_mib` to 3072, the second run ended the same after 2,138 s, and `--auto` stopped after 4,046 s naming no cause (this run's before job had not ended at the hand-back) | Intel Xeon 8370C: the run without faults `TIMEOUT check` after 979 s (`9c9bed4ed2f61cd2`); `--auto` named the loop and stopped after 1,026 s in all, `guest.ram_mib` 1536 |
+
+The Svix fingerprints differ between the two sides because the jobs ran on other runners: an AMD
+EPYC 9V74 before and a 7763 after. Each job compiles the Go client with the runner's toolchain,
+as campaign Y saw in its run R14. Campaign Y's own runs gave both values before this branch:
+`c6d57c3e70c0c299` for `C=10` (run R15) and `2fc16cfb27484a54` for seed 27 (run R3). The guest
+never sees the changed program: it judges checks and writes diagnoses on the host. The Dagu jobs
+ran on one CPU model and give the same fingerprints on both sides. The diagnosis's likely cause for
+`C=10`:
+
+```text
+redis refused /data/vol/redis-data/appendonlydir/appendonly.aof.1.incr.aof in the recovery boot after the power cut, and the file ends in 127 zero bytes (11945 bytes in all). Real hardware leaves the same zeros: in ext4's default mode, data=ordered, a journal commit can store an appended file's new size before its last bytes reach the disk, most often when another program on the same disk syncs (redis/redis#5177; `hydo guide faults`). The verdict stands, because redis does not start after such a power cut on a real machine either. To test past it and see what else the cuts do, set data.mount: "rw,data=journal" in hydo/hydo.yaml (ext4 then journals the data with the size), or give redis a setting that loads a file with a damaged end, where it has one; Redis's aof-load-truncated accepts only a file that ends early, not one that ends in zeros, and redis-check-aof --fix repairs it by hand
+```
+
+`--auto`'s words after BullMQ's run without faults, after:
+
+```text
+hydo: auto: the run without faults did not pass (TIMEOUT check), and the guest is not short of memory: no service's log says that it ran out of memory, the kernel killed nothing for memory, no thread was reclaiming memory where the run ended, so guest.ram_mib stays 1536
+hydo: auto: the services worker1, worker2 wrote one line again and again: `worker error: BullMQ: PostgreSQL schema "bullmq" is not initialized. Run the migrations explicitly or pass `migrate: true` on the connection.` (114 of the last 116 lines of worker1's log, which grew to 374.1 MiB)
+hydo: auto: when the run ended, hydo was reading worker1's log of 374.1 MiB through the serial port for its error scan (errors:), 15.3 MiB of it so far: a service that loops on an error fills its log, and the guest's time goes into the loop and into reading that log
+hydo: auto: a service that repeats one error is in a retry loop, and more memory or a larger exit budget does not end it; the line says what the service waits for, often the setup of another service (a schema, a migration) that it started before; worker1 (depends_on: [api]) and worker2 (depends_on: [api]) start with start_after: started, so they start once their dependencies have started, not once their ready: checks pass, as Compose's short depends_on does: without that line in hydo/hydo.yaml they wait for them to be ready. Fix the start order in hydo/hydo.yaml or the program, then run `hydo onboard --auto` again (the whole log: `hydo report hydo-out/auto/clean`)
+```
+
+The phase ended at the limit of 900 s of host time with `TIMEOUT check`, because the guest's
+clock moved more than 1% of the host time. The Svix run with the replay took 29 s, against 15 s
+without it before. `hydo guide faults` names the
+zero tail once Milestone 554's paragraph is merged.
+
+**Tests.** On the bare-metal machine, in the tree `~/hydo-m555`:
+
+- `cargo fmt --all --check`;
+- `cargo clippy --locked -p hydo -p hydo-history --all-targets -- -D warnings`;
+- `cargo test --locked -p hydo-history`: all passed. `one_effect_breaks_on_a_second_record_of_one_request`
+  now also checks a run with nothing acknowledged. The claim holds, the check's warning says that
+  it holds vacuously, and the verdict is OK. An acknowledged id or a read-back without a count
+  stays undecided;
+- `cargo test --locked -p hydo --bin hydo`: 407 passed, among them the new
+  `busyrun::tests::a_log_of_one_repeated_line_is_a_loop`,
+  `busyrun::tests::the_advice_names_the_loop_and_keeps_the_ram` and
+  `inspect::diagnose::tests::a_refused_file_that_ends_in_zeros_after_a_cut_is_named`;
+- `cargo test --locked -p hydo --test it equivalence::cli_matches_golden`: passed, so no golden
+  changes;
+- `cargo test --locked -p hydo-agents --test it`: 16 passed;
+- `sh ci/vale.sh` on the changed lines of the documents.
+
+**Recorded values.** Nothing moves, and the fingerprint epoch stays 10. No guest program, image,
+or engine changed. The guest-side transcript of every run stays: the claim is judged on the host,
+the diagnosis's replay is a separate engine run, and `--run-limit` changes only `--auto`'s own
+runs. The one verdict that changes is a messages check with `effects: at-most-one`, no
+acknowledged send and no id read back, which was an ERROR. No recorded run has it: `git grep "no
+count of effects"` finds only the claim's code. So no default waits for the epoch 12, and
+`hydo_image::EpochDefaults` has no entry for it. Open item 317 has what stays.

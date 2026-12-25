@@ -9014,12 +9014,16 @@ pub fn run_auto(
         let mut run_s = 0.0;
         if let Some(args) = &explore_args {
             let _ = std::fs::remove_dir_all(&exp);
+            // Milestone 555 (tentative number): each phase of the runs gets at most
+            // AUTO_RUN_LIMIT s of host time, so a run without faults that loops ends early
             let mut a: Vec<String> = vec![
                 "explore".into(),
                 "--first-run".into(),
                 CLEAN_RUN.into(),
                 "--first-out".into(),
                 "hydo-out/auto/clean".into(),
+                "--run-limit".into(),
+                crate::busyrun::AUTO_RUN_LIMIT.to_string(),
             ];
             a.extend(first_fit_args(had_hydo, tries));
             a.extend(args.iter().cloned());
@@ -9053,6 +9057,11 @@ pub fn run_auto(
                     CLEAN_RUN.into(),
                     "--out".into(),
                     "hydo-out/auto/clean".into(),
+                    // Milestone 555 (tentative number): a run without faults that loops ends
+                    // after AUTO_RUN_LIMIT s of host time in one phase, not after an engine's
+                    // exit budget (BullMQ's took 1,881 s on a KVM runner)
+                    "--run-limit".into(),
+                    crate::busyrun::AUTO_RUN_LIMIT.to_string(),
                 ],
             );
             run_s = s;
@@ -9105,6 +9114,23 @@ pub fn run_auto(
         let logs = run_logs(&clean);
         let y = hydo.join("hydo.yaml");
         let manifest = std::fs::read_to_string(&y).unwrap_or_default();
+        // Milestone 555 (tentative number): a busy guest (an exit budget used up, a SPIN, a
+        // phase's host time) whose services repeat one line while nothing says that memory ran
+        // short is a loop: the run's evidence decides before guest RAM is raised, and --auto
+        // stops with the loop's line
+        let ram_now = manifest
+            .lines()
+            .find_map(|l| l.strip_prefix("  ram_mib: "))
+            .and_then(|v| v.split_whitespace().next())
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(1024);
+        let evidence = crate::busyrun::read(&clean);
+        if let Some(lines) = crate::busyrun::loop_advice(&evidence, &text, &manifest, ram_now) {
+            for l in lines {
+                println!("hydo: auto: {l}");
+            }
+            return 1;
+        }
         // Milestone 452 (tentative number): a SPIN with the import's guess of guest RAM is most
         // often a guest out of memory: the services' room doubles, once. Milestone 472
         // (tentative number): so is an exit budget used up

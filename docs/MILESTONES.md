@@ -2411,3 +2411,10 @@ build machine, before 2026-10-13.
   `data=ordered` mode leaves the same zeros. A journal commit can store an appended file's size
   before its last block's data. No synced record was lost on hvx, on KVM, or on the real kernel. No
   engine changes, and nothing recorded moves.
+- Milestone 555 (tentative number): two problems of bug campaign Y and open item 316. A messages
+  check with nothing acknowledged and nothing read back holds vacuously instead of ending in an
+  ERROR. `--auto` reads a failed run without faults for loops and memory before it raises guest
+  RAM, and it names a service that repeats one error. Each phase of that run gets 900 s of host
+  time. The diagnosis of a service that refused a file after a power cut names zero bytes at the
+  file's end as real ext4's doing and points to `data.mount: "rw,data=journal"`. Nothing recorded
+  moves.

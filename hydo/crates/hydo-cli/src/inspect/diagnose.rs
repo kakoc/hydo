@@ -935,7 +935,8 @@ pub fn evidence(ctx: &Ctx, rec: &Recorded, d: &mut Diagnosis) -> Replayed {
     let tmp = super::session::scratch(ctx, "diagnose");
     let r = (|| -> Result<(Batch, Replayed), Problem> {
         let m = super::session::machine(ctx, rec, &tmp)?;
-        let mut works = plan_works(&m.plan, d, &failed_commands(rec, target));
+        let refused = refused_after_cut(rec, d, &kept_logs(&rec.dir));
+        let mut works = plan_works(&m.plan, d, &failed_commands(rec, target), &refused);
         let mut b = Batch {
             works: std::mem::take(&mut works),
             i: 0,
@@ -1056,6 +1057,7 @@ fn plan_works(
     plan: &Plan,
     d: &Diagnosis,
     cmds: &[(String, String)],
+    refused: &[String],
 ) -> Vec<(String, String, Work)> {
     let l = &plan.layout;
     let mut v: Vec<(String, String, Work)> = Vec::new();
@@ -1135,6 +1137,16 @@ fn plan_works(
                 ex(format!(". {} 2>/dev/null; {}", l.prelude, sv.ready), ns),
             ));
         }
+    }
+    // Milestone 555 (tentative number): the end of each file that the failing service refused
+    // after a power cut ([`refused_after_cut`]): its size and the zero bytes at its end
+    if let (Some(s), false) = (&d.service, refused.is_empty()) {
+        let script = zero_tail_script(refused);
+        v.push((
+            format!("{REFUSED_END}{s}"),
+            refused.join(" "),
+            ex(script, None),
+        ));
     }
     let dmesg = "dmesg | grep -E 'Out of memory|oom-kill|Killed process|segfault|general protection|Kernel panic|BUG:|Oops|blocked for more than|page allocation failure' | tail -n 20; echo '--- the last lines'; dmesg | tail -n 15";
     v.push((
@@ -1453,6 +1465,127 @@ fn environment_cause(tail: &[String]) -> Option<String> {
         .map(|l| l.chars().take(200).collect())
 }
 
+/// The evidence of the end of the files that a service refused after a power cut, before the
+/// service's name (Milestone 555, tentative number).
+const REFUSED_END: &str = "the end of the files refused by ";
+
+/// The fewest zero bytes at a file's end that [`zero_tail_cause`] counts: a text record never
+/// ends in a NUL, and the zero tails of Milestone 554 had 64 to 4,052 bytes.
+const ZERO_TAIL_MIN: u64 = 8;
+
+/// Milestone 555 (tentative number): the names of the files that a service's last log lines
+/// `log` say it could not load: the words that look like a file's name (a dot or a slash, a
+/// letter, only the characters of a plain name) in the lines that name damaged data
+/// ([`DATA_WORDS`], without a missing file). Redis 7.4 ends with `Bad file format reading the
+/// append only file appendonly.aof.1.incr.aof: make a backup of your AOF file, then use
+/// ./redis-check-aof --fix <filename.manifest>`. At most three names.
+fn refused_files(log: &str) -> Vec<String> {
+    let lines: Vec<&str> = log.lines().filter(|l| !l.trim().is_empty()).collect();
+    let tail = &lines[lines.len().saturating_sub(30)..];
+    let mut out: Vec<String> = Vec::new();
+    for l in tail {
+        let low = l.to_lowercase();
+        let damaged = DATA_WORDS
+            .iter()
+            .filter(|w| **w != "no such file or directory")
+            .any(|w| low.contains(w))
+            || low.contains("bad file format");
+        if !damaged {
+            continue;
+        }
+        for w in l.split(|c: char| c.is_whitespace() || "\"'`(),;=".contains(c)) {
+            // a placeholder of the program's advice (`<filename.manifest>`) is no file
+            if w.contains(['<', '>']) {
+                continue;
+            }
+            let w = w.trim_end_matches([':', '.']);
+            let name = w.rsplit('/').next().unwrap_or(w);
+            let plain = name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "._+-".contains(c));
+            let filelike = (w.contains('.') || w.contains('/'))
+                && name.contains('.')
+                && name.chars().any(|c| c.is_ascii_alphabetic())
+                && !w.contains("://")
+                && !name.starts_with('.')
+                && (3..=120).contains(&name.len());
+            if plain && filelike && !out.iter().any(|o| o == name) && out.len() < 3 {
+                out.push(name.to_string());
+            }
+        }
+    }
+    out
+}
+
+/// The files of `refused` that a service refused in the recovery boot after a power cut, from
+/// its log that the run kept; empty for any other failure.
+fn refused_after_cut(rec: &Recorded, d: &Diagnosis, kept: &[(String, String)]) -> Vec<String> {
+    let recovery = rec.end().map(|t| t.conv) == Some(Conv::Recovery);
+    match (&d.service, recovery) {
+        (Some(s), true) => kept_log_of(kept, s, true)
+            .map(refused_files)
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    }
+}
+
+/// The guest's script that finds each file of `names` on the data disk (at most three each) and
+/// prints `<size> <zero bytes at its end> <path>`, the zeros counted in its last 4 KiB.
+fn zero_tail_script(names: &[String]) -> String {
+    let quoted: Vec<String> = names.iter().map(|n| format!("'{n}'")).collect();
+    format!(
+        "for n in {}; do find /data -xdev -type f -name \"$n\" 2>/dev/null | head -n 3; done | \
+         while read -r f; do s=$(wc -c < \"$f\"); z=$(tail -c 4096 \"$f\" | od -An -v -tx1 | \
+         awk '{{for(i=1;i<=NF;i++){{if($i==\"00\")z++;else z=0}}}} END{{print z+0}}'); \
+         echo \"$s $z $f\"; done",
+        quoted.join(" ")
+    )
+}
+
+/// Milestone 555 (tentative number): the conclusion when a file that service `s` refused after
+/// a power cut ends in zero bytes, from the output `out` of [`zero_tail_script`]; `log` is the
+/// service's log (for Redis's words). An exploration of a project with Redis's append-only file
+/// beside a database on the same disk ended almost every cut with `service cannot recover
+/// (redis)`, because ext4's `data=ordered` can store an appended file's new size before its last
+/// bytes (Milestone 554, redis/redis#5177). The verdict and the explorer's class stay: real
+/// hardware does the same.
+fn zero_tail_cause(s: &str, out: &str, log: &str) -> Option<(String, String)> {
+    let (size, zeros, path) = out.lines().find_map(|l| {
+        let mut w = l.splitn(3, ' ');
+        let size: u64 = w.next()?.trim().parse().ok()?;
+        let zeros: u64 = w.next()?.trim().parse().ok()?;
+        let path = w.next()?.trim().to_string();
+        (zeros >= ZERO_TAIL_MIN && zeros <= size).then_some((size, zeros, path))
+    })?;
+    let count = if zeros >= 4096 {
+        "at least 4,096".to_string()
+    } else {
+        zeros.to_string()
+    };
+    let redis = if log.to_lowercase().contains("append only file") {
+        "; Redis's aof-load-truncated accepts only a file that ends early, not one that ends in \
+         zeros, and redis-check-aof --fix repairs it by hand"
+    } else {
+        ""
+    };
+    let likely = format!(
+        "{s} refused {path} in the recovery boot after the power cut, and the file ends in {count} \
+         zero bytes ({size} bytes in all). Real hardware leaves the same zeros: in ext4's default \
+         mode, data=ordered, a journal commit can store an appended file's new size before its \
+         last bytes reach the disk, most often when another program on the same disk syncs \
+         (redis/redis#5177; `hydo guide faults`). The verdict stands, because {s} does not start \
+         after such a power cut on a real machine either. To test past it and see what else the \
+         cuts do, set data.mount: \"rw,data=journal\" in hydo/hydo.yaml (ext4 then journals the \
+         data with the size), or give {s} a setting that loads a file with a damaged end, where \
+         it has one{redis}"
+    );
+    let summary = format!(
+        "{path} ends in {count} zero bytes, which ext4 leaves after a power cut on real hardware \
+         too (the first likely cause)"
+    );
+    Some((summary, likely))
+}
+
 /// Milestone 428: words of a service's log that name a known limit of the guest (`hydo guide
 /// hazards`): every word of an entry in the log, and what the entry says. A program that stops
 /// at its start for one of them gives the same verdict as any other start that fails, so the
@@ -1757,6 +1890,16 @@ fn refine(d: &mut Diagnosis) {
                     );
                     d.summary.push_str(&format!("; {why}"));
                     d.likely.insert(0, why);
+                }
+                // Milestone 555 (tentative number): a file it refused that ends in zeros
+                let zeros = d
+                    .evidence
+                    .iter()
+                    .find(|z| z.what == format!("{REFUSED_END}{s}"))
+                    .and_then(|z| zero_tail_cause(&s, &z.text, &e.text));
+                if let Some((summary, likely)) = recovery.then_some(zeros).flatten() {
+                    d.summary.push_str(&format!("; {summary}"));
+                    d.likely.insert(0, likely);
                 }
             }
         }
@@ -2240,6 +2383,15 @@ fn replay_reason(rec: &Recorded, d: &Diagnosis, kept: &[(String, String)]) -> Op
         }
     }
     let svc = d.service.as_deref().unwrap_or("the service");
+    // Milestone 555 (tentative number): the bytes of a file that the service refused after a
+    // power cut are only on the guest's disk
+    let refused = refused_after_cut(rec, d, kept);
+    if !refused.is_empty() {
+        return Some(format!(
+            "only the guest has the bytes of {} that {svc} refused after the power cut",
+            refused.join(", ")
+        ));
+    }
     match d.failure.as_str() {
         "service-exited" | "restart" | "violation" => None,
         "service-not-ready" => Some(format!(
@@ -2860,6 +3012,94 @@ mod tests {
         // the first boot's start has no claim about data to correct
         assert!(!d(shm, Conv::Boot).summary.contains("environment"));
         assert_eq!(environment_cause(&[]), None);
+    }
+
+    /// Milestone 555 (tentative number): a service that refused a file in the recovery boot
+    /// after a power cut, whose end the replay found to be zeros, gets the cause and the way to
+    /// test past it; the verdict's words stay.
+    #[test]
+    fn a_refused_file_that_ends_in_zeros_after_a_cut_is_named() {
+        let redis = "388:M 24 Dec 2026 00:01:34.458 * DB loaded from base file appendonly.aof.1.base.rdb: 0.000 seconds\n\
+                     388:M 24 Dec 2026 00:01:34.458 # Bad file format reading the append only file appendonly.aof.1.incr.aof: make a backup of your AOF file, then use ./redis-check-aof --fix <filename.manifest>\n";
+        assert_eq!(refused_files(redis), ["appendonly.aof.1.incr.aof"]);
+        assert_eq!(
+            refused_files("FATAL: checksum mismatch in /data/db/wal.0003.log (x)\n"),
+            ["wal.0003.log"]
+        );
+        assert!(refused_files("ready to accept connections on 0.0.0.0:6379\n").is_empty());
+        assert!(refused_files("open /data/a.log: no such file or directory\n").is_empty());
+        let script = zero_tail_script(&["appendonly.aof.1.incr.aof".into()]);
+        assert!(
+            script.starts_with("for n in 'appendonly.aof.1.incr.aof'; do find /data -xdev"),
+            "{script}"
+        );
+        let d = |log: &str, out: &str, conv: Conv| {
+            let ev = |what: &str, text: &str| Evidence {
+                what: what.into(),
+                source: String::new(),
+                text: text.into(),
+                bytes: text.len() as u64,
+                truncated: false,
+                status: Some(0),
+            };
+            let mut d = Diagnosis {
+                summary: format!(
+                    "redis exited while it started {}, before its readiness check passed (exit status 1)",
+                    conv_words(conv)
+                ),
+                failure: "service-exited".into(),
+                service: Some("redis".into()),
+                evidence: vec![
+                    ev("the log of redis", log),
+                    ev(&format!("{REFUSED_END}redis"), out),
+                ],
+                ..Default::default()
+            };
+            refine(&mut d);
+            d
+        };
+        let out = "11945 2048 /data/vol/redis-data/appendonlydir/appendonly.aof.1.incr.aof\n";
+        let got = d(redis, out, Conv::Recovery);
+        assert!(
+            got.summary.ends_with(
+                "; /data/vol/redis-data/appendonlydir/appendonly.aof.1.incr.aof ends in 2048 zero \
+                 bytes, which ext4 leaves after a power cut on real hardware too (the first likely \
+                 cause)"
+            ),
+            "{}",
+            got.summary
+        );
+        let l = &got.likely[0];
+        assert!(
+            l.starts_with("redis refused /data/vol/redis-data/appendonlydir/appendonly.aof.1.incr.aof in the recovery boot after the power cut, and the file ends in 2048 zero bytes (11945 bytes in all)")
+                && l.contains("redis/redis#5177")
+                && l.contains("The verdict stands")
+                && l.contains("data.mount: \"rw,data=journal\"")
+                && l.contains("aof-load-truncated accepts only a file that ends early"),
+            "{l}"
+        );
+        // a file without zeros at its end, the first boot, or no such file: nothing is said
+        assert!(d(
+            redis,
+            "11945 0 /data/x/appendonly.aof.1.incr.aof\n",
+            Conv::Recovery
+        )
+        .likely
+        .is_empty());
+        assert!(d(redis, out, Conv::Boot).likely.is_empty());
+        assert!(d(redis, "", Conv::Recovery).likely.is_empty());
+        // a whole block of zeros, and another program's words
+        let got = d(
+            "FATAL: corrupt record at the end of wal.log\n",
+            "8192 4096 /data/db/wal.log\n",
+            Conv::Recovery,
+        );
+        assert!(
+            got.likely[0].contains("ends in at least 4,096 zero bytes"),
+            "{:?}",
+            got.likely
+        );
+        assert!(!got.likely[0].contains("aof-load-truncated"));
     }
 
     /// Milestone 452 (tentative number): the KVM engine's lines about a crawling guest clock,
