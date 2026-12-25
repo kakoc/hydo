@@ -499,6 +499,18 @@ pub struct EpochDefaults {
     /// (bug campaign W). The line is in the image, so it decides the verdicts of a new image
     /// only: from epoch 11.
     pub acked_unread: bool,
+    /// Every engine has overlayfs for an image whose image service has a tmpfs with `copy_up`
+    /// ([`EpochDefaults::oci_tmpfs_overlay`]), so such an image behaves the same on all three
+    /// (Milestone 547, tentative number). The x86_64 image carries the module
+    /// `/lib/modules/overlay.ko`, which the launcher loads on hvx, whose guest kernel has
+    /// overlayfs as a module. The Mac and KVM engines boot their kernels for containers, which
+    /// have it built in. Before, hvx's image carried the module only for `writable: overlay`, and
+    /// the Mac and KVM engines booted those kernels only for `writable: overlay`, `pid_namespace`
+    /// or the services' own host names. So on hvx, and on a system with `network: loopback` on
+    /// every engine, the launcher copied such a folder into RAM, and a home larger than 32 MiB
+    /// stayed read-only (Joplin Server's case). It decides the bytes and the kernel of a new
+    /// image only: from epoch 11.
+    pub oci_overlayfs: bool,
 }
 
 /// The guest's host name, which the guest kernel of `arch` gives itself (`uname -n`): `hvm` on
@@ -592,6 +604,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         oci_tmp_copy_up: epoch >= 10,
         oci_tmpfs_overlay: epoch >= 10,
         acked_unread: epoch >= 11,
+        oci_overlayfs: epoch >= 11,
     }
 }
 
@@ -1275,15 +1288,18 @@ mod tests {
             }
             assert_eq!(defaults(10, arch).hvx_disk_base, arch == "x86_64");
         }
-        // Milestone 550 (tentative number): an acknowledged operation without a final state
-        // leaves the claim undecided from the epoch 11, its only key, on both architectures
+        // Milestones 547 and 550 (tentative numbers): overlayfs on every engine for a tmpfs with
+        // copy_up, and an acknowledged operation without a final state leaves the claim
+        // undecided, wait for the epoch 11, its only two keys so far, on both architectures
         for arch in ["x86_64", "arm64"] {
             for e in 0..=10 {
+                assert!(!defaults(e, arch).oci_overlayfs, "epoch {e} {arch}");
                 assert!(!defaults(e, arch).acked_unread, "epoch {e} {arch}");
             }
             assert_eq!(
                 defaults(11, arch),
                 EpochDefaults {
+                    oci_overlayfs: true,
                     acked_unread: true,
                     ..defaults(10, arch)
                 },

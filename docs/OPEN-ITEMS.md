@@ -425,6 +425,12 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       milestone recorded the new values of the runs without faults and of the saved
       regressions. The values of the explorations and of the other single runs there are the
       older client's.
+    - M547 (tentative number): nothing recorded moves at the epochs 9 and 10. From the epoch 11
+      an image whose image service has a tmpfs with `copy_up` carries `overlay.ko` and records
+      the kernel variant `containers` (`EpochDefaults::oci_overlayfs`). The 8 hvx runs of
+      `hvx/voting`, `hvx/voting-generated` and `hvx/voting-loopback` move, because their
+      launchers put an overlay where they copied. `hvx/voting-loopback` also records the
+      kernels for containers. `hvm/voting` booted the Mac's kernel for containers already.
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
@@ -4914,11 +4920,13 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       finds a needed variable only where the Compose file shows the need. A program that
       refuses an empty value that the file passes through plainly still stops once. `--auto`'s
       repair then gives the value to every service with the same key.
-    - The overlay of Milestone 543 needs overlayfs in the guest kernel. hvx's kernel has it as
-      a module, which an image carries only for `writable: overlay`. So on hvx a tmpfs with
-      `copy_up` is still a copy, and a home larger than 32 MiB stays read-only. A folder
-      larger than the tmpfs stops the start with a message. Both launcher changes wait for
-      the fingerprint epoch 10.
+    - The overlay of Milestone 543 needs overlayfs in the guest kernel. Both launcher changes
+      wait for the fingerprint epoch 10. From the epoch 11 Milestone 547 (tentative number)
+      gives every engine overlayfs for such a tmpfs. hvx's image carries the module, and the
+      Mac and KVM engines boot their kernels for containers. On hvx Joplin Server's home is
+      writable then. No run proved the loopback case on the Mac or KVM; a unit test checks the
+      kernel's choice. With `guest.kernel: default` the Mac and KVM engines still copy, and a
+      folder larger than the tmpfs stops the start with a message.
     - The import or the fetch of the images stops before the build, each for a cause of its
       own. Fider's Compose file is for development, and the registry refuses its old `minio`
       tag. wallabag's local build does not give the pinned image again. Leantime's `.env` in

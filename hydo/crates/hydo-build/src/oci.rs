@@ -3075,6 +3075,17 @@ fn tmpfs_lines(svc: &str, k: usize, mt: &Mount, d: &str) -> Vec<String> {
     l
 }
 
+/// Whether an image service of the image has a tmpfs with `copy_up` (Milestone 547, tentative
+/// number): its launcher puts an overlay there from the fingerprint epoch 10 ([`tmpfs_lines`]),
+/// so from the epoch 11 ([`hydo_image::EpochDefaults::oci_overlayfs`]) the image gets overlayfs on
+/// every engine: hvx's x86_64 image carries the module, and the Mac and KVM engines boot their
+/// kernels for containers. It reads the mounts as [`prepare`] leaves them, before [`stage`] drops
+/// a home that no mount may take.
+pub fn copy_up_tmpfs(oci: &[OciService]) -> bool {
+    oci.iter()
+        .any(|o| o.mounts.iter().any(|mt| mt.tmpfs && mt.copy_up))
+}
+
 /// Whether a mount goes on the service's `/tmp` (Milestone 431).
 fn on_tmp(mt: &Mount) -> bool {
     py::normpath(&mt.dst) == "/tmp"
