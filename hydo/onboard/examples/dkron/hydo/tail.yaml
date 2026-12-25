@@ -1,0 +1,17 @@
+groups:
+  - name: servers
+    services: [s1, s2, s3]
+    links: all   # the explorer cuts the links between them
+    primary: "/bin/dkc leader"   # the leader's node name (GET /v1/leader)
+
+workload:
+  steps: 20
+  timeout: 300
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
+test:   # the commands of workload/ (dkc): job creations and manual runs, up to four at once
+  parallel: 4
+  per_round: 2
+  round_ms: 300
+  command_timeout: 240   # the final check waits up to 45 s for every cron job to run again
+errors: false   # the checks here are the jobs and their runs

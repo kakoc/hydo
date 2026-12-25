@@ -1,0 +1,121 @@
+{
+ "generated_by": "hydo compose",
+ "images": {
+  "alpine:3.20": {
+   "index_digest": "sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc",
+   "name": "alpine",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "/bin/sh"
+      ],
+      "Entrypoint": null,
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      ],
+      "ExposedPorts": null,
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:c64c687cbea9300178b30c95835354e34c4e4febc4badfe27102879de0483b5e",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "/bin/sh"
+      ],
+      "Entrypoint": null,
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      ],
+      "ExposedPorts": null,
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:45e09956dc667c5eff3583c9d94830261fb1ca0be10a0a7db36266edf5de9e1d",
+     "variant": "v8",
+     "variants": [
+      "v8"
+     ]
+    }
+   },
+   "ref": "alpine:3.20",
+   "registry": "docker.io",
+   "repo": "library/alpine",
+   "tag": "3.20"
+  },
+  "dkron/dkron:4.2.1": {
+   "index_digest": "sha256:fb5f281dccc16413a70866c3891513c0072b27b4ec1cb6313e082541b6bdb244",
+   "name": "dkron/dkron",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "--help"
+      ],
+      "Entrypoint": [
+       "/usr/local/bin/dkron"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "SHELL=/bin/bash"
+      ],
+      "ExposedPorts": {
+       "8080/tcp": {},
+       "8946/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:e8edea0ab117faf0c6b1749bbe6421619c2f587837b372d7bd4da1a129a4e4d6",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "--help"
+      ],
+      "Entrypoint": [
+       "/usr/local/bin/dkron"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "SHELL=/bin/bash"
+      ],
+      "ExposedPorts": {
+       "8080/tcp": {},
+       "8946/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:65691dd8e38415ec7d1c371e75afa65743734e0b2a98299fffce961647443a9d",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    }
+   },
+   "ref": "dkron/dkron:4.2.1",
+   "registry": "docker.io",
+   "repo": "dkron/dkron",
+   "tag": "4.2.1"
+  }
+ }
+}
