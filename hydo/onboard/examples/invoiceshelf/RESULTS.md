@@ -32,4 +32,19 @@ The published hydo 0.14.0 on a KVM runner (AMD), with the webapp image rebuilt
 | `disk=cut dseed=0 \| run C=20` | OK | `6d939220862cc98a` |
 | `disk=cut dseed=0 \| run K=webapp@3+4 C=20`, config cache off | OK | `f7c66c96ba3926eb` |
 
+**At the fingerprint epoch 11** (Milestone 553, tentative number). The image carries the re-pinned
+hydo-drive (`d2172da5…`, with Milestone 545's read judgement and Milestone 550's session header)
+and is of the epoch 11. The programs of the epoch 11's pass, over the published 0.15.1 Linux
+release, rebuilt the webapp image and ran each schedule twice on a KVM runner with an AMD EPYC 9V45, with the same fingerprint both
+times:
+
+| Schedule | Verdict | Fingerprint |
+|---|---|---|
+| `disk=cut dseed=0 \| run K=webapp@3+4 C=20` | VIOLATION service cannot recover (committed data unrecoverable) (webapp) | `d294e5cd3982b693` |
+| `disk=cut dseed=0 \| run C=20` | OK | `9ed8fcbee34002dd` |
+| `disk=cut dseed=0 \| run K=webapp@3+4 C=20`, config cache off | OK | `744826823d2701de` |
+
+The webapp still exits with status 255 in the recovery boot. The verdict now also says that the
+committed data cannot be recovered.
+
 The fingerprints depend on the webapp image that Docker builds. The report draft is not posted.

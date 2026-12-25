@@ -104,6 +104,43 @@ fn balanced(t: &str, open: usize) -> Option<&str> {
     None
 }
 
+/// [`balanced`] for Rust: only `"` opens a string, because `'` starts a lifetime too.
+fn balanced_rs(t: &str, open: usize) -> Option<&str> {
+    let b = t.as_bytes();
+    let (o, c) = match b.get(open)? {
+        b'{' => (b'{', b'}'),
+        b'(' => (b'(', b')'),
+        _ => return None,
+    };
+    let (mut depth, mut i, mut quote) = (0i32, open, false);
+    while i < b.len() {
+        let x = b[i];
+        if quote {
+            if x == b'\\' {
+                i += 2;
+                continue;
+            }
+            quote = x != b'"';
+        } else if x == b'"' {
+            quote = true;
+        } else if x == b'/' && b.get(i + 1) == Some(&b'/') {
+            while i < b.len() && b[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        } else if x == o {
+            depth += 1;
+        } else if x == c {
+            depth -= 1;
+            if depth == 0 {
+                return Some(&t[open + 1..i]);
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
 /// The entries of an object literal or an argument list at its top level, split at commas.
 fn top_level(t: &str) -> Vec<&str> {
     let b = t.as_bytes();
@@ -625,12 +662,14 @@ pub fn is_email(f: &Field) -> bool {
     f.kind == Kind::Email || lower(&f.name).contains("email")
 }
 
-/// A field that names a user: its login name.
+/// A field that names a user: its login name. Milestone 550 (tentative number): also a name
+/// that ends with `username` (SilverBullet's setup takes `adminUsername`).
 pub fn is_user_name(n: &str) -> bool {
+    let l = lower(n);
     matches!(
-        lower(n).as_str(),
+        l.as_str(),
         "username" | "user" | "login" | "loginid" | "identifier" | "account" | "usernameoremail"
-    )
+    ) || l.ends_with("username")
 }
 
 const TEXT_NAMES: &[&str] = &[
@@ -1022,7 +1061,175 @@ pub fn route_fields(top: &Path, r: &crate::writescan::Route) -> Option<Vec<Field
             .then(|| marshmallow_body(top, &r.file, r.line))
             .flatten()
     })
+    .or_else(|| {
+        r.file
+            .ends_with(".rs")
+            .then(|| serde_body(top, r))
+            .flatten()
+    })
     .filter(|f| !f.is_empty())
+}
+
+// ---------------------------------------------------------------- Rust's serde
+
+/// Milestone 550 (tentative number): the fields of a Rust route's body: the handler's
+/// `Json<T>` or `Form<T>` argument (axum, actix-web) names a struct, and `struct T` in a Rust
+/// file of the repository declares its fields. A field is optional when it is an `Option` or
+/// has `#[serde(default)]`, and its name follows `#[serde(rename = ...)]` and the struct's
+/// `rename_all`. SilverBullet's setup wizard `POST /.setup/api/complete` takes `SetupRequest`,
+/// whose `adminUsername` and `adminPassword` a guessed body lacked.
+pub fn serde_body(top: &Path, r: &crate::writescan::Route) -> Option<Vec<Field>> {
+    let name = r.handler.rsplit("::").next()?.trim();
+    if name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
+        return None;
+    }
+    let sig = Regex::new(&format!(
+        r"\bfn\s+{}\s*(?:<[^>]*>)?\s*\(",
+        regex::escape(name)
+    ))
+    .ok()?;
+    let mut texts: Vec<String> = Vec::new();
+    for f in [
+        r.handler_at.as_ref().map(|h| h.0.clone()),
+        Some(r.file.clone()),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if let Some(t) = read(&top.join(&f)) {
+            texts.push(t);
+        }
+    }
+    let t = match texts.into_iter().find(|t| sig.is_match(t)) {
+        Some(t) => t,
+        None => file_defining(top, &sig, ".rs")?.1,
+    };
+    let at = sig.find(&t)?.end() - 1;
+    let args = balanced_rs(&t, at)?;
+    let ty = Regex::new(r"\b(?:Json|Form)\s*<\s*([A-Za-z_][\w:]*)\s*>").ok()?;
+    let ty = ty.captures(args)?[1].rsplit("::").next()?.to_string();
+    serde_struct(top, &ty, &t, 0)
+}
+
+/// The fields of `struct name` (in `here`, else a Rust file under `top`), as [`serde_body`]
+/// reads them; a field whose type is another struct of the repository has its fields, two
+/// levels down at most.
+fn serde_struct(top: &Path, name: &str, here: &str, depth: usize) -> Option<Vec<Field>> {
+    let decl = Regex::new(&format!(
+        r"\bstruct\s+{}\s*(?:<[^>]*>)?\s*\{{",
+        regex::escape(name)
+    ))
+    .ok()?;
+    let t = if decl.is_match(here) {
+        here.to_string()
+    } else {
+        file_defining(top, &decl, ".rs")?.1
+    };
+    let m = decl.find(&t)?;
+    // the struct's own attributes: the lines just above it
+    let head: Vec<&str> = t[..m.start()]
+        .lines()
+        .rev()
+        .take_while(|l| {
+            let l = l.trim();
+            l.starts_with("#[") || l.starts_with("///") || l.starts_with("pub") || l.is_empty()
+        })
+        .collect();
+    let rename_all = head.iter().find_map(|l| {
+        let c = Regex::new(r#"rename_all\s*=\s*"([^"]+)""#).ok()?;
+        c.captures(l).map(|c| c[1].to_string())
+    });
+    let body = balanced_rs(&t, m.end() - 1)?;
+    let field =
+        Regex::new(r"^\s*(?:pub(?:\([^)]*\))?\s+)?([a-z_][a-z0-9_]*)\s*:\s*(.+?),?\s*$").ok()?;
+    let rename = Regex::new(r#"\brename\s*=\s*"([^"]+)""#).ok()?;
+    let mut out = Vec::new();
+    let mut attrs: Vec<String> = Vec::new();
+    for l in body.lines() {
+        let x = l.trim();
+        if x.starts_with("#[") {
+            attrs.push(x.to_string());
+            continue;
+        }
+        if x.starts_with("//") || x.is_empty() {
+            continue;
+        }
+        let Some(c) = field.captures(l) else {
+            attrs.clear();
+            continue;
+        };
+        let serde: Vec<&String> = attrs.iter().filter(|a| a.contains("serde")).collect();
+        let skip = serde
+            .iter()
+            .any(|a| a.contains("skip") || a.contains("flatten"));
+        let default = serde.iter().any(|a| {
+            a.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+                .any(|w| w == "default")
+        });
+        let own = serde
+            .iter()
+            .find_map(|a| rename.captures(a).map(|c| c[1].to_string()));
+        attrs.clear();
+        if skip {
+            continue;
+        }
+        let rust = c[1].to_string();
+        let mut ty = c[2].trim().trim_end_matches(',').trim().to_string();
+        let mut optional = default;
+        if let Some(inner) = ty.strip_prefix("Option<").and_then(|x| x.strip_suffix('>')) {
+            ty = inner.trim().to_string();
+            optional = true;
+        }
+        let last = ty.rsplit("::").next().unwrap_or(&ty).to_string();
+        let kind = match last.as_str() {
+            "String" | "str" | "&str" | "Cow<'_, str>" => Kind::Str,
+            "bool" => Kind::Bool,
+            "u8" | "u16" | "u32" | "u64" | "usize" | "i8" | "i16" | "i32" | "i64" | "isize"
+            | "f32" | "f64" => Kind::Num,
+            "Uuid" => Kind::Uuid,
+            n if depth < 2
+                && n.chars().next().is_some_and(|c| c.is_ascii_uppercase())
+                && n.bytes().all(|c| c.is_ascii_alphanumeric()) =>
+            {
+                match serde_struct(top, n, &t, depth + 1) {
+                    Some(f) if !f.is_empty() => Kind::Object(f),
+                    _ => Kind::Other,
+                }
+            }
+            _ => Kind::Other,
+        };
+        out.push(Field {
+            name: own.unwrap_or_else(|| serde_rename(&rust, rename_all.as_deref())),
+            kind,
+            required: !optional,
+            min_len: 0,
+        });
+    }
+    Some(out)
+}
+
+/// A Rust field's name as serde's `rename_all` spells it.
+fn serde_rename(n: &str, all: Option<&str>) -> String {
+    let parts: Vec<&str> = n.split('_').filter(|p| !p.is_empty()).collect();
+    let cap = |p: &str| {
+        let mut c = p.chars();
+        c.next()
+            .map(|f| f.to_ascii_uppercase().to_string() + c.as_str())
+            .unwrap_or_default()
+    };
+    match all {
+        Some("camelCase") => parts
+            .iter()
+            .enumerate()
+            .map(|(i, p)| if i == 0 { p.to_string() } else { cap(p) })
+            .collect(),
+        Some("PascalCase") => parts.iter().map(|p| cap(p)).collect(),
+        Some("kebab-case") => parts.join("-"),
+        Some("SCREAMING_SNAKE_CASE") => n.to_ascii_uppercase(),
+        Some("UPPERCASE") => n.to_ascii_uppercase().replace('_', ""),
+        Some("lowercase") => n.replace('_', ""),
+        _ => n.to_string(),
+    }
 }
 
 // ---------------------------------------------------------------- Python's marshmallow
@@ -1082,6 +1289,11 @@ pub fn marshmallow_body(top: &Path, file: &str, line: usize) -> Option<Vec<Field
 
 /// A Python file of the repository whose text matches `pat`.
 fn py_defined_somewhere(top: &Path, pat: &Regex) -> Option<(PathBuf, String)> {
+    file_defining(top, pat, ".py")
+}
+
+/// The first source file under `top` whose name ends with `ext` and whose text matches `pat`.
+fn file_defining(top: &Path, pat: &Regex, ext: &str) -> Option<(PathBuf, String)> {
     let mut stack = vec![(top.to_path_buf(), 0usize)];
     let mut seen = 0;
     while let Some((d, depth)) = stack.pop() {
@@ -1099,7 +1311,7 @@ fn py_defined_somewhere(top: &Path, pat: &Regex) -> Option<(PathBuf, String)> {
                 {
                     stack.push((p, depth + 1));
                 }
-            } else if n.ends_with(".py") {
+            } else if n.ends_with(ext) {
                 seen += 1;
                 if seen > 20_000 {
                     return None;

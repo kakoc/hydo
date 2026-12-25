@@ -1,7 +1,7 @@
 # A candidate in Papra 26.8.0 (RESULTS.md, "The power cut"). A power cut a few seconds after
 # documents that the upload answered 200 for leaves each file with 0 bytes, while its row keeps
 # the size: the filesystem storage driver never calls fsync. RESULTS.md has the fingerprints.
-# hydo 0.15.0 reports it as ERROR "could not be evaluated" (the downloads send no bytes), so the
-# expectation is the fingerprint on KVM.
-# expect: fp=ea222776d0508acb      (change to ok when the bug is fixed)
+# hydo 0.15.0 reported it as ERROR "could not be evaluated" (the downloads send no bytes). Since
+# hydo-drive's re-pin at the fingerprint epoch 11 an empty download is a lost write.
+# expect: violation      (change to ok when the bug is fixed)
 disk=cut dseed=0 | run C=11 P=papra@1~444:4106 W=e195e771,p2,q2,r300

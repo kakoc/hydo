@@ -101,6 +101,47 @@ fn place(dst: &str) -> (String, bool) {
     }
 }
 
+/// Whether `at` is one of the links that hydo-build makes in the guest's `/bin` for the
+/// busybox applets ([`crate::x86::link_applets`]): a link to `busybox` beside it.
+fn busybox_applet(r: &Path, at: &Path) -> bool {
+    at.parent() == Some(r.join("bin").as_path())
+        && std::fs::read_link(at).is_ok_and(|t| t == Path::new("busybox"))
+}
+
+/// Milestone 552 (tentative number): where the guest's root has a file at `dst` from, for the
+/// message of a `client.files` entry that collides with it: the manifest's `root.text` or
+/// `root.files` entry of that path, else hydo's own files of the guest. A service's mount
+/// target is never in the guest's root: it is inside the service's own tree.
+fn root_source(m: &Value, dst: &str) -> String {
+    let want = py::normpath(dst);
+    let root = m.get("root");
+    if root
+        .and_then(|r| r.get("text"))
+        .and_then(Value::as_object)
+        .is_some_and(|t| t.keys().any(|k| py::normpath(k) == want))
+    {
+        return format!("from root.text's {dst}");
+    }
+    let file = root
+        .and_then(|r| r.get("files"))
+        .and_then(Value::as_array)
+        .and_then(|a| {
+            a.iter().find(|e| {
+                e.get("dst")
+                    .and_then(Value::as_str)
+                    .is_some_and(|d| py::normpath(d) == want)
+            })
+        });
+    if let Some(e) = file {
+        return format!(
+            "from root.files (src {})",
+            e.get("src").and_then(Value::as_str).unwrap_or("?")
+        );
+    }
+    "one of hydo's own files of the guest (its programs, and its links in /bin and /etc)"
+        .to_string()
+}
+
 /// The client's tree: `c` is the file system's root (mounted on /hydo). With the staged root
 /// `r` (a full build), the root gets the mount point, the links of `client.files` and its
 /// record [`MARK`]; a build that keeps the last root passes None. `arch` names the record.
@@ -137,10 +178,17 @@ pub fn stage_tree(
         }
         if let (true, Some(r)) = (link, r) {
             let at = crate::x86::under(r, &dst);
-            if lexists(&at) {
+            // Milestone 552 (tentative number): a link of the guest's busybox (`/bin/svc`,
+            // `/bin/sv` and every other applet that `busybox --list` names) is a convenience
+            // for the project's commands, so the client's file takes its place; any other file
+            // there is a conflict, and the message names where it comes from
+            if busybox_applet(r, &at) {
+                fsx::force_remove(&at)?;
+            } else if lexists(&at) {
                 return Err(Fail::Manifest(format!(
-                    "client.files: {dst} is also in the root (root.files, root.text or the \
-                     image); give the client's file another dst"
+                    "client.files: {dst} is also in the guest's root, {}; give the client's \
+                     file another dst",
+                    root_source(m, &dst)
                 )));
             }
             if let Some(p) = at.parent() {

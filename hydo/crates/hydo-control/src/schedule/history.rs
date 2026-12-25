@@ -67,8 +67,13 @@ fn spec(c: &Value) -> String {
         );
     } else if c["type"].as_str() == Some(hydo_manifest::messages::TYPE) {
         // the declaration as the manifest has it; an image's compiled manifest (manifest.sh)
-        // carries it with its include: bundles resolved, and agent::plan_of_image takes that one
+        // carries it with its include: bundles resolved, and agent::plan_of_image takes that one.
+        // As hydo-build compiles it at this hydo's epoch: from the epoch 11 `acked_outcome` says
+        // `unread: undecided` (Milestone 550, tentative number)
         hydo_manifest::messages::spec_fields(c, &mut sp);
+        if hydo_image::defaults(hydo_image::EPOCH, "x86_64").acked_unread {
+            hydo_manifest::messages::unread_undecided(&mut sp);
+        }
     } else {
         sp.insert(
             "consistency".into(),

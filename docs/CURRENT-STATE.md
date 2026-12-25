@@ -245,9 +245,22 @@ dry-runs the packages on every pull request that changes one. The details are in
 
 ## Fingerprints and epochs
 
-**Fingerprints.** The fingerprint epoch is 10 (M522, tentative number). It was 9 from M497, 8
-from M447, 7 from M376, 6 from M353, 5 from M317, 4 from M269, 3 from M234, 2 from M204, and 1
-from M155. An image built at epoch 10 has the defaults that M498 to M543 kept waiting for it
+**Fingerprints.** The fingerprint epoch is 11 (M553, tentative number). It was 10 from M522 and 9
+from M497. Before, it was 8 from M447, 7 from M376, 6 from M353, 5 from M317, 4 from M269, 3 from
+M234, 2 from M204, and 1 from M155. An image built at epoch 11 has the defaults that M547, M550, and M552 kept
+waiting for it (docs/REBASELINE.md section 50):
+
+- overlayfs on every engine for an image service's tmpfs with `copy_up` (M547);
+- an acknowledged operation that the read-back could not read leaves a messages check's claim
+  undecided, so such a run ends as `ERROR` (M550);
+- a nameserver, `127.0.0.11`, in hydo's `/etc/resolv.conf` (M552).
+
+The pass of M553 re-recorded the list at epoch 11 on hvx, KVM, and the Mac. Every image and run
+moved. One verdict changed: on hvx `stack-errors-fix`'s
+`disk=ioerr:5` run fails the restart of mysql instead of redis, the same class. It also re-pinned hydo-drive with M545's and M550's changes (`d2172da5…` and
+`c851dd35…`) and re-ran the schedules of the examples' RESULTS.md files that cite its values.
+
+An image built at epoch 10 has the defaults that M498 to M543 kept waiting for it
 (docs/REBASELINE.md section 47):
 
 - the KVM and Mac engines' system-call clocks;
@@ -2015,6 +2028,41 @@ app (M551, tentative number).** Three problems of bug campaign X, fixed for ever
 
 The details are in `docs/HISTORY.md` Milestone 551; open item 314 has what stays.
 
+**Every port answers, a documented prefix stays, and hydo-drive judges short reads (M545,
+tentative number).** Every folder that `--auto` writes has the invariant `services_answer`: each
+service with an address and a port answers on it within 180 s after the heal. A port that does
+not is named with its service, and `--auto`'s failed first run prints the end of that service's
+log. Before, Hi Events passed with a dead web server, because its readiness probe asked PHP-FPM
+and its plan wrote only to Redis. The import keeps the text that the documentation glues before
+`$(openssl rand ...)`, such as Laravel's `base64:`. hydo-drive's reads judge an answer that ends
+before its `Content-Length` and follow a redirect on the same server. A file that a power cut
+emptied is then a lost write, not `ERROR check could not be evaluated`. That change waits for the
+re-pin of `hydo-drive` after 0.15.0. The details are in `docs/HISTORY.md` Milestone 545; open item
+312 has what stays.
+
+**A sign-in for a token, accounts in code blocks, Rust setup wizards and API key files (M550,
+tentative number).** `--auto` signs in through a description's token operation that alone takes
+basic authentication, and sends the token after it (SFTPGo's `GET /api/v2/token`). Basic
+authentication goes with every request only when the description's own `security` names it. A
+default account may be in a code block after the line that names it (Shiori's `docs/Usage.md`). A
+write that a description documents as refused without a sign-in (`401`, `403`) signs in as an
+account, also when the description declares no security. A setup wizard's finishing step (`POST
+/.setup/api/complete`) is a first-user route, with its body from the Rust handler's serde struct.
+A route of another service's sign-in or an OAuth 2.0 client registration never is. An API key that
+the code reads from a file goes with every request when the Compose file binds that file.
+hydo-drive's session header takes the place of the plan's header of its name from its next pin.
+The details are in `docs/HISTORY.md` Milestone 550; open item 313 has what stays.
+
+**Overlayfs on every engine for a tmpfs with `copy_up`, from the epoch 11 (M547, tentative
+number).** From the fingerprint epoch 11 (`EpochDefaults::oci_overlayfs`) an image whose image
+service has a tmpfs with `copy_up` gets overlayfs on all three engines. The x86_64 image carries
+hvx's module `/lib/modules/overlay.ko` (486,832 bytes), which the launcher loads. The Mac and KVM
+engines boot their kernels for containers, also with `network: loopback`. Before, on hvx the
+launcher copied such a folder into RAM, and a home over 32 MiB stayed read-only. On hvx at the
+epoch 11, Joplin Server's home of 501 MiB is an overlay, and the server gets past it to its
+check of the clock, as on KVM. M553 raised `hydo_image::EPOCH` to 11. The details are in
+`docs/HISTORY.md` Milestone 547.
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in
@@ -2592,6 +2640,25 @@ The details are in `docs/HISTORY.md` Milestone 521.
 
 The Novu example (`hydo/onboard/examples/novu`) is campaign U's. The details are in
 `docs/HISTORY.md` Milestone 535.
+
+**Three problems of bug campaign Y (M552, tentative number).** Nothing recorded moves at the epoch
+10. M553 raised `EPOCH` to 11:
+
+- From the fingerprint epoch 11 hydo's `/etc/resolv.conf` names `nameserver 127.0.0.11`, Docker's
+  address of its DNS server, before its options (`resolv_nameserver`). Nothing answers there, so
+  a name that `/etc/hosts` lacks still fails at once in glibc, musl, and Go. PgBouncer's libevent
+  resolver stopped at its start without a nameserver in Svix's Compose setup.
+- A `client.files` entry takes the place of a busybox applet's link in the guest's `/bin`, such as
+  `/bin/svc`. A real conflict names the `root.text` or `root.files` entry, or hydo's own files.
+- `--auto` sends the authentication that the Compose environment sets: a mode variable
+  (`*_AUTH_MODE`), a pair whose names say `BASIC`, or the app's own token. It switches a
+  resource once between a `login` line and basic authentication when the app answers that one
+  of them is off. A create's answer without an id gives the field that the read's parameter
+  names (Dagu's `name` for `{fileName}`).
+  Dagu's `--auto` run passed with a resource that writes through its API with basic
+  authentication, on a KVM runner.
+
+The details are in `docs/HISTORY.md` Milestone 552; open item 315 has what stays open.
 
 ## Rules and audits
 
@@ -3272,6 +3339,13 @@ count: `f=2` is two records of one request. An id with two or more breaks the cl
 send, acknowledged, refused, or with an unknown outcome. An id without `f=` is undecided, and a
 read-back without any count ends in an ERROR. It is reported as `<id>.one-effect`. The reference
 is the section "At most one effect per request" of `hydo guide checks`.
+
+**An acknowledged write that cannot be read back (M550, tentative number).** From the fingerprint
+epoch 11 (`EpochDefaults::acked_unread`) the HYDO-CHECK line of a check with `acked_outcome`
+says `unread: undecided`. An acknowledged operation whose read-back got no answer then makes the
+claim undecided, and the run ends as an ERROR, also when other operations were read back. Before,
+the claim held with `N judged, M undecided`, and Papra's power cuts passed while documents could
+not be read back. An image of an earlier epoch keeps the old rule.
 
 ## Exploration
 

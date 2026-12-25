@@ -515,6 +515,25 @@ pub fn spec_fields(c: &Value, sp: &mut Map<String, Value>) {
     }
 }
 
+/// Milestone 550 (tentative number): the `acked_outcome` claim of a resolved declaration `sp`
+/// (the fields [`spec_fields`] wrote) with `unread: undecided`, unless it names `unread` itself;
+/// the word `success` becomes a mapping. hydo-build writes it into the HYDO-CHECK line of an image
+/// of the fingerprint epoch 11 or later (`hydo_image::EpochDefaults::acked_unread`), and the host
+/// controller's plan of a manifest does the same, so both give one line.
+pub fn unread_undecided(sp: &mut Map<String, Value>) {
+    if let Some(a) = sp
+        .get_mut("claims")
+        .and_then(|c| c.get_mut("acked_outcome"))
+    {
+        if a.as_str() == Some("success") {
+            *a = Value::Object(Map::new());
+        }
+        if let Some(o) = a.as_object_mut() {
+            o.entry("unread").or_insert_with(|| "undecided".into());
+        }
+    }
+}
+
 /// A quantile's value: a number, or a number's text.
 fn quantile(v: &Value) -> Option<f64> {
     match v {

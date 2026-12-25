@@ -69,6 +69,23 @@ a small bug, not drafted.
 | `disk=none \| run K=shiori@10+1` (a kill) | OK | `9f3ab8a9b804700d` |
 | `disk=cut \| run C=10` | OK | `e699ecc29ba8ebe7` |
 
+**At the fingerprint epoch 11** (Milestone 553, tentative number). The image carries the re-pinned
+hydo-drive (`d2172da5…`, with Milestone 545's read judgement and Milestone 550's session header)
+and is of the epoch 11. The programs of the epoch 11's pass, over the published 0.15.1 Linux
+release, ran each schedule twice on a KVM runner with an Intel Xeon Platinum 8573C, with the same fingerprint both
+times:
+
+| schedule | result | fingerprint |
+|---|---|---|
+| `disk=cut dseed=0 \| run C=11 W=3d74f1b0,p2,q1,r600` (seed 42) | 10 of 10 acknowledged bookmarks lost | `1642e033b383a8fd` |
+| `disk=none \| run K=shiori@10+1` (a kill) | OK | `96eb108ede6e056a` |
+| `disk=cut \| run C=10` | 15 of 15 acknowledged bookmarks lost | `3c2a429957ccde38` |
+
+The cut before step 10 passed before and loses every bookmark now. The epoch 11's image moved the
+guest's timing, so the cut comes before the kernel wrote the WAL out. The same schedule with
+0.15.1's hydo-drive (`ca6c5d5a…`) at the epoch 11 also lost all 16 of its bookmarks
+(`ac3fe32456609532`, twice, run 51718624208, an AMD EPYC 9V74), so the re-pin does not cause it.
+
 **The cause.** `internal/database/sqlite.go` opens the database in WAL mode (line 130) with
 `PRAGMA synchronous=NORMAL` (line 141). In this mode SQLite does not sync the WAL at a commit. A
 power cut before the kernel writes the WAL out rolls the commits back. The SQLite documentation

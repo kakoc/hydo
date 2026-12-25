@@ -1985,6 +1985,9 @@ pub fn acked_outcome(ix: &Ix<'_>) -> Claim {
     let last = last_status(ix);
     let (mut judged, mut und) = (0u64, 0u64);
     let (mut acked, mut client_failed, mut unknown_judged) = (0u64, 0u64, 0u64);
+    // Milestone 550 (tentative number): the acknowledged operations without a final state
+    let mut acked_unread = 0u64;
+    let mut first_unread: Option<String> = None;
     let mut broken: Vec<Broken> = Vec::new();
     let mut first_undecided: Option<String> = None;
     for m in ix.msgs.values() {
@@ -2005,7 +2008,9 @@ pub fn acked_outcome(ix: &Ix<'_>) -> Claim {
         let Some(&(sop, sj)) = last.get(m.m.as_str()) else {
             if is_acked {
                 und += 1;
+                acked_unread += 1;
                 first_undecided.get_or_insert_with(|| m.m.clone());
+                first_unread.get_or_insert_with(|| m.m.clone());
             }
             continue;
         };
@@ -2024,6 +2029,10 @@ pub fn acked_outcome(ix: &Ix<'_>) -> Claim {
         let effect = if a.effect { it.f } else { None };
         let Some(s) = it.s else {
             und += 1;
+            if is_acked {
+                acked_unread += 1;
+                first_unread.get_or_insert_with(|| m.m.clone());
+            }
             first_undecided.get_or_insert_with(|| m.m.clone());
             continue;
         };
@@ -2104,6 +2113,25 @@ pub fn acked_outcome(ix: &Ix<'_>) -> Claim {
                 "no final state of the {acked} acknowledged operations was read back (the first: {}); \
                  the check's final: reads each one back as a status record",
                 first_undecided.unwrap_or_default()
+            ),
+        );
+    }
+    // Milestone 550 (tentative number): an acknowledged operation that the read-back could not
+    // read after the faults healed does not let the claim hold, also when others were read
+    // back. Papra's power cuts lost documents whose reads got no answer, and the runs passed
+    // with "7 judged, 5 undecided". A read that got no answer cannot tell a lost item from a
+    // server that does not answer, so the claim is undecided, not violated; an item that the
+    // read-back found gone is judged (`f=0`) and breaks it above.
+    if a.unread && acked_unread > 0 {
+        return undecided(
+            NAME,
+            judged,
+            und,
+            format!(
+                "{acked_unread} of the {acked} acknowledged operations have no final state: the \
+                 read-back at the end of the run got no answer for them (the first: {}), so the \
+                 run cannot show that they are kept; {judged} other operations were read back",
+                first_unread.unwrap_or_default()
             ),
         );
     }

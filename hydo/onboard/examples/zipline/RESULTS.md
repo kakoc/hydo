@@ -100,6 +100,24 @@ hydo reports these runs as `ERROR check writes.acked-outcome could not be evalua
 lost write, because hydo-drive counts a read with an empty or refused answer as unread when the
 plan has no `list` line.
 
+**At the fingerprint epoch 11** (Milestone 553, tentative number). The image carries the re-pinned
+hydo-drive (`d2172da5…`, with Milestone 545's read judgement and Milestone 550's session header)
+and is of the epoch 11. The programs of the epoch 11's pass, over the published 0.15.1 Linux
+release, ran each schedule twice on a KVM runner with an Intel Xeon 6975P-C, with the same fingerprint both
+times:
+
+| schedule | acknowledged uploads | verdict | fingerprint |
+|---|---|---|---|
+| `disk=cut \| run C=6` | 11 | `VIOLATION`, 11 of 11 lost | `a5de70a0c7bddf7d` |
+| `disk=cut \| run C=9` | 15 | `VIOLATION`, 15 of 15 lost | `6776869620c958c9` |
+| `disk=cut \| run C=12` | 20 | `VIOLATION`, 20 of 20 lost | `89d275ce51735ed0` |
+| `disk=cut \| run C=15` | 25 | `VIOLATION`, 25 of 25 lost | `5ea21d4c31e308ff` |
+| `disk=none \| run K=zipline@9+1` | 32 | OK | `e9d6c6957d8f1137` |
+| `disk=none \| run` | 33 | OK | `cd128273cccf8116` |
+
+hydo-drive now judges a read whose body ends before its length, so each empty upload is a lost
+write, and the power cuts end as `VIOLATION [writes.acked-outcome]` instead of `ERROR`.
+
 **Without hydo.** Zipline's own `docker-compose.yml` on a GitHub runner, with `./uploads` on an
 ext4 file system of a loop device. After 5 uploads of 20000 bytes, each answered `200`, a copy of
 the device's file stands for the disk at a power cut. The copy made at once has an empty

@@ -13,8 +13,8 @@ hazards 16914
 hydo_assert.sh 3539
 inspect 26208
 invariant-patterns 5240
-manifest 387270
-messages 22064
+manifest 391545
+messages 22368
 minimum-path 4254
 numbered-steps 2031
 outside-services 14264
@@ -27,5 +27,5 @@ strategies 116743
 update 8997
 values 8665
 web-apps 41427
-workflow 74582
+workflow 75019
 workloads 7295

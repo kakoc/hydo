@@ -70,6 +70,23 @@ cut lost nothing.
 | `disk=none \| run K=sftpgo@10+1` (a kill at the same step) | OK | `277e6bb047822938` |
 | `disk=none \| run` | OK | `e47eb2156e6870c0` |
 
+**At the fingerprint epoch 11** (Milestone 553, tentative number). The image carries the re-pinned
+hydo-drive (`d2172da5…`, with Milestone 545's read judgement and Milestone 550's session header)
+and is of the epoch 11. The programs of the epoch 11's pass, over the published 0.15.1 Linux
+release, ran each schedule twice on a KVM runner with an Intel Xeon Platinum 8573C, with the same fingerprint both
+times:
+
+| schedule | result | fingerprint |
+|---|---|---|
+| `disk=cut \| run C=10` | 16 of 16 acknowledged files lost | `2938f0656d49cd7d` |
+| `disk=none \| run K=sftpgo@10+1` (a kill at the same step) | OK | `93643ae657908dfc` |
+| `disk=none \| run` | OK | `72277c5011c81cc5` |
+
+The cut before step 10 now finds all 16 files lost, not the 6 newest. The epoch 11's image moved
+the guest's timing, so the cut comes before ext4 wrote out any of the uploads. The same schedule
+with 0.15.1's hydo-drive (`ca6c5d5a…`) at the epoch 11 also lost all 16 (`2d4e1219b44a6343`,
+twice, run 51718624208), so the re-pin does not cause it.
+
 **What is on the disk.** `hydo inspect` at the end of the recovery boot shows the 6 newest files
 in `/srv/sftpgo/data/hydodrive` with 0 bytes, and the 10 older ones with their 70 bytes.
 

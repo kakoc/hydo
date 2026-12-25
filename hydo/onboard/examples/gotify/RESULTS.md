@@ -157,6 +157,16 @@ It ran on hvx with this repository's `hydo` after the merges of Milestones 491 t
 run C=20`. The fingerprints depend on the image, and the bytes of `hydo-drive` are in it. Milestone
 479's build gave `abf0644150c1b1cc` for the default image and `9a657e6c1d91af1b` with `_sync=EXTRA`.
 
+At the fingerprint epoch 11 (Milestone 553, tentative number) the image carries the re-pinned
+hydo-drive (`d2172da5…`) and is of the epoch 11. The programs of the epoch 11's pass, over the
+published 0.15.1 Linux release, ran both images on hvx, each schedule twice with the same
+fingerprint. The verdicts and the lost users are the same:
+
+| image | `disk=cut \| run C=20` | `disk=cut \| run C=12` |
+|---|---|---|
+| `auto/hydo/hydo.yaml` | `VIOLATION [writes.acked-outcome]`: `r0-30` (system id 20) lost, `fp=045e01bd43f8fda3` | `VIOLATION [writes.acked-outcome]`: `r0-19` (system id 16) lost, `fp=a79a94c8c79e25ad` |
+| the same with `GOTIFY_DATABASE_CONNECTION: "data/gotify.db?_sync=EXTRA"` | `OK`, 18 acknowledged users read back, `fp=4081d45c88bc76d8` | `OK`, 14 acknowledged users read back, `fp=4280d2eaeae2c0d7` |
+
 ## Summary
 
 Gotify 3.2.0 (Milestone 444, tentative number): `hydo/onboard/examples/gotify` (RESULTS.md). One

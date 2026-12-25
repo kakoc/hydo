@@ -113,7 +113,13 @@ pub const VERSION: u64 = 1;
 /// ([`EpochDefaults::files_after_cut`]), the KVM fingerprint's view of stale FXSAVE images
 /// ([`EpochDefaults::kvm_stale_fxsave`]), and an image service's writable folders that start with
 /// the image's files ([`EpochDefaults::oci_tmp_copy_up`], [`EpochDefaults::oci_tmpfs_overlay`]).
-pub const EPOCH: u64 = 10;
+/// Epoch 11 (Milestone 553, tentative number) turns on the defaults that Milestones 547, 550 and
+/// 552 kept waiting for it: overlayfs on every engine for an image service's tmpfs with `copy_up`
+/// ([`EpochDefaults::oci_overlayfs`]), an acknowledged operation that the read-back could not read
+/// leaving a messages check's claim undecided ([`EpochDefaults::acked_unread`]), and a nameserver
+/// in hydo's `/etc/resolv.conf` ([`EpochDefaults::resolv_nameserver`]). The hvx module needs
+/// nothing new: the overlay module is a file of the image.
+pub const EPOCH: u64 = 11;
 
 /// The epoch of a run, exploration or cache entry that recorded none (written before M155).
 pub const EPOCH_BEFORE_RECORDS: u64 = 1;
@@ -491,6 +497,35 @@ pub struct EpochDefaults {
     /// stops with a message that names the folder when the tmpfs is full (Milestone 543,
     /// tentative number). It decides the bytes of a new image only: from epoch 10.
     pub oci_tmpfs_overlay: bool,
+    /// The HYDO-CHECK line of a messages check with `claims.acked_outcome` says `unread:
+    /// undecided` (Milestone 550, tentative number): an acknowledged operation whose read-back
+    /// got no answer leaves the claim undecided, so the run does not pass, also when the
+    /// read-back judged others. Before, the claim held with the others: Papra's power cuts lost
+    /// documents whose reads got no answer, and the runs passed with "7 judged, 5 undecided"
+    /// (bug campaign W). The line is in the image, so it decides the verdicts of a new image
+    /// only: from epoch 11.
+    pub acked_unread: bool,
+    /// Every engine has overlayfs for an image whose image service has a tmpfs with `copy_up`
+    /// ([`EpochDefaults::oci_tmpfs_overlay`]), so such an image behaves the same on all three
+    /// (Milestone 547, tentative number). The x86_64 image carries the module
+    /// `/lib/modules/overlay.ko`, which the launcher loads on hvx, whose guest kernel has
+    /// overlayfs as a module. The Mac and KVM engines boot their kernels for containers, which
+    /// have it built in. Before, hvx's image carried the module only for `writable: overlay`, and
+    /// the Mac and KVM engines booted those kernels only for `writable: overlay`, `pid_namespace`
+    /// or the services' own host names. So on hvx, and on a system with `network: loopback` on
+    /// every engine, the launcher copied such a folder into RAM, and a home larger than 32 MiB
+    /// stayed read-only (Joplin Server's case). It decides the bytes and the kernel of a new
+    /// image only: from epoch 11.
+    pub oci_overlayfs: bool,
+    /// The `/etc/resolv.conf` that hydo writes ([`EpochDefaults::resolv_conf`]) names a
+    /// nameserver, `127.0.0.11`, the address of Docker's embedded DNS server, as every
+    /// container's file names one (Milestone 552, tentative number). Nothing answers there in the
+    /// guest, so a name that `/etc/hosts` lacks still fails at once. Before, the file had only
+    /// its options, and a resolver that needs a nameserver stopped: PgBouncer's libevent
+    /// (`evdns_base_new failed`, then SIGSEGV) in Svix's Compose setup (bug campaign Y), and
+    /// Zulip's puppet run needed a setting of its own. It decides the bytes of a new image only:
+    /// from epoch 11.
+    pub resolv_nameserver: bool,
 }
 
 /// The guest's host name, which the guest kernel of `arch` gives itself (`uname -n`): `hvm` on
@@ -583,6 +618,9 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         kvm_stale_fxsave: epoch >= 10,
         oci_tmp_copy_up: epoch >= 10,
         oci_tmpfs_overlay: epoch >= 10,
+        acked_unread: epoch >= 11,
+        oci_overlayfs: epoch >= 11,
+        resolv_nameserver: epoch >= 11,
     }
 }
 
@@ -1207,8 +1245,10 @@ mod tests {
                 );
             }
         }
-        // epoch 10 (Milestone 522, tentative number): this hydo's
-        assert_eq!(defaults(EPOCH, "x86_64"), defaults(10, "x86_64"));
+        // epoch 11 (Milestone 553, tentative number): this hydo's
+        for arch in ["x86_64", "arm64"] {
+            assert_eq!(defaults(EPOCH, arch), defaults(11, arch), "{arch}");
+        }
         assert_eq!(
             defaults(10, "x86_64"),
             EpochDefaults {
@@ -1265,6 +1305,27 @@ mod tests {
                 assert!(!defaults(e, arch).hvx_disk_base, "epoch {e} {arch}");
             }
             assert_eq!(defaults(10, arch).hvx_disk_base, arch == "x86_64");
+        }
+        // Milestones 547, 550 and 552 (tentative numbers): overlayfs on every engine for a
+        // tmpfs with copy_up, an acknowledged operation without a final state that leaves the
+        // claim undecided, and a nameserver in hydo's /etc/resolv.conf wait for the epoch 11,
+        // its only three keys, on both architectures
+        for arch in ["x86_64", "arm64"] {
+            for e in 0..=10 {
+                assert!(!defaults(e, arch).oci_overlayfs, "epoch {e} {arch}");
+                assert!(!defaults(e, arch).acked_unread, "epoch {e} {arch}");
+                assert!(!defaults(e, arch).resolv_nameserver, "epoch {e} {arch}");
+            }
+            assert_eq!(
+                defaults(11, arch),
+                EpochDefaults {
+                    oci_overlayfs: true,
+                    acked_unread: true,
+                    resolv_nameserver: true,
+                    ..defaults(10, arch)
+                },
+                "{arch}"
+            );
         }
         // Milestone 519 (tentative number): 48 bits of virtual address in the Mac engine's guest
         // kernels, the same kernels as the SYN cookies; x86_64 guests always had 47 bits

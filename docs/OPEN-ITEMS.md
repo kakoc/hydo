@@ -354,11 +354,20 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     `skill-v1.0.0` to `skill-v2.4.0` wait for deletion after 0.5.0 is published.
 105. Recorded values waiting for the next re-recording pass (the batch rule in "Safety and
     coordination rules"). Each change that moves recorded values adds a line here with its
-    milestone and the values it moves; the pass removes the lines. The pass of Milestone
-    522 (docs/REBASELINE.md section 47) recorded every value of `recorded.json` at the fingerprint
-    epoch 10. They include the values that Milestones 498, 507, 510, 512, 514, 515, 517, 519,
-    528, 538, and 543 moved. The pass of Milestone 497 (section 45) recorded those of the epoch 9. The
-    lines below stay open for the values of the examples' RESULTS.md files:
+    milestone and the values it moves; the pass removes the lines. Milestone 553's pass
+    (docs/REBASELINE.md section 50) recorded every value of `recorded.json` at the fingerprint
+    epoch 11. They include the values that Milestones 547, 550, and 552 moved. It also re-ran the
+    schedules of the examples' RESULTS.md files that cite values of the re-pinned `hydo-drive`
+    (Milestones 545 and 550). Milestone 522's pass (section 47) recorded the epoch 10's values, and
+    Milestone 497's pass (section 45) the epoch 9's. The lines below stay open for the values of
+    the examples' RESULTS.md files:
+    - M553 (tentative number): the other values keep their epochs. An image of that epoch still
+      gives them. Built at the epoch 11, every image gets other bytes (`resolv_nameserver`), so
+      all their fingerprints move. The images with a tmpfs with `copy_up` (99 example folders)
+      also boot with overlayfs on every engine. The runs of the about 60 examples with
+      `acked_outcome` can end as `ERROR` where an acknowledged item was never read back. The
+      exploration counts of Hi Events, Kanboard, Kutt and Etherpad, which ran with the older
+      `hydo-drive`, were not run again.
     - M413 (tentative number): no value of `hydo/onboard/recorded.json` moves, because no
       recorded image has a restart policy. Values that the examples' RESULTS.md files give can
       move where a service with `restart: always`, `unless-stopped` or `on-failure` exits during
@@ -417,6 +426,7 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       milestone recorded the new values of the runs without faults and of the saved
       regressions. The values of the explorations and of the other single runs there are the
       older client's.
+
 106. The terminal in plain words (M230, M247). `hydo report <run dir>` and the line `hydo
     explore` prints before its runs are in plain words since M247. The real runs of both
     milestones used the Mac engine only.
@@ -4906,11 +4916,13 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       finds a needed variable only where the Compose file shows the need. A program that
       refuses an empty value that the file passes through plainly still stops once. `--auto`'s
       repair then gives the value to every service with the same key.
-    - The overlay of Milestone 543 needs overlayfs in the guest kernel. hvx's kernel has it as
-      a module, which an image carries only for `writable: overlay`. So on hvx a tmpfs with
-      `copy_up` is still a copy, and a home larger than 32 MiB stays read-only. A folder
-      larger than the tmpfs stops the start with a message. Both launcher changes wait for
-      the fingerprint epoch 10.
+    - The overlay of Milestone 543 needs overlayfs in the guest kernel. Both launcher changes
+      wait for the fingerprint epoch 10. From the epoch 11 Milestone 547 (tentative number)
+      gives every engine overlayfs for such a tmpfs. hvx's image carries the module, and the
+      Mac and KVM engines boot their kernels for containers. On hvx Joplin Server's home is
+      writable then. No run proved the loopback case on the Mac or KVM; a unit test checks the
+      kernel's choice. With `guest.kernel: default` the Mac and KVM engines still copy, and a
+      folder larger than the tmpfs stops the start with a message.
     - The import or the fetch of the images stops before the build, each for a cause of its
       own. Fider's Compose file is for development, and the registry refuses its old `minio`
       tag. wallabag's local build does not give the pinned image again. Leantime's `.env` in
@@ -4936,6 +4948,35 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       `52e5029ba4cf29e9` on an Intel Xeon Platinum 8370C, with the same `ctl` value and the same
       593,926 stops. This milestone did not change that difference.
 
+312. What Milestone 545 (tentative number) left of bug campaign V's three problems. The number
+    may change at the merge.
+    - Done in Milestone 553 (tentative number): hydo-drive is re-pinned with the fix of its reads
+      (H3), `d2172da5…` (docs/BUILD-PINS.md). Zipline's power cuts now end as `VIOLATION`
+      (hydo/onboard/examples/zipline/RESULTS.md).
+    - `services_answer` asks a port with `nc -z`, so a server that takes the connection and
+      answers every request with `500` passes it. Hi Events with plain base64 in `APP_KEY` (H2)
+      was such a server. An HTTP probe needs hydo-drive in every image, which a folder without a
+      plan does not stage.
+    - The import takes a port from the image's `EXPOSE` when the Compose file names none. A
+      program that does not listen on that port now fails `--auto`'s first run, with a line that
+      names the service and the port. No app of the proof showed it.
+
+313. What Milestone 550 (tentative number) left of bug campaign W's problems. The number may
+    change at the merge.
+    - Done in Milestone 553 (tentative number): hydo-drive is re-pinned with the session header
+      (W2), and the fingerprint epoch 11 turns on the unread rule (W6). An image of the epoch 10
+      or before keeps the old rule, so a run with an acknowledged item that the read-back could
+      not read can still pass there.
+    - SFTPGo's `POST /api/v2/folders` needs an absolute `mapped_path`, and the plan gives `{v}`.
+      A body field that a description calls a path gets no path yet.
+    - SilverBullet signs in with the form `POST /.auth` (`username`, `password`), which the scan
+      does not take for a sign-in route. The plan took `POST /api/login` of the dashboard, which
+      answers `404` in a server with one space.
+    - Etherpad's API is a table of functions (`createPad`, `getText`) behind `/api/:version/:func`,
+      which the route scan does not read, so its write stays the guessed `POST /jserror`. An
+      API key file that the Compose file does not bind is only named: the plan cannot know the
+      random key that the app writes at its first start.
+
 314. What Milestone 551 (tentative number) left of bug campaign X's problems of `--auto`. The
     number may change at the merge, because Milestone 550 uses 312.
     - `Easy!Appointments`' and Wakapi's first runs still write through hydo-sql only. Their last
@@ -4948,3 +4989,17 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       becomes hydo-drive's own JSON text, and examples of HTTPie or of a client library are not read.
     - Campaign X's Grist problem stays: `--auto` guessed the browser's log route, and missed the
       records API and the sign-in by `GET /login`. Faktory's work protocol has no driver.
+
+315. What Milestone 552 (tentative number) left of bug campaign Y's three problems. The number
+    may change at the merge.
+    - Until the fingerprint epoch 11 is the default, an image of the epoch 10 still gives its
+      services a `/etc/resolv.conf` without a nameserver. PgBouncer's image then stops at its
+      start, and `--auto`'s answer for an exit without a named cause (`writable: overlay`) does
+      not help. The way round is campaign Y's: a `root.text` `/etc/resolv.conf` with
+      `nameserver 127.0.0.1`, mounted into the service.
+    - The token rule of `--auto` (`*_TOKEN`, `*_API_KEY` with `AUTH` or `API` in the name) has
+      unit tests only. No onboarded app has set the token of its own API in its Compose file
+      yet.
+    - The switch between a `login` line and basic authentication reads the app's answer for
+      `not enabled` or `disabled`. An app that names a sign-in that is off with other words still
+      loses its resource as before.

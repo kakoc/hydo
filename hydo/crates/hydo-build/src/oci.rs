@@ -3075,6 +3075,17 @@ fn tmpfs_lines(svc: &str, k: usize, mt: &Mount, d: &str) -> Vec<String> {
     l
 }
 
+/// Whether an image service of the image has a tmpfs with `copy_up` (Milestone 547, tentative
+/// number): its launcher puts an overlay there from the fingerprint epoch 10 ([`tmpfs_lines`]),
+/// so from the epoch 11 ([`hydo_image::EpochDefaults::oci_overlayfs`]) the image gets overlayfs on
+/// every engine: hvx's x86_64 image carries the module, and the Mac and KVM engines boot their
+/// kernels for containers. It reads the mounts as [`prepare`] leaves them, before [`stage`] drops
+/// a home that no mount may take.
+pub fn copy_up_tmpfs(oci: &[OciService]) -> bool {
+    oci.iter()
+        .any(|o| o.mounts.iter().any(|mt| mt.tmpfs && mt.copy_up))
+}
+
 /// Whether a mount goes on the service's `/tmp` (Milestone 431).
 fn on_tmp(mt: &Mount) -> bool {
     py::normpath(&mt.dst) == "/tmp"
@@ -3789,7 +3800,7 @@ fn unpack(
     if o.resolv_conf.unwrap_or(defaults.resolv_conf) {
         t.put_file(
             "etc/resolv.conf",
-            crate::shell::RESOLV_CONF.as_bytes(),
+            crate::shell::resolv_conf_text(hydo_image::EPOCH).as_bytes(),
             0o644,
         )?;
     }
@@ -6592,7 +6603,7 @@ esac
             let got = fs::read_to_string(root.join("etc/resolv.conf")).unwrap();
             let on = key.unwrap_or(hydo_image::defaults(hydo_image::EPOCH, "x86_64").resolv_conf);
             if on {
-                assert_eq!(got, crate::shell::RESOLV_CONF);
+                assert_eq!(got, crate::shell::resolv_conf_text(hydo_image::EPOCH));
             } else {
                 assert_eq!(got, "nameserver 192.0.2.53\n");
             }
@@ -6600,6 +6611,14 @@ esac
         let _ = fs::remove_dir_all(&d);
         assert!(crate::shell::RESOLV_CONF.contains("\noptions timeout:0 attempts:1\n"));
         assert!(!crate::shell::RESOLV_CONF.contains("nameserver"));
+        // Milestone 552 (tentative number): from the epoch 11 the file names Docker's address of
+        // its DNS server, with the same options; the epochs before keep the file without it
+        let named = crate::shell::RESOLV_CONF_NAMESERVER;
+        assert!(named.contains("\nnameserver 127.0.0.11\noptions timeout:0 attempts:1\n"));
+        for e in 8..=10 {
+            assert_eq!(crate::shell::resolv_conf_text(e), crate::shell::RESOLV_CONF);
+        }
+        assert_eq!(crate::shell::resolv_conf_text(11), named);
     }
 
     /// Milestone 453 (tentative number): a layer applied from a build folder's kept layer gives

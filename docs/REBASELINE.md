@@ -5132,3 +5132,112 @@ batch 14's KVM check ran on two Intel Xeon 6975P-C, a 6973P-C and an AMD EPYC 9V
 recorded, twice. The
 release check of the final files checks the KVM list again (docs/HISTORY.md "The 0.15.1
 release").
+
+## 50. The fingerprint epoch 11, and its re-recording pass (M553, 2026-12-25)
+
+Milestones 547, 550 and 552 made defaults that change an image's bytes or its verdicts. Each
+waited for the next fingerprint epoch (docs/OPEN-ITEMS.md open item 105). Milestone 553 (tentative
+number) raises `hydo_image::EPOCH` to 11 and turns them on together, and this section records the
+pass that re-records the list at the epoch 11 before the 0.16.0 release.
+
+**The fingerprint epoch is 11.** An image built at epoch 11 or later has these defaults
+(`hydo_image::defaults`), on both architectures:
+
+- Its record `/etc/hydo/image.json` says epoch 11.
+- `resolv_nameserver`: the `/etc/resolv.conf` that hydo writes names `nameserver 127.0.0.11`
+  (Milestone 552). The file is in the root of every image and in the tree of every image
+  service, so the bytes of every image move.
+- `oci_overlayfs`: an image whose image service has a tmpfs with `copy_up` gets overlayfs on
+  every engine (Milestone 547). On hvx the image carries the module `overlay.ko`, which the
+  launcher loads. The Mac and KVM engines boot their kernels for containers.
+- `acked_unread`: a messages check with `claims.acked_outcome` leaves its claim undecided when
+  an acknowledged operation's read-back got no answer, so such a run ends as `ERROR` instead of
+  passing (Milestone 550). The line that says it is in the image.
+
+An image built at epoch 10 or before keeps the defaults of its own epoch, so it runs as it did.
+The hvx module needs nothing new, and the guest kernels do not change.
+
+**What moves.** Every image of the list built at epoch 11 has new bytes, because its record says
+epoch 11 and its `/etc/resolv.conf` names a nameserver. So every run of the list moves on all
+three engines. No recorded image stages hydo-drive or has a messages check with `acked_outcome`,
+so neither the re-pin nor `acked_unread` changes a verdict of the list. The images with a tmpfs with
+`copy_up` are `hvx/voting`, `hvx/voting-generated`, `hvx/voting-loopback` and `hvm/voting`.
+
+**The pinned reproducers** keep their images and values: the images in `~/hydo/build/m204`
+(epoch 2) and `~/hydo/build/rel080` (epoch 7) boot with the defaults of their own epochs.
+
+**The pass.** It ran `hydo-bench rebaseline --write --thorough --accept-verdicts` with the
+programs of the branch of Milestone 553 (commit `0c4db90d1`, on `main` after merge batch 15 and the
+merges of Milestones 545, 547, 550 and 552), over the guest files of the published 0.15.1 release
+as `--release`. The 0.15.1 releases ship the kernels that the epoch 11 boots, and the release
+examples are 0.15.1's.
+
+**hvx** (the bare-metal machine, the module `379B6AA694B6CA42FAE5DFB`, three VMs at a time, in six
+parts whose builds were deleted after their runs, 3,142 s). All 43 images were built twice with
+the same bytes and have new bytes. All 141 runs moved, their fingerprints and their `ctl=` values
+both, and each gave one result twice from fresh boots. One verdict changed:
+
+- `hvx/stack-errors-fix` `disk=ioerr:5 dseed=1 | run` ends `ERROR restart after the faults
+  (mysql)` instead of `(redis)`. The disk returns its errors at seeded places in the guest's order
+  of writes, which moved, so another service's restart meets them first. It is the same class,
+  and the run changed between these two services at earlier epochs too (section 47's table and
+  docs/HISTORY.md). Accepted.
+
+The only other verdict line that differs is a number: `hvx/voting` `C=12` fails 61.02 s after the
+heal instead of 60.06 s. The three voting images record the kernel variant `containers`, and every
+voting run kept its verdict. Milestone 547's overlay works with this module: in a run of
+`hvx/voting` built again with its recorded bytes, `hydo inspect exec` at the end shows the module
+`overlay` loaded and an overlay on `/run` of each of the five image services (`redis`, `vote`,
+`db`, `result`, `worker`).
+
+**KVM** (GitHub's runners, run 51716269384: Intel Xeon 6975P-C three times, an Intel Xeon
+6973P-C, an AMD EPYC 7763 and an AMD EPYC 9V74). All six runners wrote the same list. All 6
+images were built twice with the same bytes and have new bytes. All 19 runs moved, and each gave
+one result twice. Every verdict line is unchanged, so the list keeps its schedules.
+
+**The Mac** (this Mac, an M2 Pro with macOS 27.2.1, programs built on it, one VM at a time under
+the Mac VM lock, `HVM_RAM_SHARE` unset, 4 parts in about 8 minutes). All 21 images were built twice
+with the same bytes and have new bytes. All 76 runs moved, and each gave one result twice. Every
+verdict line is unchanged, numbers included. `hvm/voting` booted the Mac's kernel for containers
+before, so `oci_overlayfs` changes only its bytes.
+
+**The quickstarts.** On hvx the Redis example's image is `aeb88fc561e9f229…`, which is also the
+KVM quickstart's image. Its runs give the list's values: `357e424630e6c1fd` (OK, wfp
+`ac6b71070e336aca`), `a44e4119fa1ce2ce` (`C=12 R=everysec`, `k:1` lost, wfp `2bf336e4d2189276`),
+`87322a23bc2bf7a8` (`C=12`, OK) and `1a35f58c23199d5b` (`K=redis@5+2`). Every `R=everysec` cut
+from step 2 to step 19 loses `k:1`. The exploration of the seeds 1 to 20 with `--strategy swarm`
+finds 10 failures (io-errors 2, lying-disk 6, unsafe-knob 2) and names 4 problems, with the five
+minimal schedules of the epoch 10, and `hydo repro` reproduces 15 of 15. The netem image
+(`8fe70ed24e276bf9…`) gives `dd9af879c790b60e` with `retrans=0`. On KVM all six runners gave the
+same values: `9ea21ee726c73a3b` (OK), the cut before step 10 with `R=everysec` loses `k:1`
+(`ef499d4863b1e37b`), the cut before step 12 with `R=everysec` loses nothing, and the exploration
+finds 9 failures with the same five minimal schedules as at the epoch 10, 14 of 14 reproduced.
+The netem run gives `4957c21843a6458e`. On the Mac the image is `f2406eecae008f36…`, the runs give
+the list's values, and the exploration finds 10 failures with four minimal schedules, 14 of 14
+reproduced. docs/ONBOARD.md's messages tutorial gives `14645a8d3fb142d7` twice, and its
+exploration finds the same one failure.
+
+**The pinned reproducers** gave their recorded values with the pass's `hydo` on hvx:
+`a76d7fe857fdb37c` (VIOLATION, order 11) and `efbde7b57264be0f` (OK) of `m204`, and
+`db33d71069816103` and `c421af1ccb714225` of `rel080`.
+
+**hydo-drive and the examples' RESULTS.md.** hydo-drive is re-pinned with Milestones 545 and 550
+(x86_64 `d2172da5…`, aarch64 `c851dd35…`, docs/BUILD-PINS.md). No image of the list stages it. The
+schedules of the examples' RESULTS.md files that cite values of images with hydo-drive ran again
+at the epoch 11, each twice with the same fingerprint: Zipline, Papra, SFTPGo, Shiori,
+SilverBullet, InvoiceShelf and KitchenOwl on GitHub's KVM runners (run 51717339329), and
+Gotify's `auto/` folder on hvx. Each RESULTS.md has a paragraph with the new values. Verdicts
+that changed:
+
+- Zipline's four power cuts and Papra's seed 22 end as `VIOLATION [writes.acked-outcome]` instead
+  of `ERROR`: hydo-drive now judges a read whose body ends before its length (Milestone 545), so an
+  empty upload is a lost write.
+- SFTPGo's cut before step 10 loses all 16 files instead of 6, and Shiori's cut before step 10
+  loses all 15 bookmarks instead of passing. The same schedules with 0.15.1's hydo-drive at the
+  epoch 11 lost the same (run 51718624208), so the epoch 11's timing causes it, not the re-pin: the
+  cut now comes before the kernel writes the files out.
+- InvoiceShelf's verdict adds `(committed data unrecoverable)`; the webapp still exits with status
+  255 after the power cut.
+
+The exploration counts of Hi Events, Kanboard, Kutt and Etherpad were not run again (open item
+105).

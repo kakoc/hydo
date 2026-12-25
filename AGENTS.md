@@ -183,10 +183,10 @@ These rules are in force. Do not break them.
 - Keep existing fingerprints stable. A new module feature must be opt-in and inert when off, so
   that every recorded baseline stays the same. Check this with `deploy-metal.sh` and the pinned
   reproducers before and after the change.
-- The fingerprint epoch rule. `hydo_image::EPOCH` names the generation of fingerprints. It is 10
-  since M522. It was 9 from M497, 8 from M447, 7 from M376, 6 from M353, 5 from M317, 4 from
-  M269, 3 from M234, 2 from M204, and 1 from M155. Raise it by one in the same commit as any change that
-  moves a recorded fingerprint. Such changes are changes of an engine, the host controller, the agent pin
+- The fingerprint epoch rule. `hydo_image::EPOCH` names the generation of fingerprints. It is 11
+  since M553. It was 10 from M522 and 9 from M497. Before, it was 8 from M447, 7 from M376, 6 from
+  M353, 5 from M317, 4 from M269, 3 from M234, 2 from M204, and 1 from M155. Raise it by one in the same commit
+  as any change that moves a recorded fingerprint. Such changes are changes of an engine, the host controller, the agent pin
   or the guest kernels, or of a default that an image's run depends on. Add a section of
   `docs/REBASELINE.md` that names the new epoch. Runs of one epoch compare fingerprints. Runs of
   different epochs compare only verdicts. A default that changes with an epoch is keyed on the
@@ -275,8 +275,8 @@ A release with features raises the middle number, and the last number is for sma
 release: `docs/RELEASING.md` and `docs/PUBLISHING.md`. A tag `v<major>.<minor>.<patch>` starts
 `.github/workflows/release.yml`, which publishes the registries with trusted publishing (M186).
 
-**Fingerprints.** The fingerprint epoch is 10 (M522). Its pass re-recorded every value of
-`hydo/onboard/recorded.json` at epoch 10 on hvx, the Mac and KVM (docs/REBASELINE.md section 47).
+**Fingerprints.** The fingerprint epoch is 11 (M553). Its pass re-recorded every value of
+`hydo/onboard/recorded.json` at epoch 11 on hvx, the Mac and KVM (docs/REBASELINE.md section 50).
 `hydo-bench rebaseline` checks or re-records them. The pinned reproducers are
 `disk=none dseed=4d5cb825dfaab05b | run K=redis@11+1 C=24` under `hydo run`, on the bare-metal
 machine:
@@ -286,7 +286,7 @@ machine:
 - `~/hydo/build/rel080` (epoch 7): `db33d71069816103` and `c421af1ccb714225` on hvx, and
   `8460a6161dd8cd55` and `4c26ed448d1ad58d` on KVM (AMD).
 
-The quickstart's Redis example gives at epoch 10 `da4ffac0d3946b84` (OK) and `0f340119b2c98f5d`
+The quickstart's Redis example gives at epoch 11 `357e424630e6c1fd` (OK) and `a44e4119fa1ce2ce`
 (`C=12 R=everysec`, `k:1` lost) on hvx. The values of the older epochs and images are in the
 section "Fingerprints and epochs" of `docs/CURRENT-STATE.md`.
 

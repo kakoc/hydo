@@ -2373,3 +2373,35 @@ build machine, before 2026-10-13.
   `--auto` takes a write that the README or the docs show as a `curl` command or an HTTP request,
   and Dufs's first run writes through its own API. A run that passed with no write through the
   app's own API says so in its last line. Nothing recorded moves.
+- Milestone 545 (tentative number): three problems that bug campaign V found. Every folder that
+  `--auto` writes checks that each service's port answers after the faults, and names a silent
+  one. So the first run of Hi Events no longer passes while its web server is down. The import
+  keeps a documented prefix of a secret (`base64:` of Laravel's key). hydo-drive judges a read
+  that ends before its length and follows a redirect. A lost upload is then a lost write, not an
+  error. Its pin stays until after 0.15.0 (open item 312).
+- Milestone 550 (tentative number): five problems that bug campaign W found. From the epoch 11 an
+  acknowledged write that the read-back cannot read keeps the run from passing, so Papra's power
+  cuts no longer pass with lost documents. `--auto` signs in by basic authentication for a token
+  and then sends the token (SFTPGo). It reads a default account from a code block and signs in
+  where a description documents a refusal (Shiori). A Rust setup wizard is the first user, and an
+  OAuth 2.0 registration never is (SilverBullet). An API key from a bound key file goes with
+  every request (Etherpad). hydo-drive's header change waits for its re-pin (open item 313).
+- Milestone 547 (tentative number): overlayfs on every engine for a tmpfs with `copy_up`, from
+  the epoch 11. An image whose image service has such a tmpfs carries hvx's module `overlay.ko`,
+  and the Mac and KVM engines boot their kernels for containers. On hvx Joplin Server's home of
+  501 MiB is now writable, and the server gets past it, as on KVM. Nothing recorded moves (open
+  item 309).
+- Milestone 552 (tentative number): three problems that bug campaign Y found. From the fingerprint
+  epoch 11 hydo's `/etc/resolv.conf` names `nameserver 127.0.0.11`, so PgBouncer's resolver starts
+  in Svix's Compose setup, and a missing name still fails at once in glibc, musl, and Go. A client
+  file takes the place of a busybox applet's link such as `/bin/svc`. A real conflict names its
+  source. `--auto` sends the authentication that the Compose environment sets. It switches
+  between a sign-in route and basic authentication when the app says that one is off. It reads a
+  create's key when the answer has no id. Dagu's `--auto` run passed with a resource on KVM
+  (open item 315).
+- Milestone 553 (tentative number): the fingerprint epoch 11. Its defaults are on: overlayfs on
+  every engine for a tmpfs with `copy_up`, an unread acknowledged write that keeps a messages
+  check from passing, and a nameserver in hydo's `/etc/resolv.conf`. hydo-drive is re-pinned
+  with Milestones 545 and 550. Every value of `recorded.json` moved on hvx, KVM and the Mac, and
+  one verdict changed in its class. The examples that call hydo-drive ran again, and Zipline's and
+  Papra's power cuts now end as lost writes.

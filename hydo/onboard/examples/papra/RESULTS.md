@@ -94,6 +94,23 @@ the 5 files with 0 bytes. A copy made after `sync` held all 6 files with their b
 | `disk=none dseed=0 \| run K=papra@11+1 P=papra@1~444:4106 W=e195e771,p2,q2,r300` (a kill) | OK | `a4feb79c09ddc045` |
 | `disk=cut \| run C=10` | OK | `8672b303e59c0feb` |
 
+**At the fingerprint epoch 11** (Milestone 553, tentative number). The image carries the re-pinned
+hydo-drive (`d2172da5…`, with Milestone 545's read judgement and Milestone 550's session header)
+and is of the epoch 11. The programs of the epoch 11's pass, over the published 0.15.1 Linux
+release, ran each schedule twice on a KVM runner with an Intel Xeon Platinum 8370C, with the same fingerprint both
+times:
+
+| schedule | result | fingerprint |
+|---|---|---|
+| `disk=cut dseed=0 \| run C=11 P=papra@1~444:4106 W=e195e771,p2,q2,r300` (seed 22) | VIOLATION, 3 of 14 acknowledged documents lost (`r0-11` to `r0-13`) | `fe9135a531299ae2` |
+| `disk=none dseed=0 \| run K=papra@11+1 P=papra@1~444:4106 W=e195e771,p2,q2,r300` (a kill) | OK | `4fbd274a0efb2653` |
+| `disk=cut \| run C=10` | OK, 16 acknowledged documents read back | `31c05f72071f7f2a` |
+
+hydo-drive now judges a download whose body ends before its `Content-Length`, so an empty
+document is a lost write, and seed 22's power cut ends as `VIOLATION` instead of `ERROR`. With
+the epoch 11's timing fewer of the documents were still in the page cache at the cut: 3 of the
+14 read back empty.
+
 `hydo inspect` at the end of the seed 22 run shows 15 of the 17 files in
 `/app/app-data/documents/<organization>/originals/` with 0 bytes. Each download answers `200` with
 `Content-Length` set to the row's size (`documents.routes.ts`, line 382) and sends no bytes, so

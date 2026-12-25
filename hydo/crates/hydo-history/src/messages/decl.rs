@@ -107,6 +107,14 @@ pub struct AckedOutcome {
     /// `effect: recorded`: the read-back records whether each operation's effect is there
     /// (`f=1` or `f=0`), and a final state that contradicts it breaks the claim.
     pub effect: bool,
+    /// `unread: undecided` (Milestone 550, tentative number): an acknowledged operation whose
+    /// final state the read-back did not read (its read got no answer) leaves the claim
+    /// undecided, also when the read-back judged others. Before, the claim held with the others,
+    /// and a run passed while acknowledged items could not be read back after the faults healed.
+    /// hydo-build writes it into the spec of an image from the fingerprint epoch 11
+    /// (`hydo_image::EpochDefaults::acked_unread`); without it (`unread: ignored`, the images
+    /// before) the claim judges only the operations that were read back.
+    pub unread: bool,
 }
 
 impl AckedOutcome {
@@ -501,10 +509,14 @@ fn acked_outcome(v: &PyVal, wh: &str) -> Result<Option<AckedOutcome>, String> {
         });
     }
     let mut a = AckedOutcome::default();
-    for (k, x) in keys_of(v, wh, &["client_errors", "effect"])? {
+    for (k, x) in keys_of(v, wh, &["client_errors", "effect", "unread"])? {
         let w = format!("{wh}.{k}");
         if k == "effect" {
             a.effect = word(x, &w, &["none", "recorded"])? == "recorded";
+            continue;
+        }
+        if k == "unread" {
+            a.unread = word(x, &w, &["ignored", "undecided"])? == "undecided";
             continue;
         }
         let PyVal::List(l) = x else {
@@ -830,16 +842,19 @@ pub fn to_pyval(d: &Decl) -> PyVal {
     ));
     // only when declared, so that the declarations of the checks before it show as they did
     if let Some(a) = &d.acked_outcome {
-        claims.push((
-            "acked_outcome",
-            dict(vec![
-                (
-                    "client_errors",
-                    PyVal::List(a.client_errors.iter().map(|x| s(x)).collect()),
-                ),
-                ("effect", s(if a.effect { "recorded" } else { "none" })),
-            ]),
-        ));
+        let mut v = vec![
+            (
+                "client_errors",
+                PyVal::List(a.client_errors.iter().map(|x| s(x)).collect()),
+            ),
+            ("effect", s(if a.effect { "recorded" } else { "none" })),
+        ];
+        // Milestone 550 (tentative number): only when on, so that the declarations of the
+        // images before the epoch 11 show as they did
+        if a.unread {
+            v.push(("unread", s("undecided")));
+        }
+        claims.push(("acked_outcome", dict(v)));
     }
     // Milestone 431: only when declared, as acked_outcome
     if d.effects_at_most_one {

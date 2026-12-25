@@ -1925,6 +1925,19 @@ learn at once that nobody listens on 127.0.0.1's port 53. A service that mounts 
 `/etc/resolv.conf` keeps it. The key is on by default for an image built at the fingerprint
 epoch 8 or later, because the file is in the image. `guest.resolv_conf: false` turns it off.
 
+From the fingerprint epoch 11 the file also names a nameserver, as every container's file does
+(Milestone 552, tentative number):
+
+```text
+nameserver 127.0.0.11
+options timeout:0 attempts:1
+```
+
+`127.0.0.11` is the address of Docker's DNS server on a Compose network. In the guest nothing
+answers there, so a missing name still fails at once. Some resolvers stop at their start when
+the file names no server. PgBouncer's resolver (libevent) logged `evdns_base_new failed` and
+then crashed in Svix's Compose setup.
+
 ### The guest's own host name (`guest.hosts_own_name`)
 
 The guest has one host name, which every service shares: `hvm` on the Mac engine, and `(none)` on
@@ -3569,6 +3582,9 @@ client:
   their paths `/hydo/workload/<file>`.
 - A `client.files` entry is in `/hydo/.files/<dst>`, and the root has a symbolic link at `dst`.
   A `dst` under `/hydo/` is the file itself. A `dst` that the root has already is refused.
+  The message names the `root.text` or `root.files` entry, or hydo's own files of the guest.
+  The links of busybox's commands in the guest's `/bin` (for example `/bin/svc`) are the
+  exception: a client file takes the place of such a link (Milestone 552, tentative number).
 - On x86_64 the client file system is partition 4 (`/dev/vda4`), after the data disk. The host
   controller mounts it at every boot, before the data disk. On arm64 it is a second archive
   after the root's in the initramfs (`<image>-arm64.cpio.gz`). An arm64 image with its root on
@@ -4602,9 +4618,36 @@ server's account does not count. The plan's sign-in is, in this order:
 
 - a `login` line for the description's sign-in operation (a `POST` of `.../session`,
   `.../login` or `.../signin` with a JSON body), with the token from its answer;
-- a `header Authorization: Basic ...` line when the description declares basic authentication;
+- Milestone 550 (tentative number): a token operation that alone takes basic authentication,
+  while the description's own `security` asks for a token (SFTPGo's `GET /api/v2/token`). The
+  plan gets a `header Authorization: Basic ...` line, a `login` line for that operation, and
+  `token json` with the field of its answer. From hydo-drive's next pin, the token takes the
+  place of the basic header after the sign-in;
+- a `header Authorization: Basic ...` line when the description declares basic authentication
+  for its operations (its own `security` names it, or it has none);
 - a guess: a sign-in route of the scan, else basic authentication. A guessed sign-in leaves
   the write a comment of the plan beside other resources, as before.
+
+Milestone 552 (tentative number): the authentication that the Compose file sets comes before
+the description's sign-in operation. Dagu's Compose file sets `DAGU_AUTH_MODE=basic`
+with `DAGU_AUTH_BASIC_USERNAME` and `DAGU_AUTH_BASIC_PASSWORD`, and its description's `POST
+/api/v1/auth/login` then answers 401 with the message `Authentication is not enabled`. The
+rules:
+
+- A variable of the mode (`*_AUTH_MODE`, `*_AUTH_TYPE` or `*_AUTH_METHOD`) decides. `basic` gives
+  a `header Authorization: Basic ...` line with the named account. `token`, `bearer` or
+  `api_key` gives a header with the app's token. Any other value leaves the description's
+  sign-in.
+- Without a mode, a pair whose names say `BASIC` (`<P>_BASIC_USERNAME` and
+  `<P>_BASIC_PASSWORD`) gives basic authentication.
+- Else a variable of the app's own token (`*_TOKEN`, `*_API_KEY` whose name says `AUTH` or
+  `API`, and no other program such as `GITHUB` or `OPENAI`) gives a header. That header is the
+  API key's header that the description declares, else `Authorization: Bearer <token>`.
+
+The run without faults can stop because the app answered that a way of signing in is off: its
+answer says `not enabled` or `disabled`. `--auto` then changes that resource once, before it
+leaves anything out. A refused `login` line gives way to basic authentication with the Compose file's account.
+A refused basic authentication gives way to the description's sign-in operation.
 
 Milestone 493 (tentative number): an app whose Compose file names no account gets the first user
 that the repository says how to reach, with test values only (`hydo-drive`,
@@ -4617,7 +4660,23 @@ that the repository says how to reach, with test values only (`hydo-drive`,
    password reset does not count.
 3. The default account that a README or a page under `docs/` names, such as Umami's "a login
    user with username `admin` and password `umami`". A placeholder such as `<user>` or `your-password` does
-   not count.
+   not count. Milestone 550 (tentative number): the account may be in a code block that starts
+   within three lines after such a line, one name and value per line (Shiori's `username:
+   shiori` and `password: gopher`).
+
+Milestone 550 (tentative number): a setup wizard's step that finishes it, under a part of the
+path that names the setup, counts as the setup's request (SilverBullet's `POST
+/.setup/api/complete`). Its body comes from the serde struct of the Rust handler's `Json<T>` or
+`Form<T>`, with `rename_all` and `rename`. A field whose name ends with `username` gets the user.
+A route of another service's sign-in is never the first user. Its file or handler names
+`oauth`, `oidc`, `saml` or `sso`. Nor is a route whose body registers an OAuth 2.0 client
+(`redirect_uris`, `client_name`), such as SilverBullet's `POST /.auth/register`.
+
+Milestone 550 (tentative number): some apps read an API key from a file and write a random key
+there when the file is missing (Etherpad's `./APIKEY.txt`). When the Compose file binds a file of
+that name into the service, the plan sends its key with every request. The header is the one
+that the code names (`X-API-Key`), else `Authorization` when the code compares the key with it.
+When nothing binds the file, `--auto` names the file and the place in the code.
 
 Each account gets a `login` line, after a `firstuser` line for the request that makes it. `init`
 signs in with the first that works, and `token auto` takes the session from the answer. The
@@ -4827,6 +4886,9 @@ The plan's lines for these drivers:
 resource r2 http 10.89.0.5:8055
   setup POST /users {...}           # before `login`: without the session (an admin to create)
   login POST /auth/login {"email":"admin@example.com","password":"pw"}
+  header Authorization: Basic ...   # (Milestone 550, from hydo-drive's next pin) a session
+                                    # header takes the place of the plan's header of its name,
+                                    # and a session cookie joins the plan's
   token json data.access_token      # json <path> or header <Name>: Authorization: Bearer;
                                     # cookie <name>: sent as a cookie (a login that answers
                                     # a redirect with it counts, Milestone 445); json <path> as <Header>

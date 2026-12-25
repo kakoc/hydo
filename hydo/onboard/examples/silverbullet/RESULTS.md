@@ -63,6 +63,18 @@ lost pages. Kills, pauses, clock steps and network faults without a power cut lo
 | `disk=none \| run K=silverbullet@10+1` (a kill at the same step) | OK | `1bcb8949b7d862bd` |
 | `disk=none \| run` | OK | `2c2f82b09d1da311` |
 
+**At the fingerprint epoch 11** (Milestone 553, tentative number). The image carries the re-pinned
+hydo-drive (`d2172da5…`, with Milestone 545's read judgement and Milestone 550's session header)
+and is of the epoch 11. The programs of the epoch 11's pass, over the published 0.15.1 Linux
+release, ran each schedule twice on a KVM runner with an AMD EPYC 7763, with the same fingerprint both
+times:
+
+| schedule | result | fingerprint |
+|---|---|---|
+| `disk=cut \| run C=10` | 16 of 16 acknowledged pages lost | `86908003dd85ab96` |
+| `disk=none \| run K=silverbullet@10+1` (a kill at the same step) | OK | `e7848019c2a7663e` |
+| `disk=none \| run` | OK | `debb574b945236c1` |
+
 **What is on the disk.** `hydo inspect` at the end of the recovery boot shows every acknowledged
 page in `/data/spaces/<id>/hydo/` with 0 bytes. The page that `init` saved first kept its 80
 bytes.

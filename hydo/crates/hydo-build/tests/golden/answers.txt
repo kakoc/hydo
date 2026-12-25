@@ -380,7 +380,7 @@ I	hydo/onboard/examples/outline/hydo/hydo.yaml	237392cd822ef843f4f383a515919f8a0
 I	hydo/onboard/examples/paperless/hydo/hydo.yaml	c5e444daaa3c2c0d02df51f6c3f7111290003e397f9c49b0100721a767b90bf1
 I	hydo/onboard/examples/papra/compose/docker-compose.yml	49eadf81ca7c82e4919ea6ad5c4780f0dee75f8ff2f6450565fe7df803418008
 I	hydo/onboard/examples/papra/hydo/hydo-compose.lock.json	c44f16f38556ade84880f7317e9f8e2e1a24f369c08130fcca8b35986884507b
-I	hydo/onboard/examples/papra/hydo/hydo.yaml	b186ff0336be20e851f346fa6b5fab5e9a73019ce0da1c45edad559a6b86c471
+I	hydo/onboard/examples/papra/hydo/hydo.yaml	08338aeea20d2d007bdd04feb5c143be7b10807a072aba61ad2d30049cb45e76
 I	hydo/onboard/examples/payload/app/.prettierrc.json	427b8ce36f41215bf9a20fb074e941a373bea70d11abd985dcfd906fcf8928ce
 I	hydo/onboard/examples/payload/app/docker-compose.yml	d121d37963678b7d869b64e37a290b0c5e5a07ec84f176aecbc6b7825d029610
 I	hydo/onboard/examples/payload/app/package.json	bcc47b1e2d3236f09ca12baff2d2f4f7c9386f115234c330abe1e4e5bb6d45a4
@@ -567,7 +567,7 @@ I	hydo/onboard/examples/yugabyte/hydo/hydo.yaml	8c82003d875efd2b21f00223d1c569e8
 I	hydo/onboard/examples/zipline/hydo/hydo-compose.lock.json	2d8e3b0d6bf666bd8802e818a8a4506505be62abdab100a849d093b6421ea0c4
 I	hydo/onboard/examples/zipline/hydo/hydo.yaml	7816d6b375ea9a3a2de4fbcd6e0d9a481dca55452b34fbc68abcb8f558695fe1
 I	hydo/onboard/examples/zulip/hydo/hydo.yaml	a76243f615168d17120fed5fc6d5026b21f54db14d40847fd51392984d872315
-I	hydo/onboard/recorded.json	15bdd7e40fd3d4fe88666fc4380524e2c8bc83d37e4711e9d315a958e984f4df
+I	hydo/onboard/recorded.json	62787427d8077f0b2ba4bc3b0fe075b033d7e59eb719d6c6015079a491a10de8
 I	hydo/stack/grpc-hints.yaml	14affe885365284f669ce608060c39376e7f7a6ee42df7ad4f1f46334ee465c9
 I	plugin/.claude-plugin/plugin.json	0fbbff13f16a210930b8461b7c926088d0a00103b1ad3fbb8a6d3b88da6dc982
 I	sdk/cases/assert/always.json	60ca493f4722fd2400e8f95141732ee6eb470e1807e815733c103f41493d2de1
