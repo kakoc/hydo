@@ -1,0 +1,51 @@
+# Svix's documented Compose file (server/docker-compose.yml at server-v1.107.1) with the released image
+# instead of the build, a JWT secret, a short retry schedule, and one webhook receiver (the test
+# client's `svc rcv` in an Alpine container) in the private network that the server may call.
+services:
+  backend:
+    image: svix/svix-server:v1.107.1
+    environment:
+      WAIT_FOR: "true"
+      SVIX_REDIS_DSN: "redis://redis:6379"
+      SVIX_DB_DSN: "postgresql://postgres:postgres@pgbouncer/postgres"
+      SVIX_JWT_SECRET: "hydo-svix-jwt-secret-0123456789abcdef"
+      SVIX_RETRY_SCHEDULE: "[1,2,4,8,16,32]"
+      SVIX_WHITELIST_SUBNETS: "[10.0.0.0/8,172.16.0.0/12,192.168.0.0/16]"
+    ports:
+      - "8071:8071"
+    depends_on:
+      - pgbouncer
+      - redis
+  postgres:
+    image: "docker.io/postgres:13.4"
+    volumes:
+      - "postgres-data:/var/lib/postgresql/data/"
+    environment:
+      POSTGRES_PASSWORD: postgres
+  pgbouncer:
+    image: "docker.io/edoburu/pgbouncer:v1.24.1-p1"
+    environment:
+      DB_HOST: "postgres"
+      DB_USER: "postgres"
+      DB_PASSWORD: "postgres"
+      AUTH_TYPE: "trust"
+      MAX_CLIENT_CONN: 500
+    depends_on:
+      - postgres
+  redis:
+    image: "docker.io/redis:7-alpine"
+    command: "--save 60 500 --appendonly yes --appendfsync everysec"
+    volumes:
+      - "redis-data:/data"
+  receiver:
+    image: "docker.io/alpine:3.20"
+    command: ["/bin/svc", "rcv"]
+    environment:
+      SVC_RCV_LOG: /rcv/deliveries
+    volumes:
+      - "./bin/svc-amd64:/bin/svc:ro"
+      - "rcv-data:/rcv"
+volumes:
+  postgres-data:
+  redis-data:
+  rcv-data:

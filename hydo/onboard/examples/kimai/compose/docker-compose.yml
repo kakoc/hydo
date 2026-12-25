@@ -1,0 +1,32 @@
+# Kimai's documented Docker Compose setup (kimai.org documentation, "Docker" / "Docker Compose"):
+# MySQL 8.3 and the kimai/kimai2 image of the 2.77.0 release, with the admin from ADMINMAIL and
+# ADMINPASS.
+services:
+  sqldb:
+    image: mysql:8.3
+    volumes:
+      - mysql:/var/lib/mysql
+    environment:
+      - MYSQL_DATABASE=kimai
+      - MYSQL_USER=kimaiuser
+      - MYSQL_PASSWORD=kimaipassword
+      - MYSQL_ROOT_PASSWORD=changeme
+    command: --default-storage-engine innodb
+  kimai:
+    image: kimai/kimai2:2.77.0
+    volumes:
+      - data:/opt/kimai/var/data
+      - plugins:/opt/kimai/var/plugins
+    ports:
+      - 8001:8001
+    environment:
+      - ADMINMAIL=admin@kimai.local
+      - ADMINPASS=changemeplease
+      - "DATABASE_URL=mysql://kimaiuser:kimaipassword@sqldb/kimai?charset=utf8mb4&serverVersion=8.3.0"
+    depends_on:
+      - sqldb
+    restart: unless-stopped
+volumes:
+  data:
+  mysql:
+  plugins:

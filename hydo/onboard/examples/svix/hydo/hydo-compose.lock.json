@@ -1,0 +1,323 @@
+{
+ "generated_by": "hydo compose",
+ "images": {
+  "docker.io/alpine:3.20": {
+   "index_digest": "sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc",
+   "name": "alpine",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "/bin/sh"
+      ],
+      "Entrypoint": null,
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      ],
+      "ExposedPorts": null,
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:c64c687cbea9300178b30c95835354e34c4e4febc4badfe27102879de0483b5e",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "/bin/sh"
+      ],
+      "Entrypoint": null,
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      ],
+      "ExposedPorts": null,
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:45e09956dc667c5eff3583c9d94830261fb1ca0be10a0a7db36266edf5de9e1d",
+     "variant": "v8",
+     "variants": [
+      "v8"
+     ]
+    }
+   },
+   "ref": "docker.io/alpine:3.20",
+   "registry": "docker.io",
+   "repo": "library/alpine",
+   "tag": "3.20"
+  },
+  "docker.io/edoburu/pgbouncer:v1.24.1-p1": {
+   "index_digest": "sha256:3db3d7223e93af52b4116f642951a1a5fa44702a88c2a59cf7562cac19320c9e",
+   "name": "edoburu/pgbouncer",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "/usr/bin/pgbouncer",
+       "/etc/pgbouncer/pgbouncer.ini"
+      ],
+      "Entrypoint": [
+       "/entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      ],
+      "ExposedPorts": {
+       "5432/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": "postgres",
+      "Volumes": null,
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:027f7d14132166813b442ae6be1c6ed7327085e40287979fac5d8b463df13ce3",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "/usr/bin/pgbouncer",
+       "/etc/pgbouncer/pgbouncer.ini"
+      ],
+      "Entrypoint": [
+       "/entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      ],
+      "ExposedPorts": {
+       "5432/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": "postgres",
+      "Volumes": null,
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:00c53dc298f41c8e825fca2b0247509e3fcdfd4163a28689a59e9f057686c939",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    }
+   },
+   "ref": "docker.io/edoburu/pgbouncer:v1.24.1-p1",
+   "registry": "docker.io",
+   "repo": "edoburu/pgbouncer",
+   "tag": "v1.24.1-p1"
+  },
+  "docker.io/postgres:13.4": {
+   "index_digest": "sha256:1adb50e5c24f550a9e68457a2ce60e9e4103dfc43c3b36e98310168165b443a1",
+   "name": "postgres",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "postgres"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/lib/postgresql/13/bin",
+       "GOSU_VERSION=1.12",
+       "LANG=en_US.utf8",
+       "PG_MAJOR=13",
+       "PG_VERSION=13.4-4.pgdg110+1",
+       "PGDATA=/var/lib/postgresql/data"
+      ],
+      "ExposedPorts": {
+       "5432/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": "",
+      "Volumes": {
+       "/var/lib/postgresql/data": {}
+      },
+      "WorkingDir": ""
+     },
+     "digest": "sha256:b87d06f51711c53ac0ef42c4eb9073acd19f446a9caa91aa13435480b3595ee1",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "postgres"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/lib/postgresql/13/bin",
+       "GOSU_VERSION=1.12",
+       "LANG=en_US.utf8",
+       "PG_MAJOR=13",
+       "PG_VERSION=13.4-4.pgdg110+1",
+       "PGDATA=/var/lib/postgresql/data"
+      ],
+      "ExposedPorts": {
+       "5432/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": "",
+      "Volumes": {
+       "/var/lib/postgresql/data": {}
+      },
+      "WorkingDir": ""
+     },
+     "digest": "sha256:faf2281c2efabc291ecd3ad2650714908ddcefc126900e9d3f6f69fa29991805",
+     "variant": "v8",
+     "variants": [
+      "v8"
+     ]
+    }
+   },
+   "ref": "docker.io/postgres:13.4",
+   "registry": "docker.io",
+   "repo": "library/postgres",
+   "tag": "13.4"
+  },
+  "docker.io/redis:7-alpine": {
+   "index_digest": "sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+   "name": "redis",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "redis-server"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "REDIS_VERSION=7.4.12"
+      ],
+      "ExposedPorts": {
+       "6379/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/data": {}
+      },
+      "WorkingDir": "/data"
+     },
+     "digest": "sha256:e4ee3e03ce8f75471f40937a7c6b2b0e500390b6812fcdf5cb32c01295ded446",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "redis-server"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "REDIS_VERSION=7.4.12"
+      ],
+      "ExposedPorts": {
+       "6379/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/data": {}
+      },
+      "WorkingDir": "/data"
+     },
+     "digest": "sha256:52d1ea8a654b10f06af3ecda4e9dbcd035c7868b5c49ee7975de917f81de13db",
+     "variant": "v8",
+     "variants": [
+      "v8"
+     ]
+    }
+   },
+   "ref": "docker.io/redis:7-alpine",
+   "registry": "docker.io",
+   "repo": "library/redis",
+   "tag": "7-alpine"
+  },
+  "svix/svix-server:v1.107.1": {
+   "index_digest": "sha256:3152449cb69c5dd184b3e2f4fd7ac8e03f74ad39fc6f1e8bd4983563a5d56070",
+   "name": "svix/svix-server",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "/usr/local/bin/launch-svix-server"
+      ],
+      "Entrypoint": [
+       "/usr/bin/tini",
+       "--"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/sbin:/bin",
+       "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"
+      ],
+      "ExposedPorts": {
+       "8071/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": "1001",
+      "Volumes": null,
+      "WorkingDir": "/app"
+     },
+     "digest": "sha256:f75c89560f98b6cd0b984d93ed9707745d2df4757b59f677b7433ee25de5314a",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "/usr/local/bin/launch-svix-server"
+      ],
+      "Entrypoint": [
+       "/usr/bin/tini",
+       "--"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/sbin:/bin",
+       "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"
+      ],
+      "ExposedPorts": {
+       "8071/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": "1001",
+      "Volumes": null,
+      "WorkingDir": "/app"
+     },
+     "digest": "sha256:46f7ce2c1c0680804ede4b2aed13d92c2c7b87b66343f46b2eb0e9bb717b32d2",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    }
+   },
+   "ref": "svix/svix-server:v1.107.1",
+   "registry": "docker.io",
+   "repo": "svix/svix-server",
+   "tag": "v1.107.1"
+  }
+ }
+}

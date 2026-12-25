@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=300
+# The admin's API token (inserted into kimai2_access_token), one customer, project and activity
+exec /bin/kmc init

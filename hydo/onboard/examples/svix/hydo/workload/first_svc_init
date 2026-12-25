@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=150
+# The application "hydo", its endpoint (the receiver), and one trial message that must arrive
+exec /bin/svx init

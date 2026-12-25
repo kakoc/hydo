@@ -1,0 +1,5 @@
+#!/bin/sh
+# hydo: timeout=60
+# One message create (eventId m<entry>) as Svix's SDKs send it: an idempotency key, retries of
+# network errors and 5xx answers with the same key
+exec /bin/svx send m$HYDO_CMD_ID

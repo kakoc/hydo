@@ -1,0 +1,3 @@
+#!/bin/sh
+# hydo-msg: at most timesheet.active_entries.hard_limit (1) timers run, and every acknowledged start is a timesheet
+exec /bin/kmc check

@@ -1,0 +1,5 @@
+#!/bin/sh
+# hydo: timeout=30
+# One in four: one add of a flaky job (its processor always throws; attempts 3)
+[ $((HYDO_CMD_ID % 4)) = 0 ] || exit 0
+exec /bin/bqc add flaky f$HYDO_CMD_ID
