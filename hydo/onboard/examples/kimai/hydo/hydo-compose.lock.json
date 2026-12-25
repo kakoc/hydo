@@ -1,0 +1,215 @@
+{
+ "generated_by": "hydo compose",
+ "images": {
+  "kimai/kimai2:2.77.0": {
+   "index_digest": "sha256:757118290f3b1a8434d58ceb8b7b1a00d36f94bb36288c902061f370f9c7d849",
+   "name": "kimai/kimai2",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "/entrypoint.sh"
+      ],
+      "Entrypoint": [
+       "docker-php-entrypoint"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "PHPIZE_DEPS=autoconf \t\tdpkg-dev \t\tfile \t\tg++ \t\tgcc \t\tlibc-dev \t\tmake \t\tpkgconf \t\tre2c",
+       "PHP_INI_DIR=/usr/local/etc/php",
+       "APACHE_CONFDIR=/etc/apache2",
+       "APACHE_ENVVARS=/etc/apache2/envvars",
+       "PHP_CFLAGS=-fstack-protector-strong -fpic -fpie -O2 -D_LARGEFILE_SOURCE -D_FILE_OFFSET_BITS=64",
+       "PHP_CPPFLAGS=-fstack-protector-strong -fpic -fpie -O2 -D_LARGEFILE_SOURCE -D_FILE_OFFSET_BITS=64",
+       "PHP_LDFLAGS=-Wl,-O1 -pie",
+       "GPG_KEYS=1198C0117593497A5EC5C199286AF1F9897469DC 49D9AF6BC72A80D6691719C8AA23F5BE9C7097D4 D95C03BC702BE9515344AE3374E44BC9067701A5",
+       "PHP_VERSION=8.5.14",
+       "PHP_URL=https://www.php.net/distributions/php-8.5.14.tar.xz",
+       "PHP_ASC_URL=https://www.php.net/distributions/php-8.5.14.tar.xz.asc",
+       "PHP_SHA256=1aa2b57cb65747377cb76c54c21780b6fb5b1906af431f8e2812e5ab3435e17e",
+       "TIMEZONE=Europe/Berlin",
+       "ICU_TIMEZONE_FILES_DIR=/usr/local/share/icu/tzdata",
+       "KIMAI=2.77.0",
+       "DATABASE_URL=",
+       "TRUSTED_PROXIES=127.0.0.1",
+       "MAILER_FROM=kimai@example.com",
+       "MAILER_URL=null://localhost",
+       "ADMINPASS=",
+       "ADMINMAIL=",
+       "USER_ID=",
+       "GROUP_ID=",
+       "COMPOSER_MEMORY_LIMIT=-1",
+       "COMPOSER_ALLOW_SUPERUSER=1",
+       "APP_ENV=prod",
+       "memory_limit=512M"
+      ],
+      "ExposedPorts": {
+       "80/tcp": {},
+       "8001/tcp": {}
+      },
+      "Healthcheck": {
+       "Interval": 20000000000,
+       "Retries": 3,
+       "Test": [
+        "CMD-SHELL",
+        "curl -f http://127.0.0.1:8001 || exit 1"
+       ],
+       "Timeout": 10000000000
+      },
+      "User": null,
+      "Volumes": {
+       "/opt/kimai/var": {}
+      },
+      "WorkingDir": "/var/www/html"
+     },
+     "digest": "sha256:f0c8e414481e5dc627e7cdfc262846b511c940ee17aa80174a972953200ef659",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "/entrypoint.sh"
+      ],
+      "Entrypoint": [
+       "docker-php-entrypoint"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "PHPIZE_DEPS=autoconf \t\tdpkg-dev \t\tfile \t\tg++ \t\tgcc \t\tlibc-dev \t\tmake \t\tpkgconf \t\tre2c",
+       "PHP_INI_DIR=/usr/local/etc/php",
+       "APACHE_CONFDIR=/etc/apache2",
+       "APACHE_ENVVARS=/etc/apache2/envvars",
+       "PHP_CFLAGS=-fstack-protector-strong -fpic -fpie -O2 -D_LARGEFILE_SOURCE -D_FILE_OFFSET_BITS=64",
+       "PHP_CPPFLAGS=-fstack-protector-strong -fpic -fpie -O2 -D_LARGEFILE_SOURCE -D_FILE_OFFSET_BITS=64",
+       "PHP_LDFLAGS=-Wl,-O1 -pie",
+       "GPG_KEYS=1198C0117593497A5EC5C199286AF1F9897469DC 49D9AF6BC72A80D6691719C8AA23F5BE9C7097D4 D95C03BC702BE9515344AE3374E44BC9067701A5",
+       "PHP_VERSION=8.5.14",
+       "PHP_URL=https://www.php.net/distributions/php-8.5.14.tar.xz",
+       "PHP_ASC_URL=https://www.php.net/distributions/php-8.5.14.tar.xz.asc",
+       "PHP_SHA256=1aa2b57cb65747377cb76c54c21780b6fb5b1906af431f8e2812e5ab3435e17e",
+       "TIMEZONE=Europe/Berlin",
+       "ICU_TIMEZONE_FILES_DIR=/usr/local/share/icu/tzdata",
+       "KIMAI=2.77.0",
+       "DATABASE_URL=",
+       "TRUSTED_PROXIES=127.0.0.1",
+       "MAILER_FROM=kimai@example.com",
+       "MAILER_URL=null://localhost",
+       "ADMINPASS=",
+       "ADMINMAIL=",
+       "USER_ID=",
+       "GROUP_ID=",
+       "COMPOSER_MEMORY_LIMIT=-1",
+       "COMPOSER_ALLOW_SUPERUSER=1",
+       "APP_ENV=prod",
+       "memory_limit=512M"
+      ],
+      "ExposedPorts": {
+       "80/tcp": {},
+       "8001/tcp": {}
+      },
+      "Healthcheck": {
+       "Interval": 20000000000,
+       "Retries": 3,
+       "Test": [
+        "CMD-SHELL",
+        "curl -f http://127.0.0.1:8001 || exit 1"
+       ],
+       "Timeout": 10000000000
+      },
+      "User": null,
+      "Volumes": {
+       "/opt/kimai/var": {}
+      },
+      "WorkingDir": "/var/www/html"
+     },
+     "digest": "sha256:ceb052ba3258aaf9e47e3b278b889975e36f0d1446b23995500ad3d5f242356b",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    }
+   },
+   "ref": "kimai/kimai2:2.77.0",
+   "registry": "docker.io",
+   "repo": "kimai/kimai2",
+   "tag": "2.77.0"
+  },
+  "mysql:8.3": {
+   "index_digest": "sha256:9de9d54fecee6253130e65154b930978b1fcc336bcc86dfd06e89b72a2588ebe",
+   "name": "mysql",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "mysqld"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "GOSU_VERSION=1.17",
+       "MYSQL_MAJOR=innovation",
+       "MYSQL_VERSION=8.3.0-1.el8",
+       "MYSQL_SHELL_VERSION=8.3.0-1.el8"
+      ],
+      "ExposedPorts": {
+       "3306/tcp": {},
+       "33060/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/var/lib/mysql": {}
+      },
+      "WorkingDir": null
+     },
+     "digest": "sha256:f9097d95a4ba5451fff79f4110ea6d750ac17ca08840f1190a73320b84ca4c62",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "mysqld"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "GOSU_VERSION=1.17",
+       "MYSQL_MAJOR=innovation",
+       "MYSQL_VERSION=8.3.0-1.el8",
+       "MYSQL_SHELL_VERSION=8.3.0-1.el8"
+      ],
+      "ExposedPorts": {
+       "3306/tcp": {},
+       "33060/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/var/lib/mysql": {}
+      },
+      "WorkingDir": null
+     },
+     "digest": "sha256:3c8a4cbedece61d65a71af97c3faff88b6fdd7aeb9440b425e8e9fa57a69626a",
+     "variant": "v8",
+     "variants": [
+      "v8"
+     ]
+    }
+   },
+   "ref": "mysql:8.3",
+   "registry": "docker.io",
+   "repo": "library/mysql",
+   "tag": "8.3"
+  }
+ }
+}
