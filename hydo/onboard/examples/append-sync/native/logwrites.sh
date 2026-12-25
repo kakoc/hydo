@@ -1,19 +1,22 @@
 #!/usr/bin/env bash
 # The same appends on a real Linux kernel and a real ext4, without hydo (Milestone 554, tentative
-# number). Needs root, the dm-log-writes module, and for the mode redis Docker.
+# number). Needs root, the dm-log-writes module, and Docker for the Redis modes.
 #
-#   native/logwrites.sh <threaded|serial|other|redis> <seconds> <mount options> <work dir>
+#   native/logwrites.sh <mode> <seconds> <mount options> <work dir>
+#
+# Modes: threaded, serial and other run appendsync serve in that mode. redis runs Redis 7.4.1
+# (appendonly yes, appendfsync everysec) with one INCR every 2 ms from redis-cli; redis-other runs
+# it beside appendsync serve in the mode other on the same file system (a second program that
+# syncs every 100 ms, as a database beside Redis does); redis-fast runs redis-benchmark instead.
 #
 # It makes ext4 with the options of hydo's data disk on the device mapper's log-writes target
-# over a loop device, mounts it with <mount options> (hydo's default is rw), runs appendsync
-# serve in the mode (or Redis 7.4.1 with appendonly yes and appendfsync everysec under
-# redis-benchmark) for <seconds>, and stops it with SIGKILL. The log-writes target logs every
-# write the disk completed, and logs them only when a flush comes after them, so the log up to a
-# flush is what a disk with a volatile write cache keeps when the power goes right after that
-# flush. The script replays the log up to each flush and each FUA write, mounts a copy (ext4
-# replays its journal, as at a boot), and prints one line per point: what appendsync scan (or
-# appendsync zeros on Redis's incr.aof) found. The last line counts the points with zero bytes
-# inside the log's size.
+# over a loop device, mounts it with <mount options> (hydo's default is rw), runs the mode for
+# <seconds>, and stops it with SIGKILL. The log-writes target logs every write the disk
+# completed, and logs it only when a flush comes after it, so the log up to a flush is what a
+# disk with a volatile write cache keeps when the power goes right after that flush. The script
+# replays the log up to each flush and each FUA write, mounts a copy (ext4 replays its journal,
+# as at a boot), and prints one line per point: what appendsync scan (or appendsync zeros on
+# Redis's incr.aof) found. The last line counts the points with zero bytes inside the log's size.
 set -euo pipefail
 MODE=$1 SECS=$2 OPTS=$3 W=$4
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -33,19 +36,33 @@ mkdir -p mnt cm
 mount -t ext4 -o "$OPTS" /dev/mapper/$N mnt
 grep " $W/mnt " /proc/mounts
 dmsetup message $N 0 mark start
-if [ "$MODE" = redis ]; then
+case "$MODE" in
+redis*)
   mkdir -p mnt/redis
   docker run -d --name r$$ -v "$W/mnt/redis:/data" redis:7.4.1 \
     redis-server --appendonly yes --appendfsync everysec --save "" > /dev/null
   sleep 2
-  timeout "$SECS" docker exec r$$ redis-benchmark -q -t set,lpush -n 100000000 -r 100000 -d 64 -c 4 \
-    > bench.txt 2>&1 || true
+  side=
+  if [ "$MODE" = redis-other ]; then
+    "$BIN" serve mnt/side other > side.txt 2>&1 &
+    side=$!
+  fi
+  if [ "$MODE" = redis-fast ]; then
+    timeout "$SECS" docker exec r$$ redis-benchmark -q -t set,lpush -n 100000000 -r 100000 -d 64 \
+      -c 4 > load.txt 2>&1 || true
+  else
+    timeout "$SECS" docker exec r$$ redis-cli -r -1 -i 0.002 INCR k > load.txt 2>&1 || true
+  fi
   docker kill r$$ > /dev/null
+  [ -z "$side" ] || kill -KILL "$side"
   docker rm r$$ > /dev/null
-else
+  tail -1 load.txt
+  ;;
+*)
   timeout -s KILL "$SECS" "$BIN" serve mnt/aof "$MODE" > serve.txt 2>&1 || true
   tail -2 serve.txt
-fi
+  ;;
+esac
 dmsetup message $N 0 mark end
 umount mnt
 dmsetup remove $N
@@ -77,7 +94,7 @@ while read -r p; do
     losetup -d "$C"
     continue
   fi
-  if [ "$MODE" = redis ]; then
+  if [ "${MODE#redis}" != "$MODE" ]; then
     f=$(ls cm/redis/appendonlydir/*.incr.aof 2> /dev/null | tail -1 || true)
     if [ -n "$f" ]; then r="$(basename "$f"): $("$BIN" zeros "$f")"; else r="no incr.aof yet"; fi
   elif [ -f cm/aof/log.aof ]; then
