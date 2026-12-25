@@ -1,0 +1,5 @@
+#!/bin/sh
+# hydo: timeout=70
+# One order of one ticket (POST .../orders/ with X-Idempotency-Key: k<id>), retried with the same
+# key on no answer, 409, 429 and 5xx, as Pretix's API documentation says, for up to 50 s
+exec /bin/pxc order $HYDO_CMD_ID
