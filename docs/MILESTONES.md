@@ -2373,3 +2373,10 @@ build machine, before 2026-10-13.
   `--auto` takes a write that the README or the docs show as a `curl` command or an HTTP request,
   and Dufs's first run writes through its own API. A run that passed with no write through the
   app's own API says so in its last line. Nothing recorded moves.
+- Milestone 555 (tentative number): two problems of bug campaign Y and open item 315. A messages
+  check with nothing acknowledged and nothing read back holds vacuously instead of ending in an
+  ERROR. `--auto` reads a failed run without faults for loops and memory before it raises guest
+  RAM, and it names a service that repeats one error. Each phase of that run gets 900 s of host
+  time. The diagnosis of a service that refused a file after a power cut names zero bytes at the
+  file's end as real ext4's doing and points to `data.mount: "rw,data=journal"`. Nothing recorded
+  moves.
