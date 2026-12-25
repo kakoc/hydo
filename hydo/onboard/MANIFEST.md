@@ -4602,7 +4602,13 @@ server's account does not count. The plan's sign-in is, in this order:
 
 - a `login` line for the description's sign-in operation (a `POST` of `.../session`,
   `.../login` or `.../signin` with a JSON body), with the token from its answer;
-- a `header Authorization: Basic ...` line when the description declares basic authentication;
+- Milestone 550 (tentative number): a token operation that alone takes basic authentication,
+  while the description's own `security` asks for a token (SFTPGo's `GET /api/v2/token`). The
+  plan gets a `header Authorization: Basic ...` line, a `login` line for that operation, and
+  `token json` with the field of its answer. From hydo-drive's next pin, the token takes the
+  place of the basic header after the sign-in;
+- a `header Authorization: Basic ...` line when the description declares basic authentication
+  for its operations (its own `security` names it, or it has none);
 - a guess: a sign-in route of the scan, else basic authentication. A guessed sign-in leaves
   the write a comment of the plan beside other resources, as before.
 
@@ -4617,7 +4623,23 @@ that the repository says how to reach, with test values only (`hydo-drive`,
    password reset does not count.
 3. The default account that a README or a page under `docs/` names, such as Umami's "a login
    user with username `admin` and password `umami`". A placeholder such as `<user>` or `your-password` does
-   not count.
+   not count. Milestone 550 (tentative number): the account may be in a code block that starts
+   within three lines after such a line, one name and value per line (Shiori's `username:
+   shiori` and `password: gopher`).
+
+Milestone 550 (tentative number): a setup wizard's step that finishes it, under a part of the
+path that names the setup, counts as the setup's request (SilverBullet's `POST
+/.setup/api/complete`). Its body comes from the serde struct of the Rust handler's `Json<T>` or
+`Form<T>`, with `rename_all` and `rename`. A field whose name ends with `username` gets the user.
+A route of another service's sign-in is never the first user. Its file or handler names
+`oauth`, `oidc`, `saml` or `sso`. Nor is a route whose body registers an OAuth 2.0 client
+(`redirect_uris`, `client_name`), such as SilverBullet's `POST /.auth/register`.
+
+Milestone 550 (tentative number): some apps read an API key from a file and write a random key
+there when the file is missing (Etherpad's `./APIKEY.txt`). When the Compose file binds a file of
+that name into the service, the plan sends its key with every request. The header is the one
+that the code names (`X-API-Key`), else `Authorization` when the code compares the key with it.
+When nothing binds the file, `--auto` names the file and the place in the code.
 
 Each account gets a `login` line, after a `firstuser` line for the request that makes it. `init`
 signs in with the first that works, and `token auto` takes the session from the answer. The
@@ -4827,6 +4849,9 @@ The plan's lines for these drivers:
 resource r2 http 10.89.0.5:8055
   setup POST /users {...}           # before `login`: without the session (an admin to create)
   login POST /auth/login {"email":"admin@example.com","password":"pw"}
+  header Authorization: Basic ...   # (Milestone 550, from hydo-drive's next pin) a session
+                                    # header takes the place of the plan's header of its name,
+                                    # and a session cookie joins the plan's
   token json data.access_token      # json <path> or header <Name>: Authorization: Bearer;
                                     # cookie <name>: sent as a cookie (a login that answers
                                     # a redirect with it counts, Milestone 445); json <path> as <Header>

@@ -1103,7 +1103,7 @@ pub fn placeholder(v: &str) -> bool {
 }
 
 /// The form of a generated secret that a text names.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SecretForm {
     /// `n` hexadecimal digits (`openssl rand -hex <n/2>`, "a 64-character hex string").
     Hex(usize),
@@ -1113,6 +1113,31 @@ pub enum SecretForm {
     /// key:generate` makes: `base64:` and base64 of 32 bytes. Laravel refuses another length
     /// (`Unsupported cipher or incorrect key length`).
     Laravel,
+    /// Milestone 545 (tentative number): a text that the documentation puts before the
+    /// generated part (`echo base64:$(openssl rand -base64 32)`), then the generated part.
+    Prefixed(String, Box<SecretForm>),
+}
+
+/// Milestone 545 (tentative number): the literal text glued to the front of the command
+/// substitution that holds the `rand` command at `at` in `line`: `base64:` of `echo
+/// base64:$(openssl rand -base64 32)` or of `APP_KEY=base64:$(...)`. The text stops at a space,
+/// `=`, a quote or a bracket.
+fn prefix_before(line: &str, at: usize) -> Option<String> {
+    let head = &line[..at];
+    let open = head.rfind("$(").or_else(|| head.rfind('`'))?;
+    // only when the substitution is still open at the `rand` command
+    if head[open..].contains(')') || head[open + 1..].contains('`') {
+        return None;
+    }
+    let p: String = head[..open]
+        .chars()
+        .rev()
+        .take_while(|c| !(c.is_whitespace() || "=\"'`([{".contains(*c)))
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    (!p.is_empty() && p.len() <= 32).then_some(p)
 }
 
 /// The number before or after a word in a text: `rand -hex 32`, `64-character`, `32 characters`.
@@ -1148,11 +1173,17 @@ pub fn form_in(line: &str) -> Option<SecretForm> {
     if l.contains("key:generate") {
         return Some(SecretForm::Laravel);
     }
+    // Milestone 545 (tentative number): a text that the documentation glues before the
+    // command (`base64:$(openssl rand -base64 32)`, Laravel's own form) stays in the value
+    let keep = |word: &str, f: SecretForm| match prefix_before(line, l.find(word).unwrap_or(0)) {
+        Some(p) => SecretForm::Prefixed(p, Box::new(f)),
+        None => f,
+    };
     if let Some(n) = number_near(&l, "rand -hex") {
-        return Some(SecretForm::Hex(2 * n));
+        return Some(keep("rand -hex", SecretForm::Hex(2 * n)));
     }
     if let Some(n) = number_near(&l, "rand -base64") {
-        return Some(SecretForm::Base64(n));
+        return Some(keep("rand -base64", SecretForm::Base64(n)));
     }
     let chars = number_before(&l, "char");
     if let Some(n) = chars {
@@ -1241,6 +1272,7 @@ fn secret_bytes(k: &str, n: usize) -> Vec<u8> {
 pub fn secret_of_form(k: &str, f: SecretForm) -> String {
     match f {
         SecretForm::Laravel => format!("base64:{}", secret_of_form(k, SecretForm::Base64(32))),
+        SecretForm::Prefixed(p, f) => format!("{p}{}", secret_of_form(k, *f)),
         SecretForm::Hex(n) => secret_bytes(k, n.div_ceil(2))
             .iter()
             .map(|b| format!("{b:02x}"))
@@ -1281,17 +1313,24 @@ pub fn documented_secret(k: &str, value: Option<&str>, docs: &[String]) -> (Stri
         .or_else(|| secret_form(k, docs))
         .or(hex)
     {
-        Some(f) => (
-            secret_of_form(k, f),
-            match f {
-                SecretForm::Hex(n) => format!(", {n} hexadecimal digits as the documentation asks"),
-                SecretForm::Base64(n) => format!(", base64 of {n} bytes as the documentation asks"),
-                SecretForm::Laravel => {
-                    ", Laravel's form (base64: and 32 bytes) as the documentation's key:generate makes".to_string()
-                }
-            },
-        ),
+        Some(f) => (secret_of_form(k, f.clone()), form_words(&f)),
         None => (test_secret(k), String::new()),
+    }
+}
+
+/// How the note of an import names the form `f`.
+fn form_words(f: &SecretForm) -> String {
+    match f {
+        SecretForm::Hex(n) => format!(", {n} hexadecimal digits as the documentation asks"),
+        SecretForm::Base64(n) => format!(", base64 of {n} bytes as the documentation asks"),
+        SecretForm::Laravel => {
+            ", Laravel's form (base64: and 32 bytes) as the documentation's key:generate makes"
+                .to_string()
+        }
+        SecretForm::Prefixed(p, f) => format!(
+            ", `{p}` and then {}",
+            form_words(f).trim_start_matches(", ")
+        ),
     }
 }
 
@@ -1391,6 +1430,55 @@ mod tests {
             Some(SecretForm::Hex(32))
         );
         assert_eq!(form_in("a random string"), None);
+        // Milestone 545 (tentative number): a documented prefix stays in the value
+        // (Laravel's `APP_KEY` in a README: `echo base64:$(openssl rand -base64 32)`)
+        let laravel = form_in("echo base64:$(openssl rand -base64 32)  # For APP_KEY").unwrap();
+        assert_eq!(
+            laravel,
+            SecretForm::Prefixed("base64:".into(), Box::new(SecretForm::Base64(32)))
+        );
+        assert_eq!(
+            secret_of_form("APP_KEY", laravel.clone()),
+            secret_of_form("APP_KEY", SecretForm::Laravel)
+        );
+        assert_eq!(
+            form_in("APP_KEY=\"base64:`openssl rand -base64 32`\""),
+            Some(laravel)
+        );
+        assert_eq!(
+            form_in("SECRET=sk_$(openssl rand -hex 16)"),
+            Some(SecretForm::Prefixed(
+                "sk_".into(),
+                Box::new(SecretForm::Hex(32))
+            ))
+        );
+        // no prefix: the command alone, or text that a space or `=` parts from it
+        assert_eq!(
+            form_in("SECRET=$(openssl rand -hex 16)"),
+            Some(SecretForm::Hex(32))
+        );
+        assert_eq!(
+            form_in("echo $(openssl rand -base64 32)  # For JWT_SECRET"),
+            Some(SecretForm::Base64(32))
+        );
+        assert_eq!(
+            form_in("run base64: $(openssl rand -base64 32)"),
+            Some(SecretForm::Base64(32))
+        );
+        // a closed substitution before the command is no prefix
+        assert_eq!(
+            form_in("x$(date) openssl rand -hex 16"),
+            Some(SecretForm::Hex(32))
+        );
+        let readme = "```\necho base64:$(openssl rand -base64 32)  # For APP_KEY\necho $(openssl rand -base64 32)  # For JWT_SECRET\n```\n".to_string();
+        let (k, how) = documented_secret("APP_KEY", None, std::slice::from_ref(&readme));
+        assert!(k.starts_with("base64:") && k.len() == 51, "{k}");
+        assert!(
+            how.contains("`base64:` and then base64 of 32 bytes"),
+            "{how}"
+        );
+        let (j, _) = documented_secret("JWT_SECRET", None, std::slice::from_ref(&readme));
+        assert_eq!(j.len(), 44, "{j}");
         // Laravel's example `APP_KEY`, exactly 32 characters
         assert!(placeholder("SomeRandomStringOf32CharsExactly"));
         assert_eq!(

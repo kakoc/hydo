@@ -106,6 +106,12 @@ build and run after each of these fixes:
   comments, after a line that quotes the app's answer. The run goes on with the plan's other
   resources, or without hydo-drive's commands when none is left.
 
+Every folder that `--auto` writes has the invariant `services_answer`. Each service with an
+address and a port must answer on that port within 180 s after the faults end. A readiness probe
+can pass while nothing serves the port, as a probe of PHP-FPM passes when the web server did not
+start. When a port does not answer in the run without faults, `--auto` stops. Its line names the
+service, the port, and the end of the service's log.
+
 A plan without a resource does not stop `--auto`. Then the runs have no workload of their own.
 They check that the services start, stay ready, come back after each fault, and log no errors.
 No acknowledged write is read back. The last line says so, and names the `resource` to add

@@ -316,8 +316,17 @@ pub fn world_config(m: &Value) -> String {
     pyjson::dumps_indent1_sorted(&Value::Object(cfg)) + "\n"
 }
 
-/// `check_spec(c)`: the JSON the guest prints as its HYDO-CHECK line.
+/// `check_spec(c)`: the JSON the guest prints as its HYDO-CHECK line, at the epoch this hydo
+/// builds at.
 fn check_spec(c: &Value) -> String {
+    check_spec_at(c, hydo_image::EPOCH)
+}
+
+/// [`check_spec`] at `epoch`. Milestone 550 (tentative number): from the fingerprint epoch 11
+/// ([`hydo_image::EpochDefaults::acked_unread`]) a messages check's `acked_outcome` says
+/// `unread: undecided` (a word `success` becomes a mapping): an acknowledged operation
+/// that the read-back could not read leaves the claim undecided.
+fn check_spec_at(c: &Value, epoch: u64) -> String {
     let mut sp = Map::new();
     sp.insert("id".into(), c["id"].clone());
     sp.insert("type".into(), c["type"].clone());
@@ -338,6 +347,19 @@ fn check_spec(c: &Value) -> String {
     } else if c["type"].as_str() == Some(hydo_manifest::messages::TYPE) {
         // the resolved declaration (docs/design/messaging.md), as given
         hydo_manifest::messages::spec_fields(c, &mut sp);
+        if hydo_image::defaults(epoch, "x86_64").acked_unread {
+            if let Some(a) = sp
+                .get_mut("claims")
+                .and_then(|c| c.get_mut("acked_outcome"))
+            {
+                if a.as_str() == Some("success") {
+                    *a = Value::Object(Map::new());
+                }
+                if let Some(o) = a.as_object_mut() {
+                    o.entry("unread").or_insert_with(|| "undecided".into());
+                }
+            }
+        }
     } else {
         sp.insert(
             "consistency".into(),
@@ -757,4 +779,34 @@ pub fn compile_shell(
     }
     let prelude = p.join("\n") + "\n";
     Ok((manifest_sh, prelude))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Milestone 550 (tentative number): from the fingerprint epoch 11 a messages check's
+    /// `acked_outcome` says `unread: undecided` in its HYDO-CHECK line; the epochs before keep
+    /// the line as it was, and a check without the claim never gets it.
+    #[test]
+    fn acked_outcome_says_unread_undecided_from_epoch_11() {
+        let c = |claim: Value| {
+            json!({"id": "writes", "type": "messages", "history": "drive",
+                   "claims": {"acked_outcome": claim}})
+        };
+        let mapping = c(json!({"effect": "recorded"}));
+        for e in 0..=10 {
+            let t = check_spec_at(&mapping, e);
+            assert!(!t.contains("unread"), "{e}: {t}");
+        }
+        assert!(check_spec_at(&mapping, 11)
+            .contains(r#""acked_outcome":{"effect":"recorded","unread":"undecided"}"#));
+        assert!(check_spec_at(&c(json!("success")), 11)
+            .contains(r#""acked_outcome":{"unread":"undecided"}"#));
+        assert!(check_spec_at(&c(json!("none")), 11).contains(r#""acked_outcome":"none""#));
+        let other = json!({"id": "q", "type": "messages", "history": "q",
+                           "claims": {"delivery": "at-least-once"}});
+        assert!(!check_spec_at(&other, 11).contains("unread"));
+    }
 }

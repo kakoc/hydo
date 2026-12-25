@@ -16,7 +16,10 @@
 //!   write POST /indexes/hydo/documents [{"id":"{id}","v":"{v}"}]
 //!   sid client                    client: {id} names the item; json <field>: the answer's
 //!                                 field does; location: the Location header's last part
-//!   read /indexes/hydo/documents/{id}               GET; {id}, {sid}
+//!   read /indexes/hydo/documents/{id}               GET; {id}, {sid}; follows a redirect on
+//!                                 the same server (Milestone 545); one to another server
+//!                                 is judged by its Location (`expect`), a sign-in page is
+//!                                 no answer
 //!   expect {v}                    the read's answer holds this text (the default);
 //!                                 `expect file`: the answer is the uploaded file's bytes
 //!   guess                         the generator guessed the write: init says so plainly
@@ -32,6 +35,10 @@
 //!                                 counts, Milestone 445); kept in $HYDO_DRIVE_STATE (/tmp/hydo-drive),
 //!                                 signed in again after a 401
 //!   setup POST /collections {...} a setup line after `login` carries the session
+//!   header Authorization: Basic YWRtaW46cHc=   (Milestone 550, tentative number) a session
+//!   login GET /api/v2/token       header takes the place of the plan's header of its name
+//!   token json access_token       (a cookie joins the plan's): basic authentication signs
+//!                                 in, and the bearer token goes with every other request
 //!   firstuser POST /api/setup {...}   (Milestone 493, tentative number) a request that makes
 //!                                 the app's first user, sent once by `init` without a session
 //!                                 before the `login` line that follows it. Several `login`

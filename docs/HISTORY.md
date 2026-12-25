@@ -49167,3 +49167,323 @@ reaches only a folder that `hydo compose` or `hydo onboard` writes now. The othe
 in the plan that `--auto` writes for a new app and in its output. The goldens that change are the
 4 Immich cases of `hydo-compose`'s `golden.json` and the size of `hydo guide manifest`. Open item
 314 has what stays.
+
+## Milestone 545 (tentative number): three problems that bug campaign V found in `--auto`, the import, and hydo-drive
+
+Status: done on 2026-12-23, on the branch `m545-campaign-v-fixes` (from `origin/main` at
+`e9a5f8c79`), with tests on the bare-metal machine and proofs on GitHub's KVM runners. The number
+may change at the merge. No VM ran on the Mac or on the bare-metal machine.
+
+Bug campaign V explored five apps with folders that `hydo onboard --auto` had imported, and wrote
+the plans of hydo-drive by hand. hydo-drive is the ready-made client of `--auto`: it writes items
+through an app's API and reads each acknowledged one back. The campaign found three problems of
+hydo. Each fix below works for every project.
+
+**H1: a run without faults passed while a service's port never answered.** In Milestone 540's
+sweep, `--auto` counted Hi Events (`v2.2.0`, its `docker/all-in-one/docker-compose.yml`) as
+passed. Its web service never answered on port 80: the image's `startup.sh` ran `chown -R
+www-data /app/backend` on hydo's read-only root, and nginx never started. Nothing asked the port.
+The service's readiness probe was the image's `php-fpm-healthcheck`, which passed. The plan's
+only resource was Redis, because the guessed write of the app became a comment beside Redis's
+resource (Milestone 437).
+
+- Every folder that `--auto` writes now has the `eventually` invariant `services_answer`,
+  which Milestone 540 gave only to folders without a workload. Each service with an address and
+  a port must answer on that port within 180 s after the faults end.
+- The check probes each port with `nc -z`. For each port that does not answer, it prints
+  `hydo onboard --auto: no answer on its port: <service> <port> (<address>:<port>)`. The run's
+  verdict then names the service and the port.
+- A failed run without faults prints one line per such service: `<service> did not answer on
+  its port <port> after the run, though its readiness check passed`, with the end of its log.
+  The fixes of a failed start (a tmpfs for each folder that a program could not write, a
+  writable root) do not apply, because the service started. Hi Events's `chown -R` alone names
+  hundreds of folders of the app's code.
+- `autogen::services_answer`, `autogen::silent_ports`, `autogen::rewrite`, and `run_auto`.
+  `hydo guide workflow` and `hydo onboard --help` say so.
+
+**H2: the import dropped the prefix of a documented secret.** Hi Events's
+`docker/all-in-one/README.md` makes Laravel's key with `echo base64:$(openssl rand -base64 32)  #
+For APP_KEY`. The import read only `rand -base64 32` and gave `APP_KEY` plain base64. Laravel
+needs `base64:` before the key, and it answered every request with `500` (`Unsupported cipher or
+incorrect key length`). Before, only the words `key:generate` gave Laravel's form.
+
+- `interp::form_in` now keeps the text that the documentation glues before the command
+  substitution that holds `openssl rand`: `base64:$(...)`, `` base64:`...` ``, or `sk_$(...)`.
+  A space, `=`, a quote, or a bracket ends that text.
+- The new form `SecretForm::Prefixed` gives the prefix and then the documented form. The import's
+  note says so: `` `base64:` and then base64 of 32 bytes as the documentation asks``. For
+  `base64:` and 32 bytes the value is the same as Laravel's form.
+
+**H3: hydo-drive took a short answer or a redirect for no answer.** In every honest power cut of
+Zipline (`v4.8.5`), the uploads that the API had acknowledged kept their rows in PostgreSQL and
+lost their bytes. Zipline calls no `fsync`, and ext4 had not yet written the data. `GET
+/raw/<name>` then answered `200` with the row's `Content-Length` (1,542 bytes, for example) and
+an empty body, and closed the connection. hydo-drive read that as a connection without a whole
+answer, so it said that each item could not be read. hydo then reported `ERROR check could not be evaluated`
+instead of the lost writes. Kutt's runs with a disk that drops writes showed the same shape, with
+`302` answers.
+
+- A read now uses `net::http_whole_or_short`. An answer whose head is whole and whose server
+  closed the connection before its `Content-Length` is the server's answer. hydo-drive judges the
+  bytes that came, and the reason names the announced length. A write keeps its rule, and such
+  an answer to a write is still unknown.
+- A redirect of a read on the same server is followed, at most 5 times: a path, the server's own
+  address, or `localhost` with its port. A redirect to another server is judged by its `Location`
+  when the plan expects a text, as a link shortener's target holds the written value. Otherwise
+  the reason names the redirect.
+- A redirect to a sign-in page (`login`, `signin`, `sign_in`, `/auth` in its path) signs in
+  again once when the plan has a `login` line. Otherwise it stays no answer, so an expired
+  session is never a lost write.
+- hydo-drive's bytes are pinned inside images (docs/BUILD-PINS.md, "hydo-drive"). This change is
+  in a commit of its own, `ce288f44e`, and the pin stays. The lead re-pins hydo-drive after the
+  release 0.15.0.
+
+**The proofs.** Workflow run 51453437700 of the temporary branch `tmp-m545-proof` (deleted after
+it) ran each app in a job of its own on GitHub's KVM runners. Each side's programs went over the
+published Linux release 0.14.0. "Before" is `origin/main` at `e9a5f8c79`, and "after" is this
+branch at `033d88a00`. Each side also built its own `hydo-drive` with `build.sh` and staged it into
+the image (`HYDO_DRIVE_BIN`).
+
+H3 on Zipline `v4.8.5`, with bug campaign V's folder and its regression schedule `disk=cut | run
+C=9`. Each side built its own image, and each schedule ran twice with the same fingerprint, on an
+Intel Xeon 6975P-C:
+
+| schedule | before (hydo-drive `ca6c5d5a…`) | after (hydo-drive `fb08757f…`) |
+|---|---|---|
+| `disk=cut \| run C=9` | `59917a0e5225882b`: `ERROR check writes.acked-outcome could not be evaluated: no final state of the 15 acknowledged operations was read back` | `ab2d46a3f227d525`: `VIOLATION [writes.acked-outcome] 15 of 15 judged operations did not end as the system answered them: r0-0 (system id GnZJLq.png) was acknowledged and ended succeeded, but its effect is not there; ...` |
+| `disk=none \| run` | `3dd501c9339588e1`, `OK` with 33 acknowledged uploads read back | `ec38d0c5fc602878`, `OK` with 33 acknowledged uploads read back |
+
+The run without faults changed its fingerprint only because the image holds other bytes of
+`hydo-drive`. Its verdict and its 33 reads stayed the same.
+
+H1 on three apps that passed `--auto`'s first run in Milestone 540, as controls. Each job ran
+`HYDO_BACKEND=kvm hydo onboard <app> --auto --workers 1 --no-explore` in a fresh clone of the
+release tag. The seconds are `--auto`'s whole time:
+
+| app | before | after |
+|---|---|---|
+| Planka `v2.3.1` (writes through its API) | passed, 74 s | passed, 68 s; `services_answer` held 0.02 s after the heal |
+| Wakapi `2.20.0` (hydo-sql's workloads) | passed, 154 s | passed, 78 s; `services_answer` held 0.01 s after the heal |
+| Kutt `v3.2.7` (no workload since Milestone 540) | passed, 145 s; Milestone 540's `services_answer` held 0.02 s after the heal | passed, 124 s; `services_answer` held 0.01 s after the heal |
+
+H1 and H2 on Hi Events `v2.2.0`, with the same `--auto` command and `--compose
+docker/all-in-one/docker-compose.yml`, as in Milestone 540's sweep. The plan wrote to Redis, and
+hydo-sql drove PostgreSQL. The app's guessed write stayed a comment. On both sides the first run
+failed on a write to `/usr/local/etc/php-fpm.d`, and `--auto` gave that folder a tmpfs:
+
+- Before: the second run passed (`OK invariants=5`, 10 acknowledged writes read back), and
+  `--auto` ended with status 0 after 373 s. The web server never answered on port 80, and
+  `APP_KEY` was `"Lu97+3jmrjvOeLwdtioj6L1P5gamWg3WUs1uk4/duBs="`.
+- After: the second run failed, and `--auto` ended with status 2 after 205 s. It printed `all_in_one
+  did not answer on its port 80 (10.89.0.11:80) after the run, though its readiness check passed:
+  the service started, but what serves its port did not (its log ends: ...)`. The verdict was
+  `VIOLATION [services_answer] not satisfied 180.34s after heal, deadline 180s (last check rc=1:
+  hydo onboard --auto: no answer on its port: all_in_one 80 (10.89.0.11:80))`.
+- After: `APP_KEY` was `"base64:Lu97+3jmrjvOeLwdtioj6L1P5gamWg3WUs1uk4/duBs="`, with the note
+  `` `base64:` and then base64 of 32 bytes as the documentation asks``. `JWT_SECRET`, which the
+  README makes with `echo $(openssl rand -base64 32)`, stayed plain base64.
+
+Before that line, the failed run printed 275 hints, one per folder that `chown -R /app/backend`
+could not change. The commit `59819e6fd` came after the proof. It prints the first 5 hints and one
+line that counts the rest and names `writable: overlay`. The test
+`every_port_answers_and_a_silent_one_is_named` checks it. No KVM run shows it yet.
+
+**Tests.** On the bare-metal machine, in a copy of the branch:
+
+- `cargo fmt --all --check`, and `cargo clippy -p hydo -p hydo-compose --all-targets -- -D
+  warnings`;
+- in `hydo/crates/hydo-drive`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
+  and `cargo test`: all passed, among them the new `tests/short_and_redirect.rs` (2 tests);
+- `cargo test -p hydo-compose`: passed, with its goldens and the new cases of
+  `a_placeholder_secret_gets_a_documented_test_value`;
+- `cargo test -p hydo --bin hydo`: 397 passed, among them the new
+  `every_port_answers_and_a_silent_one_is_named` and M540's changed
+  `a_folder_without_a_resource_runs_without_the_drive`;
+- `cargo test -p hydo --test it equivalence::cli_matches_golden`: passed;
+- `cargo test -p hydo-agents --test it`: passed, with the public content and the skill checks;
+- `sh ci/vale.sh` on the changed documents.
+
+**Recorded values.** Nothing moves, and the fingerprint epoch stays 9. H1 and H2 change only the
+folders that `--auto` and the import write for a new app. No engine, image, guest program, or
+default of a run changed, and no recorded folder is written again. H3 changes hydo-drive's source,
+and the pin of its bytes stays. The re-pin after 0.15.0 moves the fingerprints of every image that
+stages `hydo-drive`, as Zipline's run without faults showed in the proofs. No run of
+`hydo/onboard/recorded.json` calls `hydo-drive` (open item 105). Open item 312 has what stays.
+
+## Milestone 550 (tentative number): five problems that bug campaign W found in the messages check and `--auto`
+
+Status: done on 2026-12-24, on the branch `m550-campaign-w-fixes`, with tests on the bare-metal
+machine and proofs on GitHub's KVM runners. The branch starts from `m545-campaign-v-fixes` at
+`08a3f36e8`, so Milestone 545's change of hydo-drive's reads is in every proof. The number may change at the merge. No
+VM ran on the Mac or on the bare-metal machine.
+
+Bug campaign W explored Papra, SFTPGo, SilverBullet, Etherpad and Shiori with `hydo onboard
+--auto` and plans of hydo-drive written by hand. hydo-drive is the ready-made client of `--auto`:
+it writes items through an app's API and reads each acknowledged one back. The campaign found five
+problems of hydo, named W1 to W6 in its notes (W5 was a question of timing that the campaign
+answered itself). Each fix below works for every project.
+
+**W6: a run passed while acknowledged items could not be read back.** The claim `acked_outcome`
+of a messages check (`hydo-history/src/messages/claims.rs`) was undecided only when the
+read-back judged no item at all. When it judged some, the claim held and printed `N judged, M
+undecided`. Papra's power cuts of seeds 35 and 37 passed as OK while 5 and 4 acknowledged
+documents could not be read back. Papra writes each upload with `createWriteStream` and calls no
+`fsync`, so a cut leaves the documents' rows with empty files, and hydo-drive's pinned reads take
+such an answer for no answer.
+
+The rule now tells two cases apart:
+
+- An item that the read-back found gone (`f=0`) breaks the claim, as before. Milestone 545 made
+  hydo-drive find an emptied file gone.
+- An acknowledged item whose read got no answer, through the whole read-back after the faults
+  healed, is a case that the run cannot decide. The server may have lost the item, or may not
+  answer. With `unread: undecided` one such item makes the claim undecided, so the verdict is
+  `ERROR check writes.acked-outcome could not be evaluated: 5 of the 12 acknowledged operations
+  have no final state`, with the first of them (`r0-10`). The run does not pass. Before, the claim held.
+
+The rule changes the verdicts of recorded runs, so it is keyed on the fingerprint epoch 11:
+
+- `hydo_image::EpochDefaults::acked_unread` is on from the epoch 11. `EPOCH` stays 9, as
+  Milestone 547 did with the epoch 11's first key.
+- hydo-build writes `"unread":"undecided"` into the `acked_outcome` of a messages check's
+  HYDO-CHECK line in an image of that epoch (`shell::check_spec_at`; a word `success` becomes a
+  mapping). The line is in the image, so every image built before keeps its verdicts.
+- hydo-history's declaration reads the key (`ignored` or `undecided`) and shows it in the
+  results only when it is on. A person cannot write it in `hydo.yaml`.
+- `hydo guide messages` says so.
+
+**W2: hydo-drive could not sign in by basic authentication and then send a token, and `--auto`
+sent basic authentication to a bearer-only API.** SFTPGo's `GET /api/v2/token` takes basic
+authentication and answers `access_token`. Its description's own `security` asks every other
+operation for `BearerAuth` or `APIKeyAuth`. `--auto` saw a basic scheme and wrote `header
+Authorization: Basic ...` for every request, and SFTPGo refused the write with `401 no token
+found`. hydo-drive also appended a session's headers to the plan's, so a plan with both would send
+two `Authorization` headers.
+
+- hydo-drive (its own commit, `1a1c76ff1`): a session's header takes the place of the plan's
+  header of the same name, and a session cookie joins the plan's cookies (`with_session`). It
+  ships with the re-pin of hydo-drive after Milestone 545. The new test
+  `tests/basic_then_bearer.rs` runs a server that refuses two `Authorization` headers.
+- `--auto` (`autogen::basic_token_op`): a `GET` or `POST` whose own `security` names a basic
+  scheme, whose description's `security` does not, and whose answer has a token field. The plan
+  gets `header Authorization: Basic ...`, `login GET /api/v2/token` and `token json
+  access_token`.
+- `declares_basic` now asks that the description's own `security` names the basic scheme, or that
+  it has none.
+
+**W1: `--auto` missed a default account in a code block.** Shiori's `docs/Usage.md` names "the default user"
+in a line, and then `username: shiori` and `password: gopher` in a fenced block.
+`documented_default` read only that line and the next one. It now also reads a fenced block that
+starts within three lines after such a line (`block_account`). Each line of the block holds one
+name and its value.
+
+The first proof showed a second cause. Shiori's Swagger description declares no security, so its
+`POST /api/v1/tags` got no sign-in at all, although it documents `403` and the description has
+`POST /api/v1/auth/login`. A write whose operation documents `401` or `403`, in a description
+with a sign-in operation, now signs in as the first user or the guide's default account when
+there is one (`openapi_refuses_anonymous`). Without an account it stays as it was.
+
+**W3: `--auto` took an OAuth 2.0 client registration for the first user and missed the setup
+wizard.** SilverBullet 3.0.1 is a Rust server on axum. Its MCP server's `POST /.auth/register`
+(`server/src/handlers/mcp_oauth.rs:261`) registers an OAuth 2.0 client. The sign-up by a token of
+Milestone 503 (`token_signup`) took it as the first user, without the check of another service's
+sign-in that `setup_route` had. The app answered `307` to `/.setup/`. Its setup wizard's `POST
+/.setup/api/complete` (`server/src/multi/setup_api.rs:181`) was not found, because the path ends
+with `complete`.
+
+- `foreign_route` is the one check of every first-user route: the route's file, its handler, or
+  the handler's file names `oauth`, `oidc`, `saml` or `sso`, or its body has `redirect_uris`,
+  `client_name`, `grant_types` or `token_endpoint_auth_method`. `setup_route`, `token_signup`
+  and `signup_by_handler` use it.
+- `first_user_path` also takes a finishing step (`complete`, `finish`, `finalize`, `done`) under
+  a part of the path that names the setup (`setup`, `install`, `onboarding`, `wizard`, with a
+  leading `.` or `_`).
+- `bodyscan::serde_body` reads the body of a Rust handler: the `Json<T>` or `Form<T>` of its
+  arguments names a struct, and `struct T` gives its fields, with `rename_all`, `rename`,
+  `Option` and `#[serde(default)]` for optional fields, two levels of nested structs.
+- `bodyscan::is_user_name` also takes a name that ends with `username` (`adminUsername`).
+
+**W4: `--auto` did not know an API key that the app reads from a file.** Etherpad with
+`AUTHENTICATION_METHOD=apikey` reads its key from `./APIKEY.txt`
+(`src/node/handler/APIKeyHandler.ts`) and writes a random one there when the file is missing. It
+compares the key with the request's `apikey`, `api_key` or `authorization`. Campaign W's Compose
+file binds a test key there.
+
+- `autogen::key_file` finds a filename that says `apikey`, `api_key` or `api-key` with an
+  extension, in a source file that reads it and writes it. It also finds the header that the code
+  names (`x-<...>api-key`), else `Authorization` when a line compares the key with it.
+- When the Compose file binds a file of that name into the service (`bound_text`, from
+  `root.files` or `root.text`), the plan sends its key with every request. A plan line of the same
+  header, a guessed basic sign-in, gives way to it.
+- When nothing binds the file, `--auto` says where the code reads the key and that a bound file
+  with a test key lets the plan send it.
+
+**The proofs.** The workflow `tmp-m550` ran on the temporary branches `tmp-m550-proof` (run
+51612669509, the branch at `2a3452591`) and `tmp-m550-proof2` (run 51615369554, at `95eaa6c84`),
+both deleted after their runs. "Before" is the 0.15.0 release candidate that campaign W ran (the
+Linux tarball of run 51566359697, sha256 `5d14dbaf…`, installed with `install.sh --no-module`).
+"After" is the same installation with this branch's `hydo`, `hydo-kvm`, `hydo-build`,
+`hydo-fetch-image` and `hydo-drive`, built with `EPOCH` set to 11. The commit `29869f324`, which
+replaced `2a3452591`, changed two tests only.
+
+Papra (`@papra/app@26.8.0`, campaign W's folder), on an Intel Xeon 6973P-C runner. Before, each
+seed ran in `hydo explore --seeds 35-35` (and `37-37`), and its schedule ran once more in `hydo
+run`. The after side's `hydo check-history` judged those consoles twice: with the spec of the
+image, and with `unread: undecided` added. After, the image was built with the after programs,
+and each schedule ran twice:
+
+| seed and schedule | before | before, judged again | after |
+|---|---|---|---|
+| 35: `disk=cut dseed=0 \| run K=papra@7+1 C=14 P=papra@2+1 W=66d9bd4b,p1,q1,r600` | OK `736787873945f14d`, 12 acknowledged, 7 judged, 5 undecided | old rule OK; new rule ERROR, "5 of the 12 acknowledged operations have no final state ... (the first: r0-10)" | OK `49ab1a5aebb816c1` twice, 12 judged, 0 undecided |
+| 37: `disk=cut dseed=0 \| run C=8 P=papra@1~176:24188 W=d6d260d0,p1,q1,r300` | OK `6a7bc229d41efaef`, 6 acknowledged, 2 judged, 4 undecided | old rule OK; new rule ERROR, "4 of the 6 ... (the first: r0-4)" | VIOLATION `f3fb606e01b5f23b` twice: r0-3 to r0-6 acknowledged, "its effect is not there" |
+
+The explorations gave the campaign's counts exactly. In the after image the HYDO-CHECK line
+holds `"acked_outcome":{"effect":"recorded","unread":"undecided"}`. Seed 35's image of the after
+programs kept all 12 documents, because its bytes and so its timing differ. Neither seed passes
+with lost documents now.
+
+`hydo onboard . --auto --workers 1 --no-explore --compose docker-compose.yml` in a fresh clone of
+each tag, with campaign W's Compose files:
+
+| app | before | after |
+|---|---|---|
+| Shiori `v1.8.0` | the OpenAPI description's `POST /api/v1/tags` without a sign-in; refused with `401`, so the plan was left without a resource; passed with no writes, 12 s | round 2: signed in as the default account of `docs/Usage.md:94` through `POST /api/v1/auth/login`, `token auto`; passed with 18 acknowledged tags read back, 11 s. Round 1 (before the fix of the refusal) was as before |
+| SFTPGo `v2.8.0` | `header Authorization: Basic ...` with `POST /api/v2/folders`, refused `401 no token found`; passed with no writes, 23 s | `header Authorization: Basic ...`, `login GET /api/v2/token`, `token json access_token`; the write got past the sign-in and was refused `400 invalid folder mapped path "hydo-r0-trial"`; passed with no writes, 22 s |
+| SilverBullet `3.0.1` | `firstuser POST /.auth/register` (`mcp_oauth.rs:261`), answered `307` to `/.setup/`; passed with no writes, 49 s | `firstuser POST /.setup/api/complete {"adminUsername":"hydodrive","adminPassword":"Hydo-drive-pass-1","adminEmail":"hydo-drive@example.com"}`; its sign-in `POST /api/login` (`dashboard.rs:417`) answered `404`; passed with no writes, 41 s |
+| Etherpad `v3.3.30` | the guessed write `POST /jserror` with a guessed basic sign-in, a comment beside hydo-sql's PostgreSQL; passed, 70 s | round 2: the comment's sign-in is `header Authorization: <the key of APIKEY.txt>`, and the guessed basic header gave way to it; the write is still the guessed `POST /jserror`; passed, 65 s |
+
+Round 1 ran Shiori and Etherpad on the same programs without `95eaa6c84`. Both sides of Shiori
+then wrote no sign-in, and Etherpad's comment held the key and the basic header both. Round 2
+ran all four apps with `95eaa6c84`; SFTPGo and SilverBullet gave what round 1 gave. Each fix
+worked where its problem was. Three apps still have no own-API write, for causes after the
+sign-in (open item 313).
+
+**Tests.** On the bare-metal machine, in a copy of the branch:
+
+- `cargo fmt --all --check`, and `cargo clippy -p hydo -p hydo-history -p hydo-image -p
+  hydo-build --all-targets -- -D warnings`;
+- in `hydo/crates/hydo-drive`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
+  and `cargo test`: all passed, among them the new `tests/basic_then_bearer.rs` (2 tests);
+- `cargo test -p hydo-history`: passed, with the new `acked_outcome_with_unread_undecided`;
+- `cargo test -p hydo-image`: passed; `epoch_defaults` checks that `acked_unread` is off at the
+  epochs 0 to 10 and that the epoch 11 differs from the epoch 10 by that key only;
+- `cargo test -p hydo-build`: 91 and 41 passed, with the new
+  `acked_outcome_says_unread_undecided_from_epoch_11`;
+- `cargo test -p hydo --bin hydo`: 402 passed, among them the new
+  `basic_authentication_for_a_token_then_the_token`, `a_default_account_in_a_code_block`,
+  `a_write_that_the_description_refuses_without_a_sign_in`,
+  `a_setup_wizard_of_a_rust_server_and_not_an_oauth_registration` and
+  `an_api_key_from_a_file_that_the_app_writes`;
+- `cargo test -p hydo-agents --test it`: 16 passed, with the public content and the skill checks;
+- `cargo test -p hydo --test it equivalence::cli_matches_golden`: 2 differences, both the
+  size of `hydo guide manifest` (`sha256:578b467433ba424a len=386105` became
+  `sha256:9ed5954fa5b1457a len=388152` on Linux and the Mac), from this milestone's lines in
+  `hydo/onboard/MANIFEST.md`. The golden is recorded again with the batch;
+- `sh ci/vale.sh` on the changed lines of the documents.
+
+**Recorded values.** Nothing moves at the epochs 9 and 10. From the epoch 11 every image with a
+messages check that declares `acked_outcome` has another HYDO-CHECK line, so its values move
+with the epoch. A run of it with an acknowledged item that the read-back could not read ends as
+an ERROR instead of OK. The hydo-drive change waits for its re-pin after Milestone 545, which
+moves the fingerprints of every image that stages `hydo-drive` (open item 105). The changes of
+`--auto` change only the folders that it writes for a new app. Open item 313 has what stays.

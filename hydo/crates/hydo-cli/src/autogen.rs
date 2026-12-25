@@ -1843,6 +1843,36 @@ fn openapi_secured(spec: &Value, lines: &[String]) -> bool {
     }
 }
 
+/// Milestone 550 (tentative number): whether the operation of a plan's first `setup` or `write`
+/// line documents a refusal for a caller without a sign-in (`401` or `403`), in a description
+/// that has a sign-in operation but declares no security (Shiori's `POST /api/v1/tags` answers
+/// `403`, and its `POST /api/v1/auth/login` signs in). Such a write gets the sign-in of an
+/// account, as a write that its security marks does.
+fn openapi_refuses_anonymous(spec: &Value, lines: &[String]) -> bool {
+    let Some((method, path)) = lines.iter().find_map(|l| {
+        let t = l.trim_start();
+        let r = t
+            .strip_prefix("setup ")
+            .or_else(|| t.strip_prefix("write "))?;
+        let mut f = r.split_whitespace();
+        Some((f.next()?.to_ascii_lowercase(), f.next()?.to_string()))
+    }) else {
+        return false;
+    };
+    let Some(paths) = spec.get("paths").and_then(Value::as_object) else {
+        return false;
+    };
+    let op = paths
+        .iter()
+        .filter(|(k, _)| tail_matches(&path, k))
+        .max_by_key(|(k, _)| k.len())
+        .and_then(|(_, v)| v.get(&method));
+    op.and_then(|o| o.get("responses"))
+        .and_then(Value::as_object)
+        .is_some_and(|r| r.contains_key("401") || r.contains_key("403"))
+        && login_op(spec, "u", "p").is_some()
+}
+
 /// Whether a plan's path ends with a description's path, part by part, where a `{x}` part of
 /// the description matches any part (Milestone 493, tentative number: Vikunja's `/{username}/
 /// avatar` matched every path that holds a `/` before, and hid the operation's security).
@@ -2365,20 +2395,118 @@ fn pending_steps(spec: &Value, login: &str, body: &str) -> Option<(Vec<String>, 
     best.map(|(_, l, h)| (l, h))
 }
 
-/// Whether an OpenAPI description declares basic authentication (`type: basic` in Swagger 2.0,
-/// `scheme: basic` of `type: http` in OpenAPI 3).
-fn declares_basic(spec: &Value) -> bool {
+/// The names of an OpenAPI description's basic authentication schemes (`type: basic` in
+/// Swagger 2.0, `scheme: basic` of `type: http` in OpenAPI 3).
+fn basic_schemes(spec: &Value) -> Vec<String> {
     spec.pointer("/components/securitySchemes")
         .and_then(Value::as_object)
-        .is_some_and(|m| {
-            m.values().any(|v| {
-                v["type"] == "basic"
-                    || (v["type"] == "http"
-                        && v["scheme"]
-                            .as_str()
-                            .is_some_and(|x| x.eq_ignore_ascii_case("basic")))
-            })
+        .map(|m| {
+            m.iter()
+                .filter(|(_, v)| {
+                    v["type"] == "basic"
+                        || (v["type"] == "http"
+                            && v["scheme"]
+                                .as_str()
+                                .is_some_and(|x| x.eq_ignore_ascii_case("basic")))
+                })
+                .map(|(k, _)| k.clone())
+                .collect()
         })
+        .unwrap_or_default()
+}
+
+/// Whether a `security` list (of an operation, or the description's own) names one of `names`.
+fn security_names(sec: &Value, names: &[String]) -> bool {
+    sec.as_array().is_some_and(|a| {
+        a.iter().any(|r| {
+            r.as_object()
+                .is_some_and(|o| o.keys().any(|k| names.contains(k)))
+        })
+    })
+}
+
+/// Whether an OpenAPI description declares basic authentication for its operations: a basic
+/// scheme, and the description's own `security` names it or there is none. Milestone 550
+/// (tentative number): SFTPGo declares basic authentication only for `GET /api/v2/token`, and
+/// its `security` asks every other operation for a bearer token or an API key; the plan sent
+/// basic authentication with every write, and each was refused ("no token found").
+fn declares_basic(spec: &Value) -> bool {
+    let names = basic_schemes(spec);
+    !names.is_empty()
+        && spec
+            .get("security")
+            .is_none_or(|sec| security_names(sec, &names))
+}
+
+/// Milestone 550 (tentative number): an operation that signs in by basic authentication and
+/// answers a token, which the description's other operations take: its own `security` names a
+/// basic scheme, the description's does not, and its answer has a token field (SFTPGo's `GET
+/// /api/v2/token` answers `access_token`). Its method, its path and the token's field.
+fn basic_token_op(spec: &Value) -> Option<(String, String, String)> {
+    let names = basic_schemes(spec);
+    if names.is_empty() || declares_basic(spec) {
+        return None;
+    }
+    let paths = spec.get("paths")?.as_object()?;
+    let mut found: Vec<(usize, String, String, String)> = Vec::new();
+    for (p, ops) in paths {
+        if p.contains('{') {
+            continue;
+        }
+        let low = p.to_ascii_lowercase();
+        if ["logout", "refresh", "revoke", "oauth", "oidc", "2fa", "otp"]
+            .iter()
+            .any(|w| low.contains(w))
+        {
+            continue;
+        }
+        for m in ["get", "post"] {
+            let Some(op) = ops.get(m) else {
+                continue;
+            };
+            if !op
+                .get("security")
+                .is_some_and(|sec| security_names(sec, &names))
+            {
+                continue;
+            }
+            // a required parameter or body that the sign-in cannot fill is another operation
+            let required = op
+                .get("parameters")
+                .and_then(Value::as_array)
+                .is_some_and(|a| a.iter().any(|x| resolve(spec, x)["required"] == true))
+                || op
+                    .get("requestBody")
+                    .is_some_and(|b| resolve(spec, b)["required"] == true);
+            if required {
+                continue;
+            }
+            let Some(sch) = answer_schema(spec, op) else {
+                continue;
+            };
+            let field = token_field(spec, op);
+            let has = |s: &Value, f: &str| {
+                f.split('.')
+                    .try_fold(s, |s, k| {
+                        resolve(spec, s).get("properties").and_then(|p| p.get(k))
+                    })
+                    .is_some()
+            };
+            if !has(sch, &field) {
+                continue;
+            }
+            let last = low.trim_end_matches('/').rsplit('/').next().unwrap_or("");
+            let rank = usize::from(!last.contains("token"));
+            found.push((
+                rank,
+                m.to_ascii_uppercase(),
+                format!("{}{p}", spec_base(spec)),
+                field,
+            ));
+        }
+    }
+    found.sort();
+    found.into_iter().next().map(|(_, m, p, f)| (m, p, f))
 }
 
 /// Milestone 479 (tentative number): the plan's lines that sign in as `user` with `pw`, how,
@@ -2408,6 +2536,21 @@ fn signin_lines(
             return (
                 lines,
                 format!("through the description's POST {path}{how}"),
+                true,
+            );
+        }
+        // Milestone 550 (tentative number): basic authentication for a token, then the token
+        if let Some((m, path, token)) = basic_token_op(spec) {
+            return (
+                vec![
+                    basic,
+                    format!("  login {m} {path}"),
+                    format!("  token json {token}"),
+                ],
+                format!(
+                    "through the description's {m} {path}, which takes basic authentication and \
+                     answers the token that its other operations take"
+                ),
                 true,
             );
         }
@@ -2512,6 +2655,33 @@ const NOT_FIRST_USER: &[&str] = &[
     "devices",
 ];
 
+/// Milestone 550 (tentative number): the last words of a setup wizard's step that finishes it,
+/// under a part of the path that names the setup (SilverBullet's `POST /.setup/api/complete`).
+const FINISH_WORDS: &[&str] = &["complete", "finish", "finalize", "finalise", "done"];
+
+/// Whether a route's file or handler belongs to another service's sign-in (Activepieces's
+/// `mcp/oauth/client/mcp-oauth-register.controller.ts` serves `POST /register`), or its body is
+/// an OAuth client's registration (`redirect_uris`, `client_name`: SilverBullet's `POST
+/// /.auth/register` in `mcp_oauth.rs`, Milestone 550, tentative number).
+fn foreign_route(top: &Path, r: &crate::writescan::Route) -> bool {
+    let words = |f: &str| -> bool {
+        f.to_ascii_lowercase()
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|w| ["oauth", "oidc", "saml", "sso", "oauth2"].contains(&w))
+    };
+    words(&r.file)
+        || words(&r.handler)
+        || r.handler_at.as_ref().is_some_and(|(f, _)| words(f))
+        || crate::bodyscan::route_fields(top, r).is_some_and(|f| {
+            f.iter().any(|x| {
+                matches!(
+                    x.name.to_ascii_lowercase().replace('-', "_").as_str(),
+                    "redirect_uris" | "client_name" | "grant_types" | "token_endpoint_auth_method"
+                )
+            })
+        })
+}
+
 fn first_user_path(path: &str) -> bool {
     let low = path.to_ascii_lowercase();
     let parts: Vec<&str> = low
@@ -2522,8 +2692,16 @@ fn first_user_path(path: &str) -> bool {
     let Some(last) = parts.last() else {
         return false;
     };
+    let setup = |p: &&str| {
+        let p = p.trim_start_matches(['.', '_']);
+        matches!(
+            p,
+            "setup" | "set-up" | "install" | "installer" | "onboarding" | "onboard" | "wizard"
+        )
+    };
+    let finish = FINISH_WORDS.contains(last) && parts[..parts.len() - 1].iter().any(setup);
     !low.contains('{')
-        && SETUP_WORDS.contains(last)
+        && (SETUP_WORDS.contains(last) || finish)
         && !parts.iter().any(|p| {
             p.split(|c: char| !c.is_ascii_alphanumeric())
                 .any(|w| NOT_FIRST_USER.contains(&w))
@@ -2927,13 +3105,7 @@ fn setup_route(top: &Path, w: &crate::writescan::Writes) -> Option<Account> {
             "register" | "signup" | "sign-up" | "sign_up"
         )
     };
-    // ... and not one of another service's sign-in, by its file's words (Activepieces's
-    // `mcp/oauth/client/mcp-oauth-register.controller.ts` serves `POST /register`)
-    let foreign = |f: &str| {
-        f.to_ascii_lowercase()
-            .split(|c: char| !c.is_ascii_alphanumeric())
-            .any(|w| ["oauth", "oidc", "saml", "sso"].contains(&w))
-    };
+    // ... and not one of another service's sign-in ([`foreign_route`])
     let r = w
         .routes
         .iter()
@@ -2941,10 +3113,10 @@ fn setup_route(top: &Path, w: &crate::writescan::Writes) -> Option<Account> {
             r.method == "POST"
                 && r.path.starts_with('/')
                 && first_user_path(&r.path)
-                && !foreign(&r.file)
+                && !foreign_route(top, r)
         })
         .min_by_key(|r| signup_word(&r.path))
-        .or_else(|| signup_by_handler(w))?;
+        .or_else(|| signup_by_handler(top, w))?;
     let (u, e, pw) = (
         crate::bodyscan::FIRST_USER,
         crate::bodyscan::FIRST_EMAIL,
@@ -2998,11 +3170,15 @@ fn setup_route(top: &Path, w: &crate::writescan::Writes) -> Option<Account> {
 /// Milestone 503 (tentative number): a sign-up route whose path does not say so but whose
 /// handler does (Ghostfolio's `POST /api/v1/user`, handled by `signupUser`): a `POST` without a
 /// path parameter whose handler's words include `signup` or `register`.
-fn signup_by_handler(w: &crate::writescan::Writes) -> Option<&crate::writescan::Route> {
+fn signup_by_handler<'a>(
+    top: &Path,
+    w: &'a crate::writescan::Writes,
+) -> Option<&'a crate::writescan::Route> {
     w.routes.iter().find(|r| {
         let h = r.handler.to_ascii_lowercase().replace(['_', '-'], "");
         r.method == "POST"
             && r.path.starts_with('/')
+            && !foreign_route(top, r)
             && !r.path.contains('{')
             && !r.path.contains("/:")
             && (h.contains("signup") || h.starts_with("register"))
@@ -3020,11 +3196,18 @@ fn signup_by_handler(w: &crate::writescan::Writes) -> Option<&crate::writescan::
 /// takes `{"accessToken": ...}` and answers the session's `authToken`). The plan makes the user
 /// once (`firstuser`), keeps the token, and signs in with it. Returns the lines and how.
 fn token_signup(top: &Path, w: &crate::writescan::Writes) -> Option<(Vec<String>, String)> {
+    // Milestone 550 (tentative number): never another service's registration (SilverBullet's
+    // `POST /.auth/register` registers an OAuth client of its MCP server)
     let up = w
         .routes
         .iter()
-        .find(|r| r.method == "POST" && r.path.starts_with('/') && first_user_path(&r.path))
-        .or_else(|| signup_by_handler(w))?;
+        .find(|r| {
+            r.method == "POST"
+                && r.path.starts_with('/')
+                && first_user_path(&r.path)
+                && !foreign_route(top, r)
+        })
+        .or_else(|| signup_by_handler(top, w))?;
     let fields = crate::bodyscan::route_fields(top, up).unwrap_or_default();
     if fields
         .iter()
@@ -3276,8 +3459,9 @@ pub fn documented_default(top: &Path) -> Option<(String, String, String)> {
         let Ok(text) = std::fs::read_to_string(&f) else {
             continue;
         };
-        let lines: Vec<String> = text
-            .lines()
+        let raw: Vec<&str> = text.lines().collect();
+        let lines: Vec<String> = raw
+            .iter()
             .map(|l| l.replace(['*', '`', '"', '\''], " ").replace("  ", " "))
             .collect();
         for (k, l) in lines.iter().enumerate() {
@@ -3295,9 +3479,179 @@ pub fn documented_default(top: &Path) -> Option<(String, String, String)> {
                 let at = format!("{}:{}", f.strip_prefix(top).unwrap_or(&f).display(), k + 1);
                 return Some((u, p, at));
             }
+            // Milestone 550 (tentative number): the account in a code block that follows the
+            // line, one name and value per line (Shiori's docs/Usage.md: "we can use the default
+            // user to access web interface:", then `username: shiori` and `password: gopher`)
+            if let Some((u, p, at)) = block_account(&raw, k, &user_re, &pw_re, &value) {
+                let at = format!("{}:{}", f.strip_prefix(top).unwrap_or(&f).display(), at + 1);
+                return Some((u, p, at));
+            }
         }
     }
     None
+}
+
+/// Milestone 550 (tentative number): an API key that the app reads from a file and writes there
+/// with a random value when the file is missing (Etherpad's `./APIKEY.txt`): the file's name as
+/// the code gives it, where (`file:line`), and the header that the API takes it in, if the code
+/// says (`x-...api-key`, else `Authorization` when the code compares the key with it).
+#[derive(Debug, Clone, PartialEq)]
+pub struct KeyFile {
+    pub name: String,
+    pub at: String,
+    pub header: Option<String>,
+}
+
+/// Each source file of a repository that [`key_file`] reads, given to `each` with its path
+/// relative to `top`, at most `limit` files.
+fn each_source(top: &Path, limit: usize, each: &mut dyn FnMut(&str, &str)) {
+    const EXT: &[&str] = &[
+        "ts", "js", "mjs", "cjs", "py", "go", "rs", "rb", "php", "java", "kt", "cs",
+    ];
+    let mut seen = 0;
+    let mut stack = vec![(top.to_path_buf(), 0usize)];
+    while let Some((d, depth)) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        let mut v: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
+        v.sort();
+        for p in v {
+            let n = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if p.is_dir() {
+                if depth < 10
+                    && !n.starts_with('.')
+                    && !matches!(
+                        n,
+                        "node_modules" | "dist" | "build" | "vendor" | "target" | "venv" | "hydo"
+                    )
+                    && !n.contains("test")
+                {
+                    stack.push((p, depth + 1));
+                }
+                continue;
+            }
+            let ext = p.extension().and_then(|x| x.to_str()).unwrap_or("");
+            if !EXT.contains(&ext) || n.contains(".test.") || n.contains(".spec.") {
+                continue;
+            }
+            seen += 1;
+            if seen > limit {
+                return;
+            }
+            let small = std::fs::metadata(&p).is_ok_and(|m| m.len() < 1_000_000);
+            if let Some(t) = small.then(|| std::fs::read_to_string(&p).ok()).flatten() {
+                each(&p.strip_prefix(top).unwrap_or(&p).display().to_string(), &t);
+            }
+        }
+    }
+}
+
+/// Milestone 550 (tentative number): the API key file of the app's code ([`KeyFile`]): a file
+/// name that says `apikey` (`api_key`, `api-key`) with an extension, in a source file that
+/// reads it and writes it.
+pub fn key_file(top: &Path) -> Option<KeyFile> {
+    let lit = regex::Regex::new(
+        r#"["'`]((?:\.{0,2}/)?[\w./-]*(?i:api[_-]?key)[\w-]*\.(?:txt|key|secret|token))["'`]"#,
+    )
+    .ok()?;
+    let reads = regex::Regex::new(
+        r"readFileSync|readFile\b|ReadFile|read_to_string|fs::read\b|file_get_contents|File\.read|open\(",
+    )
+    .ok()?;
+    let writes = regex::Regex::new(
+        r"writeFileSync|writeFile\b|WriteFile|fs::write\b|file_put_contents|File\.write|open\([^)]*['\x22]w",
+    )
+    .ok()?;
+    let header_re = regex::Regex::new(r#"(?i)["'`](x-[a-z0-9-]*api-?key)["'`]"#).ok()?;
+    let mut found: Option<(String, usize, String)> = None;
+    let (mut named, mut authorization) = (None, false);
+    each_source(top, 20_000, &mut |f, t| {
+        if found.is_none() && reads.is_match(t) && writes.is_match(t) {
+            if let Some(m) = lit.captures(t).and_then(|c| c.get(1)) {
+                let line = t[..m.start()].matches('\n').count() + 1;
+                found = Some((f.to_string(), line, m.as_str().to_string()));
+            }
+        }
+        if named.is_none() {
+            named = header_re.captures(t).map(|c| c[1].to_string());
+        }
+        authorization |= t.lines().any(|l| {
+            let l = l.to_ascii_lowercase();
+            (l.contains("apikey") || l.contains("api_key")) && l.contains("authorization")
+        });
+    });
+    let (file, line, name) = found?;
+    Some(KeyFile {
+        name,
+        at: format!("{file}:{line}"),
+        header: named.or_else(|| authorization.then(|| "Authorization".to_string())),
+    })
+}
+
+/// Milestone 550 (tentative number): the text of the file that the manifest binds into service
+/// `svc` at a path whose last part is `base` (a Compose bind mount: a mount of a root file or
+/// text), read from the manifest's folder `dir`.
+pub fn bound_text(manifest_text: &str, dir: &Path, svc: &str, base: &str) -> Option<String> {
+    let v = hydo_manifest::yaml::parse_yaml(manifest_text, "hydo.yaml").ok()?;
+    let s = v["services"]
+        .as_array()?
+        .iter()
+        .find(|s| s["name"].as_str() == Some(svc))?;
+    let src = s["mounts"].as_array()?.iter().find_map(|m| {
+        let dst = m["dst"].as_str()?;
+        (dst.rsplit('/').next() == Some(base)).then(|| m["src"].as_str())?
+    })?;
+    if let Some(t) = v["root"]["text"].get(src).and_then(Value::as_str) {
+        return Some(t.to_string());
+    }
+    let from = v["root"]["files"]
+        .as_array()?
+        .iter()
+        .find(|f| f["dst"].as_str() == Some(src))?["src"]
+        .as_str()?
+        .to_string();
+    std::fs::read_to_string(dir.join(from)).ok()
+}
+
+/// Milestone 550 (tentative number): the user and the password of a fenced code block that
+/// starts within three lines after line `k` (its first eight lines, each read on its own: a
+/// user's name on one line and the password on another), and the line of the user's name.
+fn block_account(
+    raw: &[&str],
+    k: usize,
+    user_re: &regex::Regex,
+    pw_re: &regex::Regex,
+    value: &dyn Fn(&str) -> Option<String>,
+) -> Option<(String, String, usize)> {
+    let fence = |l: &str| {
+        let t = l.trim_start();
+        t.starts_with("```") || t.starts_with("~~~")
+    };
+    let start = (k + 1..(k + 4).min(raw.len())).find(|&i| fence(raw[i]))?;
+    let (mut u, mut p) = (None, None);
+    for (i, l) in raw.iter().enumerate().skip(start + 1).take(8) {
+        if fence(l) {
+            break;
+        }
+        let l = l.replace(['*', '`', '"', '\''], " ");
+        if p.is_none() {
+            p = pw_re
+                .captures_iter(&l)
+                .find_map(|c| value(c.get(1)?.as_str()));
+            if p.is_some() {
+                continue;
+            }
+        }
+        if u.is_none() {
+            u = user_re
+                .captures_iter(&l)
+                .find_map(|c| value(c.get(1)?.as_str()))
+                .map(|v| (v, i));
+        }
+    }
+    let ((u, at), p) = (u?, p?);
+    Some((u, p, at))
 }
 
 /// Milestone 493 (tentative number): the accounts that the plan may sign in as when the Compose
@@ -5086,6 +5440,9 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
         sql = true;
         g.said.push(format!("{}: {why}", s.name));
     }
+    // Milestone 550 (tentative number): the code's API key file, read once
+    let mut keyf: Option<Option<KeyFile>> = None;
+    let mut key_said = false;
     // known HTTP APIs
     for s in &svcs {
         if let Some((port, lines, probe, why)) = webapp_of(s) {
@@ -5282,7 +5639,79 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
                 };
                 found
             }
+            // Milestone 550 (tentative number): a write that the description refuses without a
+            // sign-in, in a description without security (Shiori's), signs in as the first user
+            // or the guide's default account when there is one, and stays as it was otherwise
+            (Some((mut lines, why, false)), None, None)
+                if spec_of
+                    .as_ref()
+                    .is_some_and(|sp| openapi_refuses_anonymous(sp, &lines)) =>
+            {
+                let w = writes
+                    .take()
+                    .unwrap_or_else(|| crate::writescan::scan_writes(top));
+                match first_user_signin(top, spec_of.as_ref(), &w) {
+                    Some((sign, how, sure)) => {
+                        for (i, l) in sign.into_iter().enumerate() {
+                            lines.insert(i, l);
+                        }
+                        Some((
+                            lines,
+                            format!("{why}, which the description refuses without a sign-in, signed in as {how}"),
+                            !sure,
+                        ))
+                    }
+                    None => Some((lines, why, false)),
+                }
+            }
             (f, _, _) => f,
+        };
+        // Milestone 550 (tentative number): an API key that the app reads from a file, which
+        // the Compose file binds into this service (Etherpad's `APIKEY.txt`), goes with every
+        // request in the header that the code takes it in
+        let found = match found {
+            Some((mut lines, why, unsure)) => {
+                let k = keyf.get_or_insert_with(|| key_file(top)).clone();
+                let base = k
+                    .as_ref()
+                    .and_then(|k| k.name.rsplit('/').next().map(str::to_string));
+                let bound = base
+                    .as_deref()
+                    .and_then(|b| bound_text(manifest_text, &top.join("hydo"), &s.name, b));
+                match (k, bound) {
+                    (Some(k), Some(text)) if !text.trim().is_empty() => {
+                        let key = text.trim().to_string();
+                        let why = match &k.header {
+                            Some(h) => {
+                                // the key, not a guessed sign-in, in that header
+                                let had = lines.len();
+                                lines.retain(|l| {
+                                    !l.to_ascii_lowercase()
+                                        .starts_with(&format!("  header {}:", h.to_ascii_lowercase()))
+                                });
+                                let why = if lines.len() < had {
+                                    format!("{why} (its header {h} gives way to the API key)")
+                                } else {
+                                    why
+                                };
+                                lines.insert(0, format!("  header {h}: {key}"));
+                                format!(
+                                    "{why}, with the API key that the Compose file binds at {} ({} reads it), in the header {h}",
+                                    k.name, k.at
+                                )
+                            }
+                            None => format!(
+                                "{why}; the code reads an API key from {} ({}), which the Compose file binds, but the code does not say how a request sends it",
+                                k.name, k.at
+                            ),
+                        };
+                        key_said = true;
+                        Some((lines, why, unsure))
+                    }
+                    _ => Some((lines, why, unsure)),
+                }
+            }
+            None => None,
         };
         // Milestone 437 (tentative number): such a write, beside resources that hydo-drive or
         // hydo-sql write by their protocol, is a comment: its refusal at the trial write stopped
@@ -5326,6 +5755,19 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
             ));
             g.said.push(format!("{}: resource {id}, {why}", s.name));
         }
+    }
+    // Milestone 550 (tentative number): an API key file that no service binds: the app writes
+    // a random key there at its first start, which the plan cannot know
+    if let (Some(Some(k)), false) = (&keyf, key_said) {
+        g.said.push(format!(
+            "the code reads an API key from {} ({}) and writes a random one there when it is missing; bind a file with a test key at that path in the Compose file, and hydo onboard --auto sends it{}",
+            k.name,
+            k.at,
+            k.header
+                .as_ref()
+                .map(|h| format!(" in the header {h}"))
+                .unwrap_or_default()
+        ));
     }
     for s in &svcs {
         if !g
@@ -5591,6 +6033,59 @@ pub fn known_findings(documented: &[(String, String)]) -> String {
     o
 }
 
+/// Milestone 545 (tentative number): the line that the invariant `services_answer` prints for
+/// a service that does not answer on its port, before the service's name.
+pub const SILENT_PORT: &str = "hydo onboard --auto: no answer on its port: ";
+
+/// Milestone 540 (tentative number), Milestone 545 (tentative number): the invariant
+/// `services_answer` of a folder that `--auto` writes, as the text of `invariants:` (empty when
+/// no service has an address and a port): each service with a port answers on it within 180 s
+/// after the faults end, and a service that does not is named with its port. A readiness probe
+/// of a service may ask another thing than its port (Hi Events's `php-fpm-healthcheck`, while
+/// its web server never started), and a plan without a resource on that service never asks
+/// the port: before, such a run without faults passed.
+pub fn services_answer(manifest: &str, why: &str) -> String {
+    let probes: Vec<String> = services(manifest)
+        .unwrap_or_default()
+        .iter()
+        .filter(|s| !s.job)
+        .filter_map(|s| {
+            let (a, p) = (s.addr.as_ref()?, s.port?);
+            Some(format!(
+                "/bin/busybox nc -z -w 2 {a} {p} || {{ echo '{SILENT_PORT}{} {p} ({a}:{p})'; f=1; }}",
+                s.name
+            ))
+        })
+        .collect();
+    if probes.is_empty() {
+        return String::new();
+    }
+    format!(
+        "invariants:   # hydo onboard --auto: {why}\n  - id: services_answer\n    msg: every service with a port answers on it after the faults end\n    type: eventually\n    cmd: \"f=0; {}; exit $f\"\n    after: heal\n    within: 180\n",
+        probes.join("; ")
+    )
+}
+
+/// Milestone 545 (tentative number): the services and ports that the invariant
+/// `services_answer` found silent in a run's verdict or logs, as `<service> <port>
+/// (<addr>:<port>)`.
+pub fn silent_ports(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for (i, _) in text.match_indices(SILENT_PORT) {
+        // the command's own text (a log that shows the invariant) is no output of it
+        if text[..i].ends_with("echo '") {
+            continue;
+        }
+        let rest = &text[i + SILENT_PORT.len()..];
+        let Some(end) = rest.find(')') else { continue };
+        let one = rest[..=end].to_string();
+        if !out.contains(&one) {
+            out.push(one);
+        }
+    }
+    out
+}
+
 /// The import's manifest with the TODO placeholders replaced.
 pub fn rewrite(
     text: &str,
@@ -5768,6 +6263,13 @@ pub fn rewrite(
             "checks:\n  - id: writes\n    type: messages\n    history: drive                 # hydo-drive records every write here\n    msg: every write that the system acknowledged is still there\n    final: hydo-drive readback     # the read-back of every acknowledged write\n    claims:\n      acked_outcome:\n        effect: recorded\n",
         );
     }
+    // Milestone 545 (tentative number): every service with a port answers on it, also where
+    // the plan and the readiness probes never ask that port (the import's own invariants are
+    // placeholders, left out above)
+    s.push_str(&services_answer(
+        &s,
+        "each service with a port answers on it",
+    ));
     s
 }
 
@@ -6325,21 +6827,7 @@ pub fn without_drive(yaml: &str, have: &[(String, String)]) -> (String, Vec<Stri
     // a build needs an invariant or a check: without a workload, each service with a port
     // answers on it within 180 s after the faults end
     if !left && !t.lines().any(|l| l.starts_with("invariants:")) {
-        let probes: Vec<String> = services(&t)
-            .unwrap_or_default()
-            .iter()
-            .filter(|s| !s.job)
-            .filter_map(|s| {
-                Some(format!(
-                    "/bin/busybox nc -z -w 2 {} {}",
-                    s.addr.as_ref()?,
-                    s.port?
-                ))
-            })
-            .collect();
-        if !probes.is_empty() {
-            t.push_str(&format!("invariants:   # hydo onboard --auto: no workload writes yet\n  - id: services_answer\n    msg: every service with a port answers on it after the faults end\n    type: eventually\n    cmd: \"{}\"\n    after: heal\n    within: 180\n", probes.join(" && ")));
-        }
+        t.push_str(&services_answer(&t, "no workload writes yet"));
     }
     let t = if left {
         t.replace(DESC_DRIVE, DESC_SQL)
@@ -7264,6 +7752,24 @@ pub fn read_only_hints(logs: &str) -> Vec<String> {
         .filter(|d| *d != "/")
         .map(|d| format!("a program wrote to {d} on its read-only root: add `- {{tmpfs: true, dst: {d}, copy_up: true}}` to that service's mounts: in hydo/hydo.yaml (or a storage directory for data that must last)"))
         .collect()
+}
+
+/// How many of [`read_only_hints`] a failed first run prints before it counts the rest.
+const HINTS_SHOWN: usize = 5;
+
+/// Milestone 545 (tentative number): the first [`HINTS_SHOWN`] hints, and one line for the
+/// rest. A start script that writes across the image's tree (Hi Events's `chown -R
+/// /app/backend`) named 275 folders, one line each, before the line that said why the run
+/// failed. So many folders need a container's writable root, not a tmpfs each.
+pub fn bounded_hints(mut hints: Vec<String>) -> Vec<String> {
+    if hints.len() > HINTS_SHOWN + 1 {
+        let more = hints.len() - HINTS_SHOWN;
+        hints.truncate(HINTS_SHOWN);
+        hints.push(format!(
+            "and {more} more folders on the read-only root: a program that writes across the image's files (such as `chown -R`) needs a container's writable root, `writable: overlay` on that service in hydo/hydo.yaml"
+        ));
+    }
+    hints
 }
 
 /// The folders that a run's logs say a program could not write to because the root is
@@ -8236,7 +8742,11 @@ pub fn run_auto(
                 }
             }
         }
-        let svc = verdict_service(&text, &manifest);
+        // Milestone 545 (tentative number): the services whose port never answered, though
+        // their readiness checks passed (the invariant `services_answer`). Such a verdict names
+        // the service, but no start failed, so the fixes of a failed start below do not apply
+        let silent = silent_ports(&format!("{text}\n{logs}"));
+        let svc = verdict_service(&text, &manifest).filter(|_| silent.is_empty());
         // Milestone 479 (tentative number): a program that ran out of memory at the import's
         // guess of guest RAM (Metabase's JVM takes a quarter of the RAM for its heap, where
         // Docker gives it a quarter of the host's): the services' room grows as after a SPIN,
@@ -8503,8 +9013,19 @@ pub fn run_auto(
         if logs.contains(crate::inspect::diagnose::ROOT_TOO_BIG) {
             println!("hydo: auto: {}", crate::inspect::diagnose::ROOT_TOO_BIG_WHY);
         }
-        for l in read_only_hints(&logs) {
+        for l in bounded_hints(read_only_hints(&logs)) {
             println!("hydo: auto: {l}");
+        }
+        // Milestone 545 (tentative number): each service whose port did not answer, by name
+        for one in &silent {
+            let name = one.split(' ').next().unwrap_or("");
+            println!(
+                "hydo: auto: {name} did not answer on its port {} after the run, though its readiness check passed: the service started, but what serves its port did not{}",
+                one[name.len()..].trim(),
+                log_end(&clean, name)
+                    .map(|e| format!(" (its log ends: {e})"))
+                    .unwrap_or_default()
+            );
         }
         // Milestone 505 (tentative number): the end of the log of the service that the verdict
         // names, where a program says why it stopped
@@ -10236,6 +10757,57 @@ mod tests {
         assert!(!sure && how.contains("guess"), "{how}");
     }
 
+    /// Milestone 550 (tentative number): a description whose own `security` asks for a bearer
+    /// token, and whose token operation alone takes basic authentication (SFTPGo's `GET
+    /// /api/v2/token`): the plan signs in there by basic authentication and sends the token
+    /// after it, never basic authentication with the writes.
+    #[test]
+    fn basic_authentication_for_a_token_then_the_token() {
+        let spec: Value = serde_json::from_str(
+            r##"{"openapi":"3.0.3","servers":[{"url":"/api/v2"}],
+            "security":[{"BearerAuth":[]},{"APIKeyAuth":[]}],
+            "paths":{
+              "/healthz":{"get":{"security":[],"responses":{"200":{"description":"ok"}}}},
+              "/shares/{id}":{"get":{"security":[{"BasicAuth":[]}],"responses":{"200":{"description":"zip"}}}},
+              "/token":{"get":{"security":[{"BasicAuth":[]}],
+                "parameters":[{"in":"header","name":"X-OTP","required":false,"schema":{"type":"string"}}],
+                "responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Token"}}}}}}},
+              "/user/token":{"get":{"security":[{"BasicAuth":[]}],
+                "responses":{"200":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Token"}}}}}}},
+              "/folders":{"post":{"responses":{"201":{"description":"made"}}}}},
+            "components":{"schemas":{"Token":{"type":"object","properties":{"access_token":{"type":"string"},"expires_at":{"type":"string"}}}},
+              "securitySchemes":{"BasicAuth":{"type":"http","scheme":"basic"},
+                "BearerAuth":{"type":"http","scheme":"bearer"},
+                "APIKeyAuth":{"type":"apiKey","in":"header","name":"X-API-KEY"}}}}"##,
+        )
+        .unwrap();
+        assert!(!declares_basic(&spec));
+        let (sign, how, sure) = signin_lines(Some(&spec), None, "admin", "pw");
+        assert_eq!(
+            sign,
+            vec![
+                "  header Authorization: Basic YWRtaW46cHc=",
+                "  login GET /api/v2/token",
+                "  token json access_token",
+            ]
+        );
+        assert!(sure && how.contains("GET /api/v2/token"), "{how}");
+        let plan = format!(
+            "resource r0 http app:8080\n{}\n  write POST /api/v2/folders {{\"name\":\"{{v}}\"}}\n  read /api/v2/folders/{{v}}\n",
+            sign.join("\n")
+        );
+        assert!(plan.contains("  login GET /api/v2/token\n  token json access_token\n"));
+        // a description whose own security takes basic authentication keeps it for every request
+        let mut every = spec.clone();
+        every["security"] = serde_json::json!([{"BasicAuth": []}]);
+        assert!(declares_basic(&every) && basic_token_op(&every).is_none());
+        let (sign, _, _) = signin_lines(Some(&every), None, "admin", "pw");
+        assert_eq!(sign, vec!["  header Authorization: Basic YWRtaW46cHc="]);
+        // ... and so does one without its own security
+        every.as_object_mut().unwrap().remove("security");
+        assert!(declares_basic(&every));
+    }
+
     /// Milestone 479 (tentative number): the trial write of the route scan says that it makes
     /// something, and is never a delete.
     #[test]
@@ -10346,6 +10918,232 @@ mod tests {
         );
         hydo_drive_parses(&g.plan);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Milestone 550 (tentative number): a Rust server's setup wizard (SilverBullet's `POST
+    /// /.setup/api/complete`, whose body is a serde struct with `rename_all = "camelCase"`) makes
+    /// the first user, and the OAuth client registration of its MCP server (`POST
+    /// /.auth/register` in `mcp_oauth.rs`, a body with `redirect_uris`) is no sign-up.
+    #[test]
+    fn a_setup_wizard_of_a_rust_server_and_not_an_oauth_registration() {
+        let d = tree(
+            "first-user-rust-wizard",
+            &[
+                (
+                    "server/src/handlers/mcp_oauth.rs",
+                    "use axum::{routing::post, Json, Router};\npub fn router() -> Router {\n    Router::new()\n        .route(\"/.auth/mcp/token\", post(token).options(preflight))\n        .route(\"/.auth/register\", post(register).options(preflight))\n}\n#[derive(Deserialize)]\nstruct RegisterRequest {\n    redirect_uris: Vec<String>,\n    #[serde(default)]\n    client_name: Option<String>,\n}\nasync fn register(Json(req): Json<RegisterRequest>) -> Response {\n    todo!()\n}\n",
+                ),
+                (
+                    "server/src/multi/setup_api.rs",
+                    "use axum::{routing::{get, post}, Json, Router};\npub fn router(state: Arc<SetupState>) -> Router {\n    Router::new()\n        .route(\"/.setup/api/status\", get(handle_status))\n        .route(\"/.setup/api/complete\", post(handle_complete))\n        .with_state(state)\n}\nasync fn handle_complete(\n    State(state): State<Arc<SetupState>>,\n    Json(req): Json<SetupRequest>,\n) -> Response {\n    todo!()\n}\n",
+                ),
+                (
+                    "server/src/multi/setup.rs",
+                    "/// One space.\n#[derive(Debug, Clone, Deserialize)]\n#[serde(rename_all = \"camelCase\")]\npub struct FirstSpace {\n    pub name: String,\n    #[serde(default)]\n    pub folder: String,\n}\n\n/// The admin account.\n#[derive(Debug, Clone, Deserialize)]\n#[serde(rename_all = \"camelCase\")]\npub struct SetupRequest {\n    #[serde(default)]\n    pub primary_url: Option<String>,\n    pub admin_username: String,\n    pub admin_password: String,\n    #[serde(default)]\n    pub admin_full_name: String,\n    #[serde(default)]\n    pub space: Option<FirstSpace>,\n}\n",
+                ),
+            ],
+        );
+        let w = crate::writescan::scan_writes(&d);
+        assert!(first_user_path("/.setup/api/complete"));
+        assert!(!first_user_path("/api/jobs/complete"));
+        assert!(token_signup(&d, &w).is_none());
+        let a = setup_route(&d, &w).unwrap();
+        let (path, body) = a.first.clone().unwrap();
+        assert_eq!(path, "/.setup/api/complete", "{}", a.why);
+        let b: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(
+            b,
+            serde_json::json!({"adminUsername": "hydodrive", "adminPassword": "Hydo-drive-pass-1"}),
+            "{body}"
+        );
+        assert!(a.why.contains("its body from the code"), "{}", a.why);
+        let reg = w
+            .routes
+            .iter()
+            .find(|r| r.path == "/.auth/register")
+            .unwrap();
+        assert!(foreign_route(&d, reg));
+        // the struct's fields as serde names them
+        let f = crate::bodyscan::serde_body(
+            &d,
+            w.routes
+                .iter()
+                .find(|r| r.path == "/.setup/api/complete")
+                .unwrap(),
+        )
+        .unwrap();
+        let names: Vec<(&str, bool)> = f.iter().map(|x| (x.name.as_str(), x.required)).collect();
+        assert_eq!(
+            names,
+            [
+                ("primaryUrl", false),
+                ("adminUsername", true),
+                ("adminPassword", true),
+                ("adminFullName", false),
+                ("space", false),
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Milestone 550 (tentative number): an API key that the app reads from a file and writes
+    /// there when it is missing (Etherpad's `./APIKEY.txt`): the key of the file that the
+    /// Compose file binds goes with every request, in the header that the code compares; a
+    /// file that nothing binds is named in what --auto says.
+    #[test]
+    fn an_api_key_from_a_file_that_the_app_writes() {
+        let files = [
+            (
+                "src/node/handler/APIKeyHandler.ts",
+                "import fs from 'fs';\nconst apikeyFilename = () => makeAbsolute(argv.apikey || './APIKEY.txt');\nexport const loadApiKey = () => {\n  try { apikey = fs.readFileSync(apikeyFilename(), 'utf8'); return; } catch (e) {}\n  const generated = randomString(32);\n  fs.writeFileSync(apikeyFilename(), generated, {encoding: 'utf8', flag: 'wx'});\n};\n",
+            ),
+            (
+                "src/node/handler/APIHandler.ts",
+                "export const handle = (fields) => {\n  fields.apikey = fields.apikey || fields.api_key || fields.authorization;\n};\n",
+            ),
+            (
+                "src/node/hooks/pads.js",
+                "const express = require('express');\nconst app = express();\napp.post('/api/pads', pads.add);\n",
+            ),
+            ("APIKEY.txt", "hydo-test-key-0123456789\n"),
+            ("hydo/README", "x\n"),
+        ];
+        let d = tree("apikey-file", &files);
+        assert_eq!(
+            key_file(&d),
+            Some(KeyFile {
+                name: "./APIKEY.txt".into(),
+                at: "src/node/handler/APIKeyHandler.ts:2".into(),
+                header: Some("Authorization".into()),
+            })
+        );
+        let manifest = "format: 1\nname: ep\nroot:\n  files:\n    - {src: ../APIKEY.txt, dst: /etc/hydo/compose/bind/0-APIKEY.txt}\nservices:\n  - name: app\n    image_ref: \"example/pads:1\"\n    port: 9001\n    addr: 10.89.0.11\n    env:\n      ADMIN_PASSWORD: \"pw-1\"\n    mounts:\n      - {src: /etc/hydo/compose/bind/0-APIKEY.txt, dst: /opt/pads/APIKEY.txt}\n";
+        assert_eq!(
+            bound_text(manifest, &d.join("hydo"), "app", "APIKEY.txt").as_deref(),
+            Some("hydo-test-key-0123456789\n")
+        );
+        let g = generate(manifest, &d).unwrap();
+        assert_eq!(
+            g.plan.matches("  header Authorization:").count(),
+            1,
+            "{}",
+            g.plan
+        );
+        assert!(
+            g.plan
+                .contains("  service app\n  header Authorization: hydo-test-key-0123456789\n"),
+            "{}",
+            g.plan
+        );
+        assert!(
+            g.said
+                .iter()
+                .any(|l| l.contains("the API key that the Compose file binds at ./APIKEY.txt")),
+            "{:?}",
+            g.said
+        );
+        // nothing binds it: --auto says where the code reads it
+        let unbound = manifest
+            .replace("    mounts:\n      - {src: /etc/hydo/compose/bind/0-APIKEY.txt, dst: /opt/pads/APIKEY.txt}\n", "");
+        let g = generate(&unbound, &d).unwrap();
+        assert!(!g.plan.contains("hydo-test-key"), "{}", g.plan);
+        assert!(
+            g.said.iter().any(|l| l.starts_with(
+                "the code reads an API key from ./APIKEY.txt (src/node/handler/APIKeyHandler.ts:2)"
+            ) && l.ends_with("in the header Authorization")),
+            "{:?}",
+            g.said
+        );
+        // a header that the code names
+        let e = tree(
+            "apikey-file-header",
+            &[
+                files[0],
+                ("src/auth.go", "func check(r *http.Request) bool { return r.Header.Get(\"X-Api-Key\") == key }\n"),
+            ],
+        );
+        assert_eq!(key_file(&e).unwrap().header.as_deref(), Some("X-Api-Key"));
+        // a name in a string without a file's extension is no key file
+        let f = tree(
+            "apikey-file-none",
+            &[(
+                "src/a.ts",
+                "fs.readFileSync(x); fs.writeFileSync(y); const k = 'apikey';\n",
+            )],
+        );
+        assert_eq!(key_file(&f), None);
+        for x in [d, e, f] {
+            let _ = std::fs::remove_dir_all(&x);
+        }
+    }
+
+    /// Milestone 550 (tentative number): a description without security whose write documents a
+    /// `403` and which has a sign-in operation (Shiori's) signs in as the guide's default account.
+    #[test]
+    fn a_write_that_the_description_refuses_without_a_sign_in() {
+        let spec = r##"{"swagger":"2.0","basePath":"/","paths":{
+          "/api/v1/auth/login":{"post":{"consumes":["application/json"],"parameters":[{"in":"body","name":"payload","schema":{"$ref":"#/definitions/Login"}}],
+            "responses":{"200":{"schema":{"$ref":"#/definitions/LoginAnswer"}}}}},
+          "/api/v1/tags":{"get":{"responses":{"200":{"schema":{"type":"array","items":{"$ref":"#/definitions/Tag"}}},"403":{"description":"no"}}},
+                          "post":{"parameters":[{"in":"body","name":"tag","schema":{"$ref":"#/definitions/Tag"}}],
+                                  "responses":{"201":{"schema":{"$ref":"#/definitions/Tag"}},"403":{"description":"Token not provided/invalid"}}}},
+          "/api/v1/tags/{id}":{"get":{"parameters":[{"in":"path","name":"id","required":true,"type":"integer"}],
+            "responses":{"200":{"schema":{"$ref":"#/definitions/Tag"}},"403":{"description":"no"}}}}},
+          "definitions":{"Tag":{"type":"object","properties":{"id":{"type":"integer"},"name":{"type":"string"}}},
+            "Login":{"type":"object","properties":{"username":{"type":"string"},"password":{"type":"string"},"remember_me":{"type":"boolean"}}},
+            "LoginAnswer":{"type":"object","properties":{"token":{"type":"string"},"session":{"type":"string"}}}}}"##;
+        let d = tree(
+            "refuses-anonymous",
+            &[
+                ("docs/swagger/swagger.json", spec),
+                (
+                    "docs/Usage.md",
+                    "Since this is our first time, we can use the default user to access web interface:\n\n```\nusername: shiori\npassword: gopher\n```\n",
+                ),
+            ],
+        );
+        let m = "services:\n  - name: shiori\n    image: example/bookmarks:1\n    addr: 10.89.0.11\n    port: 8080\n";
+        let g = generate(m, &d).unwrap();
+        assert!(
+            g.plan.contains(
+                r#"  login POST /api/v1/auth/login {"username":"shiori","password":"gopher"}"#
+            ) && g.plan.contains("  token auto\n  write POST /api/v1/tags "),
+            "{}",
+            g.plan
+        );
+        assert!(
+            g.said.iter().any(|l| l.contains("which the description refuses without a sign-in, signed in as the default account that docs/Usage.md:4 documents")),
+            "{:?}",
+            g.said
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Milestone 550 (tentative number): a default account in a code block after the line that
+    /// speaks of it (Shiori's docs/Usage.md), and a code block without a password is none.
+    #[test]
+    fn a_default_account_in_a_code_block() {
+        let d = tree(
+            "default-in-block",
+            &[(
+                "docs/Usage.md",
+                "## Using Web Interface\n\nSince this is our first time, we don't have any account registered yet. With that said, we can use the default user to access web interface:\n\n```\nusername: shiori\npassword: gopher\n```\n\nOnce login succeed you will be able to use the web interface.\n",
+            )],
+        );
+        assert_eq!(
+            documented_default(&d),
+            Some(("shiori".into(), "gopher".into(), "docs/Usage.md:6".into()))
+        );
+        let e = tree(
+            "default-in-block-none",
+            &[(
+                "docs/Usage.md",
+                "The default user is made at the first start:\n\n```sh\nshiori add --user=<your name>\nshiori server\n```\n",
+            )],
+        );
+        assert_eq!(documented_default(&e), None);
+        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&e);
     }
 
     /// Milestone 493 (tentative number): a Next.js app whose default account its README
@@ -11584,7 +12382,7 @@ mod tests {
         );
         assert_eq!(
             t,
-            format!("format: 1\nname: x\ndescription: \"imported from compose.yml (1 services); {DESC_NONE}\"\nservices:\n  - name: app\n    port: 3000\n    addr: 10.89.0.11\n    ready: \"hydo-drive ready http 10.89.0.11:3000\"   # hydo-drive's probe of its protocol\nworkload:\n{NO_WORKLOAD_RUN}\n  steps: 20\n  timeout: 300\n\nerrors: true   # the services' ERROR lines\ninvariants:   # hydo onboard --auto: no workload writes yet\n  - id: services_answer\n    msg: every service with a port answers on it after the faults end\n    type: eventually\n    cmd: \"/bin/busybox nc -z -w 2 10.89.0.11 3000\"\n    after: heal\n    within: 180\n")
+            format!("format: 1\nname: x\ndescription: \"imported from compose.yml (1 services); {DESC_NONE}\"\nservices:\n  - name: app\n    port: 3000\n    addr: 10.89.0.11\n    ready: \"hydo-drive ready http 10.89.0.11:3000\"   # hydo-drive's probe of its protocol\nworkload:\n{NO_WORKLOAD_RUN}\n  steps: 20\n  timeout: 300\n\nerrors: true   # the services' ERROR lines\ninvariants:   # hydo onboard --auto: no workload writes yet\n  - id: services_answer\n    msg: every service with a port answers on it after the faults end\n    type: eventually\n    cmd: \"f=0; /bin/busybox nc -z -w 2 10.89.0.11 3000 || {{ echo '{SILENT_PORT}app 3000 (10.89.0.11:3000)'; f=1; }}; exit $f\"\n    after: heal\n    within: 180\n")
         );
         // with hydo-sql's commands the test block stays, and the description names them
         have.push((
@@ -11698,5 +12496,55 @@ mod tests {
         // a system of stores only: the store is the app
         let stores = "format: 1\nname: x\nservices:\n  - name: cache\n    image_ref: \"redis:7\"\n    port: 6379\n    addr: 10.89.0.13\n";
         assert!(app_untested(stores, store, false).is_none());
+    }
+
+    /// Milestone 545 (tentative number): every folder that `--auto` writes asks each service's
+    /// port after the faults end, and a port that does not answer is named. Hi Events's web
+    /// service passed its readiness probe (`php-fpm-healthcheck`) and its plan wrote only to
+    /// Redis, so a run without faults passed while nothing answered on its port 80.
+    #[test]
+    fn every_port_answers_and_a_silent_one_is_named() {
+        let m = "format: 1\nname: x\nservices:\n  - name: all_in_one\n    port: 80\n    addr: 10.89.0.11\n    ready: \"php-fpm-healthcheck\"\n  - name: redis\n    port: 6379\n    addr: 10.89.0.12\n    ready: \"true\"\n  - name: migrate\n    job: true\n    port: 9000\n    addr: 10.89.0.13\n  - name: worker\n    addr: 10.89.0.14\nworkload:\n  steps: 20\ninvariants:\n  - id: todo\n    cmd: |\n      exit 2\n";
+        let ready = vec![(
+            "redis".to_string(),
+            "hydo-drive ready redis 10.89.0.12:6379".to_string(),
+        )];
+        let out = rewrite(m, &ready, &[], 60, true, false, false);
+        assert!(!out.contains("id: todo"), "{out}");
+        let inv = format!(
+            "invariants:   # hydo onboard --auto: each service with a port answers on it\n  - id: services_answer\n    msg: every service with a port answers on it after the faults end\n    type: eventually\n    cmd: \"f=0; /bin/busybox nc -z -w 2 10.89.0.11 80 || {{ echo '{SILENT_PORT}all_in_one 80 (10.89.0.11:80)'; f=1; }}; /bin/busybox nc -z -w 2 10.89.0.12 6379 || {{ echo '{SILENT_PORT}redis 6379 (10.89.0.12:6379)'; f=1; }}; exit $f\"\n    after: heal\n    within: 180\n"
+        );
+        assert!(out.ends_with(&inv), "{out}");
+        assert_eq!(out.matches("invariants:").count(), 1, "{out}");
+        // M540's step without a workload keeps the invariant that is there
+        let (t, _, _) = without_drive(&out, &[]);
+        assert_eq!(t.matches("id: services_answer").count(), 1, "{t}");
+        // no service with an address and a port: no invariant
+        assert_eq!(
+            services_answer("services:\n  - name: a\n    port: 1\n", "x"),
+            ""
+        );
+        // the verdict of the run without faults names the service and its port; a log that
+        // shows the command itself names none
+        let verdict = format!("VIOLATION [services_answer] not satisfied 180.02s after heal, deadline 180s (last check rc=1: {SILENT_PORT}all_in_one 80 (10.89.0.11:80))");
+        let logs = format!("cmd: f=0; nc || {{ echo '{SILENT_PORT}redis 6379 (10.89.0.12:6379)'; f=1; }}\n{{\"out\":\"{SILENT_PORT}all_in_one 80 (10.89.0.11:80)\\nnot satisfied\"}}\n");
+        assert_eq!(
+            silent_ports(&format!("{verdict}\n{logs}")),
+            ["all_in_one 80 (10.89.0.11:80)"]
+        );
+        assert!(silent_ports("VIOLATION writes").is_empty());
+        // many folders on the read-only root: five, and one line that counts the rest
+        let logs: String = (0..275)
+            .map(|i| format!("chown: /app/backend/d{i}/f.php: Read-only file system\n"))
+            .collect();
+        let h = bounded_hints(read_only_hints(&logs));
+        assert_eq!(h.len(), 6, "{h:?}");
+        assert!(h[0].contains("/app/backend/d0 "), "{h:?}");
+        assert!(
+            h[5].starts_with("and 270 more folders") && h[5].contains("writable: overlay"),
+            "{h:?}"
+        );
+        let six: Vec<String> = (0..6).map(|i| i.to_string()).collect();
+        assert_eq!(bounded_hints(six.clone()), six);
     }
 }
