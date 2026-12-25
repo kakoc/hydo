@@ -2135,20 +2135,35 @@ pub fn acked_outcome(ix: &Ix<'_>) -> Claim {
 /// last `status` item of the id counts them (`f=<count>`). A request sent again with its id after
 /// a timeout, or sent twice at once, must not make a second record. An id whose read-back gave no
 /// `f=` is undecided.
+///
+/// Milestone 555 (tentative number): a run in which no send was acknowledged and the read-back
+/// reported none of the ids gives the claim nothing to judge, and it holds vacuously with the
+/// words "nothing was acknowledged", as the other claims do with an empty history
+/// ([`super::check`]'s warning). Dagu's run of bug campaign Y sent one job before a power cut,
+/// got no answer, and the client's journal never named the id, so the read-back could not ask for
+/// it; the check ended ERROR "could not be evaluated" although nothing was promised. A read-back
+/// that reports an id without a count, or an acknowledged id without a count, still decides
+/// nothing: an ERROR, never a pass.
 pub fn one_effect(ix: &Ix<'_>) -> Claim {
     const NAME: &str = "one-effect";
     let last = last_status(ix);
     let (mut judged, mut und, mut sent) = (0u64, 0u64, 0u64);
+    // the ids with an acknowledged send, and the ids that the read-back reported
+    let (mut acked, mut read) = (0u64, 0u64);
     let mut broken: Vec<Broken> = Vec::new();
     for m in ix.msgs.values() {
         if m.sends.is_empty() {
             continue;
         }
         sent += 1;
+        if ix.acknowledged(m) {
+            acked += 1;
+        }
         let Some(&(sop, sj)) = last.get(m.m.as_str()) else {
             und += 1;
             continue;
         };
+        read += 1;
         let it = &ix.op(sop).items[sj];
         let Some(n) = it.effects else {
             und += 1;
@@ -2207,6 +2222,17 @@ pub fn one_effect(ix: &Ix<'_>) -> Claim {
                 shown.join("; ")
             ),
             w,
+        );
+    }
+    if judged == 0 && sent > 0 && acked == 0 && read == 0 {
+        return held(
+            NAME,
+            judged,
+            und,
+            &format!(
+                "nothing was acknowledged: none of the {sent} request ids got an acknowledged \
+                 answer, and the read-back reported none of them, so no effect was counted"
+            ),
         );
     }
     if judged == 0 && sent > 0 {

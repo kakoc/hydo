@@ -2270,6 +2270,65 @@ fn one_effect_breaks_on_a_second_record_of_one_request() {
     status(&mut h, 100, "d0", "d0;s=ok", "ok");
     let r = run(&h.text(), ONE_EFFECT);
     assert_eq!(st(&r, "one-effect"), Status::Undecided, "{r:?}");
+    // Milestone 555 (tentative number): nothing acknowledged and nothing read back holds
+    // vacuously, as an empty history does for the other claims (Dagu's seed 23 of bug campaign Y:
+    // its only send got no answer before a power cut, and the read-back never knew its id)
+    let mut none = H::default();
+    sent(&mut none, 1, 0, "j2", "info");
+    sent(&mut none, 2, 2, "j3", "fail");
+    let r = run(&none.text(), ONE_EFFECT);
+    assert_eq!(st(&r, "one-effect"), Status::Held, "{r:?}");
+    assert!(
+        r["one-effect"].1.starts_with(
+            "nothing was acknowledged: none of the 2 request ids got an acknowledged answer"
+        ) && r["one-effect"].1.ends_with("(0 judged, 2 undecided)"),
+        "{r:?}"
+    );
+    let (ev, _, _) = parse_sources(&[("w", none.text())]).unwrap();
+    let rep = messages::check(
+        &ev,
+        "q",
+        &from_spec(&json_loads(ONE_EFFECT).unwrap()).unwrap(),
+        &[],
+    );
+    assert!(
+        rep.warnings
+            .iter()
+            .any(|w| w == "claim one-effect: nothing to judge (2 undecided); it holds vacuously"),
+        "{:?}",
+        rep.warnings
+    );
+    let decl = format!("HYDO-CHECK {ONE_EFFECT}");
+    let whole = hydo_history::run_checks(
+        &[("one", format!("{decl}\n{}", none.text()))],
+        None,
+        hydo_history::DEFAULT_BUDGET,
+        None,
+    )
+    .unwrap();
+    let oe = whole
+        .checks
+        .iter()
+        .find(|c| c.id == "c.one-effect")
+        .unwrap();
+    assert_eq!(oe.status, hydo_history::Outcome::Ok, "{oe:?}");
+    assert!(
+        whole
+            .verdict
+            .as_deref()
+            .is_some_and(|v| v.starts_with("HYDO-ORACLE: OK")),
+        "{:?}",
+        whole.verdict
+    );
+    // an acknowledged id without a read-back still decides nothing
+    let mut acked = H::default();
+    sent(&mut acked, 1, 0, "j2", "ok");
+    let r = run(&acked.text(), ONE_EFFECT);
+    assert_eq!(st(&r, "one-effect"), Status::Undecided, "{r:?}");
+    // and so does a read-back that reports an unacknowledged id without its count
+    status(&mut none, 100, "j2", "j2;s=info", "ok");
+    let r = run(&none.text(), ONE_EFFECT);
+    assert_eq!(st(&r, "one-effect"), Status::Undecided, "{r:?}");
     // a check without the key has no such claim, and the token keeps its count
     let r = run(&h.text(), ALO);
     assert!(!r.contains_key("one-effect"), "{r:?}");

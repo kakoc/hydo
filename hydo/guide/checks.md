@@ -270,7 +270,10 @@ checks:
 The read-back counts the records that each id made and writes the count as `f=` of the id's
 status item: `f=0`, `f=1`, or `f=2` for two records of one request. A count of 2 or more
 breaks the claim, and the violation names each such id with its sends and their answers. An id without
-`f=` is undecided, and a read-back without any count is an ERROR. Plane's API made two work
+`f=` is undecided, and a read-back without any count is an ERROR. A run in which no send was
+acknowledged and the read-back reported none of the ids has nothing to judge: the claim holds, and
+its summary starts with `nothing was acknowledged`. A power cut before the first answer gives such
+a run. Plane's API made two work
 items from one create sent twice (`hydo/onboard/examples/plane` in hydo's repository). The
 section "Read back the final states" of `hydo guide messages` has the records and the read-back.
 
