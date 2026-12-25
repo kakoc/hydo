@@ -1,0 +1,3 @@
+#!/bin/sh
+# hydo-msg: every acknowledged flaky job ends failed after at most its 3 attempts
+exec /bin/bqc retries

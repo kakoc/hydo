@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=30
+# One add of a job (jobId j<entry>) through the test application's API
+exec /bin/bqc add job j$HYDO_CMD_ID

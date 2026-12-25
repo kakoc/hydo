@@ -1,0 +1,49 @@
+# A small application on BullMQ 6.9.1 (app/bqa.js, bundled by build.sh) with its queue on
+# PostgreSQL (BullMQ's PostgreSQL backend): one API that adds jobs and two workers, as the
+# BullMQ guide "PostgreSQL backend" sets them up (runMigrations once, then Queue and Worker with
+# createPostgresBackend). The Redis variant sets BQ_BACKEND=redis (AOF on, noeviction, as the
+# guide "Going to production" asks).
+services:
+  postgres:
+    image: postgres:17.6-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis-data:/data
+  api:
+    image: node:22.20-alpine
+    command: ["node", "/app/bqa.js", "api"]
+    environment:
+      BQ_BACKEND: postgres
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./bin/bqa.js:/app/bqa.js:ro
+    depends_on: [postgres, redis]
+  worker1:
+    image: node:22.20-alpine
+    command: ["node", "/app/bqa.js", "worker"]
+    environment:
+      BQ_BACKEND: postgres
+    volumes:
+      - ./bin/bqa.js:/app/bqa.js:ro
+      - fx:/fx
+    depends_on: [api]
+  worker2:
+    image: node:22.20-alpine
+    command: ["node", "/app/bqa.js", "worker"]
+    environment:
+      BQ_BACKEND: postgres
+    volumes:
+      - ./bin/bqa.js:/app/bqa.js:ro
+      - fx:/fx
+    depends_on: [api]
+volumes:
+  pg-data:
+  redis-data:
+  fx:
