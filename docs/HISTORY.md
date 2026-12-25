@@ -49850,3 +49850,33 @@ with the new values.
 
 The exploration counts of Hi Events, Kanboard, Kutt and Etherpad were not run again (open item
 105).
+
+**The checks.** `hydo-bench rebaseline --check` of the final list passed on all three engines:
+hvx (the bare-metal machine, 43 images, 141 runs), the Mac (21 images, 76 runs) and KVM (run
+51725014515, four runners), each image built twice with its recorded bytes and each run twice
+with its recorded values. The tests found one difference between the host controller and
+hydo-build at the epoch 11. `hydo-control`'s test `m123::plans_as_hydo_build` failed on the
+cockroachdb example's messages check: hydo-build writes `unread: undecided` into the check line
+of an image of the epoch 11 (Milestone 550), and the controller's plan of a manifest did not. A
+real run is not affected, because the controller takes a messages check's line from the image's
+own `manifest.sh`. The rule is now one function, `hydo_manifest::messages::unread_undecided`,
+which hydo-build calls for an image of the epoch 11 and the controller's plan calls at this hydo's
+epoch.
+
+The goldens moved for these reasons, each blessed on the bare-metal machine:
+
+- hydo-build's and hydo-manifest's answers: the hash of `recorded.json`, and the hash of Papra's
+  folder, whose regression file changed.
+- hydo-build's OCI answers: each image service's `/etc/resolv.conf` grew from 109 to 131 bytes,
+  the line `nameserver 127.0.0.11` (Milestone 552). The bless also reordered the keys of `meta`;
+  that order is kept as it was.
+- The CLI golden: `hydo guide manifest` grew from 387,270 to 391,545 bytes, the MANIFEST.md text
+  of Milestones 550 (2,047 bytes) and 552 (2,228 bytes). `agents.jsonl` changes its skill hash,
+  and the guide sizes change for `manifest`, `messages` (22,064 to 22,368) and `workflow` (74,582
+  to 75,019), the topics that Milestones 545 and 550 changed.
+- The explorer's fake-engine goldens: 50 files differ by the epoch only, in the start line and
+  the exploration's `"epoch"` (10 to 11).
+- The explorer's corpora and identity files: Papra's regression file only.
+- The controller's quick corpus: the transcripts of the 11 sampled manifests with
+  `acked_outcome`, exactly those, because the plan's messages check now says `unread:
+  undecided`.
