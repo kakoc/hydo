@@ -1,0 +1,5 @@
+#!/bin/sh
+# hydo: timeout=60
+# Append the event o-<id> to its own stream s-<id> with the expected state NoStream, retried with
+# the same event id (KurrentDB answers a repeated append as written)
+exec /bin/kdc own $HYDO_CMD_ID

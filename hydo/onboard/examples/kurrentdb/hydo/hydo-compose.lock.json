@@ -1,0 +1,55 @@
+{
+ "generated_by": "hydo compose",
+ "images": {
+  "eventstore/eventstore:24.10.17": {
+   "index_digest": "sha256:3fa7b68626014a729d300ac519c266933bf9be5ff3e86ce5f9ca13e4289793b2",
+   "name": "eventstore/eventstore",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": null,
+      "Entrypoint": [
+       "/opt/eventstore/eventstored"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "APP_UID=1654",
+       "ASPNETCORE_HTTP_PORTS=8080",
+       "DOTNET_RUNNING_IN_CONTAINER=true",
+       "LANGUAGE=en_US:en",
+       "DEBIAN_FRONTEND=noninteractive",
+       "ACCEPT_EULA=Y"
+      ],
+      "ExposedPorts": {
+       "1112/tcp": {},
+       "1113/tcp": {},
+       "2113/tcp": {}
+      },
+      "Healthcheck": {
+       "Interval": 5000000000,
+       "Retries": 24,
+       "Test": [
+        "CMD-SHELL",
+        "curl --fail --insecure https://localhost:2113/health/live || curl --fail http://localhost:2113/health/live || exit 1"
+       ],
+       "Timeout": 5000000000
+      },
+      "User": "eventstore",
+      "Volumes": {
+       "/var/lib/eventstore": {},
+       "/var/log/eventstore": {}
+      },
+      "WorkingDir": "/opt/eventstore"
+     },
+     "digest": "sha256:3fa7b68626014a729d300ac519c266933bf9be5ff3e86ce5f9ca13e4289793b2",
+     "variant": "",
+     "variants": []
+    }
+   },
+   "ref": "eventstore/eventstore:24.10.17",
+   "registry": "docker.io",
+   "repo": "eventstore/eventstore",
+   "tag": "24.10.17"
+  }
+ }
+}

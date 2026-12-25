@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=300
+# Wait until the cluster has a leader that takes an append
+exec /bin/kdc init
