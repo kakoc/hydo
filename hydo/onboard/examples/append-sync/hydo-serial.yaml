@@ -1,0 +1,44 @@
+# Milestone 554 (tentative number, docs/design/storage-faults.md "Zero bytes at the end of an
+# appended file"): appendsync appends 64-byte records to a log with write() and calls fdatasync()
+# once a second, as Redis does with appendfsync everysec. After a power cut its next boot reports
+# whether the log ends in zero bytes inside its size, and whether every synced record survived.
+# This manifest runs the serial mode: one thread appends and syncs in turn.
+# Build: ./build.sh puts the static arm64 appendsync in bin/appendsync (./build.sh x86_64: for
+# KVM and hvx). Then:
+#   hydo build hydo-serial.yaml --out <dir>
+#   hydo run <image> "disk=cut dseed=0 | run C=8"    -> RESULTS.md has what each mode did
+name: append-sync-serial
+description: appendsync (serial mode, ext4 rw); synced records survive a power cut, and the log has no zero bytes inside its size.
+
+root:
+  files:
+    - {src: bin/appendsync, dst: /bin/appendsync, mode: "0755"}   # ./build.sh [x86_64]
+
+data:
+  size_mib: 64
+  mount: "rw"
+
+services:
+  - name: aof
+    cmd: /bin/appendsync serve /data/aof serial
+    ready: /bin/appendsync ready /data/aof
+
+faults: [cut]
+
+workload:
+  steps: 20                         # each step waits 800 ms; the service appends on its own
+  timeout: 60
+  run: |
+    i=$HYDO_FROM
+    while [ $i -lt $HYDO_TO ]; do
+      /bin/appendsync step
+      i=$((i + 1))
+    done
+
+invariants:
+  - id: aof.synced_kept
+    msg: every record that a sync covered is still whole in the log after a power cut
+    cmd: /bin/appendsync check /data/aof synced
+  - id: aof.no_zero_tail
+    msg: the log has no zero bytes inside its size after a power cut
+    cmd: /bin/appendsync check /data/aof zeros
