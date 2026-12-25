@@ -2373,3 +2373,9 @@ build machine, before 2026-10-13.
   `--auto` takes a write that the README or the docs show as a `curl` command or an HTTP request,
   and Dufs's first run writes through its own API. A run that passed with no write through the
   app's own API says so in its last line. Nothing recorded moves.
+- Milestone 554 (tentative number): the power cut keeps only states that real disks and ext4 can
+  leave. Redis's append-only file ended in zero bytes after every power cut of bug campaign Y.
+  The new example `append-sync` and a replay of real ext4 over dm-log-writes show that ext4 in
+  `data=ordered` mode leaves the same zeros. A journal commit can store an appended file's size
+  before its last block's data. No synced record was lost on hvx, on KVM, or on the real kernel. No
+  engine changes, and nothing recorded moves.

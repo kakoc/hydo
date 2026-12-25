@@ -98,7 +98,7 @@ last line names the ideas that would answer more.
 
 | The question | What hydo answers today | Status |
 |---|---|---|
-| Does an acknowledged write survive a power cut? | `C=` cuts the whole guest's power, and `cf=` cuts it at the k-th disk flush (hvx only). History checks and the messages check judge what survived. Since M353 (the fingerprint epoch 6) the recovery boot's `$HYDO_OUTCOMES` holds the first boot's last outcomes by default, so a check knows which ids had no answer. Since M528 (the fingerprint epoch 10) the recovery boot also has the files of `/tmp/hydo` that the test names. A sign-in that a `first_` command kept is one, and a check that reads it reports no false loss. | built; `nats-jetstream`, `vikunja`, `yugabyte`, `saleor`, `restate`, `iggy`, `clickhouse`, `prometheus` (samples in a listed block survive; a snapshot is read back at once and after the cut), `rabbitmq` (M370). On `outline` an upload is gone after a cut a few seconds later: the local storage answers before an fsync (M417). On `scylladb` an applied lightweight transaction is missing on two of three replicas after a cut, and the cause is not found (M417). |
+| Does an acknowledged write survive a power cut? | `C=` cuts the whole guest's power, and `cf=` cuts it at the k-th disk flush (hvx only). History checks and the messages check judge what survived. Since M353 (the fingerprint epoch 6) the recovery boot's `$HYDO_OUTCOMES` holds the first boot's last outcomes by default, so a check knows which ids had no answer. Since M528 (the fingerprint epoch 10) the recovery boot also has the files of `/tmp/hydo` that the test names. A sign-in that a `first_` command kept is one, and a check that reads it reports no false loss. | built; `nats-jetstream`, `vikunja`, `yugabyte`, `saleor`, `restate`, `iggy`, `clickhouse`, `prometheus` (samples in a listed block survive; a snapshot is read back at once and after the cut), `rabbitmq` (M370). On `outline` an upload is gone after a cut a few seconds later: the local storage answers before an fsync (M417). On `scylladb` an applied lightweight transaction is missing on two of three replicas after a cut, and the cause is not found (M417). The cut keeps only states that a real disk and ext4 can leave, and an appended file's zero tail is real ext4 behaviour (`append-sync`, M554). |
 | Which bugs did the past runs find, and is each one still there? | `hydo findings record` keeps the findings of a `hydo run` or a `hydo explore` in one store, the format of `hydo ci record`. A finding seen again adds a sighting, and a passing `hydo run` of one of its schedules proves it fixed. `hydo findings list`, `show` and `history` read it, and `--json` gives the results document `findings` to other tools. | built; M365 (the Redis quickstart on the Mac engine); open item 187 |
 | Does one node's damage lose data or stop the cluster? | `G=` damages one file of a service's storage, and `L=` cuts one service's power. `hydo explore --storage-faults` draws both. | built; `nats-jetstream/blocks`, `redpanda`, `surrealdb`, `iggy`, `victoriametrics` (replicas on two nodes), `rabbitmq` (M370). Weaviate's shard that no longer loads after a power loss (M403) |
 | Does the storage engine survive a disk that tears or misplaces a write, cannot read a sector, or stops answering? | `torn=`, `mis=`, `lse=` and `hang=` on the data disk, and `G=<svc>@<at>:bad\|rot` under a file of a service's storage. `hydo explore --block-faults` draws them. | partly built; `disk-faults` on the Mac engine and on KVM (AMD and Intel); hvx refuses them (M313; open item 160) |
@@ -771,6 +771,17 @@ that a milestone builds moves into the tables of this page with its new status.
   compared run matched on the Mac engine and on KVM (M340).
 - **Where it came from.** Milestone 337 (tentative number), `hydo/explore/RESEARCH-shared-prefix.md`;
   open item 167.
+
+### Name a zero tail after a power cut
+
+- **What it is.** When a service cannot start after a power cut and a file of its storage ends
+  in zero bytes inside its size, the verdict says so and names the mount `data=journal`.
+- **Why it matters.** Real ext4 leaves such tails, and Redis's append-only file stops at them
+  (redis/redis#5177). In bug campaign Y they ended all 17 power cuts of two Redis projects and
+  hid the other findings of those runs.
+- **What it needs.** A read of the failed service's files in the recovery boot, and a mount
+  setting that the explorer can draw.
+- **Where it came from.** Milestone 554 (tentative number), open item 315.
 
 ## How to keep this page current
 

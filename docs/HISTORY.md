@@ -49167,3 +49167,136 @@ reaches only a folder that `hydo compose` or `hydo onboard` writes now. The othe
 in the plan that `--auto` writes for a new app and in its output. The goldens that change are the
 4 Immich cases of `hydo-compose`'s `golden.json` and the size of `hydo guide manifest`. Open item
 314 has what stays.
+
+## Milestone 554 (tentative number): the power cut keeps only states that real disks and ext4 can leave
+
+Status: done on 2026-12-25, on the branch `m554-power-cut-model` (from `origin/main` at
+`9f4aa8127`), with runs on hvx (the bare-metal machine) and on GitHub's KVM runners. The number
+may change at the merge. No VM ran on the Mac. No engine changes, and nothing recorded moves.
+
+Bug campaign Y (Svix, and BullMQ with Redis) saw Redis fail to start after each of 17 power cuts
+with `disk=cut`. Its append-only file ended in zero bytes inside its size, and Redis stopped with
+`Bad file format reading the append only file`. Redis ran with `appendfsync everysec`, which
+calls `fdatasync()` once a second. The question was whether hydo's cut leaves a state that a real
+disk, which honours FLUSH, and a real ext4 cannot leave.
+
+**What the engines keep.** With `disk=cut` every write waits in the engine's volatile write
+cache, and a FLUSH writes the whole cache to the image in the order of the writes. A cut drops
+the cache, so the disk keeps what it had at the last FLUSH. A real disk with a volatile cache
+can keep that state when the power goes right after the FLUSH. The Mac engine and KVM do this in
+`hydo-hvm/src/virtio.rs` (`cache_stash`, `cache_commit`, `cache_overlay`), with every write held
+(`Disk::Cut => (F_UNFLUSHED, 100)` in `hydo-kvm/src/serve.rs`). hvx does it in `hv/hvx/hvx.c`
+(`vblk_unsync_*`), and writes a request of more than 8 KiB, or one that finds its 256 entries
+full, straight to the image. A real disk may write any cached write early, so that state is real
+too. The virtio disk has no FUA flag, so Linux sends a FLUSH after a journal commit record. The
+data disk is mounted with `data.mount`, default `rw`: ext4's `data=ordered`, delayed allocation,
+barriers, and a commit every 5 s, on a file system with a journal of 16 MiB
+(`hydo-build/src/image.rs`).
+
+**The cause of the zeros is ext4.** In Linux 6.6.35 `ext4_da_do_write_end` (`fs/ext4/inode.c`)
+handles a write that makes a file longer. Take a write that ends inside a block that the file
+already has on the disk. The function sets the inode's on-disk size at once and logs the inode in
+the running journal transaction. `data=ordered` makes a commit wait only for the data of newly
+allocated blocks (`ext4_map_blocks`). So the next commit stores the new size while the block's
+new bytes are still in the page cache. A power loss then leaves the block's old bytes, zeros,
+inside the size. Another file's `fsync()`, the 5-second timer, or an `fdatasync()` that runs while
+another thread appends makes such a commit. `nodelalloc` sets the size the same way in
+`ext4_write_end`. With `data=journal` the data and the size share one transaction. Redis 7.4.1's
+loader stops at a line that does not start with `*` (`src/aof.c`, line 1481), and
+`aof-load-truncated yes` covers only a file that ends early. redis/redis#5177 (open since 2018)
+and valkey-io/valkey#1148 report the same zero-filled files after real outages on ext4 with
+`data=ordered`.
+
+**The reproduction.** The new example `hydo/onboard/examples/append-sync` is appendsync, a Rust
+program that appends 64-byte records with `write()` and calls `fdatasync()` once a second. After
+each sync it stores the synced count, synced too, and its next start reports the zero bytes inside
+the size. Its checks are `aof.synced_kept` and `aof.no_zero_tail`. Four manifests run it:
+
+- threaded, Redis's way: a second thread syncs while the main thread appends;
+- serial: one thread appends and syncs in turn;
+- other: serial, beside a second program that syncs another file every 100 ms;
+- threaded on `data=journal`.
+
+All hydo runs used the published 0.15.1 Linux tarball with `install.sh --no-module`, whose disk
+code equals this branch's. On hvx it was the tarball with sha256 `cab737e3…`, 18 schedules per
+manifest, one VM at a time through `~/bin/hvx-run`. On KVM it was GitHub's run 51729366314, 16
+schedules per manifest. The cuts were `disk=cut dseed=0 | run C=<k>` for k = 3, 5, …, 19,
+`disk=none dseed=0 | run C=<k>` for k = 4, 8, 12, and 16, and on hvx `disk=cut dseed=0 cf=<k> |
+run` for k = 20, 40, and 60.
+
+| manifest | hvx: cuts with zeros | KVM: cuts with zeros |
+|---|---|---|
+| threaded | 2 of 12: `C=3` 64 bytes (`a0f580ff29fd8cc6`), `C=7` 128 bytes (`629746448adc552b`) | 1 of 9: `C=7` 64 bytes (`d57b5a22ab25bfe9`) |
+| serial | 0 of 12 | 0 of 9 |
+| other | 4 of 12: `C=3` (`4d2af3e05927d78e`), `C=5` (`a0bbb171db607afb`), `cf=20` (`74fa1815ee524ce1`), `cf=40` (`48af2353d9d10526`), 1920 to 4032 bytes | 9 of 9, 192 to 2816 bytes (`C=9` `fb4c96274c839708`) |
+| threaded, `data=journal` | 0 of 12 | 0 of 9 |
+
+No run lost a synced record (`aof.synced_kept` held in all 136 runs). The zeros start where the
+synced records end and run to the end of the log. On KVM the mode other also left zeros at all 4
+cuts with `disk=none`, a disk without a write cache (`b62ea21dff826228` at `C=4`). A schedule run
+twice gave the same fingerprint (hvx `C=9`: `7e3c5ce926dbcabe`, `a91c8615c8ee4754`,
+`927a5f91dca65513`, `06e24bc8723a456e`; KVM `C=9` and `C=15` for each manifest).
+
+**Real ext4 without hydo.** `native/logwrites.sh` runs the same program on a runner's own kernel
+(Linux 7.0), and Redis 7.4.1 from its Docker image too. The ext4 has hydo's features and sits on
+the device mapper's log-writes target over a loop device. That target logs completed writes only when a flush
+follows them, so the log up to a flush is the state `disk=cut` keeps. The script replays the log
+up to each flush and FUA write, mounts a copy so the journal recovers, and reads the file. GitHub
+runs 51728870795 and 51729545454, 30 s of appends each:
+
+| what ran | mount | points | points with zeros |
+|---|---|---|---|
+| appendsync threaded (two runs) | `rw` | 89, 89 | 2, 2 |
+| appendsync serial | `rw` | 89 | 0 |
+| appendsync other | `rw` | 342 | 263 |
+| appendsync threaded | `rw,data=journal` | 195 | 0 |
+| Redis, `redis-cli -r -1 -i 0.002 INCR k` | `rw` | 68 | 0 |
+| the same Redis beside appendsync other | `rw` | 378 | 324 |
+| the same | `rw,data=journal` | 373 | 0 |
+| Redis under `redis-benchmark` | `rw`; `rw,data=journal` | 16; 46 | 0; 0 |
+
+In all 1663 points no synced record was lost. Each of the 591 zero runs lay in the file's last
+4 KiB block and ran to its end, and the longest had 4052 bytes. The real kernel and hydo agree on
+the shape and on the effect of each mode. A second program that syncs often on the same disk,
+as PostgreSQL does beside Svix's Redis, makes a zero tail likely at any cut. So the 17 of 17 of
+campaign Y is what real hardware would do.
+
+**What changed.** No engine, no module, and no recorded value changed. The milestone adds the
+example with its `RESULTS.md` and a section of `docs/design/storage-faults.md`. `hydo guide
+faults` gains a paragraph after the host tokens. It says that an appended file can end in zeros
+after a cut, that real ext4 does it, and that `data.mount: "rw,data=journal"` tests past it.
+
+**The upstream reports that rest on power cuts.** None is weakened. Each claims a loss that a
+state of `disk=cut` shows, and this milestone shows those states are real:
+
+- Files of 0 bytes, or missing files, after a cut, with no `fsync` before the answer. These are
+  zipline#1185, papra#1665, sftpgo#2356, silverbullet#2453, dufs#862, and InvoiceShelf#1051 (an
+  empty `config.php`). Older ones are strapi#29219, nocodb#15300, paperless-ngx#15052, and
+  outline#15009 (fixed by an fsync).
+  Delayed allocation leaves a new file's size at 0 until writeback, so the file is empty, not
+  zero-filled. A copy of a loop device's file right after the writes is a write-through disk's
+  state, which real ext4 also leaves, and it showed the same.
+- SQLite commits that were never synced: wallabag#9442 (fixed with `synchronous=EXTRA`),
+  grist-core#2920 (`synchronous=OFF`), vaultwarden#8101, Trilium#13226, navidrome#6768,
+  vikunja#4502 (WAL with `synchronous=NORMAL`). The cut keeps every synced byte, and these
+  losses need only unsynced data to go.
+- Renames or files without a sync of the file or its folder: meilisearch#6749 and #4584,
+  kvrocks#3827 and #3836, nsq#1542, weaviate#14107, gitea#40575, rocketmq#11460. Each needs only
+  an unsynced change to go.
+
+The zero tail could matter only to a report that blames a program for zeros inside a file's
+size. None of the posted reports does. Campaign Y left the Redis start failures unreported, and
+they are the known redis/redis#5177.
+
+**Tests.** The example is its own workspace. On the bare-metal machine it passed
+`cargo +1.90.0 fmt --check` and `cargo +1.90.0 clippy --release --target
+x86_64-unknown-linux-musl -- -D warnings`. Its functional test there without a VM: a log with three zero bytes appended by hand
+gave `tail zeros, 3 zero bytes`, and `check zeros` exited 1. In the repository, on the bare-metal
+machine:
+
+- `cargo fmt --all --check`;
+- `cargo test -p hydo-agents --test it`: 16 passed;
+- `cargo test -p hydo --test it equivalence::cli_matches_golden`: passed, because the golden of
+  `hydo guide faults` names the file, not its size;
+- `cargo test -p hydo --test it docs::` (14 passed) and `readme::` (3 passed);
+- `sh ci/vale.sh` on the changed lines.

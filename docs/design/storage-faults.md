@@ -266,6 +266,65 @@ are built byte for byte as before (the old disk assembly runs for them); schedul
 `L=` send the same commands (the new mounts and declarations happen only with `storage:` or the
 tokens). The project format gained an optional key and two `faults:` values (additions only).
 
+## What the whole-guest power cut keeps, and zero bytes at a file's end
+
+Milestone 554 (tentative number) checked that the whole-guest power cut (`C=`, `cf=`) leaves only
+states that a real disk and a real ext4 can leave. Bug campaign Y had found that Redis could not
+start after any of 17 power cuts with `disk=cut`. Its append-only file ended in zero bytes
+inside its size.
+
+### What each engine keeps at a cut
+
+With `disk=cut`, every write to the data disk waits in the engine's volatile write cache. A
+FLUSH request writes the whole cache to the disk image in the order of the writes. A read sees
+the cached bytes. A cut drops the cache, so the disk keeps exactly what it had at the last FLUSH.
+A real disk with a volatile write cache can keep the same state, when the power goes right after
+that FLUSH. The code is `cache_stash`, `cache_commit`, and `cache_overlay` in
+`hydo/crates/hydo-hvm/src/virtio.rs` for the Mac engine and KVM (KVM arms the class with
+probability 100, `hydo/crates/hydo-kvm/src/serve.rs`). For hvx it is `vblk_unsync_stash`,
+`vblk_unsync_commit`, and `vblk_unsync_overlay` in `hv/hvx/hvx.c`. hvx writes a request of more
+than 8 KiB, or one that finds its 256 cache entries full, straight to the image. A real disk may
+also write any cached write before a FLUSH, so this state is real too.
+
+The virtio disk has no FUA flag (a write that the disk stores before it answers). Linux sends a
+FLUSH after such a write, so a journal commit record reaches the image only with its FLUSH.
+Without `disk=cut` (`disk=none`) the disk has no cache: a cut keeps every write that the guest
+sent. The guest mounts the data disk with `data.mount`, default `rw`. That gives ext4 its
+defaults: `data=ordered`, delayed allocation, barriers, and a journal commit every 5 seconds.
+
+### The zero bytes are ext4's
+
+In Linux 6.6.35, `ext4_da_do_write_end` (`fs/ext4/inode.c`) handles a write that makes a file
+longer. Take a write that ends inside a block that the file already has on the disk. The
+function sets the inode's on-disk size at once and logs the inode in the running journal
+transaction. In
+`data=ordered` mode, ext4 writes the data of newly allocated blocks before a commit
+(`ext4_map_blocks`). It does not do that for a block that the file already has. So the next
+journal commit stores the new size, and the block's new bytes can still be in the page cache. A
+power loss then leaves the block's old bytes inside the size, and ext4 wrote those as zeros. The
+commit can come from another file's `fsync()`, from the 5-second timer, or from an
+`fdatasync()` that runs while another thread appends.
+
+The example `hydo/onboard/examples/append-sync` (its `RESULTS.md` has every run) shows it with
+appends and a sync once a second:
+
+- Under hydo, zeros appear on hvx and KVM when a second thread syncs. They appear at 1 or 2 of
+  9 to 12 cuts. When a second program syncs every 100 ms, they appear at 4 of 12 cuts on hvx and 9 of 9
+  on KVM. They also appear on KVM with `disk=none`, a disk without a cache.
+- On a real Linux 7.0 kernel without hydo, the same program runs on ext4 over the device
+  mapper's log-writes target, and so does Redis 7.4.1. The log is replayed up to each flush, which is the state
+  `disk=cut` keeps. Zeros appeared at 263 of 342 points, and in Redis's file at 324 of 378,
+  when a second program synced. Without it they appeared at 2 of 89 points in the threaded mode
+  and 0 of 68 for Redis.
+- No run and no point lost a synced record. Each zero run lies in the file's last 4 KiB block
+  and runs to its end. With `data=journal` no run and no point had zeros.
+
+So hydo's cut keeps no state that real hardware cannot leave, and nothing in the engines
+changes. Redis stops at such a tail because its loader takes only a file that ends early as
+damage it may cut (`aof-load-truncated`). Users report the same after real outages in
+redis/redis#5177 and valkey-io/valkey#1148. A project that wants to test past it mounts the data
+disk with `data.mount: "rw,data=journal"`.
+
 ## Left for later
 
 - The disk-cache half of a service's power loss (option 2): the engines drop the unflushed writes

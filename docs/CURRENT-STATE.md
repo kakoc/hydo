@@ -1422,6 +1422,16 @@ number).** Three host-side changes; nothing recorded moved:
 The references are the section "Reactions" of MANIFEST.md, `hydo guide faults` and `hydo guide workflow`; the
 details are in `docs/HISTORY.md` Milestone 345 (open item 173).
 
+**What a power cut keeps, and zero bytes at a file's end (M554, tentative number).** With
+`disk=cut` the disk keeps what it had at the last FLUSH, a state that a real disk with a volatile
+write cache can leave. hvx also writes a request of more than 8 KiB, or one that finds its 256
+cache entries full, straight to the disk. An appended file can end in zero bytes inside its size
+after a cut, at most its last 4 KiB block. Real ext4 in `data=ordered` mode does the same: a
+journal commit can store the new size before the block's appended data. The example `append-sync`
+shows it on hvx, on KVM, and on a real Linux 7.0 kernel over dm-log-writes. No synced record was
+lost in any run or replayed point. `data.mount: "rw,data=journal"` removes the zeros, and Redis
+stops at them (redis/redis#5177). Open item 315 has what stays.
+
 ## Onboarding, imports, and SDKs
 
 **Onboarding and SDKs.** `hydo onboard` starts a repository's `hydo/` folder and installs the

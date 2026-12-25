@@ -4948,3 +4948,13 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       becomes hydo-drive's own JSON text, and examples of HTTPie or of a client library are not read.
     - Campaign X's Grist problem stays: `--auto` guessed the browser's log route, and missed the
       records API and the sign-in by `GET /login`. Faktory's work protocol has no driver.
+
+315. What Milestone 554 (tentative number) left of the zero bytes at an appended file's end. The
+    number may change at the merge, because other branches add items too.
+    - An exploration of a project with Redis's append-only file, beside a database on the same
+      data disk, ends almost every power cut with `service cannot recover (redis)`. That is real
+      (redis/redis#5177), but it hides the other findings of those cuts. Today the user sets
+      `data.mount: "rw,data=journal"` by hand. hydo could name the cause when a service's start
+      fails on a file whose tail is zeros after a cut, or suggest the mount.
+    - Redis with `appendfsync always` was not run. The same commit can come between its write and
+      its `fdatasync()`, so it can stop at a zero tail too, without a lost acknowledged write.

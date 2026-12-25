@@ -95,6 +95,14 @@ The host tokens set up the machine the guest runs on. Each is one `key=value` wo
 The explorer and `hydo explore --sweep` write the other host tokens themselves (inserted ticks
 `pp=` and `xt…` on hvx, vCPU turns `q=` with several vCPUs, the run budget `rb=`).
 
+After a power cut, a file that a program appends to can end in zero bytes inside its size, at
+most one 4 KiB block of them. Real ext4 leaves the same zeros. In its default mode
+(`data=ordered`) a journal commit can store the file's new size before the appended bytes reach
+the disk. A program that reads such a file at its next start must cut the zeros off. Redis
+stops with `Bad file format reading the append only file`, also with `aof-load-truncated yes`
+(redis/redis#5177). To test past it, set `data.mount: "rw,data=journal"`: ext4 then journals the
+data with the size.
+
 ## Faults of the disk's blocks
 
 A storage engine's own rules are about sectors, and a real disk breaks them in four ways that
