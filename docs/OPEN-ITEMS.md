@@ -5003,3 +5003,13 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The switch between a `login` line and basic authentication reads the app's answer for
       `not enabled` or `disabled`. An app that names a sign-in that is off with other words still
       loses its resource as before.
+
+316. What Milestone 554 (tentative number) left of the zero bytes at an appended file's end. The
+    number may change at the merge, because other branches add items too.
+    - An exploration of a project with Redis's append-only file, beside a database on the same
+      data disk, ends almost every power cut with `service cannot recover (redis)`. That is real
+      (redis/redis#5177), but it hides the other findings of those cuts. Today the user sets
+      `data.mount: "rw,data=journal"` by hand. hydo could name the cause when a service's start
+      fails on a file whose tail is zeros after a cut, or suggest the mount.
+    - Redis with `appendfsync always` was not run. The same commit can come between its write and
+      its `fdatasync()`, so it can stop at a zero tail too, without a lost acknowledged write.

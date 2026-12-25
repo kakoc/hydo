@@ -2405,3 +2405,9 @@ build machine, before 2026-10-13.
   with Milestones 545 and 550. Every value of `recorded.json` moved on hvx, KVM and the Mac, and
   one verdict changed in its class. The examples that call hydo-drive ran again, and Zipline's and
   Papra's power cuts now end as lost writes.
+- Milestone 554 (tentative number): the power cut keeps only states that real disks and ext4 can
+  leave. Redis's append-only file ended in zero bytes after every power cut of bug campaign Y.
+  The new example `append-sync` and a replay of real ext4 over dm-log-writes show that ext4 in
+  `data=ordered` mode leaves the same zeros. A journal commit can store an appended file's size
+  before its last block's data. No synced record was lost on hvx, on KVM, or on the real kernel. No
+  engine changes, and nothing recorded moves.
