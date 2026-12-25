@@ -700,6 +700,20 @@ gave the same bytes:
 | x86_64 | x86_64-unknown-linux-gnu (the bare-metal machine and a GitHub runner): the same bytes | 975,152 | `ca6c5d5adc5e733d6d86b887cc0b6b6549338e5ed9bbb0aed4644b0f59da3e2b` |
 | aarch64 | x86_64-unknown-linux-gnu (the bare-metal machine and a GitHub runner): the same bytes | 812,040 | `06bc38050ce48e72d3bfac97c130df23bf34925a80dfc25c9c5f69bf87543508` |
 
+Milestone 545 (tentative number) judges a read that ends before its length and follows a
+redirect, and Milestone 550 (tentative number) lets a session header take the place of the plan's
+header of the same name. Both changed the programs, and each waited for the re-pin after 0.15.1.
+At the epoch 11's pass (Milestone 553, tentative number; the tree of commit `0c4db90d1`) the
+bare-metal machine built both programs twice, in two copies of the tree at two paths, and a GitHub
+runner (run 51716269384) built them once, with the same bytes all three times. These values
+replace merge batch 10's for the 0.16.0 release; `guest-programs.sha256` of both releases takes
+them in the 0.16.0 version commit:
+
+| target | built on | size | sha256 |
+|---|---|---|---|
+| x86_64 | x86_64-unknown-linux-gnu (the bare-metal machine twice and a GitHub runner): the same bytes | 992,400 | `d2172da51cd5f8c12f005ec345a2e14683f6a579d0452f2169ca756224f94f25` |
+| aarch64 | x86_64-unknown-linux-gnu (the bare-metal machine twice and a GitHub runner): the same bytes | 825,048 | `c851dd350741be533c8d87a934d91b50c035600abd30be5452b8648e96e56e3c` |
+
 ## hydo-sql: the ready-made SQL workloads and checks (Milestone 182)
 
 `hydo/crates/hydo-sql` (the program `hydo sql-gen`'s commands call; docs/design/workloads.md) is
