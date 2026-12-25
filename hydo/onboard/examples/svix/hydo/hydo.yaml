@@ -61,7 +61,7 @@ services:
       SVIX_DB_DSN: "postgresql://postgres:postgres@pgbouncer/postgres"
       SVIX_JWT_SECRET: "hydo-svix-jwt-secret-0123456789abcdef"
       SVIX_RETRY_SCHEDULE: "[1,2,4,8,16,32]"
-      SVIX_WHITELIST_SUBNETS: "[10.0.0.0/8,172.16.0.0/12,192.168.0.0/16]"
+      SVIX_WHITELIST_SUBNETS: "[10.0.0.0/8]"
     port: 8071
     addr: 10.89.0.11
     depends_on: [pgbouncer, redis]
