@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "hydo-assert"
-version = "0.15.1"
+version = "0.16.0"
 
 [[package]]
 name = "rkv"
