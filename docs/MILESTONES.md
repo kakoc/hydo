@@ -2418,3 +2418,12 @@ build machine, before 2026-10-13.
   time. The diagnosis of a service that refused a file after a power cut names zero bytes at the
   file's end as real ext4's doing and points to `data.mount: "rw,data=journal"`. Nothing recorded
   moves.
+- The 0.16.0 release (no milestone number): published from `9a6c5989` on 2026-12-28, at the
+  fingerprint epoch 11. It holds Milestones 545, 547, and 550 to 555, and the examples of bug
+  campaigns X and Y. Its kernels, assets and module source are 0.15.1's, and its `hydo-drive` is
+  the epoch 11's. The re-pin of `hydo-world`, `hydo-world-tls` and `hydo-grpc` moved 9 hvx and 9
+  Mac images (docs/REBASELINE.md section 51). The shop's two hvx images are recorded with the
+  inputs folder that every release's check uses. Both releases were built twice to the same bytes,
+  and the Mac one is signed and notarized. Both were verified on every engine, and on KVM a
+  runner rebuilt the Linux tarball byte for byte. The tag's workflow published the crates,
+  `hydo-assert` and the Go tag, and the Homebrew tap names 0.16.0.
