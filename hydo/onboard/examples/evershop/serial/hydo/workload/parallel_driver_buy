@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=100
+# One guest buyer: a cart with one LIM, then its checkout (the contrast: one checkout at a time)
+exec /bin/evc buy $HYDO_CMD_ID 1

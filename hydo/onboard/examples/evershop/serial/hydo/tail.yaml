@@ -1,0 +1,11 @@
+workload:
+  steps: 20
+  timeout: 300
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
+test:   # the commands of workload/ (evc): one guest checkout of the product LIM at a time (the contrast)
+  parallel: 1
+  per_round: 1
+  round_ms: 300
+  command_timeout: 120
+errors: false   # the store logs 'No email service registered' for every order

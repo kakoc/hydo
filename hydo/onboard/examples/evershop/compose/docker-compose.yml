@@ -1,0 +1,36 @@
+# EverShop's Compose setup (docker-compose.yml of the repository: the app and PostgreSQL), with
+# the app built from the development branch dev at commit 935c5b568c7a (the default branch; it
+# numbers each order from its own id, PR #1241, which 2.4.0 does not), and the JWT secrets that its
+# admin and customer APIs need (JWT_*_SECRET).
+services:
+  app:
+    image: evershop-dev:935c5b568c7a
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: always
+    environment:
+      DB_HOST: database
+      DB_PORT: 5432
+      DB_PASSWORD: postgres
+      DB_USER: postgres
+      DB_NAME: postgres
+      JWT_ADMIN_SECRET: hydo-admin-secret-0123456789abcdef
+      JWT_ADMIN_REFRESH_SECRET: hydo-admin-refresh-0123456789abcdef
+      JWT_CUSTOMER_SECRET: hydo-customer-secret-0123456789abcdef
+      JWT_CUSTOMER_REFRESH_SECRET: hydo-customer-refresh-0123456789abcdef
+    ports:
+      - 3000:3000
+    depends_on:
+      - database
+  database:
+    image: postgres:16
+    restart: unless-stopped
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_USER: postgres
+      POSTGRES_DB: postgres
+volumes:
+  postgres-data:
