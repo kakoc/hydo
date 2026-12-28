@@ -336,6 +336,11 @@ pub struct Plan {
     /// `hydo_image::EpochDefaults::pause_largest_session`). False from the manifest;
     /// `agent::plan_of_image` puts in what the image's fingerprint epoch says (from epoch 5).
     pub pause_largest_session: bool,
+    /// The services of a run of `start_after: started` start one after another, each
+    /// [`hydo_image::START_SETTLE_MS`] after the one before it (Milestone 556, tentative number,
+    /// `hydo_image::EpochDefaults::start_settle`). False from the manifest;
+    /// `agent::plan_of_image` puts in what the image's fingerprint epoch says (from epoch 12).
+    pub start_settle: bool,
     pub invariants: Vec<PlanInvariant>,
     pub knobs: Vec<PlanKnob>,
     /// `buggify: true`: a B= token is then written to /tmp/hydo-buggify (features/buggify.rs);
@@ -983,6 +988,7 @@ impl Plan {
             faults_file: get(guest, "faults_file").and_then(Value::as_bool) == Some(true),
             carry: Vec::new(),
             pause_largest_session: false,
+            start_settle: false,
             cost: 0,
             perf: PlanPerf::of(d),
             screens: hydo_manifest::browser::screens_dir(d),

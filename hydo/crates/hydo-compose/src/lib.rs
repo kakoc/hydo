@@ -4980,8 +4980,14 @@ impl<'a> Importer<'a> {
     /// A cluster whose HTTP API opens only when its peers have joined (Dkron's three servers)
     /// never became ready when hydo waited for the first node alone (bug campaign Z). Only nodes
     /// that are next to each other in the start order start so: another service between them
-    /// would start before its own dependencies are ready.
+    /// would start before its own dependencies are ready. Only from the fingerprint epoch 12
+    /// ([`hydo_image::EpochDefaults::start_settle`]), whose host controller starts such a run in
+    /// turn: started at one instant, Dkron's three servers each joined the others before it
+    /// listened for their joins, and none bootstrapped the cluster.
     fn start_peers_together(&mut self) {
+        if !hydo_image::defaults(hydo_image::EPOCH, "x86_64").start_settle {
+            return;
+        }
         let list: Vec<serde_json::Value> = self
             .svcs
             .iter()

@@ -536,7 +536,20 @@ pub struct EpochDefaults {
     /// before). The partition's size is in the image, so it decides the bytes of a new image
     /// only: from epoch 12.
     pub client_fit: bool,
+    /// The host controller starts the services of a run of `start_after: started` one after
+    /// another, each [`START_SETTLE_MS`] after the one before it, instead of at the same instant
+    /// (Milestone 556, tentative number). Docker starts its containers in turn, and each takes a
+    /// moment to start; three Dkron servers that hydo started at one instant each joined the
+    /// others before it listened for their joins, and none bootstrapped the cluster. The waits
+    /// are commands in the guest, so the values of such runs move: from epoch 12. From the same
+    /// epoch `hydo compose` gives the nodes of one cluster `start_after: started`.
+    pub start_settle: bool,
 }
+
+/// How long the host controller lets a service of a run of `start_after: started` start before
+/// it starts the next ([`EpochDefaults::start_settle`]): two of the readiness checks' one-second
+/// polls.
+pub const START_SETTLE_MS: u64 = 2000;
 
 /// The guest's host name, which the guest kernel of `arch` gives itself (`uname -n`): `hvm` on
 /// arm64 (the Mac engine's kernels set `CONFIG_DEFAULT_HOSTNAME`), and Linux's own default
@@ -632,6 +645,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         oci_overlayfs: epoch >= 11,
         resolv_nameserver: epoch >= 11,
         client_fit: epoch >= 12,
+        start_settle: epoch >= 12,
     }
 }
 
@@ -1339,15 +1353,18 @@ mod tests {
             );
         }
         // Milestone 556 (tentative number): the client partition sized from the file system's
-        // room waits for the epoch 12, its only key so far, on both architectures
+        // room and the services of a run of `start_after: started` started in turn wait for the
+        // epoch 12, its only keys so far, on both architectures
         for arch in ["x86_64", "arm64"] {
             for e in 0..=11 {
                 assert!(!defaults(e, arch).client_fit, "epoch {e} {arch}");
+                assert!(!defaults(e, arch).start_settle, "epoch {e} {arch}");
             }
             assert_eq!(
                 defaults(12, arch),
                 EpochDefaults {
                     client_fit: true,
+                    start_settle: true,
                     ..defaults(11, arch)
                 },
                 "{arch}"
