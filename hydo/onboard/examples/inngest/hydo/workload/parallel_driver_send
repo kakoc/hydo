@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# Send aa/run, aa/idem and aa/lim with fixed event ids in one request to the event API
+exec /bin/igc send $HYDO_CMD_ID

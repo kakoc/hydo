@@ -1,0 +1,13 @@
+{
+  "name": "inngest",
+  "description": "Inngest 1.60.0 self-hosted (inngest start with external Redis and PostgreSQL) and an app on the Inngest Go SDK with three functions: every acknowledged event runs its function, an event id and an idempotency key start one run, and a concurrency limit of one per account holds, under kills, graceful stops, pauses, network faults, power cuts, clock steps and disk faults",
+  "client": "igc",
+  "ram_mib": 2048,
+  "ram_why": "Inngest, Redis, PostgreSQL, the app and the kernel",
+  "size_mib": 2048,
+  "data_mount": "rw,data=journal",
+  "mount_why": "Redis's AOF: in ext4's default mode a power cut can leave zero bytes at its end, and Redis then does not start (hydo guide faults)",
+  "ready": {
+    "inngest": {"cmd": "timeout 5 /bin/igc ready", "why": "the API answers /health", "timeout": 300}
+  }
+}

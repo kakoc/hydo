@@ -1,0 +1,3 @@
+#!/bin/sh
+# hydo-msg: every acknowledged event runs its function, an event id or an idempotency key starts one run, and one account's steps never run at once
+exec /bin/igc check
