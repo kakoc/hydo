@@ -1,0 +1,36 @@
+# A small application on pg-boss 12.43.0 (app/bga.js, bundled by build.sh) with its queue on
+# PostgreSQL: one API that sends jobs with fixed ids, and two transactional workers (pg-boss runs
+# each handler and the job's completion in one transaction; the handler writes its effect row
+# through that transaction), as the pg-boss guide "Workers" sets them up.
+services:
+  postgres:
+    image: postgres:17.6-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+  api:
+    image: node:22.20-alpine
+    command: ["node", "/app/bga.js", "api"]
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./bin/bga.js:/app/bga.js:ro
+    depends_on: [postgres]
+  worker1:
+    image: node:22.20-alpine
+    command: ["node", "/app/bga.js", "worker"]
+    restart: unless-stopped
+    volumes:
+      - ./bin/bga.js:/app/bga.js:ro
+    depends_on: [api]
+  worker2:
+    image: node:22.20-alpine
+    command: ["node", "/app/bga.js", "worker"]
+    restart: unless-stopped
+    volumes:
+      - ./bin/bga.js:/app/bga.js:ro
+    depends_on: [api]
+volumes:
+  pg-data:

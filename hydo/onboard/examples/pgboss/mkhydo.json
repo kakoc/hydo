@@ -1,0 +1,12 @@
+{
+  "name": "pgboss",
+  "description": "pg-boss 12.43.0 with its queue on PostgreSQL, one API that sends jobs with fixed ids and two transactional workers (the test application app/bga.js): every sent job completes, and a completed job has exactly one effect row (the handler's writes and the completion commit together), under kills, graceful stops, pauses, network faults, power cuts, clock steps and disk faults",
+  "client": "bgc",
+  "drop_groups": true,
+  "ram_mib": 1536,
+  "ram_why": "PostgreSQL, three Node.js processes and the kernel",
+  "size_mib": 1536,
+  "ready": {
+    "api": {"cmd": "timeout 5 /bin/bgc ready", "why": "the API answers (pg-boss started and the queue exists)", "timeout": 300}
+  }
+}

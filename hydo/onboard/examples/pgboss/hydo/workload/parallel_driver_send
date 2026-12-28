@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# Send one job with a fixed id to the queue tx (again with the same id when the API did not answer)
+exec /bin/bgc send $HYDO_CMD_ID
