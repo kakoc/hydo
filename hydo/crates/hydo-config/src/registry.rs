@@ -512,6 +512,12 @@ variables! {
     /// guest's debug registers never share the hardware with the engine's breakpoints. `0`: off,
     /// as before; any other value: on. Unset: the image's fingerprint epoch decides (on from 10).
     HYDO_KVM_GUEST_DEBUG: Kvm, Developer, "flag: `0` off, any other value on", "the image's epoch: on from 10", "hydo-kvm";
+    /// The KVM engine's loop clock gives a process that maps more addresses of `loop=` than fit
+    /// beside its context-switch breakpoint that register too (Milestone 557, tentative number;
+    /// docs/design/exit-free-loops.md, "Room for three loops of one process"). `0`: off, two
+    /// addresses at a time, as before; any other value: on. Unset: the image's fingerprint epoch
+    /// decides (on from 12).
+    HYDO_KVM_LOOP_ROOM: Kvm, Developer, "flag: `0` off, any other value on", "the image's epoch: on from 12", "hydo-kvm";
     /// Words appended to the guest kernel's command line of the KVM engine (Milestone 517,
     /// tentative number), for experiments such as `norandmaps`. Every fingerprint moves with it.
     HYDO_KVM_CMDLINE_EXTRA: Kvm, Developer, "text", "none", "hydo-kvm";

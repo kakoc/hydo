@@ -8,9 +8,6 @@
 #    workload.timeout), and write the test as commands in hydo/workload/ and hydo/checks/
 #    (or a test: section): hydo guide workflow
 # 3. hydo build hydo-gen/hydo.yaml
-#
-# WARNINGS (also printed by hydo-compose):
-# - service app: image evershop-dev:935c5b568c7a is not in its registry (registry docker.io/library/evershop-dev: https://registry-1.docker.io/v2/library/evershop-dev/manifests/935c5b568c7a: HTTP 401 (unauthorized): the registry refused the credential from the auths entry "https://index.docker.io/v1/" in /home/runner/.docker/config.json (expired, or without access to this repository). Log in with `docker login` and run the command again, or take the image from the local Docker with `hydo compose --from-docker`): imported as a local build
 format: 1
 name: evershop
 description: "EverShop (commit 935c5b568c7a of its default branch dev; Node.js and PostgreSQL) with one product of 10 in stock and stock management on: guest buyers check out at once, and the store must not accept more orders than it had in stock, under kills, graceful stops, pauses, network faults, power cuts, clock steps and disk faults"

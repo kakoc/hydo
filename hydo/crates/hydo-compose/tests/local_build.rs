@@ -30,6 +30,58 @@ impl Registry for Refuses {
     }
 }
 
+/// A registry that records every image it is asked for and refuses it with the answer a stale
+/// credential of the importing machine gives (Docker Hub's 401 for an expired login).
+#[derive(Default)]
+struct Asked(Vec<String>);
+
+impl Registry for Asked {
+    fn manifest(&mut self, reg: &str, repo: &str, r: &str) -> Result<Vec<u8>, String> {
+        self.0.push(format!("{reg}/{repo}:{r}"));
+        Err(format!("https://{reg}/v2/{repo}/manifests/{r}: HTTP 401 (unauthorized): the registry refused the credential from the auths entry \"https://index.docker.io/v1/\" in /home/someone/.docker/config.json (expired, or without access to this repository)"))
+    }
+    fn blob(&mut self, reg: &str, repo: &str, d: &str) -> Result<Vec<u8>, String> {
+        self.0.push(format!("{reg}/{repo}@{d}"));
+        Err("HTTP 401".into())
+    }
+}
+
+/// A `build:` service with an `image:` tag (the EverShop example of bug campaign AA: `build:`
+/// with `image: evershop-dev:<commit>`) is a local build without a registry lookup. Before M557
+/// hydo compose asked Docker Hub for the tag first, and a stale credential on the importing
+/// machine put a warning that named that machine's credential file into hydo.yaml.
+#[test]
+fn a_build_with_an_image_tag_never_asks_a_registry() {
+    let d = dir("noask");
+    std::fs::write(
+        d.join("shop/docker-compose.yml"),
+        "services:\n  app:\n    build:\n      context: ./app\n    image: evershop-dev:935c5b568c7a\n",
+    )
+    .unwrap();
+    let mut reg = Asked::default();
+    let a = vec![
+        d.join("shop/docker-compose.yml").display().to_string(),
+        "--no-build".to_string(),
+    ];
+    let rc = hydo_compose::main_with(&a, &mut reg);
+    assert_eq!(rc, 0);
+    assert!(
+        reg.0.is_empty(),
+        "the local build's tag was asked for: {:?}",
+        reg.0
+    );
+    let m = std::fs::read_to_string(d.join("shop/hydo.yaml")).unwrap_or_default();
+    assert!(
+        !m.contains("evershop-dev:935c5b568c7a is not in its registry"),
+        "{m}"
+    );
+    assert!(!m.contains("config.json"), "{m}");
+    assert!(
+        m.contains("image evershop-dev:935c5b568c7a is built locally (build:) and not built now (--no-build)"),
+        "{m}"
+    );
+}
+
 fn dir(name: &str) -> TmpDir {
     let d = TmpDir::fresh(
         std::env::temp_dir().join(format!("hydo-compose-local-{}-{name}", std::process::id())),
@@ -216,8 +268,12 @@ fn a_local_tag_is_not_resolved_and_fetch_images_builds_the_file() {
         &["--no-build"],
     );
     assert_eq!(rc, 0, "{err}");
+    // the local tag is never looked up in a registry, so nothing warns about it (M557)
+    assert!(!err.contains("is not in its registry"), "{err}");
     assert!(
-        err.contains("image medusa-shop:hydo is not in its registry"),
+        err.contains(
+            "image medusa-shop:hydo is built locally (build:) and not built now (--no-build)"
+        ),
         "{err}"
     );
     let f = read(d.join("shop/fetch-images.sh"));

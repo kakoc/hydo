@@ -1808,6 +1808,7 @@ pub fn vm_opts(o: &KvmOptions, disk: Option<&std::path::Path>) -> VmOpts {
         loop_hook: None,
         guest_debug: false,
         loop_search: false,
+        loop_room: false,
     }
 }
 
@@ -2030,6 +2031,9 @@ fn engine_main(
     // Milestone 515 (tentative number): KVM's guest debugging on between the engine's
     // breakpoints, HYDO_KVM_GUEST_DEBUG when it is set, else the image's epoch (on from 10)
     vo.guest_debug = o.guest_debug.unwrap_or(d.kvm_guest_debug);
+    // Milestone 557 (tentative number): the loop clock's room for three addresses of one
+    // process, HYDO_KVM_LOOP_ROOM when it is set, else the image's epoch (on from 12)
+    vo.loop_room = o.loop_room.unwrap_or(d.kvm_loop_room);
     vo.ram_size = ram_mib << 20;
     vo.vcpus = start.vcpus.max(1);
     if vo.vcpus > 1 {
