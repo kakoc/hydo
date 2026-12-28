@@ -50203,3 +50203,176 @@ runs. The one verdict that changes is a messages check with `effects: at-most-on
 acknowledged send and no id read back, which was an ERROR. No recorded run has it: `git grep "no
 count of effects"` finds only the claim's code. So no default waits for the epoch 12, and
 `hydo_image::EpochDefaults` has no entry for it. Open item 317 has what stays.
+
+## Milestone 556 (tentative number): five problems that bug campaign Z found
+
+Status: done on 2026-12-28, on the branch `m556-campaign-z-fixes` (from `origin/main` at
+`1fc2a375d`, the fingerprint epoch 11), with tests on the bare-metal machine and proofs on
+GitHub's KVM runners. The number may change at the merge. No VM ran on the Mac or on the
+bare-metal machine. Nothing recorded moves at the epoch 11. Two defaults wait for the epoch 12.
+
+Bug campaign Z onboarded Pretix, Dkron and KurrentDB with the published hydo 0.15.1 on GitHub's
+KVM runners (the examples are on the local branch `campaign-z`). It wrote down five problems of
+hydo and worked round each one in its folders. This milestone fixes them.
+
+**Z1, the diagnosis of a readiness check.** Pretix's run without faults waited 960 s for its
+readiness check: 900 s of `ready_timeout`, then 60 s more of `ready_while_output` while the
+output grew (Milestone 437). The guest's log said `pretix NOT ready after 960s`, but the
+diagnosis in `result.json` said `did not pass in 60 s (60 tries)`. It read only the last check.
+It also left out the cause, which the service's log named 5 s after the start:
+
+```text
+2026/12/25 00:00:11 [emerg] 468#468: mkdir() "/var/lib/nginx/body" failed (30: Read-only file system)
+```
+
+The image's nginx makes that folder at every start, as a container's writable layer allows. The
+image service's root in hydo is read-only. `hydo compose` reads only an image's settings, so it
+cannot see such a write before a run. The run's diagnosis must name it.
+
+The diagnosis (`hydo/crates/hydo-cli/src/inspect/diagnose.rs`) now changes in four ways:
+
+- `host_from` takes every readiness check of the service's last start, the checks after its last
+  `spawn`. When the last ones ended at their deadline, `deadline_s` and `tries` are their sums,
+  and the summary names the parts (`waits_words`).
+- `refine_at` reads the whole log that the run kept (`logs/<service>.log`, up to 64 KiB, or
+  the recovery boot's log when the verdict came there). The evidence in `result.json` holds only its last 3,000 bytes.
+  `cause_lines` quotes up to three lines in the log's order. It takes first the lines with the
+  words of a cause in the environment (`read-only file system`, `permission denied`, and the
+  others of Milestone 316's `ENVIRONMENT_WORDS`), then lines of a fatal level (`[emerg]`,
+  `fatal`, `panic`, `gave up`). A line that differs from another only in its numbers is quoted
+  once.
+- A line with `read-only file system` gives the first likely cause: the service wrote to its
+  image's read-only root, with the folder, and `writable: overlay` or a tmpfs mount as the fix.
+  The folder comes from `read_only_dirs` (`autogen.rs`), which now reads nginx's quoted path
+  before `failed (30: ...)`. `--auto`'s tmpfs retry reads it too.
+- A known hazard is looked for in the whole kept log of the failing service too.
+
+**Z2, the client partition.** `hydo build` made the client partition (`client.partition: true`)
+1.3 times the tree's `du -sm`, in steps of 16 MiB. KurrentDB's static Go client of about 12 MiB got
+16 MiB, and mke2fs stopped with `Could not allocate block`. mke2fs with hydo's options keeps
+ext4's default journal and one inode per 4 KiB below 512 MiB. On the bare-metal machine, a
+script ran e2fsprogs 1.47.0's mke2fs with those options. It measured the free blocks of an empty
+file system, and the largest single file that `mke2fs -d` fits:
+
+| size | free blocks of 4 KiB | journal and inode tables | the largest file |
+|---|---|---|---|
+| 16 MiB | 2,807 of 4,096 | 1,024 and 256 blocks | 10.75 MiB |
+| 32 MiB | 6,647 of 8,192 | 1,024 and 512 blocks | 25.75 MiB |
+| 128 MiB | 26,615 of 32,768 | 4,096 and 2,048 blocks | 103.75 MiB |
+| 256 MiB | 57,331 of 65,536 | 4,096 and 4,096 blocks | 223.75 MiB |
+
+`client_fit_mib` (`hydo/crates/hydo-build/src/client.rs`) now takes the smallest multiple of 16
+MiB whose room (`client_room`) holds the tree's blocks, a tenth more, and 1 MiB. The room is the
+size less the journal (`journal_blocks`, e2fsprogs 1.47's table), the inode tables, and 8 blocks
+of metadata per block group. The model stays at most 7 blocks under each measured value.
+`tree_need` counts the files' own sizes, not `du`, a block per folder, and a block per link
+longer than 59 bytes. The new size moves the bytes of an image whose size changes, so it is the
+default from the fingerprint epoch 12 (`EpochDefaults::client_fit`). An image of the epoch 11
+keeps the old size. When its tree does not fit there, `mkfs_client` makes the file system again
+at the new size and says so. Such a build failed before, so no image that built changes.
+
+**Z3, two `groups:` lists.** `hydo compose` writes a group of the nodes of one image and one
+command (`links: all`, Milestone 374). Campaign Z added its own group with the leader's
+`primary:` below the import's text, and the build stopped with `hydo.yaml:165: duplicate key
+groups`. Its `mkhydo.py` cut the import's block. The YAML reader of the manifest
+(`hydo/crates/hydo-manifest/src/yaml.rs`) now merges a second top-level `groups:` list into the
+first (`merge_groups`). A group with the same name or the same services takes the first one's
+place, with the first one's keys that it lacks. Any other group is added at the end. Two values
+that are not both lists, another key, and a `groups:` key below the top level stay a duplicate
+key.
+
+**Z4, a cluster whose API opens when its peers have joined.** hydo starts the services one at a
+time, each when the one before it is ready. Dkron's HTTP API answers only when its three servers
+have formed their Raft cluster, so with an HTTP readiness check the first server never became
+ready (campaign Z's round R0). Campaign Z checked the gossip port instead. Docker starts every
+service without `depends_on` at once. A healthcheck holds back only a service that waits for it
+with `condition: service_healthy`. So the nodes of one cluster without `depends_on` start
+together under Docker.
+
+The first change was in `hydo compose`, in `start::Plan::peers`. It gave `start_after: started`
+to the nodes of one cluster: services of one image without `depends_on`, next to each other in
+the start order, whose environment or command names another as a host. The host controller then
+started all three at one instant. The proof below showed that Dkron then never forms its cluster.
+Each server joined the others at `00:00:03`, began to listen for events at `00:00:04`, and saw
+only `member-update` events, so none bootstrapped Raft. The provisioning waited 280 s and ended with `no leader`.
+Docker starts containers in turn, each a moment after the one before it.
+
+So from the fingerprint epoch 12 (`EpochDefaults::start_settle`) the host controller starts each
+service of a run of `start_after: started` 2 s after the one before it
+(`hydo_image::START_SETTLE_MS`, a `sleep` in the guest; `schedule.rs` `start_all`). The readiness
+checks then run in the start order, as before. `hydo compose` writes the cluster rule only from
+the same epoch, with the comment `a node of one cluster: they start together, as under Docker`.
+At the epoch 11 it writes what it wrote before. Dkron's servers then start one at a time with a
+check of the gossip port, which passes.
+
+**Z5, the data disk for KurrentDB.** `hydo compose` gave the three KurrentDB nodes 128 MiB each, a
+data disk of 768 MiB. Each node allocates its chunk files whole, 256 MiB, and a node that recovers
+writes a new chunk beside the last one. A node then stopped with `Failed to create
+'/var/lib/eventstore/chunk-000000.000000.<guid>.tmp' with allocation size '268439552' because the
+disk was full`, and the check failed without a named cause. Its table of image families now has
+`eventstore` and `kurrentdb`, with 768 MiB of data disk and 768 MiB of RAM each (campaign Z
+measured about 600 MiB per .NET node). Three nodes get 2,560 MiB of each. The diagnosis's known
+hazards read `because the disk was full`, `not enough space on the disk` and `disk is full` as a
+full disk, which names `data.size_mib`.
+
+**The proofs.** Two GitHub runs, on temporary branches that were deleted after. Each job installs
+the published hydo 0.15.1 Linux tarball with `install.sh --no-module` twice. It replaces `hydo`,
+`hydo-kvm`, `hydo-build` and `hydo-fetch-image` with programs built from `origin/main`
+(`1fc2a375d`, before) and from this branch (after). Each folder is campaign Z's folder of the app
+without the workaround of the problem, as variables of its `mkhydo.py` say. Run 52274703402 built
+this branch's `3ba4d165e` at the epoch 11:
+
+| problem | before | after |
+|---|---|---|
+| Z1, Pretix without `writable: overlay`, `disk=none dseed=1 \| run` (Xeon 6975P-C, both sides) | `ERROR service start (pretix)`, `58687319d65bf46e`; `did not pass in 60 s (60 tries, last status 1)`, no cause | the same verdict and fingerprint; `did not pass in 960 s (960 tries, last status 1), in checks of 900 s and 60 s one after the other`, the nginx lines, and `writable: overlay` |
+| Z3, KurrentDB with both groups lists (EPYC 7763 before, Xeon 6975P-C after) | build stopped: `hydo.yaml:166: duplicate key groups` | built; the run without faults OK `c7909341045ff61d`, `C=9` OK `f06ba6e0d554ab7f`, `C=14` OK `b4efd68053920207` |
+| Z2, KurrentDB's 12 MiB client without the second copy | build stopped: `the partition of 16 MiB is too small for its tree` | built: `made again at 32 MiB` |
+| Z5, KurrentDB at the import's data disk | 768 MiB (and the campaign's RAM): the run without faults `VIOLATION [events] ... 0 lost ...`, `1703a2a0e3c94b9e`, and `C=9` `a851af1bea991b5a`, both without a cause in the diagnosis | the import's 2,560 MiB: the three runs of the Z3 row pass; at 768 MiB by hand, `04ebf13788fb91e2` with `n3: a file system that it writes is full ... data.size_mib` |
+| Z4, Dkron, the import's check of the gossip port (EPYC 9V74, both sides) | OK, `58bca7aeec02dea4` | `ERROR provision failed`, `3b1c5035f8309aff`: started at one instant, no leader in 280 s |
+| Z4, Dkron, the HTTP check of round R0 | `ERROR service start (s1)`, `2aa4c49e47bdc24a` | `ERROR provision failed`, `2794d28f97f52d82` (and for `C=9` and the leader's kill) |
+
+The Z4 rows led to `start_settle`. Run 52278893787 built this branch's `20d5510e8` with `EPOCH` set
+to 12 for the after side. The import then gave the nodes `start_after: started`, and the guest's
+transcript shows the two `sleep 2.000` commands before `s2` and `s3`:
+
+| case | before (the epoch 11) | after (the epoch 12) |
+|---|---|---|
+| Dkron, the import's check of the gossip port (Xeon Platinum 8573C) | OK, `58bca7aeec02dea4` | OK, `25e12ea78479a426` |
+| Dkron, the HTTP check of round R0 | `ERROR service start (s1)`, `2aa4c49e47bdc24a`: `s1` alone logged `Join LAN failed ... retrying in 30s` | OK, `bfd5d6defe524dba`; `C=9` OK, `71a11831e2cfe5a5`; `K=servers.primary@6+3` `VIOLATION [jobs] ... 1 silent jobs`, `461501cd1421e129`, campaign Z's Dkron finding |
+| KurrentDB with both groups lists and no workaround (EPYC 9V45) | | the client partition is 32 MiB at once (`root 640 MiB, data 2560 MiB, client 32 MiB`); OK, `dd814b8b4c1b3266`; `C=9` OK, `b4614af7f9a98476` |
+
+The before side's Dkron fingerprints are the same as in the first run on another CPU, because the
+KVM fingerprints are portable since the epoch 9.
+
+The Pretix rows have one fingerprint on both sides: the diagnosis is made on the host, and the
+guest never sees the changed program. The other rows ran on other runners or other images.
+
+**Tests.** On the bare-metal machine, in the tree `~/hydo-m556`:
+
+- `cargo fmt --all --check`;
+- `cargo clippy --locked -p hydo -p hydo-image -p hydo-build -p hydo-compose -p hydo-manifest -p
+  hydo-control --all-targets -- -D warnings`;
+- `cargo test --locked -p hydo-image`: 13 and 11 passed, with the epoch 12's two keys;
+- `cargo test --locked -p hydo-build`: 93 and 42 passed, among them
+  `the_client_partition_counts_the_file_systems_room`;
+- `cargo test --locked -p hydo-manifest`: 89 passed, among them `a_second_groups_list_merges`;
+- `cargo test --locked -p hydo-compose`: 58 and 64 passed, among them `the_nodes_of_one_cluster`;
+  its goldens did not change;
+- `cargo test --locked -p hydo-control`: 66 and 178 passed (the identity corpus took 4,578 s in
+  the debug profile);
+- `cargo test --locked -p hydo-config`: passed;
+- `cargo test --locked -p hydo --bin hydo`: 417 passed, among them
+  `a_check_in_parts_names_the_whole_wait` and `the_cause_in_a_services_log_is_quoted`;
+- `cargo test --locked -p hydo-agents --test it`: 16 passed;
+- `cargo test --locked -p hydo --test it equivalence::cli_matches_golden`: fails on one golden
+  only, `guide manifest` (linux `c007`, mac `c033`, step `s3`), because this branch changes
+  `hydo/onboard/MANIFEST.md`: `sha256:e9f0a4e705fb1b5f len=391545` before and
+  `sha256:87f6427124e53fdb len=393155` now. The lead blesses it at the merge;
+- `sh ci/vale.sh` on the changed lines of the documents.
+
+**Recorded values.** Nothing moves at the epoch 11. The diagnosis is written on the host. The
+YAML merge, the client partition's retry and the import's KurrentDB sizes apply only where a
+build failed or a new import is made. At the epoch 12, `client_fit` moves the bytes of each image
+with `client.partition: true` whose client size changes, and `start_settle` moves every run of an
+image with a run of `start_after: started`. Open item 105 gets the line. Open item 318 has what
+stays open.

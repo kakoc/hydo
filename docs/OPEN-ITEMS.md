@@ -368,6 +368,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       `acked_outcome` can end as `ERROR` where an acknowledged item was never read back. The
       exploration counts of Hi Events, Kanboard, Kutt and Etherpad, which ran with the older
       `hydo-drive`, were not run again.
+    - M556 (tentative number): nothing moves at the epoch 11. At the epoch 12 the client
+      partition's size (`client_fit`) moves the bytes of each image with `client.partition: true`
+      whose client changes size. The 2 s between the services of a run of `start_after: started`
+      (`start_settle`) moves every run of such an image: 38 example folders have such a run, and
+      44 have `client.partition: true`.
     - M413 (tentative number): no value of `hydo/onboard/recorded.json` moves, because no
       recorded image has a restart policy. Values that the examples' RESULTS.md files give can
       move where a service with `restart: always`, `unless-stopped` or `on-failure` exits during
@@ -5032,3 +5037,28 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The zero-tail rule needs the failing service's log that the run kept (`guest.violation_logs`,
       from the epoch 8) with a damaged file's name in it, and looks for the file under `/data`
       only. It reads the last 4 KiB of each file.
+
+318. What Milestone 556 (tentative number) left of the five problems that bug campaign Z found.
+    The number may change at the merge, because other branches add items too.
+    - `hydo compose` reads only an image's settings, not its files, so it cannot know that a
+      program writes to the read-only root. The run's diagnosis names `writable: overlay` once
+      the service's log says so, and `--auto` gives such a folder a tmpfs. A person who runs
+      `hydo compose`, `hydo build` and `hydo run` still needs one failed run.
+    - Until the fingerprint epoch 12 is the default, a client tree that does not fit the old size
+      runs mke2fs up to three times. The tries are the old size, the old size with an inode
+      count, and the new size. Each failed try prints mke2fs's own error before hydo's line.
+    - The rule that starts a cluster's nodes together waits for the fingerprint epoch 12. Until
+      then `hydo compose` starts Dkron's servers one at a time with a port check, which passes.
+      A readiness check that needs the cluster (Dkron's HTTP API) then never passes. The 2 s
+      between two nodes is the gap of the passing sequential start, not a measured bound.
+    - The rule needs nodes that name each other in their environment or command and are next to
+      each other in the start order. Nodes that find each
+      other by DNS or through a service they do not name start one at a time as before. The heal's
+      restart pass still restarts dead nodes one at a time, unless a group says `restart:
+      together`. `hydo compose` writes no group for Dkron's servers, whose commands differ.
+    - The import knows the preallocated files of KurrentDB only. Another program that allocates
+      large files whole finds the data disk full, and the diagnosis names `data.size_mib` after
+      the run.
+    - The diagnosis quotes a cause line by its words: an error in the environment or a fatal
+      level. A program that names its cause with other words is quoted only through the log's
+      last lines.

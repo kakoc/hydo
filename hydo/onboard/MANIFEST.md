@@ -878,9 +878,20 @@ the members that are down together (Milestone 420). `hydo
 compose` writes `start_after: started` as Compose means `depends_on`: for its short form (a list
 of names, which Compose reads as `condition: service_started`) and for its long form with
 `condition: service_started` for every dependency (Milestone 204; before it the short form kept
-the readiness wait). A service with `condition: service_healthy` keeps the readiness wait. `hydo
-compose` prints, for each service, how it starts and why, and a service's restart policy is in
-force while it starts (see "Restart policies"), so a service that crashes because the service it
+the readiness wait). A service with `condition: service_healthy` keeps the readiness wait.
+
+From the fingerprint epoch 12 (Milestone 556, tentative number) the services of such a run start
+in turn. Each starts 2 s after the one before it, as Docker starts containers in turn. Started at one
+instant, three Dkron servers each joined the others before it listened for their joins, and none
+bootstrapped the cluster. From that epoch `hydo compose` also writes `start_after: started` for
+the nodes of one cluster that are next to each other in the start order. Such nodes are services
+of one image without `depends_on` whose environment or command names another of them as a host
+(`--retry-join=s2:8946`). Docker starts them without waiting for each other, and a node may
+answer only after its peers have joined. Dkron's HTTP API opens once its three servers form their
+cluster.
+
+`hydo compose` prints how each service starts and why. A service's restart policy is in
+force while it starts (see "Restart policies"). So a service that crashes because the service it
 depends on is not ready yet is started again, as under Docker. Without the key every service
 starts and is checked in turn, command for command as before.
 
@@ -2348,6 +2359,12 @@ groups:
     add: rqc member-add "$HYDO_MEMBER"         # optional (Milestone 401, needs remove:): adds it again
 ```
 
+A manifest may have a second top-level `groups:` list, for example a group that a person adds
+below the text that `hydo compose` wrote (Milestone 556, tentative number). The two lists become
+one. A group of the second list with the name or the services of a group of the first takes the
+first one's place and keeps the first one's keys that it lacks, such as `links: all`. Before, the
+build stopped with `hydo.yaml:165: duplicate key groups`.
+
 `K=`, `P=` and `X=` take a list or a selector in place of the service:
 
 | target | the services it acts on |
@@ -3586,9 +3603,13 @@ client:
   The links of busybox's commands in the guest's `/bin` (for example `/bin/svc`) are the
   exception: a client file takes the place of such a link (Milestone 552, tentative number).
 - On x86_64 the client file system is partition 4 (`/dev/vda4`), after the data disk. The host
-  controller mounts it at every boot, before the data disk. On arm64 it is a second archive
-  after the root's in the initramfs (`<image>-arm64.cpio.gz`). An arm64 image with its root on
-  the disk (`guest.root: disk`) is refused for now.
+  controller mounts it at every boot, before the data disk. Its size is the smallest multiple
+  of 16 MiB that holds the tree's blocks, a tenth more, and 1 MiB (Milestone 556, tentative
+  number). The size counts the file system's journal and inode tables. An image of the
+  fingerprint epoch 11 or before keeps the old size, 1.3 times the tree's `du -sm`. It gets the
+  new size only when its tree does not fit: 16 MiB held a file of at most 10.75 MiB. On arm64 it
+  is a second archive after the root's in the initramfs (`<image>-arm64.cpio.gz`). An arm64
+  image with its root on the disk (`guest.root: disk`) is refused for now.
 
 `hydo build` writes `explore-ob-<name>-system.json` in the build directory (arm64:
 `explore-ob-<name>-arm64-system.json`). The file holds the key of the inputs of the root and
