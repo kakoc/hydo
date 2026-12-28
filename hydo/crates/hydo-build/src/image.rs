@@ -233,7 +233,7 @@ fn entries(src: &Path) -> Result<u64, Fail> {
 
 /// The inode count for a tree of `n` entries: a quarter more and 4096, for the files that the
 /// services write at run time.
-fn inodes_for(n: u64) -> u64 {
+pub(crate) fn inodes_for(n: u64) -> u64 {
     n + n / 4 + 4096
 }
 

@@ -70,6 +70,11 @@ const FAMILIES: &[(&str, i128, i128, Option<&str>)] = &[
     // run as processes of their own; with the default 256 MiB it exited during their start
     (r"^mattermost", 1536, 512, None),
     (r"^restate$", 512, 1024, Some("v3")), // restatedev/restate: built with target-cpu=broadwell (M68)
+    // Milestone 556 (tentative number): KurrentDB (EventStoreDB) allocates each chunk file whole,
+    // 256 MiB, and a node that recovers or truncates writes a new chunk beside the last one; a
+    // .NET node is about 600 MiB resident. Three nodes with 128 MiB each of a data disk of
+    // 768 MiB stopped with `because the disk was full` (bug campaign Z)
+    (r"^(eventstore|kurrentdb)$", 768, 768, None),
 ];
 
 /// Milestone 437 (tentative number): settings that a known image needs at its first start,
@@ -1444,6 +1449,9 @@ struct Svc {
     start_started: bool,
     /// Why the service starts as it does, for the import's printed summary (M204).
     start_why: String,
+    /// Milestone 556 (tentative number): `start_after: started` because it is a node of one
+    /// cluster ([`start::Plan::peers`]), not because of `depends_on`.
+    start_peer: bool,
     setup: Option<String>,
     ready: String,
     ready_timeout: Option<i128>,
@@ -3151,6 +3159,7 @@ impl<'a> Importer<'a> {
             depends_on: Vec::new(),
             start_started: false,
             start_why: String::new(),
+            start_peer: false,
             setup: None,
             ready: String::new(),
             ready_timeout: None,
@@ -4963,7 +4972,66 @@ impl<'a> Importer<'a> {
 
     // ------------------------------------------------------------ output
 
+    /// Milestone 556 (tentative number): the nodes of one cluster ([`start::Plan::peers`]) start
+    /// together: each after the first gets `start_after: started`, so the host controller starts
+    /// them all and only then runs their readiness checks, in the start order. Docker starts
+    /// every service without `depends_on` at once, and its healthcheck holds back only a service
+    /// that waits with `condition: service_healthy`, which a node without `depends_on` does not.
+    /// A cluster whose HTTP API opens only when its peers have joined (Dkron's three servers)
+    /// never became ready when hydo waited for the first node alone (bug campaign Z). Only nodes
+    /// that are next to each other in the start order start so: another service between them
+    /// would start before its own dependencies are ready. Only from the fingerprint epoch 12
+    /// ([`hydo_image::EpochDefaults::start_settle`]), whose host controller starts such a run in
+    /// turn: started at one instant, Dkron's three servers each joined the others before it
+    /// listened for their joins, and none bootstrapped the cluster.
+    fn start_peers_together(&mut self) {
+        if !hydo_image::defaults(hydo_image::EPOCH, "x86_64").start_settle {
+            return;
+        }
+        let list: Vec<serde_json::Value> = self
+            .svcs
+            .iter()
+            .map(|s| serde_json::json!({"name": s.name, "depends_on": s.depends_on}))
+            .collect();
+        let Ok(order) = hydo_manifest::service_order(&serde_json::Value::Array(list)) else {
+            return;
+        };
+        for set in self.start.peers.clone() {
+            let names: Vec<String> = set
+                .iter()
+                .filter_map(|c| self.name_of(c).cloned())
+                .collect();
+            if names.len() != set.len() || names.len() < 2 {
+                continue;
+            }
+            let mut at: Vec<usize> = names
+                .iter()
+                .filter_map(|n| order.iter().position(|o| o == n))
+                .collect();
+            at.sort();
+            if at.len() != names.len() || at[at.len() - 1] - at[0] != at.len() - 1 {
+                continue;
+            }
+            let first = order[at[0]].clone();
+            let all = start::and_words(&order[at[0]..=at[at.len() - 1]]);
+            for s in self.svcs.iter_mut() {
+                if !names.contains(&s.name) || s.name == first || s.start_started {
+                    continue;
+                }
+                s.start_started = true;
+                s.start_peer = true;
+                s.start_why = format!(
+                    "{all} run one image and name each other, the nodes of one cluster, without depends_on: Docker starts them at once"
+                );
+                s.comments.push(format!(
+                    "start_after: started: {all} run one image and name each other (the nodes of one cluster) and have no depends_on, so Docker starts them without waiting for each other; hydo starts them in turn, 2 s apart, and then checks each one's readiness, so a node that answers only once its peers joined becomes ready (Milestone 556)"
+                ));
+            }
+        }
+    }
+
     fn emit(&mut self) -> String {
+        self.start_peers_together();
         let raw_name = match (&self.o.name, self.doc.get("name")) {
             (Some(n), _) if !n.is_empty() => n.clone(),
             (_, Some(n)) if n.truthy() => pstr(n),
@@ -5330,6 +5398,8 @@ impl<'a> Importer<'a> {
             }
             if s.start_started && self.o.origin.is_some() {
                 l.push_str("    start_after: started   # no wait for the readiness of the services before it\n");
+            } else if s.start_peer {
+                l.push_str("    start_after: started   # a node of one cluster: they start together, 2 s apart, as under Docker\n");
             } else if s.start_started {
                 l.push_str("    start_after: started   # Compose's service_started: no wait for readiness\n");
             }

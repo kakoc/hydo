@@ -633,7 +633,8 @@ pub fn remove_record(bdir: &Path, out: &str, arch: &str) {
 
 // ------------------------------------------------------------------ x86_64: partition 4
 
-/// The client partition's size in MiB: 1.3 times the tree, in steps of 16 MiB, at least 16.
+/// The client partition's size in MiB: 1.3 times the tree, in steps of 16 MiB, at least 16 (the
+/// size of the fingerprint epochs before 12, [`hydo_image::EpochDefaults::client_fit`]).
 pub fn client_mib(c: &Path) -> Result<u64, Fail> {
     let du = crate::x86::run_ok(std::process::Command::new("du").arg("-sm").arg(c), "du -sm")?;
     let used: u64 = String::from_utf8_lossy(&du.stdout)
@@ -644,8 +645,114 @@ pub fn client_mib(c: &Path) -> Result<u64, Fail> {
     Ok(16.max((used * 13 / 10).div_ceil(16) * 16))
 }
 
-/// The client file system `<out>-client.img` of the tree `c` (no journal, as the root; its
-/// owners and times as the root's).
+/// The file system's block size (`mke2fs -b 4096`).
+const BLOCK: u64 = 4096;
+
+/// What a tree needs of a client file system: its data blocks (files, folders, long links) and
+/// its entries (files and folders).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TreeNeed {
+    pub blocks: u64,
+    pub entries: u64,
+}
+
+/// The blocks and entries of the tree `c`, by its files' own sizes (not `du`, whose blocks on a
+/// compressing file system are fewer than the bytes).
+pub fn tree_need(c: &Path) -> Result<TreeNeed, Fail> {
+    let mut n = TreeNeed {
+        blocks: 0,
+        entries: 1,
+    };
+    for w in fsx::walk(c)? {
+        // a folder's names: 8 bytes and the name rounded up to 4 each (ext4's dirent)
+        let names: u64 = w
+            .dirs
+            .iter()
+            .chain(w.files.iter())
+            .map(|x| 8 + (x.len() as u64).div_ceil(4) * 4)
+            .sum::<u64>()
+            + 24;
+        n.blocks += names.div_ceil(BLOCK).max(1);
+        n.entries += (w.dirs.len() + w.files.len()) as u64;
+        for f in &w.files {
+            let p = w.dir.join(f);
+            let Ok(md) = std::fs::symlink_metadata(&p) else {
+                continue;
+            };
+            let len = md.len();
+            n.blocks += if md.file_type().is_symlink() {
+                // a link of up to 59 bytes lives in its inode
+                u64::from(len > 59)
+            } else {
+                // and an extent block for each 128 MiB (a block group's worth) of a large file
+                len.div_ceil(BLOCK) + len.div_ceil(128 << 20).saturating_sub(1)
+            };
+        }
+    }
+    Ok(n)
+}
+
+/// The journal of an ext4 file system of `blocks` blocks of 4 KiB, as e2fsprogs 1.47 sizes it
+/// (`ext2fs_default_journal_size`): `mke2fs -t ext4` gives the client file system a journal.
+fn journal_blocks(blocks: u64) -> u64 {
+    match blocks {
+        0..2048 => 0,
+        2048..32768 => 1024,
+        32768..262144 => 4096,
+        262144..524288 => 8192,
+        524288..4194304 => 16384,
+        4194304..8388608 => 32768,
+        8388608..16777216 => 65536,
+        16777216..33554432 => 131072,
+        _ => 262144,
+    }
+}
+
+/// The blocks that a client file system of `mib` MiB leaves for a tree with `entries` files and
+/// folders: all but the journal ([`journal_blocks`]), the inode tables (256 bytes per inode; one
+/// inode per 4 KiB below 512 MiB and per 16 KiB from it, mke2fs.conf's `small` and default
+/// types, or [`crate::image`]'s count for a tree of many files), and each block group's
+/// superblock, descriptors and bitmaps.
+pub fn client_room(mib: u64, entries: u64) -> u64 {
+    let blocks = mib * (1 << 20) / BLOCK;
+    let ratio = if mib < 512 { 4096 } else { 16384 };
+    let default_inodes = mib * (1 << 20) / ratio;
+    let inodes = if entries > default_inodes {
+        crate::image::inodes_for(entries)
+    } else {
+        default_inodes
+    };
+    let groups = blocks.div_ceil(32768);
+    blocks
+        .saturating_sub(journal_blocks(blocks))
+        .saturating_sub(inodes * 256 / BLOCK)
+        .saturating_sub(groups * 8 + 4)
+}
+
+/// Milestone 556 (tentative number): the client partition's size in MiB from the file system's
+/// own room ([`client_room`]): the smallest size in steps of 16 MiB, at least 16, whose room
+/// holds the tree's blocks ([`tree_need`]), a tenth more, and 1 MiB. The size of 1.3 times the
+/// tree ([`client_mib`]) counted no journal: a file system of 16 MiB keeps 4 MiB of journal and
+/// 1 MiB of inodes, and holds a file of at most 10.75 MiB, so a static Go client of 12 MiB
+/// (bug campaign Z's KurrentDB client) failed the build with "the partition of 16 MiB is too
+/// small for its tree".
+pub fn client_fit_mib(need: TreeNeed) -> u64 {
+    let want = need.blocks + need.blocks / 10 + 256;
+    let mut mib = 16;
+    while client_room(mib, need.entries) < want {
+        mib += 16;
+    }
+    mib
+}
+
+/// The client file system `<out>-client.img` of the tree `c` (its owners and times as the
+/// root's).
+///
+/// Milestone 556 (tentative number): an image of the fingerprint epoch 12
+/// ([`hydo_image::EpochDefaults::client_fit`]) has the size of [`client_fit_mib`]. An image of an
+/// earlier epoch keeps the size of [`client_mib`], so every image that built keeps its bytes;
+/// when its tree does not fit there, the file system is made again at [`client_fit_mib`]'s size
+/// (such a build failed before).
 pub fn mkfs_client(
     ctx: &Ctx,
     mk: &MkfsTools,
@@ -653,17 +760,37 @@ pub fn mkfs_client(
     c: &Path,
     img: &Path,
 ) -> Result<u64, Fail> {
-    let mib = client_mib(c)?;
-    image::mkfs(
-        ctx,
-        mk,
-        img,
-        mib,
-        &image::uuid_from(name, "client"),
-        &image::uuid_from(name, "client-hash"),
-        Some(c),
-        false,
-    )?;
+    let fit = client_fit_mib(tree_need(c)?);
+    let first = if hydo_image::defaults(hydo_image::EPOCH, "x86_64").client_fit {
+        fit
+    } else {
+        client_mib(c)?
+    };
+    let make = |mib: u64| {
+        image::mkfs(
+            ctx,
+            mk,
+            img,
+            mib,
+            &image::uuid_from(name, "client"),
+            &image::uuid_from(name, "client-hash"),
+            Some(c),
+            false,
+        )
+    };
+    let mib = match make(first) {
+        Ok(()) => first,
+        Err(Fail::Exit(m)) if fit > first => {
+            eprintln!(
+                "hydo-build: the client partition of {first} MiB (1.3 times its tree) cannot hold \
+                 its tree ({m}); made again at {fit} MiB, the size that counts the file system's \
+                 journal and inodes"
+            );
+            make(fit)?;
+            fit
+        }
+        Err(e) => return Err(e),
+    };
     image::zero_times(img, false)?;
     Ok(mib)
 }
@@ -1242,5 +1369,65 @@ mod tests {
     fn a_dst_under_hydo_is_the_file_itself() {
         assert_eq!(place("/hydo/bin/c"), ("bin/c".to_string(), false));
         assert_eq!(place("/usr/bin/c"), (".files/usr/bin/c".to_string(), true));
+    }
+
+    /// Milestone 556 (tentative number): the room of a client file system is at most what
+    /// mke2fs 1.47 leaves free with hydo's options (measured on the bare-metal machine: 2,807,
+    /// 6,647, 26,615 and 57,331 blocks at 16, 32, 128 and 256 MiB), and a 12 MiB client needs
+    /// 32 MiB where 1.3 times its tree gave 16.
+    #[test]
+    fn the_client_partition_counts_the_file_systems_room() {
+        for (mib, free) in [(16, 2807), (32, 6647), (128, 26615), (256, 57331)] {
+            let r = client_room(mib, 20);
+            assert!(r <= free && free - r < 32, "{mib} MiB: {r} of {free}");
+        }
+        assert_eq!(journal_blocks(4096), 1024);
+        assert_eq!(journal_blocks(32768), 4096);
+        // a tree of many files gets the inodes of image::inodes_for
+        assert!(client_room(16, 10_000) < client_room(16, 20));
+        let small = TreeNeed {
+            blocks: 40,
+            entries: 14,
+        };
+        assert_eq!(client_fit_mib(small), 16);
+        // the KurrentDB client of bug campaign Z: about 12 MiB and a few small files
+        let go = TreeNeed {
+            blocks: 12 * 256 + 20,
+            entries: 14,
+        };
+        assert_eq!(client_fit_mib(go), 32);
+        // the largest file that 16 MiB held (10.75 MiB) fits at 16 with a tenth more and 1 MiB
+        // only below about 9 MiB
+        assert_eq!(
+            client_fit_mib(TreeNeed {
+                blocks: 9 * 256,
+                entries: 14
+            }),
+            16
+        );
+        assert_eq!(
+            client_fit_mib(TreeNeed {
+                blocks: 10 * 256,
+                entries: 14
+            }),
+            32
+        );
+        // the tree's own sizes: a file, a folder, a short and a long link
+        let d = std::env::temp_dir().join(format!("hydo-client-need-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("bin")).unwrap();
+        std::fs::write(d.join("bin/c"), vec![7u8; 3 * 4096 + 1]).unwrap();
+        std::os::unix::fs::symlink("c", d.join("bin/short")).unwrap();
+        std::os::unix::fs::symlink("x".repeat(80), d.join("bin/long")).unwrap();
+        let n = tree_need(&d).unwrap();
+        // 2 folders, 4 blocks of the file, 1 of the long link
+        assert_eq!(
+            n,
+            TreeNeed {
+                blocks: 7,
+                entries: 5
+            }
+        );
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

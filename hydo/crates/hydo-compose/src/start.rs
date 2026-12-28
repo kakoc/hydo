@@ -78,6 +78,11 @@ pub struct Plan {
     pub runs: Vec<(String, Vec<String>)>,
     /// The one-shot jobs found here.
     pub once: Vec<Once>,
+    /// Milestone 556 (tentative number): the nodes of one cluster (Compose names, in Compose
+    /// order): services of one image without `depends_on`, each named by or naming another of
+    /// them as a host (`--retry-join=s2:8946`, `EVENTSTORE_GOSSIP_SEED=n2:2113`). Docker starts
+    /// them at once, as every service without `depends_on`.
+    pub peers: Vec<Vec<String>>,
 }
 
 impl Plan {
@@ -95,6 +100,14 @@ impl Plan {
             .find(|(x, _)| x == n)
             .map(|(_, v)| v.as_slice())
             .unwrap_or(&[])
+    }
+
+    /// The nodes of one cluster that `n` belongs to ([`Plan::peers`]).
+    pub fn peers_of(&self, n: &str) -> Option<&[String]> {
+        self.peers
+            .iter()
+            .find(|p| p.iter().any(|x| x == n))
+            .map(|p| p.as_slice())
     }
 
     pub fn once_of(&self, n: &str) -> Option<&Once> {
@@ -406,10 +419,41 @@ pub fn plan(order: &[String], raw: &Y, jobs: &[String]) -> Plan {
             kept.push((n.clone(), k));
         }
     }
+    // Milestone 556 (tentative number): the nodes of one cluster, by the words that name a
+    // peer (in either direction), among the servers of one image without depends_on
+    let free: Vec<&String> = servers
+        .iter()
+        .filter(|n| !svc(n).has("depends_on"))
+        .collect();
+    let mut peers: Vec<Vec<String>> = Vec::new();
+    for n in &free {
+        if peers.iter().any(|p| p.contains(n)) {
+            continue;
+        }
+        let mut set: Vec<String> = vec![(*n).clone()];
+        let mut i = 0;
+        while i < set.len() {
+            let x = set[i].clone();
+            for y in &free {
+                if set.contains(y) || !peer(x.as_str(), y.as_str()) {
+                    continue;
+                }
+                if named_of(x.as_str()).contains(y) || named_of(y.as_str()).contains(&x) {
+                    set.push((*y).clone());
+                }
+            }
+            i += 1;
+        }
+        if set.len() > 1 {
+            set.sort_by_key(|x| order.iter().position(|o| o == x));
+            peers.push(set);
+        }
+    }
     Plan {
         named: kept,
         runs,
         once,
+        peers,
     }
 }
 
@@ -493,5 +537,32 @@ mod tests {
         assert_eq!(once_word("db_migrations").as_deref(), Some("migrations"));
         assert_eq!(once_word("worker"), None);
         assert_eq!(once_word("prefix"), None);
+    }
+
+    /// Milestone 556 (tentative number): the nodes of one cluster are the services of one image
+    /// without depends_on that name each other (Dkron's three servers of bug campaign Z); a
+    /// service of another image, or one with depends_on, is none of them.
+    #[test]
+    fn the_nodes_of_one_cluster() {
+        let raw = crate::yaml::safe_load(
+            "s1: {image: 'dkron/dkron:4.2.1', command: 'agent --server --retry-join=s2:8946 --retry-join=s3:8946'}\n\
+             s2: {image: 'dkron/dkron:4.2.1', command: 'agent --server --retry-join=s1:8946'}\n\
+             s3: {image: 'dkron/dkron:4.2.1', command: 'agent --server --retry-join=s1:8946'}\n\
+             rcv: {image: 'alpine:3.20', command: 'rcv s1'}\n\
+             w1: {image: 'app:1', command: 'work'}\n\
+             w2: {image: 'app:1', command: 'work --peer w1', depends_on: [w1]}\n",
+        )
+        .unwrap();
+        let order: Vec<String> = ["s1", "s2", "s3", "rcv", "w1", "w2"]
+            .iter()
+            .map(|x| x.to_string())
+            .collect();
+        let p = plan(&order, &raw, &[]);
+        assert_eq!(p.peers, [vec!["s1", "s2", "s3"]]);
+        assert_eq!(
+            p.peers_of("s2"),
+            Some(&["s1".to_string(), "s2".into(), "s3".into()][..])
+        );
+        assert_eq!(p.peers_of("rcv"), None);
     }
 }

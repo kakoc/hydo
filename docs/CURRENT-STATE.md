@@ -266,6 +266,13 @@ waiting for it (docs/REBASELINE.md section 50):
   undecided, so such a run ends as `ERROR` (M550);
 - a nameserver, `127.0.0.11`, in hydo's `/etc/resolv.conf` (M552).
 
+Two defaults wait for the epoch 12 (M556, tentative number):
+
+- the client partition sized from the file system's room (`client_fit`). It moves the bytes of
+  each image with `client.partition: true` whose size changes;
+- the services of a run of `start_after: started` started in turn, 2 s apart (`start_settle`). It
+  moves the values of every run of such an image.
+
 The pass of M553 re-recorded the list at epoch 11 on hvx, KVM, and the Mac. Every image and run
 moved. One verdict changed: on hvx `stack-errors-fix`'s
 `disk=ioerr:5` run fails the restart of mysql instead of redis, the same class. It also re-pinned hydo-drive with M545's and M550's changes (`d2172da5…` and
@@ -2703,6 +2710,33 @@ moves at the epoch 10 or 11:
   schedule passes.
 
 The details are in `docs/HISTORY.md` Milestone 555. Open item 317 has what stays.
+
+**Five problems of bug campaign Z (M556, tentative number).** Nothing recorded moves at the epoch
+11. Two defaults wait for the epoch 12:
+
+- The diagnosis of a readiness check that did not pass names the whole wait, every check of the
+  service's last start. For Pretix it says `960 s (960 tries, last status 1), in checks of 900 s
+  and 60 s one after the other`: 900 s of `ready_timeout` and 60 s of `ready_while_output`.
+  Before, it named the last minute only. It quotes up to three lines of the kept log
+  (`logs/<service>.log`) that name the cause, by the words of an error in the environment or of a
+  fatal level. A write to the read-only root names `writable: overlay` as the first likely cause.
+  A known hazard is read from the whole kept log too, and `because the disk was full` names a
+  full disk and `data.size_mib`.
+- From the fingerprint epoch 12 (`client_fit`) the client partition is the smallest multiple of
+  16 MiB whose room holds the tree after the file system's journal and inode tables. An image of
+  the epoch 11 keeps the old size of 1.3 times the tree, and gets the new size only when its tree
+  does not fit there. KurrentDB's 12 MiB client did not fit in 16 MiB.
+- A second top-level `groups:` list merges with the first. A group with the same name or services
+  takes the first one's place and keys.
+- From the epoch 12 (`start_settle`) the services of a run of `start_after: started` start in
+  turn, each 2 s after the one before it. From the same epoch `hydo compose` gives the nodes of one
+  cluster `start_after: started`: services of one image without `depends_on` that name each other
+  as hosts, next to each other in the start order. Dkron's HTTP API opens only when its three
+  servers have formed their cluster. Started at one instant, they never formed it.
+- `hydo compose` gives an `eventstore` or `kurrentdb` image 768 MiB of data disk and 768 MiB of
+  RAM, for its chunk files of 256 MiB that it allocates whole.
+
+The details are in `docs/HISTORY.md` Milestone 556. Open item 318 has what stays.
 
 ## Rules and audits
 

@@ -391,6 +391,9 @@ pub fn plan_of_image(image: &Path) -> Result<Plan, Unsupported> {
     plan.pause_largest_session = hydo_engine::image::image_defaults(image)
         .1
         .pause_largest_session;
+    // Milestone 556 (tentative number): from epoch 12 a run of `start_after: started` starts in
+    // turn, each service a moment after the one before it
+    plan.start_settle = hydo_engine::image::image_defaults(image).1.start_settle;
     // Milestone 409: the client partition that the image's /etc/hydo/client names
     if let Ok(t) = hydo_engine::image::embedded_file(image, "etc/hydo/client") {
         if let Some(dev) = t.trim().strip_prefix("partition ") {

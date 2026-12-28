@@ -377,34 +377,79 @@ fn host_from(rec: &Recorded, evs: Vec<AgentEv>) -> Option<Diagnosis> {
                     && p.at.as_ref().map(|x| x.conversation.as_str()) == Some(conv.name())
             })
             .cloned();
-        let probe = evs.iter().rev().find(|a| {
-            a.kind == "probe"
-                && a.conv == conv
-                && cmds
-                    .get(&a.json.get("id").and_then(Value::as_u64).unwrap_or(0))
-                    .and_then(|c| c.json.get("alive").and_then(Value::as_str))
-                    == Some(s.as_str())
+        // Milestone 556 (tentative number): every readiness check of the service's last start
+        // (after its last spawn). A check with `ready_while_output:` goes on a minute at a time
+        // while the service's output grows, and the summary named only the last minute: Pretix's
+        // clean run waited 960 s and its diagnosis said "did not pass in 60 s (60 tries)"
+        let checks: Vec<&AgentEv> = evs
+            .iter()
+            .filter(|a| {
+                let id = a.json.get("id").and_then(Value::as_u64).unwrap_or(0);
+                a.kind == "probe"
+                    && a.conv == conv
+                    && last_spawn.is_none_or(|sp| id > sp)
+                    && cmds
+                        .get(&id)
+                        .and_then(|c| c.json.get("alive").and_then(Value::as_str))
+                        == Some(s.as_str())
+            })
+            .collect();
+        let probe = checks.last().copied().or_else(|| {
+            evs.iter().rev().find(|a| {
+                a.kind == "probe"
+                    && a.conv == conv
+                    && cmds
+                        .get(&a.json.get("id").and_then(Value::as_u64).unwrap_or(0))
+                        .and_then(|c| c.json.get("alive").and_then(Value::as_str))
+                        == Some(s.as_str())
+            })
         });
+        let deadline_of = |a: &AgentEv| {
+            cmds.get(&a.json.get("id").and_then(Value::as_u64).unwrap_or(0))
+                .and_then(|c| c.json.get("deadline_ms").and_then(Value::as_u64))
+                .map(|ms| ms / 1000)
+        };
+        // the checks that ended at their deadline, one after the other, up to the last
+        let waited: Vec<&AgentEv> = checks
+            .iter()
+            .rev()
+            .take_while(|a| a.json.get("why").and_then(Value::as_str) == Some("deadline"))
+            .copied()
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        let waits: Vec<u64> = waited.iter().filter_map(|a| deadline_of(a)).collect();
         let probe_end = probe.map(|a| {
             let id = a.json.get("id").and_then(Value::as_u64).unwrap_or(0);
             let c = cmds.get(&id);
+            let why: String = a
+                .json
+                .get("why")
+                .and_then(Value::as_str)
+                .unwrap_or("?")
+                .into();
+            let tries = a.json.get("tries").and_then(Value::as_u64).unwrap_or(0);
+            let (tries, deadline_s) = if why == "deadline" && waited.len() > 1 {
+                (
+                    waited
+                        .iter()
+                        .map(|w| w.json.get("tries").and_then(Value::as_u64).unwrap_or(0))
+                        .sum(),
+                    Some(waits.iter().sum()),
+                )
+            } else {
+                (tries, deadline_of(a))
+            };
             ProbeEnd {
                 service: s.clone(),
                 command: c.map(|c| c.text.clone()).unwrap_or_default(),
-                why: a
-                    .json
-                    .get("why")
-                    .and_then(Value::as_str)
-                    .unwrap_or("?")
-                    .into(),
-                tries: a.json.get("tries").and_then(Value::as_u64).unwrap_or(0),
+                why,
+                tries,
                 last_status: a.json.get("status").and_then(Value::as_u64),
-                deadline_s: c
-                    .and_then(|c| c.json.get("deadline_ms").and_then(Value::as_u64))
-                    .map(|ms| ms / 1000),
+                deadline_s,
             }
         });
-        let _ = last_spawn;
         let restarted_after = restart_reason(&v).map(|why| match why {
             "after its power loss" => "while it was restarted after its power loss".to_string(),
             w => format!("while it was restarted ({w})"),
@@ -447,7 +492,7 @@ fn host_from(rec: &Recorded, evs: Vec<AgentEv>) -> Option<Diagnosis> {
                     pe.last_status
                         .map(|x| format!(", last status {x}"))
                         .unwrap_or_default()
-                );
+                ) + &waits_words(&waits);
                 // hydo 0.13.1: a check that an import of hydo 0.13.0 or before wrote with
                 // `chpst -u`, which fails when the check runs as the service's user
                 if let Some(words) = hydo_build::oci_warn::ready_chpst(&pe.command, s) {
@@ -920,7 +965,7 @@ pub fn with_evidence(ctx: &Ctx, rec: &Recorded, d: Diagnosis) -> (Diagnosis, Rep
     d2.evidence_status = d.evidence_status;
     d2.evidence_note = d.evidence_note;
     d2.evidence = d.evidence;
-    refine(&mut d2);
+    refine_at(&mut d2, &rec.dir);
     (d2, ev)
 }
 
@@ -988,7 +1033,7 @@ pub fn evidence(ctx: &Ctx, rec: &Recorded, d: &mut Diagnosis) -> Replayed {
                     d.evidence.push(e);
                 }
             }
-            refine(d);
+            refine_at(d, &rec.dir);
             events
         }
     }
@@ -1632,6 +1677,12 @@ const KNOWN_HAZARDS: &[(&[&str], &str)] = &[
     // lives in guest RAM on the Mac, and stopped; the readiness check passed on nginx's answer
     (&["No space left on device"], FULL_DISK),
     (&["ENOSPC"], FULL_DISK),
+    // Milestone 556 (tentative number): .NET's words (KurrentDB's chunk files of 256 MiB, which
+    // it allocates whole: `Failed to create ... with allocation size '268439552' because the
+    // disk was full`), and those of other programs that check the room first
+    (&["because the disk was full"], FULL_DISK),
+    (&["not enough space on the disk"], FULL_DISK),
+    (&["disk is full"], FULL_DISK),
 ];
 
 /// What the Mac engine prints when the kernel and the image's compressed root do not fit in
@@ -1806,6 +1857,177 @@ fn add_hazards<'a>(d: &mut Diagnosis, logs: impl Iterator<Item = (&'a str, &'a s
     for why in found.into_iter().rev() {
         d.summary.push_str(&format!("; {why}"));
         d.likely.insert(0, why);
+    }
+}
+
+/// Milestone 556 (tentative number): the words for a readiness check that went on in more than
+/// one part (`ready_while_output:` gives a minute at a time while the output grows; a restart's
+/// check starts short): the parts of the whole wait, else nothing.
+fn waits_words(waits: &[u64]) -> String {
+    if waits.len() < 2 {
+        return String::new();
+    }
+    let parts: Vec<String> = waits.iter().map(|w| format!("{w} s")).collect();
+    let (last, first) = parts.split_last().expect("two parts");
+    format!(
+        ", in checks of {} and {last} one after the other",
+        first.join(", ")
+    )
+}
+
+/// The words of a log line that name why a program stopped or cannot serve: the
+/// [`ENVIRONMENT_WORDS`], and the levels that programs give such lines.
+const CAUSE_LEVELS: &[&str] = &[
+    "[emerg]",
+    "[crit]",
+    "[alert]",
+    "fatal",
+    "panic",
+    "critical",
+    ",ftl]",
+    "gave up",
+    "no space left on device",
+    "disk was full",
+];
+
+/// At most this many cause lines of a service's log go into the summary.
+const CAUSE_LINES: usize = 3;
+
+/// Milestone 556 (tentative number): the lines of a service's log that name why it stopped or
+/// cannot serve, first those that name a cause in its environment ([`ENVIRONMENT_WORDS`]), then
+/// those of a fatal level ([`CAUSE_LEVELS`]); a line that repeats another but for its numbers
+/// (a process id, a time) once; at most [`CAUSE_LINES`], each at most 200 characters, in the
+/// log's order. Pretix's nginx stopped at its start with `[emerg] ... mkdir()
+/// "/var/lib/nginx/body" failed (30: Read-only file system)` three times, and the summary of the
+/// readiness check that waited 960 s quoted none of it.
+pub fn cause_lines(log: &str) -> Vec<String> {
+    let shape = |l: &str| -> String {
+        l.chars()
+            .map(|c| if c.is_ascii_digit() { '#' } else { c })
+            .collect::<String>()
+            .split('#')
+            .filter(|p| !p.is_empty())
+            .collect::<Vec<_>>()
+            .join("#")
+    };
+    let mut picked: Vec<(usize, String)> = Vec::new();
+    let mut shapes: Vec<String> = Vec::new();
+    let lines: Vec<&str> = log.lines().map(str::trim).collect();
+    for words in [ENVIRONMENT_WORDS, CAUSE_LEVELS] {
+        for (i, l) in lines.iter().enumerate() {
+            if picked.len() >= CAUSE_LINES {
+                break;
+            }
+            let low = format!(" {} ", l.to_lowercase());
+            if !words.iter().any(|w| low.contains(w)) {
+                continue;
+            }
+            let sh = shape(l);
+            // the line's text without the time and the process before the message
+            let key = sh
+                .rsplit_once("] ")
+                .map(|(_, r)| r.to_string())
+                .unwrap_or_else(|| sh.clone());
+            if shapes.contains(&key) || picked.iter().any(|(j, _)| *j == i) {
+                continue;
+            }
+            shapes.push(key);
+            let t: String = l.split_whitespace().collect::<Vec<_>>().join(" ");
+            picked.push((i, t.chars().take(200).collect()));
+        }
+    }
+    picked.sort();
+    picked.into_iter().map(|(_, l)| l).collect()
+}
+
+/// The text of the service log that the run kept in its directory (`logs/<svc>.log`, and the
+/// recovery boot's `logs/recovery-<svc>.log` before it when the verdict came there), else none.
+fn kept_service_log(dir: &Path, svc: &str, recovery: bool) -> Option<String> {
+    let read = |n: &str| {
+        std::fs::read(dir.join(LOGS_DIR).join(format!("{n}.log")))
+            .ok()
+            .map(|b| strip_ansi(&String::from_utf8_lossy(&b)))
+            .filter(|t| !t.trim().is_empty())
+    };
+    if recovery {
+        if let Some(t) = read(&format!("recovery-{svc}")) {
+            return Some(t);
+        }
+    }
+    read(svc)
+}
+
+/// Milestone 556 (tentative number): [`refine`], then what the whole log of the failing service
+/// that the run kept (`logs/<service>.log`, up to 64 KiB) says, where the evidence holds only its
+/// last 3,000 bytes: a known hazard of the log (KurrentDB's `because the disk was full` came 30
+/// lines before the log's end), the lines that name the cause of a start that did not pass
+/// ([`cause_lines`]), and for a write to the read-only root, `writable: overlay`.
+fn refine_at(d: &mut Diagnosis, dir: &Path) {
+    refine(d);
+    log_causes(d, dir);
+}
+
+fn log_causes(d: &mut Diagnosis, dir: &Path) {
+    let Some(s) = d.service.clone() else { return };
+    let recovery = d.verdict_at.as_ref().map(|p| p.conversation.as_str()) == Some("recovery");
+    let Some(log) = kept_service_log(dir, &s, recovery).or_else(|| {
+        d.evidence
+            .iter()
+            .find(|e| e.what == format!("the log of {s}"))
+            .map(|e| e.text.clone())
+    }) else {
+        return;
+    };
+    // a known hazard that the evidence's tail did not show
+    if let Some(h) = known_hazard(&log) {
+        let why = format!("{s}: {h}");
+        if !d.likely.contains(&why) {
+            d.summary.push_str(&format!("; {why}"));
+            d.likely.insert(0, why);
+        }
+    }
+    let start = matches!(
+        d.failure.as_str(),
+        "service-not-ready" | "service-exited" | "restart"
+    );
+    if !start {
+        return;
+    }
+    let causes: Vec<String> = cause_lines(&log)
+        .into_iter()
+        .filter(|l| !d.summary.contains(l.as_str()))
+        .collect();
+    if !causes.is_empty() {
+        d.summary.push_str(&format!(
+            "; its log names the cause: {}",
+            causes.join(" | ")
+        ));
+    }
+    // a write to the read-only root: a container's writable layer, as Docker gives every one
+    let ro: Vec<&str> = log
+        .lines()
+        .filter(|l| l.to_ascii_lowercase().contains("read-only file system"))
+        .collect();
+    if let Some(first) = ro.first() {
+        let dirs = crate::autogen::read_only_dirs(&ro.join("\n"));
+        let at = match dirs.first() {
+            Some(x) => format!(" ({x})"),
+            None => String::new(),
+        };
+        let why = format!(
+            "{s} wrote to its image's read-only root{at}: `{}`. Docker gives every container a \
+             writable layer; give {s} `writable: overlay` in hydo/hydo.yaml (its root becomes \
+             writable, with the changes on the data disk; MANIFEST.md, \"A writable root that \
+             keeps only the changes\"), or a mount on that folder (`- {{tmpfs: true, dst: <folder>, \
+             copy_up: true}}`, or a storage directory for data that must last)",
+            first.trim().chars().take(200).collect::<String>()
+        );
+        if !d.likely.iter().any(|l| l.contains("writable: overlay")) {
+            d.summary.push_str(&format!(
+                "; {s} wrote to its read-only root: give it `writable: overlay` in hydo/hydo.yaml"
+            ));
+            d.likely.insert(0, why);
+        }
     }
 }
 
@@ -2542,7 +2764,7 @@ fn from_kept(rec: &Recorded, d: &mut Diagnosis, kept: &[(String, String)]) {
          the run for the kernel's messages, memory and processes in the guest",
         rec.dir.display()
     ));
-    refine(d);
+    refine_at(d, &rec.dir);
 }
 
 /// Milestone 466: [`stacks_line`] first among the conclusions, and the command of every stack.
@@ -3939,5 +4161,104 @@ mod fixtures {
         for x in [d, d2, d3] {
             let _ = std::fs::remove_dir_all(x);
         }
+    }
+
+    /// Milestone 556 (tentative number): a readiness check that went on in parts names the whole
+    /// wait and its parts.
+    #[test]
+    fn a_check_in_parts_names_the_whole_wait() {
+        assert_eq!(waits_words(&[60]), "");
+        assert_eq!(
+            waits_words(&[900, 60]),
+            ", in checks of 900 s and 60 s one after the other"
+        );
+        assert_eq!(
+            waits_words(&[900, 60, 60]),
+            ", in checks of 900 s, 60 s and 60 s one after the other"
+        );
+    }
+
+    /// Milestone 556 (tentative number): Pretix's log (bug campaign Z): the summary of a start
+    /// that did not pass quotes the lines of the whole kept log that name the cause, once each,
+    /// and a write to the read-only root names `writable: overlay`.
+    #[test]
+    fn the_cause_in_a_services_log_is_quoted() {
+        let log = "2026-12-25 00:00:11,643 INFO spawned: 'nginx' with pid 468\n\
+            2026/12/25 00:00:11 [emerg] 468#468: mkdir() \"/var/lib/nginx/body\" failed (30: Read-only file system)\n\
+            2026-12-25 00:00:11,644 WARN exited: nginx (exit status 1; not expected)\n\
+            [2026-12-25 00:00:11,648: INFO/MainProcess] celery@pretix ready.\n\
+            2026/12/25 00:00:13 [emerg] 479#479: mkdir() \"/var/lib/nginx/body\" failed (30: Read-only file system)\n\
+            2026-12-25 00:00:16,655 INFO gave up: nginx entered FATAL state, too many start retries too quickly\n";
+        assert_eq!(
+            cause_lines(log),
+            [
+                "2026/12/25 00:00:11 [emerg] 468#468: mkdir() \"/var/lib/nginx/body\" failed (30: Read-only file system)",
+                "2026-12-25 00:00:16,655 INFO gave up: nginx entered FATAL state, too many start retries too quickly"
+            ]
+        );
+        assert!(cause_lines("started\nlistening on 80\n").is_empty());
+        let dir = std::env::temp_dir().join(format!("hydo-diag-cause-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(LOGS_DIR)).unwrap();
+        // the log's start is in the kept file only: the evidence holds its last lines
+        let long = format!("{log}{}", "[INFO] celery: a task line\n".repeat(200));
+        std::fs::write(dir.join(LOGS_DIR).join("pretix.log"), &long).unwrap();
+        let mut d = Diagnosis {
+            summary: "pretix kept running but its readiness check `pxc ready` did not pass in 960 s (960 tries, last status 1), in checks of 900 s and 60 s one after the other".into(),
+            failure: "service-not-ready".into(),
+            service: Some("pretix".into()),
+            evidence: vec![Evidence {
+                what: "the log of pretix".into(),
+                source: "/tmp/hydo/pretix.log".into(),
+                text: "[INFO] celery: a task line\n".repeat(100),
+                bytes: long.len() as u64,
+                truncated: true,
+                status: None,
+            }],
+            ..Default::default()
+        };
+        refine_at(&mut d, &dir);
+        assert!(
+            d.summary.contains("; its log names the cause: 2026/12/25 00:00:11 [emerg] 468#468: mkdir() \"/var/lib/nginx/body\" failed (30: Read-only file system) | 2026-12-25 00:00:16,655 INFO gave up: nginx entered FATAL state"),
+            "{}",
+            d.summary
+        );
+        assert!(
+            d.summary.ends_with("; pretix wrote to its read-only root: give it `writable: overlay` in hydo/hydo.yaml"),
+            "{}",
+            d.summary
+        );
+        assert!(
+            d.likely[0].starts_with(
+                "pretix wrote to its image's read-only root (/var/lib/nginx/body): `2026/12/25"
+            ),
+            "{}",
+            d.likely[0]
+        );
+        // KurrentDB's words for a full disk, 30 lines before the log's end
+        let full = format!(
+            "System.IO.IOException: Failed to create '/var/lib/eventstore/chunk-000000.000000.tmp' with allocation size '268439552' because the disk was full.\n{}",
+            "[ 724, 6,00:01:09.098,INF] Service 'X' has shut down.\n".repeat(30)
+        );
+        std::fs::write(dir.join(LOGS_DIR).join("recovery-n1.log"), &full).unwrap();
+        let mut k = Diagnosis {
+            summary: "a check failed".into(),
+            failure: "violation".into(),
+            service: Some("n1".into()),
+            verdict_at: Some(RunPoint {
+                point: "recovery:9".into(),
+                conversation: "recovery".into(),
+                stop: 9,
+                at: Some(1),
+            }),
+            ..Default::default()
+        };
+        refine_at(&mut k, &dir);
+        assert!(
+            k.likely[0].starts_with("n1: a file system that it writes is full"),
+            "{:?}",
+            k.likely
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -2427,3 +2427,9 @@ build machine, before 2026-10-13.
   and the Mac one is signed and notarized. Both were verified on every engine, and on KVM a
   runner rebuilt the Linux tarball byte for byte. The tag's workflow published the crates,
   `hydo-assert` and the Go tag, and the Homebrew tap names 0.16.0.
+- Milestone 556 (tentative number): five problems of bug campaign Z. The diagnosis of a
+  readiness check names the whole wait and the service log's lines that name the cause, and it
+  names `writable: overlay` for a write to the read-only root. A second `groups:` list merges with
+  the first, and `hydo compose` knows KurrentDB's chunk files. From the fingerprint epoch 12 the
+  client partition is sized from the file system's room, and the nodes of one cluster start
+  together, 2 s apart. Nothing recorded moves at the epoch 11.

@@ -3547,6 +3547,21 @@ fn start_all(fx: &mut F<'_>, ctx: &Ctx, verdict: &str, recovery: bool) -> Step<(
             await_launched(fx, ctx, verdict, &mut pending)?;
         }
         if !pending.is_empty() || list.get(i + 1).is_some_and(|n| n.start_after_started) {
+            // Milestone 556 (tentative number): from the fingerprint epoch 12 each service of the
+            // run starts a moment after the one before it, as Docker starts containers in turn
+            if ctx.plan.start_settle && !pending.is_empty() {
+                let env = self::env(fx, ctx, &[]);
+                run(
+                    fx,
+                    vec![
+                        bb(ctx),
+                        "sleep".into(),
+                        secs(hydo_image::START_SETTLE_MS, 3),
+                    ],
+                    env,
+                    None,
+                )?;
+            }
             match launch_tracked(fx, ctx, &s.name)? {
                 Some(e) => pending.push((s.name.clone(), e)),
                 None => {
