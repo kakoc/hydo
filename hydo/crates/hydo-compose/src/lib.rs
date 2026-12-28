@@ -1449,6 +1449,9 @@ struct Svc {
     start_started: bool,
     /// Why the service starts as it does, for the import's printed summary (M204).
     start_why: String,
+    /// Milestone 556 (tentative number): `start_after: started` because it is a node of one
+    /// cluster ([`start::Plan::peers`]), not because of `depends_on`.
+    start_peer: bool,
     setup: Option<String>,
     ready: String,
     ready_timeout: Option<i128>,
@@ -3156,6 +3159,7 @@ impl<'a> Importer<'a> {
             depends_on: Vec::new(),
             start_started: false,
             start_why: String::new(),
+            start_peer: false,
             setup: None,
             ready: String::new(),
             ready_timeout: None,
@@ -5009,6 +5013,7 @@ impl<'a> Importer<'a> {
                     continue;
                 }
                 s.start_started = true;
+                s.start_peer = true;
                 s.start_why = format!(
                     "{all} run one image and name each other, the nodes of one cluster, without depends_on: Docker starts them at once"
                 );
@@ -5387,6 +5392,8 @@ impl<'a> Importer<'a> {
             }
             if s.start_started && self.o.origin.is_some() {
                 l.push_str("    start_after: started   # no wait for the readiness of the services before it\n");
+            } else if s.start_peer {
+                l.push_str("    start_after: started   # a node of one cluster: they start together, as under Docker\n");
             } else if s.start_started {
                 l.push_str("    start_after: started   # Compose's service_started: no wait for readiness\n");
             }

@@ -538,4 +538,31 @@ mod tests {
         assert_eq!(once_word("worker"), None);
         assert_eq!(once_word("prefix"), None);
     }
+
+    /// Milestone 556 (tentative number): the nodes of one cluster are the services of one image
+    /// without depends_on that name each other (Dkron's three servers of bug campaign Z); a
+    /// service of another image, or one with depends_on, is none of them.
+    #[test]
+    fn the_nodes_of_one_cluster() {
+        let raw = crate::yaml::safe_load(
+            "s1: {image: 'dkron/dkron:4.2.1', command: 'agent --server --retry-join=s2:8946 --retry-join=s3:8946'}\n\
+             s2: {image: 'dkron/dkron:4.2.1', command: 'agent --server --retry-join=s1:8946'}\n\
+             s3: {image: 'dkron/dkron:4.2.1', command: 'agent --server --retry-join=s1:8946'}\n\
+             rcv: {image: 'alpine:3.20', command: 'rcv s1'}\n\
+             w1: {image: 'app:1', command: 'work'}\n\
+             w2: {image: 'app:1', command: 'work --peer w1', depends_on: [w1]}\n",
+        )
+        .unwrap();
+        let order: Vec<String> = ["s1", "s2", "s3", "rcv", "w1", "w2"]
+            .iter()
+            .map(|x| x.to_string())
+            .collect();
+        let p = plan(&order, &raw, &[]);
+        assert_eq!(p.peers, [vec!["s1", "s2", "s3"]]);
+        assert_eq!(
+            p.peers_of("s2"),
+            Some(&["s1".to_string(), "s2".into(), "s3".into()][..])
+        );
+        assert_eq!(p.peers_of("rcv"), None);
+    }
 }

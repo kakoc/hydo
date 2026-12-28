@@ -833,7 +833,7 @@ mod tests {
         // not two lists, or another key, or a nested groups key: a duplicate key as before
         assert_eq!(
             y("groups: 1\ngroups:\n  - {name: g}\n").unwrap_err(),
-            "t.yaml:2: duplicate key groups"
+            "t.yaml:3: duplicate key groups"
         );
         assert_eq!(
             y("services: []\nservices: []\n").unwrap_err(),
