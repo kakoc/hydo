@@ -316,6 +316,8 @@ struct Line {
 
 struct Parser<'a> {
     name: &'a str,
+    /// The indentation of the document's top level.
+    root_indent: usize,
     raw: Vec<&'a str>,
     lines: Vec<Line>,
     pos: usize,
@@ -514,6 +516,15 @@ impl<'a> Parser<'a> {
             }
             let (k, v) = self.pair()?;
             let ln = self.lines[self.pos - 1].lineno;
+            // Milestone 556 (tentative number): a second top-level `groups:` list (a person's,
+            // after the one `hydo compose` wrote) adds its groups to the first
+            if indent == self.root_indent && k == GROUPS && m.contains_key(GROUPS) {
+                let wh = format!("{}:{}", self.name, ln);
+                if let Some(at) = m.own.get_mut(GROUPS) {
+                    *at = merge_groups(std::mem::take(at), v, &wh)?;
+                }
+                continue;
+            }
             self.add_pair(&mut m, k, v, ln)?;
         }
         if self.pos < self.lines.len() && self.lines[self.pos].indent > indent {
@@ -545,6 +556,53 @@ impl<'a> Parser<'a> {
         let v = self.value_after(&rest, indent, lineno, ridx)?;
         Ok((key, v))
     }
+}
+
+/// The top-level key whose second list merges with the first ([`merge_groups`]).
+const GROUPS: &str = "groups";
+
+/// The services of a group of a `groups:` list, sorted, when it names them as a list.
+fn group_services(g: &Value) -> Option<Vec<String>> {
+    let mut v: Vec<String> = g
+        .get("services")?
+        .as_array()?
+        .iter()
+        .map(|x| x.as_str().map(str::to_string))
+        .collect::<Option<_>>()?;
+    v.sort();
+    Some(v)
+}
+
+/// Milestone 556 (tentative number): the two top-level `groups:` lists of one manifest as one.
+/// `hydo compose` writes a group of the nodes of one cluster, and a person who adds a group (with
+/// its `primary:`) below the import's text got `duplicate key groups`. A group of the second list
+/// with the name or the services of a group of the first takes its place there, with the first
+/// one's keys that it lacks (`links: all`); any other group is added at the end. Anything but
+/// two lists stays a duplicate key.
+fn merge_groups(first: Value, second: Value, wh: &str) -> Result<Value, ManifestError> {
+    let (Value::Array(mut a), Value::Array(b)) = (first, second) else {
+        return Err(yerr(format!("{wh}: duplicate key {GROUPS}")));
+    };
+    for g in b {
+        let same = a.iter().position(|x| {
+            (x.get("name").is_some() && x.get("name") == g.get("name"))
+                || (group_services(x).is_some() && group_services(x) == group_services(&g))
+        });
+        match (same, g) {
+            (Some(i), Value::Object(gm)) => {
+                let mut m = match a[i].take() {
+                    Value::Object(m) => m,
+                    _ => Map::new(),
+                };
+                for (k, v) in gm {
+                    m.insert(k, v);
+                }
+                a[i] = Value::Object(m);
+            }
+            (_, g) => a.push(g),
+        }
+    }
+    Ok(Value::Array(a))
 }
 
 /// `parse_yaml(text, name)`.
@@ -582,6 +640,7 @@ pub fn parse_yaml(text: &str, name: &str) -> Result<Value, ManifestError> {
     let first = lines[0].indent;
     let mut p = Parser {
         name,
+        root_indent: first,
         raw,
         lines,
         pos: 0,
@@ -743,5 +802,46 @@ mod tests {
         );
         // the scalar reader outside a document is unchanged
         assert_eq!(scalar("*x", "w").unwrap(), json!("*x"));
+    }
+
+    /// Milestone 556 (tentative number): a second top-level `groups:` list merges with the first
+    /// (bug campaign Z's KurrentDB manifest: `hydo compose`'s group of the three nodes, then the
+    /// person's group with its leader); a group with the same name or services takes the first
+    /// one's place and keys; other duplicate keys stay errors.
+    #[test]
+    fn a_second_groups_list_merges() {
+        let t = "groups:\n  - name: kurrentdb\n    services: [n1, n2, n3]\n    links: all\n\nworkload:\n  steps: 20\ngroups:\n  - name: nodes\n    services: [n3, n1, n2]\n    primary: \"/bin/kdc leader\"\n  - name: pair\n    services: [n1, n2]\n";
+        let v = y(t).unwrap();
+        assert_eq!(
+            v,
+            json!({
+                "groups": [
+                    {"name": "nodes", "services": ["n3", "n1", "n2"], "links": "all", "primary": "/bin/kdc leader"},
+                    {"name": "pair", "services": ["n1", "n2"]}
+                ],
+                "workload": {"steps": 20}
+            })
+        );
+        // the keys keep their places
+        let keys: Vec<&String> = v.as_object().unwrap().keys().collect();
+        assert_eq!(keys, ["groups", "workload"]);
+        // a group of the same name takes the first one's place
+        assert_eq!(
+            y("groups:\n  - {name: g, services: [a, b], links: all}\ngroups:\n  - {name: g, services: [a, b, c]}\n").unwrap(),
+            json!({"groups": [{"name": "g", "services": ["a", "b", "c"], "links": "all"}]})
+        );
+        // not two lists, or another key, or a nested groups key: a duplicate key as before
+        assert_eq!(
+            y("groups: 1\ngroups:\n  - {name: g}\n").unwrap_err(),
+            "t.yaml:2: duplicate key groups"
+        );
+        assert_eq!(
+            y("services: []\nservices: []\n").unwrap_err(),
+            "t.yaml:2: duplicate key services"
+        );
+        assert_eq!(
+            y("a:\n  groups: []\n  groups: []\n").unwrap_err(),
+            "t.yaml:3: duplicate key groups"
+        );
     }
 }

@@ -78,6 +78,11 @@ pub struct Plan {
     pub runs: Vec<(String, Vec<String>)>,
     /// The one-shot jobs found here.
     pub once: Vec<Once>,
+    /// Milestone 556 (tentative number): the nodes of one cluster (Compose names, in Compose
+    /// order): services of one image without `depends_on`, each named by or naming another of
+    /// them as a host (`--retry-join=s2:8946`, `EVENTSTORE_GOSSIP_SEED=n2:2113`). Docker starts
+    /// them at once, as every service without `depends_on`.
+    pub peers: Vec<Vec<String>>,
 }
 
 impl Plan {
@@ -95,6 +100,14 @@ impl Plan {
             .find(|(x, _)| x == n)
             .map(|(_, v)| v.as_slice())
             .unwrap_or(&[])
+    }
+
+    /// The nodes of one cluster that `n` belongs to ([`Plan::peers`]).
+    pub fn peers_of(&self, n: &str) -> Option<&[String]> {
+        self.peers
+            .iter()
+            .find(|p| p.iter().any(|x| x == n))
+            .map(|p| p.as_slice())
     }
 
     pub fn once_of(&self, n: &str) -> Option<&Once> {
@@ -406,10 +419,41 @@ pub fn plan(order: &[String], raw: &Y, jobs: &[String]) -> Plan {
             kept.push((n.clone(), k));
         }
     }
+    // Milestone 556 (tentative number): the nodes of one cluster, by the words that name a
+    // peer (in either direction), among the servers of one image without depends_on
+    let free: Vec<&String> = servers
+        .iter()
+        .filter(|n| !svc(n).has("depends_on"))
+        .collect();
+    let mut peers: Vec<Vec<String>> = Vec::new();
+    for n in &free {
+        if peers.iter().any(|p| p.contains(n)) {
+            continue;
+        }
+        let mut set: Vec<String> = vec![(*n).clone()];
+        let mut i = 0;
+        while i < set.len() {
+            let x = set[i].clone();
+            for y in &free {
+                if set.contains(y) || !peer(x.as_str(), y.as_str()) {
+                    continue;
+                }
+                if named_of(x.as_str()).contains(y) || named_of(y.as_str()).contains(&x) {
+                    set.push((*y).clone());
+                }
+            }
+            i += 1;
+        }
+        if set.len() > 1 {
+            set.sort_by_key(|x| order.iter().position(|o| o == x));
+            peers.push(set);
+        }
+    }
     Plan {
         named: kept,
         runs,
         once,
+        peers,
     }
 }
 

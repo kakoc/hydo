@@ -8167,6 +8167,15 @@ pub fn read_only_dirs(logs: &str) -> Vec<String> {
                     .rsplit([' ', '\'', '"', '('])
                     .next()
                     .filter(|w| w.starts_with('/'))
+            })
+            .or_else(|| {
+                // Milestone 556 (tentative number): nginx quotes the path before the error's
+                // number: `mkdir() "/var/lib/nginx/body" failed (30: Read-only file system)`
+                l[..at]
+                    .rsplit('"')
+                    .skip(1)
+                    .step_by(2)
+                    .find(|w| w.starts_with('/') && !w.contains(' '))
             });
         let Some(p) = cand else { continue };
         let p = p.trim_end_matches([')', '.', ':', ';']);
@@ -10015,6 +10024,7 @@ mod tests {
                 "/opt/mastodon/tmp",
                 "/app/public/uploads",
                 "/var/cache/app",
+                "/var/cache/nginx",
                 "/srv/data"
             ],
             "{h:?}"
