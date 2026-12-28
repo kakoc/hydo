@@ -1,0 +1,20 @@
+groups:
+  - name: nodes
+    services: [n1, n2, n3]
+    links: all   # the explorer cuts the links between them
+    primary: "/bin/lmc leader"   # the leader's service name (etcd's election lavinmq/leader)
+  - name: etcd
+    services: [etcd1, etcd2, etcd3]
+    links: all
+
+workload:
+  steps: 20
+  timeout: 600   # the final check waits up to 300 s for the consumers
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
+test:   # the commands of workload/ (lmc): publishes of 5 confirmed messages and transactions of 3 messages, up to four at once
+  parallel: 4
+  per_round: 2
+  round_ms: 300
+  command_timeout: 420
+errors: false   # the checks here are the messages
