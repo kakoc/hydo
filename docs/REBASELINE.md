@@ -5241,3 +5241,45 @@ that changed:
 
 The exploration counts of Hi Events, Kanboard, Kutt and Etherpad were not run again (open item
 105).
+
+## 51. hydo 0.16.0 (2026-12-28)
+
+Made with `hydo-bench rebaseline --write --thorough --changed-only --accept-verdicts` on the
+bare-metal machine and on a Mac, with the quick 0.16.0 candidates of the version commit
+`f7384cc71` as `--release`, as in section 49 (docs/HISTORY.md "The 0.16.0 release"). The values
+are in `hydo/onboard/recorded.json`, and this section records only the decisions.
+
+**The fingerprint epoch stays 11.** Section 50 re-recorded the whole list at the epoch 11, and
+merge batch 16 checked it. The version moves the same programs as at 0.15.1: `guest/hydo-world`,
+`guest/hydo-world-tls` and `guest/hydo-grpc` have new pins (docs/BUILD-PINS.md), and the SDK
+versions are in rust-kv's program, node-kv's `package.json` and python-kv's `__init__.py`.
+`guest/hydo-drive` takes the pins of section 50, which no image of the list stages. The kernels
+and the kernel module (`379B6AA694B6CA42FAE5DFB`) are 0.15.1's.
+
+**The inputs folder of the shop's images.** The two hvx images of the shop example carry the path
+of their inputs folder (`--set bin={inputs}/shop`, in `/etc/hydo/params`). Section 50's pass
+recorded them with a folder that was deleted after it, while the list's note named
+`~/hydo-m164-work/w/in`, so merge batch 16's check with another folder got new bytes. From this
+release on, the check on the bare-metal machine uses one folder that stays,
+`~/hydo-rebaseline-in` (docs/RELEASING.md step 1.4), and the note names it. This pass recorded
+both images with it.
+
+**What moved.** hvx (the bare-metal machine, the Linux candidate `d139df08…`, the module
+`379B6AA694B6CA42FAE5DFB`, at most two VMs at a time, 1,581 s): 9 of 43 images have new bytes and
+30 of 141 runs new values (redis-proxy, redis-bridge, rust-kv, the shop's two images, the three
+gRPC stack images and the generated-driver stack), the images of section 49. Every verdict is
+unchanged, every image built twice with the same bytes, and every moved run gave the same values
+twice from fresh boots. One verdict line differs in a number: `hvx/shop-buggy` `disk=none
+dseed=fbb60485ae17b0ba | run H=payments.charge@6-9:reset,p=50` names the records 23 and 26
+instead of 22 and 26, as at 0.15.0. The other 34 images built with their recorded bytes, so their
+runs keep their values.
+
+**The Mac** (the unsigned Mac candidate `f2aa6fd1…`, one VM at a time under the Mac VM lock,
+`HVM_RAM_SHARE` unset, 300 s): 9 of 21 images have new bytes and 36 of 76 runs new values
+(redis-bridge, node-kv, python-kv, python-kv-hist, rust-kv, the shop's two images and the gRPC
+demo's two images), the images of section 49. Every verdict is unchanged, every image built twice
+with the same bytes, and every moved run gave the same values twice from fresh boots.
+`hvm/voting` built twice with its recorded bytes.
+
+**KVM.** The KVM list's images carry none of these programs, so no KVM value moves. The release
+check of the final files checks the KVM list again (docs/HISTORY.md "The 0.16.0 release").

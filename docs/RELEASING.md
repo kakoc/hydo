@@ -58,6 +58,9 @@ docs/PUBLISHING.md lists every place hydo is published.
    `hvm` image) exits 0 (docs/REBASELINE.md "How to re-baseline"). Exit status 1 is a verdict
    change, a run whose two repetitions differ or an image that does not build twice to the same
    bytes: find the cause before the release, because a user who rebuilds an example would see it.
+   On the bare-metal machine, give `--inputs ~/hydo-rebaseline-in`, the inputs folder of every
+   release since 0.16.0. The shop example's two hvx images carry the path of their inputs folder,
+   so another folder gives them other bytes and other fingerprints (the list's note).
    Exit status 3 means only values moved: re-record with `--write`, review the list's diff and
    commit it (with a raised `hydo_image::EPOCH` when an engine, the controller, the agent pin or a
    guest kernel moved them). If this step is skipped, the release ships examples whose documented
