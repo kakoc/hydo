@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=300
+# Wait for the API, then create the flow aa.lim (a concurrency limit of one running execution)
+exec /bin/kec init

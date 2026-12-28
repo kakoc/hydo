@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=300
+# Wait until Inngest synced the app (it then accepts and runs events): send probe events until a run shows
+exec /bin/igc sync

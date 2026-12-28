@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# Start one execution of aa.lim (POST /api/v1/main/executions/aa/lim with the input n)
+exec /bin/kec exec $HYDO_CMD_ID

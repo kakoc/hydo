@@ -1,0 +1,12 @@
+{
+  "name": "evershop",
+  "description": "EverShop (commit 935c5b568c7a of its default branch dev; Node.js and PostgreSQL) with one product of 10 in stock and stock management on: guest buyers check out at once, and the store must not accept more orders than it had in stock, under kills, graceful stops, pauses, network faults, power cuts, clock steps and disk faults",
+  "client": "evc",
+  "ram_mib": 2048,
+  "ram_why": "the Node.js store, PostgreSQL and the kernel",
+  "size_mib": 1536,
+  "add": {"app": ["writable: overlay   # the store writes into its own tree (/app)"]},
+  "ready": {
+    "app": {"cmd": "timeout 8 /bin/evc ready", "why": "the store answers its home page", "timeout": 600}
+  }
+}

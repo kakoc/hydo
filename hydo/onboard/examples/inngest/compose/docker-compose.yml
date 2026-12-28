@@ -1,0 +1,44 @@
+# Inngest 1.60.0 self-hosted as its self-hosting guide sets it up: `inngest start` with an
+# external Redis (the queue and run state; AOF with fsync on every write) and PostgreSQL (history
+# and configuration), the signing key and the event key, and one app on the Inngest Go SDK
+# (../app, the test application iga). The client syncs the app with a PUT to its serve URL (the
+# server's own --sdk-url ping did not reach it in campaign AA).
+services:
+  postgres:
+    image: postgres:17.6-alpine
+    environment:
+      POSTGRES_DB: inngest
+      POSTGRES_PASSWORD: inngest
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "always"]
+    volumes:
+      - redis-data:/data
+  inngest:
+    image: inngest/inngest:v1.60.0
+    command: ["inngest", "start", "--port", "8288", "--redis-uri", "redis://redis:6379", "--postgres-uri", "postgres://postgres:inngest@postgres:5432/inngest?sslmode=disable", "--sdk-url", "http://app:3000/api/inngest", "--poll-interval", "5", "--signing-key", "8a4c2f9e1d7b3a6c5e0f4d2b9a1c7e3f", "--event-key", "hydoeventkey"]
+    restart: unless-stopped
+    ports:
+      - "8288:8288"
+    depends_on: [postgres, redis]
+  app:
+    image: alpine:3.20
+    command: ["/bin/iga"]
+    restart: unless-stopped
+    environment:
+      INNGEST_SIGNING_KEY: "8a4c2f9e1d7b3a6c5e0f4d2b9a1c7e3f"
+      INNGEST_EVENT_KEY: "hydoeventkey"
+      INNGEST_BASE_URL: "http://inngest:8288"
+      INNGEST_ENABLE_UNAUTHED_SYNC: "true"
+      IGA_FX: /fx/effects
+    expose:
+      - "3000"
+    volumes:
+      - ./bin/iga-amd64:/bin/iga
+      - fx:/fx
+volumes:
+  pg-data:
+  redis-data:
+  fx:

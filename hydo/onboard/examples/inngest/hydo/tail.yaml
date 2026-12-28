@@ -1,0 +1,11 @@
+workload:
+  steps: 20
+  timeout: 600   # the final check waits up to 300 s for every function run
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
+test:   # the commands of workload/ (igc): requests of three events each, up to four at once
+  parallel: 4
+  per_round: 2
+  round_ms: 300
+  command_timeout: 420
+errors: false   # the checks here are the function runs

@@ -1,0 +1,5 @@
+#!/bin/sh
+# hydo: timeout=300
+# Create the admin user (EverShop's own CLI, in the app's image), then the product LIM (10 in stock)
+hydo-oci app sh -c 'cd /app && node packages/evershop/dist/bin/evershop.js user:create --name Admin --email admin@example.com --password Passw0rd123' || true
+exec /bin/evc init

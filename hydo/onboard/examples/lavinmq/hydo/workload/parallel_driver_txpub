@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=40
+# Publish 3 persistent messages to q in one AMQP transaction (tx.select, tx.commit), through one node
+exec /bin/lmc txpub $HYDO_CMD_ID

@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=300
+# Declare the durable queue q (through any node)
+exec /bin/lmc init

@@ -1,0 +1,201 @@
+{
+ "generated_by": "hydo compose",
+ "images": {
+  "alpine:3.20": {
+   "index_digest": "sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc",
+   "name": "alpine",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "/bin/sh"
+      ],
+      "Entrypoint": null,
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      ],
+      "ExposedPorts": null,
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:c64c687cbea9300178b30c95835354e34c4e4febc4badfe27102879de0483b5e",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "/bin/sh"
+      ],
+      "Entrypoint": null,
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      ],
+      "ExposedPorts": null,
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:45e09956dc667c5eff3583c9d94830261fb1ca0be10a0a7db36266edf5de9e1d",
+     "variant": "v8",
+     "variants": [
+      "v8"
+     ]
+    }
+   },
+   "ref": "alpine:3.20",
+   "registry": "docker.io",
+   "repo": "library/alpine",
+   "tag": "3.20"
+  },
+  "cloudamqp/lavinmq:2.12.1": {
+   "index_digest": "sha256:19e182aef004e1c944fc1b4d91775a7a58e5604ec5224401292044fb1cac82a0",
+   "name": "cloudamqp/lavinmq",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": null,
+      "Entrypoint": [
+       "/usr/bin/lavinmq",
+       "-b",
+       "0.0.0.0",
+       "--default-user-only-loopback=false"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "GC_UNMAP_THRESHOLD=1",
+       "CRYSTAL_LOAD_DEBUG_INFO=1"
+      ],
+      "ExposedPorts": {
+       "15672/tcp": {},
+       "5672/tcp": {}
+      },
+      "Healthcheck": {
+       "Test": [
+        "CMD",
+        "/usr/bin/lavinmqctl",
+        "status"
+       ]
+      },
+      "User": null,
+      "Volumes": {
+       "/var/lib/lavinmq": {}
+      },
+      "WorkingDir": "/var/lib/lavinmq"
+     },
+     "digest": "sha256:b6b04624ec8eb32a149d9afd5dc31eb04f81c88fa68ae9356bce2ebf5089da4e",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": null,
+      "Entrypoint": [
+       "/usr/bin/lavinmq",
+       "-b",
+       "0.0.0.0",
+       "--default-user-only-loopback=false"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "GC_UNMAP_THRESHOLD=1",
+       "CRYSTAL_LOAD_DEBUG_INFO=1"
+      ],
+      "ExposedPorts": {
+       "15672/tcp": {},
+       "5672/tcp": {}
+      },
+      "Healthcheck": {
+       "Test": [
+        "CMD",
+        "/usr/bin/lavinmqctl",
+        "status"
+       ]
+      },
+      "User": null,
+      "Volumes": {
+       "/var/lib/lavinmq": {}
+      },
+      "WorkingDir": "/var/lib/lavinmq"
+     },
+     "digest": "sha256:62bc019e676ded42327ff48b27149f5bf6230ce72ef02c0063704a3a4518cc44",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    }
+   },
+   "ref": "cloudamqp/lavinmq:2.12.1",
+   "registry": "docker.io",
+   "repo": "cloudamqp/lavinmq",
+   "tag": "2.12.1"
+  },
+  "quay.io/coreos/etcd:v3.5.21": {
+   "index_digest": "sha256:a3ccd299377af4b9968d8cbaaf9722fe354297f11908f74a846075e1e5f4ee89",
+   "name": "quay.io/coreos/etcd",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "/usr/local/bin/etcd"
+      ],
+      "Entrypoint": null,
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"
+      ],
+      "ExposedPorts": {
+       "2379/tcp": {},
+       "2380/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": "0",
+      "Volumes": null,
+      "WorkingDir": "/var/lib/etcd/"
+     },
+     "digest": "sha256:7457819ff6679ef26ebb1d3336610dcb37e4f7e025963a8d19e9e92fbbbf0db5",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "/usr/local/bin/etcd"
+      ],
+      "Entrypoint": null,
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"
+      ],
+      "ExposedPorts": {
+       "2379/tcp": {},
+       "2380/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": "0",
+      "Volumes": null,
+      "WorkingDir": "/var/lib/etcd/"
+     },
+     "digest": "sha256:9088496b76be0feeb0765cd4885374e496f9f36d64a8e1d698b5908d3b4bfd0a",
+     "variant": "v8",
+     "variants": [
+      "v8"
+     ]
+    }
+   },
+   "ref": "quay.io/coreos/etcd:v3.5.21",
+   "registry": "quay.io",
+   "repo": "coreos/etcd",
+   "tag": "v3.5.21"
+  }
+ }
+}

@@ -1,0 +1,20 @@
+{
+ "name": "kestra",
+ "description": "Kestra 2.1.2 (one standalone server, its repository and queue on PostgreSQL) with a flow whose concurrency limit is one running execution (behavior QUEUE), and an HTTP receiver that the flow's tasks call: every acknowledged execution ends and its tasks run, no more executions run at once than the limit, and a new execution still starts after the faults, under kills, graceful stops, pauses, network faults, power cuts, clock steps and disk faults",
+ "client": "kec",
+ "ram_mib": 3072,
+ "ram_why": "Kestra's JVM (heap up to 1280 MiB), PostgreSQL and the kernel",
+ "size_mib": 2048,
+ "ready": {
+  "kestra": {
+   "cmd": "timeout 8 /bin/kec ready",
+   "why": "the API answers with basic authentication (its migrations ran)",
+   "timeout": 600
+  }
+ },
+ "add": {
+  "kestra": [
+   "writable: overlay   # the entrypoint writes /app/confs/application.yml from KESTRA_CONFIGURATION"
+  ]
+ }
+}

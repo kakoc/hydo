@@ -1,0 +1,75 @@
+# LavinMQ 2.12.1 as its clustering guide (docs/clustering.md) sets it up: three nodes with leader-based
+# replication, coordinated by a three-member etcd cluster (etcd 3.5), every node with every etcd
+# endpoint; followers proxy clients to the leader. Two consumers (the test client in its consumer
+# mode, ../bin/lmc-amd64) read the durable queue q through any node and record each delivery.
+services:
+  etcd1:
+    image: quay.io/coreos/etcd:v3.5.21
+    command: ["etcd", "--name=etcd1", "--data-dir=/etcd-data", "--listen-client-urls=http://0.0.0.0:2379", "--advertise-client-urls=http://etcd1:2379", "--listen-peer-urls=http://0.0.0.0:2380", "--initial-advertise-peer-urls=http://etcd1:2380", "--initial-cluster=etcd1=http://etcd1:2380,etcd2=http://etcd2:2380,etcd3=http://etcd3:2380", "--initial-cluster-state=new", "--initial-cluster-token=lmq"]
+    expose: ["2379", "2380"]
+    restart: always
+    volumes:
+      - etcd1-data:/etcd-data
+  etcd2:
+    image: quay.io/coreos/etcd:v3.5.21
+    command: ["etcd", "--name=etcd2", "--data-dir=/etcd-data", "--listen-client-urls=http://0.0.0.0:2379", "--advertise-client-urls=http://etcd2:2379", "--listen-peer-urls=http://0.0.0.0:2380", "--initial-advertise-peer-urls=http://etcd2:2380", "--initial-cluster=etcd1=http://etcd1:2380,etcd2=http://etcd2:2380,etcd3=http://etcd3:2380", "--initial-cluster-state=new", "--initial-cluster-token=lmq"]
+    expose: ["2379", "2380"]
+    restart: always
+    volumes:
+      - etcd2-data:/etcd-data
+  etcd3:
+    image: quay.io/coreos/etcd:v3.5.21
+    command: ["etcd", "--name=etcd3", "--data-dir=/etcd-data", "--listen-client-urls=http://0.0.0.0:2379", "--advertise-client-urls=http://etcd3:2379", "--listen-peer-urls=http://0.0.0.0:2380", "--initial-advertise-peer-urls=http://etcd3:2380", "--initial-cluster=etcd1=http://etcd1:2380,etcd2=http://etcd2:2380,etcd3=http://etcd3:2380", "--initial-cluster-state=new", "--initial-cluster-token=lmq"]
+    expose: ["2379", "2380"]
+    restart: always
+    volumes:
+      - etcd3-data:/etcd-data
+  n1:
+    image: cloudamqp/lavinmq:2.12.1
+    command: ["-D", "/var/lib/lavinmq", "--clustering", "--clustering-bind=0.0.0.0", "--clustering-advertised-uri=tcp://n1:5679", "--clustering-etcd-endpoints=etcd1:2379,etcd2:2379,etcd3:2379"]
+    restart: always
+    depends_on: [etcd1, etcd2, etcd3]
+    volumes:
+      - n1-data:/var/lib/lavinmq
+  n2:
+    image: cloudamqp/lavinmq:2.12.1
+    command: ["-D", "/var/lib/lavinmq", "--clustering", "--clustering-bind=0.0.0.0", "--clustering-advertised-uri=tcp://n2:5679", "--clustering-etcd-endpoints=etcd1:2379,etcd2:2379,etcd3:2379"]
+    restart: always
+    depends_on: [etcd1, etcd2, etcd3]
+    volumes:
+      - n2-data:/var/lib/lavinmq
+  n3:
+    image: cloudamqp/lavinmq:2.12.1
+    command: ["-D", "/var/lib/lavinmq", "--clustering", "--clustering-bind=0.0.0.0", "--clustering-advertised-uri=tcp://n3:5679", "--clustering-etcd-endpoints=etcd1:2379,etcd2:2379,etcd3:2379"]
+    restart: always
+    depends_on: [etcd1, etcd2, etcd3]
+    volumes:
+      - n3-data:/var/lib/lavinmq
+  c1:
+    image: alpine:3.20
+    command: ["/bin/lmc", "cons"]
+    restart: always
+    environment:
+      - LMC_FX=/fx/c1
+    volumes:
+      - ./bin/lmc-amd64:/bin/lmc
+      - fx:/fx
+    depends_on: [n1, n2, n3]
+  c2:
+    image: alpine:3.20
+    command: ["/bin/lmc", "cons"]
+    restart: always
+    environment:
+      - LMC_FX=/fx/c2
+    volumes:
+      - ./bin/lmc-amd64:/bin/lmc
+      - fx:/fx
+    depends_on: [n1, n2, n3]
+volumes:
+  etcd1-data:
+  etcd2-data:
+  etcd3-data:
+  n1-data:
+  n2-data:
+  n3-data:
+  fx:

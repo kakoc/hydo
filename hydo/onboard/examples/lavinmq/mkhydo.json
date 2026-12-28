@@ -1,0 +1,15 @@
+{
+  "name": "lavinmq",
+  "description": "LavinMQ 2.12.1 (three clustered nodes with leader-based replication, coordinated by a three-member etcd cluster) with a durable queue, publishers with publisher confirms through any node, and two consumers: every confirmed message and every committed transaction reaches a consumer, and a transaction arrives whole or not at all, under leader kills, graceful stops, pauses, partitions, power cuts, clock steps and disk faults",
+  "client": "lmc",
+  "drop_groups": true,
+  "ram_mib": 2048,
+  "ram_why": "three LavinMQ nodes, three etcd members, two consumers and the kernel",
+  "size_mib": 3072,
+  "size_why": "three nodes' message segments (preallocated files) and three etcd members",
+  "ready": {
+    "n1": {"cmd": "timeout 8 /bin/lmc ready n1", "why": "the node takes an AMQP connection (as the leader, or as a follower that proxies to it)", "timeout": 300},
+    "n2": {"cmd": "timeout 8 /bin/lmc ready n2", "why": "the node takes an AMQP connection", "timeout": 300},
+    "n3": {"cmd": "timeout 8 /bin/lmc ready n3", "why": "the node takes an AMQP connection", "timeout": 300}
+  }
+}
