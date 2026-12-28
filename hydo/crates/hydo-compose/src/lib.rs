@@ -5024,7 +5024,7 @@ impl<'a> Importer<'a> {
                     "{all} run one image and name each other, the nodes of one cluster, without depends_on: Docker starts them at once"
                 );
                 s.comments.push(format!(
-                    "start_after: started: {all} run one image and name each other (the nodes of one cluster) and have no depends_on, so Docker starts them at once; hydo starts them together and then checks each one's readiness, so a node that answers only once its peers joined becomes ready (Milestone 556)"
+                    "start_after: started: {all} run one image and name each other (the nodes of one cluster) and have no depends_on, so Docker starts them without waiting for each other; hydo starts them in turn, 2 s apart, and then checks each one's readiness, so a node that answers only once its peers joined becomes ready (Milestone 556)"
                 ));
             }
         }
@@ -5399,7 +5399,7 @@ impl<'a> Importer<'a> {
             if s.start_started && self.o.origin.is_some() {
                 l.push_str("    start_after: started   # no wait for the readiness of the services before it\n");
             } else if s.start_peer {
-                l.push_str("    start_after: started   # a node of one cluster: they start together, as under Docker\n");
+                l.push_str("    start_after: started   # a node of one cluster: they start together, 2 s apart, as under Docker\n");
             } else if s.start_started {
                 l.push_str("    start_after: started   # Compose's service_started: no wait for readiness\n");
             }
