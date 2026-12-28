@@ -1,0 +1,3 @@
+#!/bin/sh
+# hydo-msg: every acknowledged append is in its stream once, at the acknowledged revision, and every node holds the same stream
+exec /bin/kdc check

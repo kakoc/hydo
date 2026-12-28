@@ -1,0 +1,3 @@
+#!/bin/sh
+# hydo-msg: every acknowledged job exists and runs again after the faults, no tick runs twice, and every acknowledged manual run runs
+exec /bin/dkc check

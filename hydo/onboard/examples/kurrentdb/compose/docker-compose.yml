@@ -1,0 +1,45 @@
+# KurrentDB's documented three-node cluster (samples/server/docker-compose-cluster.yaml), in
+# insecure mode (the installation guide's --insecure) instead of the generated certificates, with
+# the nodes named n1, n2 and n3. It runs the 24.10 LTS line (v24.10.17, the image
+# eventstore/eventstore): from 26.x on, a cluster of several nodes needs a license.
+services:
+  n1:
+    image: eventstore/eventstore:24.10.17
+    restart: always
+    environment:
+      - EVENTSTORE_CLUSTER_SIZE=3
+      - EVENTSTORE_INSECURE=true
+      - EVENTSTORE_RUN_PROJECTIONS=None
+      - EVENTSTORE_DISCOVER_VIA_DNS=false
+      - EVENTSTORE_GOSSIP_SEED=n2:2113,n3:2113
+      - EVENTSTORE_ADVERTISE_HOST_TO_CLIENT_AS=n1
+    volumes:
+      - n1data:/var/lib/eventstore
+  n2:
+    image: eventstore/eventstore:24.10.17
+    restart: always
+    environment:
+      - EVENTSTORE_CLUSTER_SIZE=3
+      - EVENTSTORE_INSECURE=true
+      - EVENTSTORE_RUN_PROJECTIONS=None
+      - EVENTSTORE_DISCOVER_VIA_DNS=false
+      - EVENTSTORE_GOSSIP_SEED=n1:2113,n3:2113
+      - EVENTSTORE_ADVERTISE_HOST_TO_CLIENT_AS=n2
+    volumes:
+      - n2data:/var/lib/eventstore
+  n3:
+    image: eventstore/eventstore:24.10.17
+    restart: always
+    environment:
+      - EVENTSTORE_CLUSTER_SIZE=3
+      - EVENTSTORE_INSECURE=true
+      - EVENTSTORE_RUN_PROJECTIONS=None
+      - EVENTSTORE_DISCOVER_VIA_DNS=false
+      - EVENTSTORE_GOSSIP_SEED=n1:2113,n2:2113
+      - EVENTSTORE_ADVERTISE_HOST_TO_CLIENT_AS=n3
+    volumes:
+      - n3data:/var/lib/eventstore
+volumes:
+  n1data:
+  n2data:
+  n3data:

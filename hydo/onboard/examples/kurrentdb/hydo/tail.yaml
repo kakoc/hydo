@@ -1,0 +1,17 @@
+groups:
+  - name: nodes
+    services: [n1, n2, n3]
+    links: all   # the explorer cuts the links between them
+    primary: "/bin/kdc leader"   # the leader's service name, from the gossip of any node
+
+workload:
+  steps: 20
+  timeout: 300
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
+test:   # the commands of workload/ (kdc): up to four appends at once
+  parallel: 4
+  per_round: 2
+  round_ms: 300
+  command_timeout: 600   # the final check waits up to 420 s for a leader (a whole cluster after a power cut) and 60 s for each node
+errors: false   # the checks here are the streams

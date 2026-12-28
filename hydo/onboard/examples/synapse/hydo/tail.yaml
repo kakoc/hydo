@@ -1,0 +1,11 @@
+workload:
+  steps: 20
+  timeout: 300
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
+test:   # the commands of workload/ (mxc): messages and read receipts, up to four at once
+  parallel: 4
+  per_round: 2
+  round_ms: 300
+  command_timeout: 240   # the final check waits up to 60 s for the read receipt
+errors: false   # the checks here are the room's messages and receipts

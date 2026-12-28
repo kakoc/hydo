@@ -1,0 +1,11 @@
+workload:
+  steps: 20
+  timeout: 300
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
+test:   # the commands of workload/ (pxc): up to four orders at once, each with its own idempotency key
+  parallel: 4
+  per_round: 2
+  round_ms: 300
+  command_timeout: 240   # the final check waits up to 75 s for keys that are still in use
+errors: false   # the checks here are the quota and the idempotency keys

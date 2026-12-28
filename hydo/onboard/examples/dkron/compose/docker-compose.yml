@@ -1,0 +1,40 @@
+# Dkron's Compose setup (docker-compose.yml of the v4.2.1 release: a server that bootstraps and more
+# servers that join it) with three named servers that form one Raft cluster, the 4.2.1 image, and
+# one HTTP receiver that the jobs call (the test client in its receiver mode, ../bin/dkc-amd64).
+services:
+  s1:
+    image: dkron/dkron:4.2.1
+    command: agent --server --bootstrap-expect=3 --node-name=s1 --retry-join=s2:8946 --retry-join=s3:8946 --data-dir=/dkron.data --log-level=info
+    environment:
+      - GODEBUG=netdns=go
+    volumes:
+      - s1data:/dkron.data
+  s2:
+    image: dkron/dkron:4.2.1
+    command: agent --server --bootstrap-expect=3 --node-name=s2 --retry-join=s1:8946 --retry-join=s3:8946 --data-dir=/dkron.data --log-level=info
+    environment:
+      - GODEBUG=netdns=go
+    volumes:
+      - s2data:/dkron.data
+  s3:
+    image: dkron/dkron:4.2.1
+    command: agent --server --bootstrap-expect=3 --node-name=s3 --retry-join=s1:8946 --retry-join=s2:8946 --data-dir=/dkron.data --log-level=info
+    environment:
+      - GODEBUG=netdns=go
+    volumes:
+      - s3data:/dkron.data
+  rcv:
+    image: alpine:3.20
+    command: ["/bin/dkr", "rcv"]
+    expose:
+      - "8000"
+    environment:
+      - DKC_RCV_LOG=/rcv/hits
+    volumes:
+      - ./bin/dkc-amd64:/bin/dkr
+      - rcvdata:/rcv
+volumes:
+  s1data:
+  s2data:
+  s3data:
+  rcvdata:

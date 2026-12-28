@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=300
+# Wait for a leader, then create the cron jobs c1, c2 and c3 (every 5 s) and the manual job m
+exec /bin/dkc init

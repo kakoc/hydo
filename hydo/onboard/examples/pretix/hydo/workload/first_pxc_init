@@ -1,0 +1,5 @@
+#!/bin/sh
+# hydo: timeout=300
+# The organizer "hydo", a team with every permission and its API token (inserted into the
+# database), then the event e1 with one free item "Ticket" and a quota of 20 tickets
+PXC_QUOTA=20 exec /bin/pxc init

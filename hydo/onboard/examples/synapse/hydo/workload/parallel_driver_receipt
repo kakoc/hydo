@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=30
+# bob reads the latest message and sends his read receipt for it
+exec /bin/mxc receipt $HYDO_CMD_ID

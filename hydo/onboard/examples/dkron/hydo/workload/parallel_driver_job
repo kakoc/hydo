@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=40
+# Create the cron job w<id> (every 5 s, on the 5 s ticks; Dkron's http executor calls the receiver)
+exec /bin/dkc job $HYDO_CMD_ID

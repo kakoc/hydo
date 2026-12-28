@@ -1,0 +1,5 @@
+#!/bin/sh
+# hydo: timeout=60
+# Append the event e-<id> to the shared stream acct with optimistic concurrency (the expected
+# revision of the last read); an append without an answer is looked up before the next try
+exec /bin/kdc shared $HYDO_CMD_ID

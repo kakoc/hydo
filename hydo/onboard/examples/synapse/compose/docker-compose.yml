@@ -1,0 +1,30 @@
+# Synapse's Compose setup (contrib/docker/docker-compose.yml of the v1.167.1 release): the
+# matrixdotorg/synapse image and PostgreSQL 15 with the C collation that Synapse needs, with the
+# configuration of synapse-config/ (no TLS, no federation) instead of a generated one.
+services:
+  synapse:
+    image: docker.io/matrixdotorg/synapse:v1.167.1
+    restart: unless-stopped
+    environment:
+      - SYNAPSE_CONFIG_PATH=/config/homeserver.yaml
+      - UID=0
+      - GID=0
+    volumes:
+      - ./synapse-config/homeserver.yaml:/config/homeserver.yaml
+      - ./synapse-config/hydo.signing.key:/config/hydo.signing.key
+      - synapse-data:/data
+    depends_on:
+      - db
+    expose:
+      - "8008"
+  db:
+    image: docker.io/postgres:15-alpine
+    environment:
+      - POSTGRES_USER=synapse
+      - POSTGRES_PASSWORD=changeme
+      - POSTGRES_INITDB_ARGS=--encoding=UTF-8 --lc-collate=C --lc-ctype=C
+    volumes:
+      - schemas:/var/lib/postgresql/data
+volumes:
+  synapse-data:
+  schemas:

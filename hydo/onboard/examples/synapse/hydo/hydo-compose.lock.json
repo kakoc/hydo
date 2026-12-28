@@ -1,0 +1,171 @@
+{
+ "generated_by": "hydo compose",
+ "images": {
+  "docker.io/matrixdotorg/synapse:v1.167.1": {
+   "index_digest": "sha256:7349ce7195d8154b9aa1ba683cbae695d94b8eae172819bd3b372b94f2eb0550",
+   "name": "matrixdotorg/synapse",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": null,
+      "Entrypoint": [
+       "/start.py"
+      ],
+      "Env": [
+       "PATH=/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "LANG=C.UTF-8",
+       "GPG_KEY=7169605F62C751356D054A26A821E680E5FA6305",
+       "PYTHON_VERSION=3.13.18",
+       "PYTHON_SHA256=abb0102e6d4ae027509bcb82327d9dd85515b44a3ba8ad538cfc5e9847029f68",
+       "SYNAPSE_VERSION_STRING=",
+       "PYTHONUNBUFFERED=1"
+      ],
+      "ExposedPorts": {
+       "19090/tcp": {},
+       "8008/tcp": {},
+       "8448/tcp": {}
+      },
+      "Healthcheck": {
+       "Interval": 15000000000,
+       "StartPeriod": 5000000000,
+       "Test": [
+        "CMD-SHELL",
+        "curl -fSs http://localhost:8008/health || exit 1"
+       ],
+       "Timeout": 5000000000
+      },
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": null
+     },
+     "digest": "sha256:731dde45202bc5c2e0bc256f0dea63e3b93439fc0e96886728c18b57357a677f",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": null,
+      "Entrypoint": [
+       "/start.py"
+      ],
+      "Env": [
+       "PATH=/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "LANG=C.UTF-8",
+       "GPG_KEY=7169605F62C751356D054A26A821E680E5FA6305",
+       "PYTHON_VERSION=3.13.18",
+       "PYTHON_SHA256=abb0102e6d4ae027509bcb82327d9dd85515b44a3ba8ad538cfc5e9847029f68",
+       "SYNAPSE_VERSION_STRING=",
+       "PYTHONUNBUFFERED=1"
+      ],
+      "ExposedPorts": {
+       "19090/tcp": {},
+       "8008/tcp": {},
+       "8448/tcp": {}
+      },
+      "Healthcheck": {
+       "Interval": 15000000000,
+       "StartPeriod": 5000000000,
+       "Test": [
+        "CMD-SHELL",
+        "curl -fSs http://localhost:8008/health || exit 1"
+       ],
+       "Timeout": 5000000000
+      },
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": null
+     },
+     "digest": "sha256:5ddf644fe8ecb71c04abb767422a3779e2402b9f1e59ea8ac49a156156fa563b",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    }
+   },
+   "ref": "docker.io/matrixdotorg/synapse:v1.167.1",
+   "registry": "docker.io",
+   "repo": "matrixdotorg/synapse",
+   "tag": "v1.167.1"
+  },
+  "docker.io/postgres:15-alpine": {
+   "index_digest": "sha256:9b8a3e9df409af98166c2faa940273f65a7a09fe4d5639c12027106aaaf3f8c1",
+   "name": "postgres",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "postgres"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "GOSU_VERSION=1.20",
+       "LANG=en_US.utf8",
+       "PG_MAJOR=15",
+       "PG_VERSION=15.20",
+       "PG_SHA256=30e65cbbb771a39b553ed2df7e65622e65647aed55dbc19bd0fe853ff0a08442",
+       "DOCKER_PG_LLVM_DEPS=llvm22-dev \t\tclang22",
+       "PGDATA=/var/lib/postgresql/data"
+      ],
+      "ExposedPorts": {
+       "5432/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/var/lib/postgresql/data": {}
+      },
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:5431b29c59f807043386076eca4cada025b77cf0a4210578a98ec39f833ad9d9",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "postgres"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "GOSU_VERSION=1.20",
+       "LANG=en_US.utf8",
+       "PG_MAJOR=15",
+       "PG_VERSION=15.20",
+       "PG_SHA256=30e65cbbb771a39b553ed2df7e65622e65647aed55dbc19bd0fe853ff0a08442",
+       "DOCKER_PG_LLVM_DEPS=llvm22-dev \t\tclang22",
+       "PGDATA=/var/lib/postgresql/data"
+      ],
+      "ExposedPorts": {
+       "5432/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/var/lib/postgresql/data": {}
+      },
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:56d5783833647b6b2493790346047780b988d21caf729791768cb41eae12a517",
+     "variant": "v8",
+     "variants": [
+      "v8"
+     ]
+    }
+   },
+   "ref": "docker.io/postgres:15-alpine",
+   "registry": "docker.io",
+   "repo": "library/postgres",
+   "tag": "15-alpine"
+  }
+ }
+}

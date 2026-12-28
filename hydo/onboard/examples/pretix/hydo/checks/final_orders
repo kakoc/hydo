@@ -1,0 +1,3 @@
+#!/bin/sh
+# hydo-msg: the quota is never oversold, every acknowledged order exists once, no idempotency key makes two orders, and no key stays locked after the faults
+exec /bin/pxc check
