@@ -9,7 +9,8 @@
 //!    only through `tools/machines.sh`, whose details live in the git-ignored `machines.local.sh`);
 //! 2. an IPv4 address outside the ranges that name no machine: 0.0.0.0/8, 10.0.0.0/8 (the
 //!    guests' own networks), 127.0.0.0/8, the netmasks 255.x.x.x and the documentation ranges of
-//!    RFC 5737, and not counting an image tag (`alpine/socat:1.8.0.3`: right after a name and `:`);
+//!    RFC 5737, and not counting an image tag (`alpine/socat:1.8.0.3`: right after a name and `:`)
+//!    or a version with build metadata (`jdk-25.0.5.1+2`: right before a `+`);
 //! 3. the words for the company that rents a machine out.
 //!
 //! Concrete values: the git-ignored `AGENTS.local.md` (at the repository root, or in a git
@@ -170,7 +171,11 @@ impl Rules {
                     .chars()
                     .next_back()
                     .is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '-');
-            if !tag && o.iter().all(|&x| x <= 255) && !harmless_ipv4(o) {
+            // a version with build metadata such as `jdk-25.0.5.1+2` (an image's JAVA_VERSION in
+            // a recorded hydo-compose.lock.json): a `+` right after the quad ends a version, never
+            // an address
+            let build = &c[6] == "+";
+            if !tag && !build && o.iter().all(|&x| x <= 255) && !harmless_ipv4(o) {
                 return Some("an IPv4 address");
             }
         }
@@ -246,6 +251,7 @@ fn rules_catch_what_they_should() {
         format!("copy it to 198.18.{}.7 first", 4),
         format!("someone@172.31.{}.9", 9),
         format!("connect to :172.31.{}.9 now", 9),
+        format!("jdk-172.31.{}.9 then 172.31.0.9+", 9),
         format!("the hosting {} panel", "provider"),
         format!("run W=:p1 then copy to 172.31.{}.9", 9),
     ] {
@@ -258,6 +264,7 @@ fn rules_catch_what_they_should() {
         "example 192.0.2.7",
         "version 1.2.3 and v6.10.20.29",
         "image alpine/socat:1.8.0.3 by digest",
+        "\"JAVA_VERSION=jdk-25.0.5.1+2\"",
         "/etc/ssh/sshd_config and ~/.ssh/config are files",
         "on_bare_metal \"uptime\"",
         "the bare-metal machine and the build machine",
