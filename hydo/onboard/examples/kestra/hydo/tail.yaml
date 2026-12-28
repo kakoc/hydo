@@ -1,0 +1,11 @@
+workload:
+  steps: 20
+  timeout: 2000
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
+test:   # the commands of workload/ (kec): executions of the flow aa.lim, up to four started at once
+  parallel: 4
+  per_round: 2
+  round_ms: 300
+  command_timeout: 1800   # the final check waits up to 900 s for the executions (a restarted Kestra resumes them after minutes)
+errors: false   # the checks here are the executions and the receiver's calls

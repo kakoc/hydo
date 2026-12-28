@@ -1,0 +1,201 @@
+{
+ "generated_by": "hydo compose",
+ "images": {
+  "alpine:3.20": {
+   "index_digest": "sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc",
+   "name": "alpine",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "/bin/sh"
+      ],
+      "Entrypoint": null,
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      ],
+      "ExposedPorts": null,
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:c64c687cbea9300178b30c95835354e34c4e4febc4badfe27102879de0483b5e",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "/bin/sh"
+      ],
+      "Entrypoint": null,
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+      ],
+      "ExposedPorts": null,
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:45e09956dc667c5eff3583c9d94830261fb1ca0be10a0a7db36266edf5de9e1d",
+     "variant": "v8",
+     "variants": [
+      "v8"
+     ]
+    }
+   },
+   "ref": "alpine:3.20",
+   "registry": "docker.io",
+   "repo": "library/alpine",
+   "tag": "3.20"
+  },
+  "kestra/kestra:v2.1.2-no-plugins": {
+   "index_digest": "sha256:d4a74d8a828fddcaff021aec43ca4db447227e3366bfdc8c0b8b48442909ca23",
+   "name": "kestra/kestra",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "--help"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/app/.venv/bin:/opt/java/openjdk/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "JAVA_HOME=/opt/java/openjdk",
+       "LANG=en_US.UTF-8",
+       "LANGUAGE=en_US:en",
+       "LC_ALL=en_US.UTF-8",
+       "JAVA_VERSION=jdk-25.0.5.1+2"
+      ],
+      "ExposedPorts": null,
+      "Healthcheck": null,
+      "User": "kestra",
+      "Volumes": null,
+      "WorkingDir": "/app"
+     },
+     "digest": "sha256:5690d6fd5066d07e8af95312db4c1e3ea815be9f27d848703fcc3369050b6aaa",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "--help"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/app/.venv/bin:/opt/java/openjdk/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "JAVA_HOME=/opt/java/openjdk",
+       "LANG=en_US.UTF-8",
+       "LANGUAGE=en_US:en",
+       "LC_ALL=en_US.UTF-8",
+       "JAVA_VERSION=jdk-25.0.5.1+2"
+      ],
+      "ExposedPorts": null,
+      "Healthcheck": null,
+      "User": "kestra",
+      "Volumes": null,
+      "WorkingDir": "/app"
+     },
+     "digest": "sha256:8513b8abf9367c67cbb344432f42f93a605597f0e2814663d168f1e4128cd6ba",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    }
+   },
+   "ref": "kestra/kestra:v2.1.2-no-plugins",
+   "registry": "docker.io",
+   "repo": "kestra/kestra",
+   "tag": "v2.1.2-no-plugins"
+  },
+  "postgres:17.6-alpine": {
+   "index_digest": "sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94",
+   "name": "postgres",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "postgres"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "GOSU_VERSION=1.19",
+       "LANG=en_US.utf8",
+       "PG_MAJOR=17",
+       "PG_VERSION=17.6",
+       "PG_SHA256=e0630a3600aea27511715563259ec2111cd5f4353a4b040e0be827f94cd7a8b0",
+       "DOCKER_PG_LLVM_DEPS=llvm19-dev \t\tclang19",
+       "PGDATA=/var/lib/postgresql/data"
+      ],
+      "ExposedPorts": {
+       "5432/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/var/lib/postgresql/data": {}
+      },
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:747d5ed1fdeeb124b880fbe3d7c6557d2c4064ae41d6b6297d417882effce4be",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "postgres"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "GOSU_VERSION=1.19",
+       "LANG=en_US.utf8",
+       "PG_MAJOR=17",
+       "PG_VERSION=17.6",
+       "PG_SHA256=e0630a3600aea27511715563259ec2111cd5f4353a4b040e0be827f94cd7a8b0",
+       "DOCKER_PG_LLVM_DEPS=llvm19-dev \t\tclang19",
+       "PGDATA=/var/lib/postgresql/data"
+      ],
+      "ExposedPorts": {
+       "5432/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/var/lib/postgresql/data": {}
+      },
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:9b9fb55f7e3b2149854def33c728b781dc44d1c5e86492ad62912a527ae234b3",
+     "variant": "v8",
+     "variants": [
+      "v8"
+     ]
+    }
+   },
+   "ref": "postgres:17.6-alpine",
+   "registry": "docker.io",
+   "repo": "library/postgres",
+   "tag": "17.6-alpine"
+  }
+ }
+}
