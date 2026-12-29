@@ -1,0 +1,87 @@
+{
+ "generated_by": "hydo compose",
+ "images": {
+  "webkul/qloapps_docker:1.8.0": {
+   "index_digest": "sha256:444e4231af5edc7e2cebd45be3e204de4bd426c621dad41e228dfb6b9147d981",
+   "name": "webkul/qloapps_docker",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "tail",
+       "-f",
+       "/dev/null"
+      ],
+      "Entrypoint": [
+       "/usr/local/bin/qloapps_entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "DEBIAN_FRONTEND=noninteractive",
+       "QLOAPPS_VERSION=1.8.0",
+       "USER_PASSWORD=",
+       "MYSQL_ROOT_PASSWORD=",
+       "MYSQL_DATABASE=qloapps"
+      ],
+      "ExposedPorts": {
+       "22/tcp": {},
+       "3306/tcp": {},
+       "80/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/var/lib/mysql": {}
+      },
+      "WorkingDir": "/home/qloapps/www/QloApps"
+     },
+     "digest": "sha256:3912a3d2731c9130062e10d4671b9506e1c486966c42c4850977caa172a87552",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "tail",
+       "-f",
+       "/dev/null"
+      ],
+      "Entrypoint": [
+       "/usr/local/bin/qloapps_entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "DEBIAN_FRONTEND=noninteractive",
+       "QLOAPPS_VERSION=1.8.0",
+       "USER_PASSWORD=",
+       "MYSQL_ROOT_PASSWORD=",
+       "MYSQL_DATABASE=qloapps"
+      ],
+      "ExposedPorts": {
+       "22/tcp": {},
+       "3306/tcp": {},
+       "80/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/var/lib/mysql": {}
+      },
+      "WorkingDir": "/home/qloapps/www/QloApps"
+     },
+     "digest": "sha256:18ae905bda77a28bd1146213a95e8022de581fddcefefdd9a09f3376e5c5a872",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    }
+   },
+   "ref": "webkul/qloapps_docker:1.8.0",
+   "registry": "docker.io",
+   "repo": "webkul/qloapps_docker",
+   "tag": "1.8.0"
+  }
+ }
+}

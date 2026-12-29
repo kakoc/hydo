@@ -1,0 +1,16 @@
+{
+  "name": "opnform",
+  "description": "OpnForm v2.10.0 (Laravel API, its queue worker, Redis and PostgreSQL) with a public form limited to 10 submissions and one without a limit: respondents answer at once, and the form must not take more submissions than its limit, and every answer acknowledged as saved must be stored, under kills, graceful stops, pauses, network faults, power cuts, clock steps and disk faults",
+  "client": "ofc",
+  "ram_mib": 3072,
+  "ram_why": "PHP-FPM, the queue worker, PostgreSQL, Redis, nginx and the kernel",
+  "size_mib": 1536,
+  "add": {
+    "api": ["writable: overlay   # the entrypoint writes PHP settings and Laravel's caches into the image's tree"],
+    "api_worker": ["writable: overlay   # the entrypoint writes PHP settings into the image's tree"],
+    "ingress": ["writable: overlay   # nginx writes /var/cache/nginx and its rendered configuration"]
+  },
+  "ready": {
+    "ingress": {"cmd": "timeout 8 /bin/ofc ready", "why": "Laravel answers through nginx", "timeout": 600}
+  }
+}

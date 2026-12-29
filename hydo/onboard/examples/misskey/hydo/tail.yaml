@@ -1,0 +1,11 @@
+workload:
+  steps: 20
+  timeout: 300
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
+test:   # the commands of workload/ (mkc): a single-choice poll, four users voting twice at once
+  parallel: 2
+  per_round: 1
+  round_ms: 300
+  command_timeout: 120
+errors: false   # Misskey logs each refused vote (ALREADY_VOTED)

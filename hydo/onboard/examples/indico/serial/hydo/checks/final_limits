@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo-msg: a registration form takes no more registrations than its limit
+hydo-oci postgres psql -U indico -d indico -At -c "SELECT registration_form_id, count(*) FROM event_registration.registrations WHERE NOT is_deleted GROUP BY registration_form_id;" > /data/inc/counts || { echo "check: no answer from PostgreSQL"; exit 2; }
+exec /bin/inc check

@@ -1,0 +1,301 @@
+{
+ "generated_by": "hydo compose",
+ "images": {
+  "jhumanj/opnform-api:2.10.0": {
+   "index_digest": "sha256:b39fe044c9e81f81e9e6e10cfcbb77a3df835a6df3930ecf5e3336eca41f6d5e",
+   "name": "jhumanj/opnform-api",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "php-fpm"
+      ],
+      "Entrypoint": [
+       "/usr/local/bin/opnform-entrypoint"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "PHPIZE_DEPS=autoconf \t\tdpkg-dev dpkg \t\tfile \t\tg++ \t\tgcc \t\tlibc-dev \t\tmake \t\tpkgconf \t\tre2c",
+       "PHP_INI_DIR=/usr/local/etc/php",
+       "PHP_CFLAGS=-fstack-protector-strong -fpic -fpie -O2 -D_LARGEFILE_SOURCE -D_FILE_OFFSET_BITS=64",
+       "PHP_CPPFLAGS=-fstack-protector-strong -fpic -fpie -O2 -D_LARGEFILE_SOURCE -D_FILE_OFFSET_BITS=64",
+       "PHP_LDFLAGS=-Wl,-O1 -pie",
+       "GPG_KEYS=1198C0117593497A5EC5C199286AF1F9897469DC C28D937575603EB4ABB725861C0779DC5C0A9DE4 AFD8691FDAEDF03BDF6E460563F15A9B715376CA",
+       "PHP_VERSION=8.3.38",
+       "PHP_URL=https://www.php.net/distributions/php-8.3.38.tar.xz",
+       "PHP_ASC_URL=https://www.php.net/distributions/php-8.3.38.tar.xz.asc",
+       "PHP_SHA256=c66ae4a604629c44af9a702a60961053cbc989c3b1796c5d8f525a5a8f0ea415",
+       "APP_VERSION_DOCKER=2.10.0"
+      ],
+      "ExposedPorts": {
+       "9000/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": "/usr/share/nginx/html/"
+     },
+     "digest": "sha256:9bb84204c8a960bc8f51f6494735bd8990eda4502e69372a3ec602345ca26379",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "php-fpm"
+      ],
+      "Entrypoint": [
+       "/usr/local/bin/opnform-entrypoint"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "PHPIZE_DEPS=autoconf \t\tdpkg-dev dpkg \t\tfile \t\tg++ \t\tgcc \t\tlibc-dev \t\tmake \t\tpkgconf \t\tre2c",
+       "PHP_INI_DIR=/usr/local/etc/php",
+       "PHP_CFLAGS=-fstack-protector-strong -fpic -fpie -O2 -D_LARGEFILE_SOURCE -D_FILE_OFFSET_BITS=64",
+       "PHP_CPPFLAGS=-fstack-protector-strong -fpic -fpie -O2 -D_LARGEFILE_SOURCE -D_FILE_OFFSET_BITS=64",
+       "PHP_LDFLAGS=-Wl,-O1 -pie",
+       "GPG_KEYS=1198C0117593497A5EC5C199286AF1F9897469DC C28D937575603EB4ABB725861C0779DC5C0A9DE4 AFD8691FDAEDF03BDF6E460563F15A9B715376CA",
+       "PHP_VERSION=8.3.38",
+       "PHP_URL=https://www.php.net/distributions/php-8.3.38.tar.xz",
+       "PHP_ASC_URL=https://www.php.net/distributions/php-8.3.38.tar.xz.asc",
+       "PHP_SHA256=c66ae4a604629c44af9a702a60961053cbc989c3b1796c5d8f525a5a8f0ea415",
+       "APP_VERSION_DOCKER=2.10.0"
+      ],
+      "ExposedPorts": {
+       "9000/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": "/usr/share/nginx/html/"
+     },
+     "digest": "sha256:644d3a354dfbd2cfc83e30b2f9b1046bd6c1f1101653542958709b5dfd6de462",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    }
+   },
+   "ref": "jhumanj/opnform-api:2.10.0",
+   "registry": "docker.io",
+   "repo": "jhumanj/opnform-api",
+   "tag": "2.10.0"
+  },
+  "nginx:1.27": {
+   "index_digest": "sha256:6784fb0834aa7dbbe12e3d7471e69c290df3e6ba810dc38b34ae33d3c1c05f7d",
+   "name": "nginx",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "nginx",
+       "-g",
+       "daemon off;"
+      ],
+      "Entrypoint": [
+       "/docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "NGINX_VERSION=1.27.5",
+       "NJS_VERSION=0.8.10",
+       "NJS_RELEASE=1~bookworm",
+       "PKG_RELEASE=1~bookworm",
+       "DYNPKG_RELEASE=1~bookworm"
+      ],
+      "ExposedPorts": {
+       "80/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": null
+     },
+     "digest": "sha256:fafd5f55296511cd0f1c991efa0cb85f323449bf643f3b6d760c6542f020d6e5",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "nginx",
+       "-g",
+       "daemon off;"
+      ],
+      "Entrypoint": [
+       "/docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "NGINX_VERSION=1.27.5",
+       "NJS_VERSION=0.8.10",
+       "NJS_RELEASE=1~bookworm",
+       "PKG_RELEASE=1~bookworm",
+       "DYNPKG_RELEASE=1~bookworm"
+      ],
+      "ExposedPorts": {
+       "80/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": null,
+      "WorkingDir": null
+     },
+     "digest": "sha256:e6017bb25206300fa159619f19498e0d682d0b48eed71fbdb08064b29888b103",
+     "variant": "v8",
+     "variants": [
+      "v8"
+     ]
+    }
+   },
+   "ref": "nginx:1.27",
+   "registry": "docker.io",
+   "repo": "library/nginx",
+   "tag": "1.27"
+  },
+  "postgres:16": {
+   "index_digest": "sha256:8c56a5f8982cf54400049fdfa1887ac6c3894f9a3c2e1c96646a69a7b9751084",
+   "name": "postgres",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "postgres"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/lib/postgresql/16/bin",
+       "GOSU_VERSION=1.20",
+       "LANG=en_US.utf8",
+       "PG_MAJOR=16",
+       "PG_VERSION=16.16-1.pgdg13+1",
+       "PGDATA=/var/lib/postgresql/data"
+      ],
+      "ExposedPorts": {
+       "5432/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/var/lib/postgresql/data": {}
+      },
+      "WorkingDir": null
+     },
+     "digest": "sha256:73e58c1416f6a41db12def341b6ae0b2da6f279e7a8474c866ea7f81c5634986",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "postgres"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/lib/postgresql/16/bin",
+       "GOSU_VERSION=1.20",
+       "LANG=en_US.utf8",
+       "PG_MAJOR=16",
+       "PG_VERSION=16.16-1.pgdg13+1",
+       "PGDATA=/var/lib/postgresql/data"
+      ],
+      "ExposedPorts": {
+       "5432/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/var/lib/postgresql/data": {}
+      },
+      "WorkingDir": null
+     },
+     "digest": "sha256:3adddbb168971a92f5e43d7ad6e2f9e3d0e3586788993eae967c653844628537",
+     "variant": "v8",
+     "variants": [
+      "v8"
+     ]
+    }
+   },
+   "ref": "postgres:16",
+   "registry": "docker.io",
+   "repo": "library/postgres",
+   "tag": "16"
+  },
+  "redis:7": {
+   "index_digest": "sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669",
+   "name": "redis",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "redis-server"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "REDIS_VERSION=7.4.12"
+      ],
+      "ExposedPorts": {
+       "6379/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/data": {}
+      },
+      "WorkingDir": "/data"
+     },
+     "digest": "sha256:f8dada23a30c9fb17a076b41caffd5e0fa2f9cb8e8d4fbd6a433fff301b7a102",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "redis-server"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "REDIS_VERSION=7.4.12"
+      ],
+      "ExposedPorts": {
+       "6379/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/data": {}
+      },
+      "WorkingDir": "/data"
+     },
+     "digest": "sha256:4e3fa216a8e0cfd0d336f3057ad3c90e2bf513acd67933da17fd3f7f4e412b15",
+     "variant": "v8",
+     "variants": [
+      "v8"
+     ]
+    }
+   },
+   "ref": "redis:7",
+   "registry": "docker.io",
+   "repo": "library/redis",
+   "tag": "7"
+  }
+ }
+}

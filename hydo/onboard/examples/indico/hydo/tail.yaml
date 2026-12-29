@@ -1,0 +1,11 @@
+workload:
+  steps: 20
+  timeout: 300
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
+test:   # the commands of workload/ (inc): six guests registering at once for a form limited to 3
+  parallel: 2
+  per_round: 1
+  round_ms: 300
+  command_timeout: 120
+errors: false   # Indico logs every refused registration

@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=100
+# The admin posts a single-choice poll; four users each vote for two choices, one vote after the other
+exec /bin/mkc vote $HYDO_CMD_ID 4 serial

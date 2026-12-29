@@ -1,0 +1,5 @@
+#!/bin/sh
+# hydo: timeout=300
+# Register the admin (the first user of a self-hosted OpnForm), then create the forms LIM (a limit
+# of 10 submissions) and DUR (no limit)
+exec /bin/ofc init

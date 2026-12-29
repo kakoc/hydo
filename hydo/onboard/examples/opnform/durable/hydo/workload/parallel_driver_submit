@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=100
+# Four respondents answer DUR (no limit) at once; nobody answers LIM
+exec /bin/ofc submit $HYDO_CMD_ID 4 dur

@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=100
+# Six guests book a room of room type 1 (5 rooms) for the same night, one after the other
+for k in 1 2 3 4 5 6; do /bin/qlc book $HYDO_CMD_ID 1; done
