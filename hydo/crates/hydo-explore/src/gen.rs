@@ -777,8 +777,8 @@ impl Ex {
     /// and on the port of a store (`O=<store>:req`, or `N=<store>` alone), so that the statements
     /// of those requests reach it in rounds: every request's read before any request's write.
     /// Half of the schedules slot both, a quarter the front only, a quarter the store only. The
-    /// slot is 5, 10, 20 or 40 ms. The composition comes from [`compose::race_draw`]. Every draw
-    /// is made whether it is used or not.
+    /// slot is 5, 10, 20 or 40 ms. The composition comes from [`compose::race_draw`]: as many
+    /// commands at once as the plan allows. Every draw is made whether it is used or not.
     pub fn generate_races(&self, seed: u64) -> S {
         let n_ = self.norders;
         let mut r = SplitMix::new(seed ^ RACE_SALT);
@@ -787,7 +787,9 @@ impl Ex {
         let place = r.below(4);
         let (fi, si) = (r.next(), r.next());
         let (fronts, stores) = self.race_ports();
-        let at = |v: &Vec<String>, i: u64| (!v.is_empty()).then(|| v[(i % v.len() as u64) as usize].clone());
+        let at = |v: &Vec<String>, i: u64| {
+            (!v.is_empty()).then(|| v[(i % v.len() as u64) as usize].clone())
+        };
         let (front, store) = (at(&fronts, fi), at(&stores, si));
         let slot = one("slot", w);
         match (front, store) {

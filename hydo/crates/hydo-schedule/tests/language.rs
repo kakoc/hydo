@@ -229,7 +229,10 @@ fn lockstep_slots() {
     let both = Schedule::parse("disk=none | run N=a@1-3:slot,10ms,delay,5ms").unwrap();
     assert_eq!(both.guest[0].to_string(), "N=a@1-3:slot,10ms,delay,5ms");
     assert!(hydo_schedule::describe::slots_only(&[Netem::Slot(5)]));
-    assert!(!hydo_schedule::describe::slots_only(&[Netem::Slot(5), Netem::Delay(5)]));
+    assert!(!hydo_schedule::describe::slots_only(&[
+        Netem::Slot(5),
+        Netem::Delay(5)
+    ]));
     assert!(!hydo_schedule::describe::slots_only(&[]));
 }
 

@@ -2334,6 +2334,8 @@ fn class_words(c: &str, schedule: &str) -> Option<&'static str> {
         "refused" => "The engine cannot run this schedule, so it is not a failure of the system.",
         "not-run" => "The host ran out of memory for this schedule's VM, so the run did not finish; it is not a failure of the system.",
         "no-fault" => "The system failed with its safe settings and a working disk, in a run without a fault.",
+        // Milestone 559 (tentative number): lockstep slots alone (`--strategy races`)
+        "timing" if schedule.contains(":slot,") => "The system failed with its safe settings and a working disk, in a run without a fault: concurrent requests met in lockstep slots (slot,<ms>ms), so this is a race between requests that arrive at the same moment (hydo guide races).",
         // Milestone 328: the fault families of a run without a power cut (process, network,
         // clock, protocol, timing, buggify, joined by +)
         c if advice::safe_settings(c) => "The system failed with its safe settings and a working disk, under the fault families the class names: process (kills, pauses, freezes), network, clock (clock steps), protocol (an outside service's faults), timing (the guest's tick and vCPU timing) or buggify.",
