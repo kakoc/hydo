@@ -419,6 +419,27 @@ pub fn follow(
     workdir: &str,
     env: &[(String, String)],
 ) -> Option<Found> {
+    follow_with(tree, final_cmd, workdir, env, &|script| {
+        switch_of(script, env)
+    })
+    .map(|((user, tool, line), chain)| Found {
+        user,
+        tool,
+        line,
+        chain,
+    })
+}
+
+/// Milestone 558 (tentative number): [`follow`] with another question for each script: the
+/// first script of the start for which `find` answers, with its answer and the chain of scripts
+/// to it (the entrypoint first).
+pub fn follow_with<T>(
+    tree: &dyn Tree,
+    final_cmd: &str,
+    workdir: &str,
+    env: &[(String, String)],
+    find: &dyn Fn(&str) -> Option<T>,
+) -> Option<(T, Vec<String>)> {
     let words = shell_words(final_cmd);
     let first = program(&words, workdir, workdir, env)?;
     let mut queue: Vec<(Start, Vec<String>)> = vec![(first, Vec::new())];
@@ -457,13 +478,8 @@ pub fn follow(
                 let script = String::from_utf8_lossy(&bytes).to_string();
                 let mut chain = chain.clone();
                 chain.push(path.clone());
-                if let Some((user, tool, line)) = switch_of(&script, env) {
-                    return Some(Found {
-                        user,
-                        tool,
-                        line,
-                        chain,
-                    });
+                if let Some(t) = find(&script) {
+                    return Some((t, chain));
                 }
                 let dir = path.rsplit_once('/').map(|x| x.0).unwrap_or("/");
                 for ws in calls(&script, &args, &path, env) {

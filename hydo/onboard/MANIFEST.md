@@ -571,6 +571,25 @@ parent process, so `own_parent: false` cannot go with it. `hydo compose` writes 
 image whose entrypoint is `/init`, or whose own entrypoint runs with an `S6_` variable in its
 `Env`. `hydo build --check` warns about such an image service without the key.
 
+A start script that starts its daemons with `service <name> start`, `systemctl start`,
+`invoke-rc.d` or an init script (`/etc/init.d/<name> start`, `apache2ctl start`) needs the key
+too (Milestone 558, tentative number). In an image that has `/run/systemd/system` these hand
+over to `systemctl`. Outside a PID namespace of its own, `systemctl` sees process 1 with another
+root than the service's, prints `Running in chroot, ignoring command 'start'`, ends with status
+0, and starts nothing. QloApps' image started MySQL and Apache so, and its port never opened.
+
+- `hydo compose` writes the key when the start that Docker runs (the Compose file's or the
+  image's entrypoint and command) has such a command itself, for example `sh -c "service apache2
+  start && tail -f /dev/null"`.
+- `hydo build --check` reads the image's entrypoint script and the scripts that it starts, and
+  warns with the script and its line: `its entrypoint script
+  /usr/local/bin/qloapps_entrypoint.sh starts its daemons through systemctl (line 4: `service
+  mysql start`)`.
+- `hydo onboard --auto` adds the key for that warning, and for a service whose log of the run
+  without faults has the `Running in chroot` line.
+- The diagnosis of a run quotes that line, and the `Invoking 'systemctl start ...'` line before
+  it, and names the key.
+
 ### Resource limits (`services[].ulimits`)
 
 `ulimits:` gives the service's process the resource limits that Compose's `ulimits:` gives a
@@ -1914,6 +1933,18 @@ The key is on by default for an image built at the fingerprint epoch 8 or later,
 `guest.violation_logs: false` turns it off. With `errors:` the error-log scan already reads each
 covered service's whole log before the verdict, and the run keeps the end of those logs in
 `logs/` too, with or without the key.
+
+A long log keeps its start too (Milestone 558, tentative number). The end alone can lose the
+lines that matter: OpnForm's queue worker wrote 826 KB of telemetry's DNS errors after its
+failed jobs, and the kept end held none of the jobs. From the fingerprint epoch 12 the host
+controller also reads the first 8 KiB of a log longer than 16 KiB, and a busybox `awk` in the
+guest prints the lines between the start and the end that name an error (`error`, `exception`,
+`fatal`, `fail`, `panic`, `refused`, `timeout` and others; a line that repeats another but for
+its numbers once; at most 3,000 bytes). The kept file is then the start, a line that says how many
+bytes were left out, the error lines among them, a line `[hydo: the log's end:]`, and the end. A
+log that the error-log scan read whole keeps the same parts at every epoch, with the error lines
+taken on the host. The new reads change the fingerprint and the control transcript of a failed
+run at the epoch 12, so an image of an earlier epoch keeps only the end.
 
 ### Name lookups (`guest.resolv_conf`)
 
@@ -4288,7 +4319,7 @@ changes" of `hydo guide workflow` gives the details.
 
 | Compose | hydo.yaml |
 |---|---|
-| `services.<name>` | `services[]`, in Compose order. The name becomes `[a-z][a-z0-9_]*` (`my-api.v2` -> `my_api_v2`, used by fault tokens); the Compose name still resolves. |
+| `services.<name>` | `services[]`, in Compose order. The name becomes `[a-z][a-z0-9_]*` (`my-api.v2` -> `my_api_v2`, used by fault tokens); the Compose name still resolves. Since Milestone 558 (tentative number), one note at the file's top lists the renamed services, the import prints it, and every message of the import names a renamed service by its hydo name with the Compose name in brackets (`service api_worker (Compose: api-worker): ...`). |
 | `image:` | `image: {x86_64: images/<name>-<tag>-amd64.docker.tar, arm64: images/<name>-<tag>-arm64-oci}` + `image_ref: <name>:<tag>`. The tag is resolved to the index digest and the linux/amd64 and linux/arm64 manifest digests (recorded as comments and in the lock file); `fetch-images.sh` copies by those digests. An image given by digest (`name@sha256:...`) is checked against it. An image with only a linux/arm64 build (an image pushed from a Mac) takes its settings from that build. `hydo compose` warns that it runs on the Mac engine only, and fetch-images.sh stops on an x86_64 machine with that reason. |
 | `command:`, `entrypoint:` | `cmd:`, `entrypoint:` as lists. A string is split into words as Compose does (no shell); `$$` is `$`. `entrypoint:` drops the image's CMD, as in Docker. |
 | `environment:`, `env_file:` | `env:`. env files first (KEY=VALUE, `export`, quotes, comments; `required: false`), then `environment:`. A variable without a value (taken from the shell by Compose) is left out with a warning. A missing `env_file` with an example beside it (`<file>.docker` first, then `.example`, `.sample`, `.dist`, `.template`, `-sample` or `-example`, as Chatwoot keeps `.env.example`, Snipe-IT `.env.docker` and Joplin Server `.env-sample`, and `example.env` for `.env`, as Immich keeps it) gives the example's values, with a warning to check them (Milestones 437 and 499). A value of an env file is interpolated, from the file's own lines above it and the project's variables, as Compose does (`DATABASE_URL=postgresql://${POSTGRES_USER}:...`, Milestone 499). An app's empty secret that the documentation calls required or has a person generate gets a test secret, in Laravel's form (`base64:` and 32 bytes) when the documentation names `key:generate` (Milestone 499). Since Milestone 503 (tentative number), a missing env file without an example beside it takes the example of the same file name in the Compose file's folder, else in a folder above it up to the repository's top. Since Milestone 505 (tentative number), an example whose name goes on with the words of the Compose file's name counts too (`.env.docker.production` for `docker-compose.production.yml`; not an example of a `dev`, `local` or `test` setup that the Compose file's name lacks), and so does `.example.env`. A first administrator that the service's block leaves in comments (`# - DEFAULT_ADMIN_EMAIL=...` and `# - DEFAULT_ADMIN_PASSWORD=...`) gets hydo's test account: the user `hydodrive` (letters only, because Planka refuses a dash in a user name), `hydo-drive@example.com` and `Hydo-drive-pass-1`. This holds for a password variable whose prefix names an administrator or a first user, and for the variables of the same prefix that name the user. It does not hold for a database's or a mail server's variable, or in a store's image. |

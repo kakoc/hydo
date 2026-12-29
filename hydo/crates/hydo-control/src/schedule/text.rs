@@ -12,7 +12,8 @@ const HEX_CHUNK: u32 = 1500;
 /// The last `keep` bytes of a file, read as hex in chunks of [`HEX_CHUNK`] bytes after a read
 /// of nothing that learns its size (Milestone 428: a service's log after a failed verdict). The
 /// runner keeps what the reads answered ([`crate::outputs`]); a missing file reads as nothing.
-pub(super) fn read_tail(fx: &mut F<'_>, path: &str, keep: u64) -> Step<()> {
+/// Returns the file's size (0 for a missing file).
+pub(super) fn read_tail(fx: &mut F<'_>, path: &str, keep: u64) -> Step<u64> {
     let probe = fx.send(Command::Read(Read {
         path: path.into(),
         offset: None,
@@ -21,10 +22,19 @@ pub(super) fn read_tail(fx: &mut F<'_>, path: &str, keep: u64) -> Step<()> {
     }))?;
     let size = match fx.reply(probe)? {
         Ok(Reply::Read(r)) => r.size,
-        _ => return Ok(()),
+        _ => return Ok(0),
     };
-    let mut at = size.saturating_sub(keep);
-    while at < size {
+    read_range(fx, path, size.saturating_sub(keep), size)?;
+    Ok(size)
+}
+
+/// The bytes from `from` of a file to `to` or a little past it, read as hex in chunks of
+/// [`HEX_CHUNK`] bytes (Milestone 558, tentative number: also the start of a service's log; each
+/// chunk asks for [`HEX_CHUNK`] bytes, as [`read_tail`]'s reads always did). The runner keeps
+/// what the reads answered.
+pub(super) fn read_range(fx: &mut F<'_>, path: &str, from: u64, to: u64) -> Step<()> {
+    let mut at = from;
+    while at < to {
         let r = fx.send(Command::Read(Read {
             path: path.into(),
             offset: Some(at),

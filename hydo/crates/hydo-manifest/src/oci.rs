@@ -188,3 +188,134 @@ pub fn prepare(m: &Value, manifest_path: &str, arch: &str) -> R<Vec<(String, Str
     }
     Ok(out)
 }
+
+/// Milestone 558 (tentative number): the first command of a shell text that starts a daemon in a
+/// way that hands over to `systemctl` in an image with `/run/systemd/system`: `service <name>
+/// start` (or restart, reload), `systemctl start <name>`, `invoke-rc.d <name> start`,
+/// `/etc/init.d/<name> start` and `apache2ctl start`. An image service of hydo's guest is no
+/// process 1 of its own PID namespace unless it has `pid_namespace: true`, and `systemctl` then
+/// says `Running in chroot, ignoring command 'start'` and starts nothing. Some((the line's number
+/// from 1, the command)); None when no command does so. A comment, and a command that only prints
+/// such words (`echo "run service x start"`), do not count.
+pub fn systemctl_start(text: &str) -> Option<(usize, String)> {
+    const ACTIONS: &[&str] = &[
+        "start",
+        "restart",
+        "reload",
+        "force-reload",
+        "try-restart",
+        "reload-or-restart",
+        "graceful",
+    ];
+    const BEFORE: &[&str] = &[
+        "exec", "then", "else", "do", "{", "(", "!", "sudo", "nohup", "command", "time",
+    ];
+    for (i, raw) in text.lines().enumerate() {
+        let line = raw.trim();
+        if line.starts_with('#') {
+            continue;
+        }
+        let line = line.split(" #").next().unwrap_or(line);
+        for cmd in line.split([';', '&', '|', '`']) {
+            let mut ws: Vec<String> = cmd
+                .split_whitespace()
+                .map(|w| w.trim_matches(|c| c == '"' || c == '\'' || c == '(' || c == ')'))
+                .filter(|w| !w.is_empty())
+                .map(str::to_string)
+                .collect();
+            while let Some(f) = ws.first() {
+                let assign = f.contains('=') && !f.starts_with('=') && !f.starts_with('-');
+                let shell = matches!(f.rsplit('/').next(), Some("sh" | "bash" | "ash" | "dash"));
+                if assign || BEFORE.contains(&f.as_str()) || f == "$(" {
+                    ws.remove(0);
+                } else if shell {
+                    // `sh -c '...'`: the script's words follow its options
+                    ws.remove(0);
+                    while ws.first().is_some_and(|w| w.starts_with('-')) {
+                        ws.remove(0);
+                    }
+                } else {
+                    break;
+                }
+            }
+            let Some(first) = ws.first() else { continue };
+            let base = first.rsplit('/').next().unwrap_or("");
+            let act = |w: Option<&String>| w.is_some_and(|w| ACTIONS.contains(&w.as_str()));
+            let hit = match base {
+                "service" | "invoke-rc.d" => act(ws.get(2)),
+                "systemctl" => ws[1..]
+                    .iter()
+                    .find(|w| !w.starts_with('-'))
+                    .is_some_and(|w| ACTIONS.contains(&w.as_str())),
+                "apache2ctl" | "apachectl" => act(ws.get(1)),
+                _ => {
+                    (first.starts_with("/etc/init.d/") || first.starts_with("/etc/rc.d/init.d/"))
+                        && act(ws.get(1))
+                }
+            };
+            if hit {
+                let c: String = ws.join(" ").chars().take(160).collect();
+                return Some((i + 1, c));
+            }
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::systemctl_start;
+
+    /// Milestone 558 (tentative number): the starts that hand over to systemctl, and the words
+    /// that only name them.
+    #[test]
+    fn starts_through_systemctl_are_found() {
+        let qlo = "#!/bin/bash\n# service mysql start in a comment\nset -e\nservice mysql start\nservice apache2 start\ntail -f /dev/null\n";
+        assert_eq!(
+            systemctl_start(qlo),
+            Some((4, "service mysql start".into()))
+        );
+        for (t, want) in [
+            (
+                "sh -c service nginx restart && tail -f /dev/null",
+                "service nginx restart",
+            ),
+            (
+                "exec systemctl --no-block start php-fpm",
+                "systemctl --no-block start php-fpm",
+            ),
+            (
+                "/etc/init.d/postgresql start; sleep 9",
+                "/etc/init.d/postgresql start",
+            ),
+            (
+                "if true; then invoke-rc.d cron start; fi",
+                "invoke-rc.d cron start",
+            ),
+            (
+                "APACHE_RUN_USER=www-data apache2ctl start",
+                "apache2ctl start",
+            ),
+            (
+                "sudo /usr/sbin/service redis-server start",
+                "/usr/sbin/service redis-server start",
+            ),
+        ] {
+            assert_eq!(
+                systemctl_start(t).map(|x| x.1),
+                Some(want.to_string()),
+                "{t}"
+            );
+        }
+        for t in [
+            "echo 'run service apache2 start by hand'",
+            "service apache2 status",
+            "apache2ctl -D FOREGROUND",
+            "systemctl status nginx",
+            "/usr/sbin/apache2 -k start",
+            "exec \"$@\"",
+        ] {
+            assert_eq!(systemctl_start(t), None, "{t}");
+        }
+    }
+}

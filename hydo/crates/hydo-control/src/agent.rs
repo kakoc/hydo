@@ -394,6 +394,9 @@ pub fn plan_of_image(image: &Path) -> Result<Plan, Unsupported> {
     // Milestone 556 (tentative number): from epoch 12 a run of `start_after: started` starts in
     // turn, each service a moment after the one before it
     plan.start_settle = hydo_engine::image::image_defaults(image).1.start_settle;
+    // Milestone 558 (tentative number): from epoch 12 a failed run keeps the start of each
+    // service's log and its error lines, not only its end
+    plan.log_head = hydo_engine::image::image_defaults(image).1.log_head;
     // Milestone 409: the client partition that the image's /etc/hydo/client names
     if let Ok(t) = hydo_engine::image::embedded_file(image, "etc/hydo/client") {
         if let Some(dev) = t.trim().strip_prefix("partition ") {

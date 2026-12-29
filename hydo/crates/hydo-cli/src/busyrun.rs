@@ -90,7 +90,11 @@ pub fn log_loop(service: &str, text: &str) -> Option<Loop> {
         ),
         _ => (0, text),
     };
-    let lines: Vec<&str> = body.lines().filter(|l| !l.trim().is_empty()).collect();
+    // Milestone 558 (tentative number): the runner's notes inside a log that kept its start
+    let lines: Vec<&str> = body
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.starts_with("[hydo: "))
+        .collect();
     let mut counts: std::collections::BTreeMap<String, (usize, usize)> = Default::default();
     for (i, l) in lines.iter().enumerate() {
         let e = counts.entry(shape(l)).or_insert((0, i));

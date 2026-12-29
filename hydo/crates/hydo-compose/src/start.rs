@@ -385,22 +385,7 @@ pub fn plan(order: &[String], raw: &Y, jobs: &[String]) -> Plan {
                 }
             }
         }
-        o.where_ = if o.runners.is_empty() {
-            "once in provision: (after every service is ready, before the snapshot every schedule starts from)".into()
-        } else if !o.needs.is_empty() {
-            format!(
-                "in the setup: of {} (which names {}, as this job does), after {} is ready",
-                and_words(&o.runners),
-                and_words(&o.needs),
-                and_words(&o.needs)
-            )
-        } else {
-            format!(
-                "in the setup: of {} (which shares a volume with it), before {} starts",
-                and_words(&o.runners),
-                and_words(&o.runners)
-            )
-        };
+        o.where_ = where_words(o, &|n| n.to_string());
     }
     // the services a service without depends_on names
     let mut kept: Vec<(String, Vec<(String, String)>)> = Vec::new();
@@ -458,6 +443,29 @@ pub fn plan(order: &[String], raw: &Y, jobs: &[String]) -> Plan {
 }
 
 /// `a`, `a and b`, `a, b and c`.
+/// Where a one-shot job's command runs, in words, with each service named by `name` (Milestone
+/// 558, tentative number: the import's messages name a service by its hydo name).
+pub fn where_words(o: &Once, name: &dyn Fn(&str) -> String) -> String {
+    let runners: Vec<String> = o.runners.iter().map(|r| name(r)).collect();
+    let needs: Vec<String> = o.needs.iter().map(|r| name(r)).collect();
+    if runners.is_empty() {
+        "once in provision: (after every service is ready, before the snapshot every schedule starts from)".into()
+    } else if !needs.is_empty() {
+        format!(
+            "in the setup: of {} (which names {}, as this job does), after {} is ready",
+            and_words(&runners),
+            and_words(&needs),
+            and_words(&needs)
+        )
+    } else {
+        format!(
+            "in the setup: of {} (which shares a volume with it), before {} starts",
+            and_words(&runners),
+            and_words(&runners)
+        )
+    }
+}
+
 pub fn and_words(v: &[String]) -> String {
     match v.len() {
         0 => String::new(),
