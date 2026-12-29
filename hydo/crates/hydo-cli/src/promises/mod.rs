@@ -931,12 +931,13 @@ pub fn check_file(p: &Promise, store: Option<&str>) -> Option<(String, String, b
 }
 
 /// A promise's check, run as a shell function: when the database refuses its query because a
-/// table or a column of the proposal is not there, the proposal does not fit this database. The
+/// table or a column of the proposal is not there, the proposal does not fit this database. So
+/// does a SQLite file that the service has no reader for, or no SQLite file at all. The
 /// check then says so and holds, so that a wrong proposal is no failure of the app. Any other
 /// answer stays: 0 holds, 1 broken, 2 cannot judge yet (a database that is still recovering).
 pub fn fit_guard(body: &str, id: &str) -> String {
     format!(
-        "promise() {{\n{body}\n}}\no=$(promise 2>&1); rc=$?\nprintf '%s\\n' \"$o\"\nif [ \"$rc\" != 0 ] && [ \"$rc\" != 1 ] && printf '%s\\n' \"$o\" | grep -qiE 'does not exist|doesn.t exist|unknown column|unknown table|no such table|no such column'; then\n  echo \"this promise does not fit the database's tables; drop it with: hydo rules propose --drop {id}\"\n  exit 0\nfi\nexit \"$rc\""
+        "promise() {{\n{body}\n}}\no=$(promise 2>&1); rc=$?\nprintf '%s\\n' \"$o\"\nif [ \"$rc\" != 0 ] && [ \"$rc\" != 1 ] && printf '%s\\n' \"$o\" | grep -qiE 'does not exist|doesn.t exist|unknown column|unknown table|no such table|no such column|no sqlite reader|no sqlite file'; then\n  echo \"this promise does not fit the database's tables, or the service has no reader of its SQLite file; drop it with: hydo rules propose --drop {id}\"\n  exit 0\nfi\nexit \"$rc\""
     )
 }
 
@@ -1464,7 +1465,12 @@ mod tests {
         assert_eq!(rc, 0, "{out}");
         let (rc, out) = run(&check, "", 2);
         assert_eq!(rc, 0, "{out}");
-        assert!(out.contains("does not fit the database's tables; drop it with: hydo rules propose --drop promise_f"), "{out}");
+        assert!(
+            out.contains(
+                "no reader of its SQLite file; drop it with: hydo rules propose --drop promise_f"
+            ),
+            "{out}"
+        );
         let sqlcheck = fit_guard("hydo-sql none db 'SELECT 1'", "promise_s");
         let (rc, _) = run(&sqlcheck, "db: 1 rows where none may be", 1);
         assert_eq!(rc, 1);
