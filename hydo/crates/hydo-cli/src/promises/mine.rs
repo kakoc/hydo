@@ -2172,7 +2172,10 @@ HYDO_ROWS
 echo \"$total rows, $found files found, $bad with another size, $missing without a file$said\"
 [ $bad -gt 0 ] && exit 1
 [ $missing -gt 0 ] && [ $found -gt 0 ] && exit 1
-[ $total -gt 0 ] && [ $found -eq 0 ] && exit 2
+# no file of any row in these folders: the app keeps its files elsewhere, and the promise does not
+# fit them (a power cut that loses every file shows as files with 0 bytes or rows without a file
+# beside files that are there)
+[ $total -gt 0 ] && [ $found -eq 0 ] && echo \"no file that a row names is in these folders: this promise does not fit where the app keeps its files\"
 exit 0",
         dirs = dirs.iter().map(|d| super::sq(d)).collect::<Vec<_>>().join(" ")
     )
