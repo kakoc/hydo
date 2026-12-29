@@ -353,11 +353,14 @@ fn bare_words(t: &Table, firsts: &[String]) -> Vec<String> {
     }
 }
 
+/// The answers of [`parent_of`] for one schema, by (schema, table, column): the index of the
+/// table referred to and its column.
+type ParentCache = std::collections::HashMap<(usize, String, String), Option<(usize, String)>>;
+
 thread_local! {
-    /// The answers of [`parent_of`] for one schema: the rules ask the same question many times
-    /// (a scan of 200 tables asked it millions of times). [`mine`] empties it.
-    static PARENTS: std::cell::RefCell<std::collections::HashMap<(usize, String, String), Option<(usize, String)>>> =
-        Default::default();
+    /// The rules ask the same question many times (a scan of 200 tables asked it millions of
+    /// times). [`mine`] empties it.
+    static PARENTS: std::cell::RefCell<ParentCache> = Default::default();
 }
 
 /// The table that a column refers to: its foreign key, else a name such as `form_id`,
@@ -1409,7 +1412,8 @@ fn booking_shape(t: &Table) -> Option<Booking<'_>> {
     })?;
     let res = t.cols.iter().find(|c| {
         let w = words(&c.name);
-        (w.contains(&"id".to_string()) || w.len() == 1)
+        // a one-word column names a resource (`room`), not a count of them (`seats`)
+        (w.contains(&"id".to_string()) || w.len() == 1 && singular(&w[0]) == w[0])
             && w.iter().any(|x| BOOKABLE.contains(&x.as_str()))
             && !w
                 .iter()
