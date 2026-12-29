@@ -26,6 +26,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub const HELP: &str = "usage: hydo rules scan [DIR] [--kind K] [--json] [--max N] [--manifest FILE] [--all]
+       hydo rules propose [DIR] [--write] [--drop ID] [--all] [--json] (promise mining:
+                          `hydo rules propose --help`)
        hydo rules check <candidates.yaml> [IMG] [--image IMG] [--runs N] [--schedule S]
                         [--mutate] [--keep-checks] [--timeout S] [--out DIR]
                         [--write-checks DIR] [--vcpus N]
@@ -78,6 +80,8 @@ pub const HELP: &str = "usage: hydo rules scan [DIR] [--kind K] [--json] [--max 
 pub fn cmd_rules(ctx: &Ctx, argv: &[String]) -> i32 {
     match argv.first().map(String::as_str) {
         Some("scan") => cmd_scan(&argv[1..]),
+        // Milestone 560 (tentative number): promise mining (docs/design/promise-mining.md)
+        Some("propose") => crate::promises::cmd_propose(&argv[1..]),
         Some("check") => cmd_check(ctx, &argv[1..]),
         Some("-h" | "--help") => {
             println!("{HELP}");
@@ -193,9 +197,10 @@ pub fn parse_candidates(
         None => return Err(format!("{name}: no `format: 1`")),
     }
     for k in top.keys() {
-        if !["format", "store", "rules", "project", "sources"].contains(&k.as_str()) {
+        // `dropped`: the ids of proposals that a person dropped (`hydo rules propose --drop`)
+        if !["format", "store", "rules", "project", "sources", "dropped"].contains(&k.as_str()) {
             return Err(format!(
-                "{name}: unknown key {k} (known: format, project, sources, store, rules)"
+                "{name}: unknown key {k} (known: format, project, sources, store, dropped, rules)"
             ));
         }
     }
@@ -618,10 +623,22 @@ pub fn mutation_verdict(o: Option<&Outcome>) -> (&'static str, String) {
 
 // ---------------------------------------------------------------- check files
 
+/// The origin line of a check file that `hydo rules check --write-checks` writes.
+pub fn validated(c: &Candidate) -> String {
+    format!(
+        "proposed by rule suggestion (confidence {}); validated by hydo rules check",
+        c.confidence
+    )
+}
+
 /// The check file a rule that holds becomes: (file name, text, executable). A rule with
 /// `within` becomes an `eventually_` check that counts from the end of the `eventually`
 /// commands (`after=commands`), as the rule ran in `hydo rules check`.
-pub fn check_file(c: &Candidate, store: Option<&str>) -> Option<(String, String, bool)> {
+pub fn check_file(
+    c: &Candidate,
+    store: Option<&str>,
+    origin: &str,
+) -> Option<(String, String, bool)> {
     let (prefix, timing) = match c.within {
         Some(n) => ("eventually", format!("within={n} after=commands")),
         None => ("final", String::new()),
@@ -631,10 +648,7 @@ pub fn check_file(c: &Candidate, store: Option<&str>) -> Option<(String, String,
     for e in &c.evidence {
         head.push(format!("evidence: {}", e.replace('\n', " ")));
     }
-    head.push(format!(
-        "proposed by rule suggestion (confidence {}); validated by hydo rules check",
-        c.confidence
-    ));
+    head.push(origin.to_string());
     match c.kind.as_str() {
         "sql" => {
             let mut t = String::new();
@@ -1037,7 +1051,9 @@ fn cmd_check(ctx: &Ctx, argv: &[String]) -> i32 {
             if results[i].0 != status::HOLDS {
                 continue;
             }
-            let Some((name, text, exec)) = check_file(&p.cand, p.store.as_deref()) else {
+            let Some((name, text, exec)) =
+                check_file(&p.cand, p.store.as_deref(), &validated(&p.cand))
+            else {
                 continue;
             };
             let f = dir.join(&name);
@@ -1855,20 +1871,20 @@ rules:
     #[test]
     fn a_rule_that_holds_becomes_a_check_file() {
         let (_, c) = parse_candidates(FILE, "f").unwrap();
-        let (n, t, x) = check_file(&c[0], Some("db")).unwrap();
+        let (n, t, x) = check_file(&c[0], Some("db"), &validated(&c[0])).unwrap();
         assert_eq!(n, "final_no_overdraft.sql");
         assert!(!x);
         assert!(t.starts_with("-- hydo: store=db\n-- hydo-msg: A balance never goes below"));
         assert!(t.contains("-- evidence: db/migrations/0003.sql:40\n"));
         assert!(t.ends_with("WHERE balance < -overdraft_limit\n"));
-        let (n, t, x) = check_file(&c[1], None).unwrap();
+        let (n, t, x) = check_file(&c[1], None, &validated(&c[1])).unwrap();
         assert_eq!(n, "final_acked_kept");
         assert!(x);
         assert!(t.starts_with("#!/bin/sh\n# hydo-msg: Every operation"));
-        assert!(check_file(&c[2], None).is_none());
+        assert!(check_file(&c[2], None, &validated(&c[2])).is_none());
         let mut late = c[0].clone();
         late.within = Some(120);
-        let (n, t, _) = check_file(&late, Some("db")).unwrap();
+        let (n, t, _) = check_file(&late, Some("db"), &validated(&late)).unwrap();
         assert_eq!(n, "eventually_no_overdraft.sql");
         assert!(t.starts_with("-- hydo: store=db within=120 after=commands\n"));
     }

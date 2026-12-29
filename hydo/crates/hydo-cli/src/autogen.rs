@@ -200,10 +200,13 @@ pub fn plan_has_resource(plan: &str) -> bool {
 }
 
 /// A hydo/ folder has something to drive: a resource of hydo-drive's plan, or hydo-sql's
-/// workloads.
+/// workloads. A `helper_sql.conf` whose `workloads` line is empty names only the endpoints of
+/// SQL checks (promise mining's, Milestone 560), which drive nothing.
 pub fn folder_has_resource(hydo: &Path) -> bool {
     let plan = std::fs::read_to_string(hydo.join("workload/helper_drive.conf")).unwrap_or_default();
-    plan_has_resource(&plan) || hydo.join("workload/helper_sql.conf").is_file()
+    plan_has_resource(&plan)
+        || std::fs::read_to_string(hydo.join("workload/helper_sql.conf"))
+            .is_ok_and(|c| !c.lines().any(|l| l.trim() == "workloads"))
 }
 
 fn env_of<'a>(s: &'a Svc, names: &[&str]) -> Option<&'a str> {
@@ -218,7 +221,7 @@ fn env_of<'a>(s: &'a Svc, names: &[&str]) -> Option<&'a str> {
 
 /// A SQL database's dialect and its DSN as the guest reaches it, from the image and its
 /// environment (the official images' variables), and why.
-fn sql_of(s: &Svc) -> Option<(&'static str, String, String)> {
+pub(crate) fn sql_of(s: &Svc) -> Option<(&'static str, String, String)> {
     let img = image_name(&s.image);
     let host = host_of(s);
     let pct = |v: &str| -> String {
@@ -6192,6 +6195,7 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
             false,
             false,
         );
+        add_promises(&mut g, manifest_text, top);
         return Ok(g);
     }
     g.files.extend(drive_files(&ops, replicas_at_all));
@@ -6310,7 +6314,23 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
             )),
         }
     }
+    add_promises(&mut g, manifest_text, top);
     Ok(g)
+}
+
+/// Milestone 560 (tentative number): promise mining. The promises that the repository's schema
+/// and code declare become `hydo/promises.yaml` and, for confidence medium and high, checks of
+/// `hydo/checks/` (docs/design/promise-mining.md).
+fn add_promises(g: &mut Generated, manifest_text: &str, top: &Path) {
+    let (files, said) = crate::promises::for_auto(top, manifest_text, &g.files);
+    for (p, t, _) in files {
+        if !g.files.iter().any(|(q, _)| *q == p) {
+            g.files.push((p, t));
+        }
+    }
+    if let Some(l) = said {
+        g.said.push(l);
+    }
 }
 
 /// What the plan's lines of Milestone 429 ask of the commands and the manifest.
@@ -6763,7 +6783,11 @@ pub fn write(g: &Generated, hydo_dir: &Path) -> Result<(), String> {
     };
     put("workload/helper_drive.conf", &g.plan, false)?;
     for (p, t) in &g.files {
-        put(p, t, !(p.ends_with(".conf") || p.ends_with(".sql")))?;
+        put(
+            p,
+            t,
+            !(p.ends_with(".conf") || p.ends_with(".sql") || p.ends_with(".yaml")),
+        )?;
     }
     put("hydo.yaml", &g.manifest, false)
 }
@@ -10139,6 +10163,84 @@ mod tests {
     }
 
     const APPS: &str = "format: 1\nname: apps\nservices:\n  - name: db\n    image_ref: \"mariadb:11\"\n    port: 3306\n    env:\n      MARIADB_USER: app\n      MARIADB_PASSWORD: \"p@ss\"\n      MARIADB_DATABASE: appdb\n  - name: directus\n    image_ref: \"directus/directus:12.7.0\"\n    addr: 10.89.0.5\n    port: 8055\n    env:\n      ADMIN_EMAIL: a@b.c\n      ADMIN_PASSWORD: pw\n    ready: \"true\"\n  - name: paperless\n    image_ref: \"ghcr.io/paperless-ngx/paperless-ngx:2.20\"\n    port: 8000\n    env:\n      PAPERLESS_ADMIN_USER: admin\n      PAPERLESS_ADMIN_PASSWORD: secret\n  - name: js\n    image_ref: \"nats:2.12\"\n    cmd: [nats-server, \"-js\", \"-sd\", /data]\n    port: 4222\n  - name: s3\n    image_ref: \"minio/minio:RELEASE.2025\"\n    cmd: [minio, server, /data]\n    port: 9000\n    env:\n      MINIO_ROOT_USER: ak\n      MINIO_ROOT_PASSWORD: sk12345678\n  - name: kafka\n    image_ref: \"apache/kafka:4.1.0\"\n    env:\n      KAFKA_ADVERTISED_LISTENERS: \"PLAINTEXT_HOST://localhost:9092,PLAINTEXT://kafka:29092\"\n";
+
+    /// Milestone 560 (tentative number): the promises of the repository's schema and code become
+    /// hydo/promises.yaml and checks, with the endpoint of the generated helper_sql.conf; a
+    /// promise of confidence low stays in promises.yaml only.
+    #[test]
+    fn promise_mining_writes_its_checks() {
+        let top =
+            std::env::temp_dir().join(format!("hydo-autogen-promises-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        std::fs::create_dir_all(top.join("db/migrations")).unwrap();
+        std::fs::create_dir_all(top.join("src")).unwrap();
+        std::fs::write(
+            top.join("db/migrations/001_init.sql"),
+            "CREATE TABLE forms (id serial PRIMARY KEY, max_submissions_count int);\nCREATE TABLE form_submissions (id serial PRIMARY KEY, form_id int REFERENCES forms (id));\nCREATE TABLE products (id serial PRIMARY KEY, stock int NOT NULL);\n",
+        )
+        .unwrap();
+        std::fs::write(
+            top.join("src/forms.js"),
+            "if (form.max_submissions_count <= form.submissions_count) closed();\n",
+        )
+        .unwrap();
+        let m = "format: 1\nname: app\nservices:\n  - name: db\n    image_ref: \"postgres:16\"\n    addr: 10.89.0.12\n    port: 5432\n    env:\n      POSTGRES_PASSWORD: pw\n  - name: app\n    image_ref: \"acme/forms:1\"\n    addr: 10.89.0.11\n    port: 3000\n";
+        let g = generate(m, &top).unwrap();
+        let file = |n: &str| g.files.iter().find(|(p, _)| p == n).map(|(_, t)| t.clone());
+        let review = file("promises.yaml").expect("promises.yaml");
+        assert!(
+            review.contains("id: promise_child_limit_forms_max_submissions_count_form_submissions"),
+            "{review}"
+        );
+        assert!(
+            review.contains("id: promise_not_negative_products_stock"),
+            "{review}"
+        );
+        let check = file(
+            "checks/eventually_promise_child_limit_forms_max_submissions_count_form_submissions",
+        )
+        .expect("the medium promise's check");
+        assert!(
+            check.starts_with("#!/bin/sh\n# hydo: within=120 after=commands\n"),
+            "{check}"
+        );
+        assert!(
+            check.contains("hydo-sql none 'db' 'SELECT p.\"id\""),
+            "{check}"
+        );
+        assert!(
+            file("checks/eventually_promise_not_negative_products_stock").is_none(),
+            "a low promise is no check"
+        );
+        assert!(
+            g.said
+                .iter()
+                .any(|l| l.starts_with("promise mining: 2 promises")),
+            "{:?}",
+            g.said
+        );
+        let _ = std::fs::remove_dir_all(&top);
+    }
+
+    /// A helper_sql.conf without workloads (the endpoints of SQL checks) is no resource.
+    #[test]
+    fn endpoints_alone_drive_nothing() {
+        let d = std::env::temp_dir().join(format!("hydo-autogen-endpoints-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("workload")).unwrap();
+        std::fs::write(
+            d.join("workload/helper_sql.conf"),
+            "dialect postgres\nendpoint db postgres://u@h:5432/d primary\nworkloads \n",
+        )
+        .unwrap();
+        assert!(!folder_has_resource(&d));
+        std::fs::write(
+            d.join("workload/helper_sql.conf"),
+            "dialect postgres\nendpoint db postgres://u@h:5432/d primary\nworkloads set bank\n",
+        )
+        .unwrap();
+        assert!(folder_has_resource(&d));
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn sql_brokers_and_web_apps() {

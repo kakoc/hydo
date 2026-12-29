@@ -155,6 +155,60 @@ These kinds of evidence give rules that hold for any business system:
 Do not propose a rule that the project does not promise. A behaviour of today's code is not a
 promise.
 
+## Let hydo propose the rules: `hydo rules propose`
+
+```sh
+hydo rules propose [DIR] [--write] [--all] [--drop ID] [--json]
+```
+
+The command reads the tables of the project in DIR (default `.`) and proposes the promises that
+the app keeps in its code but not in its database. It reads these sources as text:
+
+- `.sql` files, and the SQL inside migrations of any language (`CREATE TABLE`, `ALTER TABLE`,
+  `CREATE UNIQUE INDEX`).
+- Laravel migrations, Django models, and SQLAlchemy models.
+- The app's code, for the lines that compare a column with a value or a count.
+- The settings in code and configuration files, for a limit of open rows and its default.
+
+Its rules know no domain. Each rule reads the shape of the tables:
+
+| rule | what it proposes | an example it found |
+|---|---|---|
+| `not_negative` | a quantity in stock never goes below zero | EverShop's `product_inventory.qty` |
+| `child_limit` | a limit column bounds the rows that refer to its row | Indico's `forms.registration_limit` and its registrations |
+| `row_limit` | a counter never passes the maximum beside it | Zipline's `File.views` and `maxViews` |
+| `no_overlap` | one bookable resource has no two bookings whose times overlap | QloApps' `htl_booking_detail.id_room` |
+| `single_choice` | one row per owner where the parent's flag `multiple` is off | Misskey's `poll_vote` of a single-choice `poll` |
+| `open_limit` | an owner has no more open rows than a setting allows | Kimai's `timesheet.active_entries.hard_limit` |
+| `file_size` | each file that a row names has the size that its row says | Zipline's `File.size` and its uploads folder |
+| `idempotency_lock` | no idempotency record stays locked after its request | Pretix's `pretixapi_apicall.locked` |
+
+A check counts only the live rows. These are the rows of the app's partial unique index when the
+table has one. Otherwise the check leaves out rows that are soft-deleted, cancelled, rejected,
+draft, or back-ordered. A promise that the database enforces is not proposed: a `CHECK`, an
+`UNSIGNED` column, or a unique key.
+
+Each proposal has a confidence:
+
+- `high`: a setting of the app states the limit and its default.
+- `medium`: the app's code compares the column, or the shape of the tables states the promise.
+- `low`: only the names suggest it.
+
+The command connects the checks as `hydo/hydo.yaml` says. It uses the endpoint of
+`workload/helper_sql.conf`, else the database service through hydo-sql. A database inside an
+app's service is queried with that service's own client through `hydo-oci`. A table prefix that
+the code adds comes from `--table-prefix`, a service's `*PREFIX*` variable, or the code's default.
+
+`--write` writes `hydo/promises.yaml` with every proposal, in the format of the candidates file
+below. It also writes the proposals of confidence `medium` and `high` as checks named
+`hydo/checks/eventually_promise_*` (`--all` writes the `low` ones too). Each check may take 120 s
+after the faults to come true. `hydo onboard --auto` does the same.
+
+Review each proposal before you rely on it. Validate them on runs without faults with
+`hydo rules check hydo/promises.yaml --mutate`. Drop a wrong proposal for good with
+`hydo rules propose --drop <id>`. The command lists it under `dropped:` in `hydo/promises.yaml`,
+deletes its check, and does not propose it again.
+
 ## The candidates file
 
 Write the proposed rules into one YAML file, for example `hydo/rules.yaml`:
