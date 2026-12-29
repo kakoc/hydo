@@ -2439,3 +2439,8 @@ build machine, before 2026-10-13.
   fingerprint epoch 12 the KVM engine's loop clock counts at three loops of one process. Kestra's
   schedule with 4 vCPUs and turns then no longer ends as a SPIN. Nothing recorded moves at the
   epoch 11.
+- Milestone 563 (tentative number): the reruns of a failure and the shrink candidates that run
+  through the shrinks' snapshots take their resource account. Before, those runs had empty
+  `resources` on KVM by default and on hvx with `--shrink-from-snapshots`. A run that continues
+  from a snapshot starts its account from what the snapshot's run had read, and its account file
+  is the same bytes as its run from S1. Nothing recorded moves at the epoch 11.

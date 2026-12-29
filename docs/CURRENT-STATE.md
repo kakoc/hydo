@@ -3522,6 +3522,15 @@ less time. So it is on by default with the KVM engine only (`--shrink-from-s1`,
 `HYDO_SHRINK_SNAPSHOTS`). The design is `docs/design/shrink-snapshots.md`, the reference `hydo
 guide workflow`, "Shrinks that continue from snapshots" (open item 172).
 
+Since Milestone 563 (tentative number) these runs take their resource account (Milestone 406), as
+a run from S1 does. Each snapshot keeps what its run's account had read up to it, and a run that
+continues from it starts its account from there. Before, the reruns and the shrink candidates had
+empty `resources`: on KVM by default, and on hvx with `--shrink-from-snapshots`. The proofs were
+explorations of the Redis quickstart on hvx and KVM, and of the stack on KVM. In each, every
+account file of these runs was the same bytes as the file of the same run from S1. `--check-continued` compares the account files
+too. On hvx the option stays off: shrinks continued from a snapshot 1 to 5 times in an
+exploration of Redis's seeds 1-40, and the explorations took no less time.
+
 **The report before the shrinks (M387, tentative number).** `hydo explore` writes
 `exploration.json`, `report.md` and `stats.json` once its first runs and the re-runs of each
 failure are done, before any shrink ends, and writes them again as each shrink ends. Each write
