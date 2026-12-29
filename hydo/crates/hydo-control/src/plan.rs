@@ -341,6 +341,11 @@ pub struct Plan {
     /// `hydo_image::EpochDefaults::start_settle`). False from the manifest;
     /// `agent::plan_of_image` puts in what the image's fingerprint epoch says (from epoch 12).
     pub start_settle: bool,
+    /// After a verdict that is not OK, `guest.violation_logs` reads the start of each service's
+    /// log and the lines between that name an error too (Milestone 558, tentative number,
+    /// `hydo_image::EpochDefaults::log_head`). False from the manifest; `agent::plan_of_image`
+    /// puts in what the image's fingerprint epoch says (from epoch 12).
+    pub log_head: bool,
     pub invariants: Vec<PlanInvariant>,
     pub knobs: Vec<PlanKnob>,
     /// `buggify: true`: a B= token is then written to /tmp/hydo-buggify (features/buggify.rs);
@@ -989,6 +994,7 @@ impl Plan {
             carry: Vec::new(),
             pause_largest_session: false,
             start_settle: false,
+            log_head: false,
             cost: 0,
             perf: PlanPerf::of(d),
             screens: hydo_manifest::browser::screens_dir(d),

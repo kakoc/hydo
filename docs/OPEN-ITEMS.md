@@ -378,6 +378,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       three or more addresses of `loop=`. No recorded schedule names a loop. The EverShop
       example's two manifests lost a comment; the goldens that pin them by hash compare answers
       and still pass.
+    - M558 (tentative number): nothing moves at the epoch 11. At the epoch 12 the reads of a long
+      service log's start and its error lines after a verdict that is not OK (`log_head`) move the
+      values of every failed run with a service log longer than 16 KiB: recorded violations and
+      errors, not passing runs.
     - M413 (tentative number): no value of `hydo/onboard/recorded.json` moves, because no
       recorded image has a restart policy. Values that the examples' RESULTS.md files give can
       move where a service with `restart: always`, `unless-stopped` or `on-failure` exits during
@@ -5083,3 +5087,27 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       shows the room at work on an image of that epoch.
     - `hydo compose` no longer takes a published image of a `build:` service's tag unless the lock
       file pins it. A Compose file that builds and pulls the same image gets the local build.
+
+320. What Milestone 558 (tentative number) left of the four problems that bug campaign AB found.
+    The number may change at the merge, because other branches add items too.
+    - `hydo compose` reads only an image's settings, so it sets `pid_namespace: true` only for a
+      start whose command it sees. An entrypoint script that runs `service ... start` is found by
+      `hydo build --check`, which reads the image's layers. A person who runs `hydo compose`,
+      `hydo build` and `hydo run` without `--check` needs one failed run, whose diagnosis names
+      the key.
+    - `hydo build --check` follows the entrypoint to two levels of scripts, as for the user
+      switch of Milestone 496. A start deeper than that, or one that a supervisor's own
+      configuration names (supervisord's `.conf` files), is found only by its log line, which
+      `--auto` reads after its run without faults.
+    - The rule matches the commands by their words and does not look for `/run/systemd/system`
+      in the image. An image without systemd whose start runs `service x start` gets the key
+      too. It then boots the kernels for containers, as under Docker it would run in its own
+      PID namespace.
+    - Until the fingerprint epoch 12 is the default, a failed run keeps only the end of a long
+      service log, unless the error-log scan read the whole log. The error lines are found by
+      words, and only the first 3,000 bytes of them are kept.
+    - The verdict line still quotes the check's last line. The check's earlier lines are in the
+      diagnosis's summary, which `hydo run` prints, not in the verdict, because recorded verdicts
+      are compared across epochs. `hydo explore`'s lists of failures show the verdict only.
+    - The import's reasons that quote the Compose file's words (`its environment names
+      api-worker`) keep the Compose name as the file writes it.

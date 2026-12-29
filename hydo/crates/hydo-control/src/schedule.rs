@@ -1762,7 +1762,10 @@ fn die_oracle<T>(fx: &mut F<'_>, line: String) -> Step<T> {
 /// not OK, the end of each service's log ([`crate::outputs::KEEP`] bytes), which the runner
 /// keeps in the run's directory (`logs/<service>.log`), so the crash behind a violation can be
 /// read without a replay. The reads come after the verdict and the counters; a run that passes,
-/// or a plan without the key, sends nothing more.
+/// or a plan without the key, sends nothing more. From the fingerprint epoch 12 (Milestone 558,
+/// tentative number, [`Plan::log_head`]) a longer log's start is read too
+/// ([`crate::outputs::KEEP_HEAD`] bytes), and a command prints the lines between its start and its
+/// end that name an error ([`crate::outputs::errors_script`]).
 fn violation_logs(fx: &mut F<'_>, ctx: &Ctx, verdict: &str) -> Step<()> {
     let ok = verdict
         .trim_start_matches("HYDO-ORACLE: ")
@@ -1772,7 +1775,30 @@ fn violation_logs(fx: &mut F<'_>, ctx: &Ctx, verdict: &str) -> Step<()> {
     }
     for s in &ctx.plan.services {
         let path = ctx.plan.layout.log_of(&s.name);
-        text::read_tail(fx, &path, crate::outputs::KEEP as u64)?;
+        let size = text::read_tail(fx, &path, crate::outputs::KEEP as u64)?;
+        // Milestone 558 (tentative number): from the epoch 12 the start of a longer log too, and
+        // the lines between its start and its end that name an error
+        let (keep, head) = (
+            crate::outputs::KEEP as u64,
+            crate::outputs::KEEP_HEAD as u64,
+        );
+        if !ctx.plan.log_head || size <= keep {
+            continue;
+        }
+        let head = head.min(size - keep);
+        text::read_range(fx, &path, 0, head)?;
+        if size > keep + head {
+            let e = env(fx, ctx, &[(crate::outputs::ERRORS_ENV, path.clone())]);
+            run(
+                fx,
+                sh(
+                    ctx,
+                    crate::outputs::errors_script(&bb(ctx), &path, head, size - keep),
+                ),
+                e,
+                Some(crate::outputs::ERRORS_KEEP as u32),
+            )?;
+        }
     }
     Ok(())
 }

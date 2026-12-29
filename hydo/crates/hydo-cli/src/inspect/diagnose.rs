@@ -594,6 +594,9 @@ fn host_from(rec: &Recorded, evs: Vec<AgentEv>) -> Option<Diagnosis> {
         d.summary = core.clone();
     } else if kind == "violation" {
         d.failure = "violation".into();
+        // Milestone 558 (tentative number): the lines the check printed before the one the
+        // verdict quotes
+        let core = format!("{core}{}", check_before(&exits, &rec.dir, &core));
         let has_agent = evs
             .iter()
             .any(|a| matches!(a.kind, "exit" | "done" | "probe"));
@@ -1744,6 +1747,163 @@ fn known_hazard(text: &str) -> Option<String> {
         .map(|(_, why)| why.to_string())
         .or_else(|| own_name_hazard(text))
         .or_else(|| address_space_hazard(text))
+        .or_else(|| chroot_hazard(text))
+}
+
+/// Milestone 558 (tentative number): at most this many of a check's lines before the verdict's
+/// line go into the diagnosis's summary, each at most [`CHECK_LINE_CHARS`] characters.
+const CHECK_LINES: usize = 3;
+const CHECK_LINE_CHARS: usize = 160;
+
+/// Milestone 558 (tentative number): whether a line of a check's output says nothing about the
+/// check's result: blank, an assertion record or a verdict line, the shell's trace (`+ cmd`), or a
+/// tool's warning (`mysql: [Warning] Using a password on the command line interface can be
+/// insecure.`, `WARNING: ...`).
+fn check_noise(l: &str) -> bool {
+    let t = l.trim();
+    let low = t.to_ascii_lowercase();
+    let warn = |x: &str| {
+        x.starts_with("[warning]")
+            || x.starts_with("warning:")
+            || x.starts_with("warn:")
+            || x.starts_with("[warn]")
+            || x.starts_with("notice:")
+    };
+    t.is_empty()
+        || t.starts_with("HYDO-ASSERT")
+        || t.starts_with("HYDO-ORACLE")
+        || t.starts_with("+ ")
+        || warn(&low)
+        || low
+            .split_once(": ")
+            .is_some_and(|(tool, rest)| !tool.contains(' ') && warn(rest))
+}
+
+/// Milestone 558 (tentative number): the lines that a failed check printed before the line that
+/// the verdict quotes (`VIOLATION [<check>] <its last line>`), as words for the summary, or
+/// nothing. A check often says what it found first and sums it up last: QloApps' check printed
+/// `a room is booked twice for the same night: room 1 on 2027-03-01: orders 4,5,1,3,2` before
+/// its last line `a night holds more bookings than rooms: ...`, and only result.json had it.
+/// The check's output comes from the process ends of the run (`exits`), else from the check's
+/// kept output (`commands/check-<check>.log` in the run directory `dir`).
+fn check_before(exits: &[ProcessEnd], dir: &Path, core: &str) -> String {
+    let Some(detail) = core
+        .strip_prefix("VIOLATION [")
+        .and_then(|r| r.split_once("] "))
+        .map(|(_, d)| d.trim())
+        .filter(|d| d.chars().count() >= 8)
+    else {
+        return String::new();
+    };
+    let mut outputs: Vec<String> = exits
+        .iter()
+        .rev()
+        .filter_map(|p| p.output.clone())
+        .collect();
+    if let Ok(rd) = std::fs::read_dir(dir.join("commands")) {
+        let mut files: Vec<std::path::PathBuf> = rd
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.contains("check-") && n.ends_with(".log"))
+            })
+            .collect();
+        files.sort();
+        outputs.extend(
+            files
+                .iter()
+                .filter_map(|f| std::fs::read(f).ok())
+                .map(|b| strip_ansi(&String::from_utf8_lossy(&b))),
+        );
+    }
+    for out in outputs {
+        let lines: Vec<&str> = out
+            .lines()
+            .map(str::trim)
+            .filter(|l| !check_noise(l))
+            .collect();
+        let Some(k) = lines
+            .iter()
+            .rposition(|l| l.starts_with(detail) || (l.len() >= 8 && detail.starts_with(l)))
+        else {
+            continue;
+        };
+        let mut before: Vec<&str> = Vec::new();
+        for l in &lines[..k] {
+            if !before.contains(l) && *l != lines[k] {
+                before.push(l);
+            }
+        }
+        if before.is_empty() {
+            return String::new();
+        }
+        let shown: Vec<String> = before
+            .iter()
+            .take(CHECK_LINES)
+            .map(|l| {
+                let mut c: String = l.chars().take(CHECK_LINE_CHARS).collect();
+                if l.chars().count() > CHECK_LINE_CHARS {
+                    c.push_str("...");
+                }
+                format!("`{c}`")
+            })
+            .collect();
+        let more = before.len().saturating_sub(CHECK_LINES);
+        return format!(
+            " (before that line the check printed {}{})",
+            shown.join(" | "),
+            if more > 0 {
+                format!(" and {more} more lines")
+            } else {
+                String::new()
+            }
+        );
+    }
+    String::new()
+}
+
+/// Milestone 558 (tentative number): systemd's words when `systemctl` finds that process 1 has
+/// another root than its own, and does nothing.
+pub const IN_CHROOT: &str = "Running in chroot, ignoring command";
+
+/// Milestone 558 (tentative number): a start script that starts its daemons with `service`,
+/// `systemctl` or an init script, which hand over to `systemctl` in an image that has
+/// `/run/systemd/system`. An image service of hydo's guest is a process of the guest after a
+/// chroot, so `systemctl` sees process 1 with another root, says [`IN_CHROOT`], ends with status
+/// 0, and starts nothing. Under Docker the container's program is process 1 of its own PID
+/// namespace. QloApps' image started Apache with `service apache2 start`, and its port never
+/// opened. The hazard quotes the log's line (and the `Invoking 'systemctl ...'` line before it).
+fn chroot_hazard(text: &str) -> Option<String> {
+    let lines: Vec<&str> = text.lines().map(str::trim).collect();
+    let at = lines.iter().position(|l| l.contains(IN_CHROOT))?;
+    let quote = |l: &str| l.chars().take(160).collect::<String>();
+    let before = &lines[at.saturating_sub(4)..at];
+    let invoked = before
+        .iter()
+        .rev()
+        .find(|l| l.contains("Invoking ") && l.contains("systemctl "))
+        .or_else(|| {
+            before
+                .iter()
+                .rev()
+                .find(|l| l.contains("systemctl ") && !l.starts_with("Use "))
+        })
+        .map(|l| format!("`{}`, then ", quote(l)))
+        .unwrap_or_default();
+    Some(format!(
+        "its start asked systemctl to start a daemon, and systemctl started nothing: \
+         {invoked}`{}`. systemctl does nothing when process 1 has another root than its own, as \
+         for an image service of hydo's guest outside a PID namespace of its own (`service`, \
+         `invoke-rc.d` and init scripts hand over to systemctl when the image has \
+         /run/systemd/system); under Docker the container's program is process 1. Give the \
+         image service `pid_namespace: true` (MANIFEST.md, \"Process 1 of its own PID \
+         namespace\"), which `hydo compose` sets when the Compose file or the image's command \
+         starts daemons so and `hydo build --check` names when the image's entrypoint script \
+         does",
+        quote(lines[at])
+    ))
 }
 
 /// Milestone 519 (tentative number): TCMalloc's words when it finds no room at the addresses it
@@ -3567,6 +3727,93 @@ mod tests {
             ),
             "{}",
             d2.summary
+        );
+    }
+
+    /// Milestone 558 (tentative number): a start script whose `service apache2 start` handed over
+    /// to systemctl, which ignored the start: the hazard quotes both lines and names
+    /// `pid_namespace: true`.
+    #[test]
+    fn systemctl_in_a_chroot_names_the_pid_namespace() {
+        let qlo = "Starting MySQL\n * Starting Apache httpd web server apache2\nInvoking 'systemctl start apache2'.\nUse 'systemctl status apache2' for more info.\nRunning in chroot, ignoring command 'start'\n *\n * The apache2 instance did not start within 20 seconds.\n";
+        let why = known_hazard(qlo).unwrap();
+        assert!(
+            why.contains("`Running in chroot, ignoring command 'start'`"),
+            "{why}"
+        );
+        assert!(
+            why.contains("`Invoking 'systemctl start apache2'.`, then"),
+            "{why}"
+        );
+        assert!(why.contains("`pid_namespace: true`"), "{why}");
+        // without the line before it, the hazard quotes the one line
+        let why = known_hazard("Running in chroot, ignoring command 'restart'\n").unwrap();
+        assert!(why.contains("started nothing: `Running in chroot"), "{why}");
+        assert_eq!(chroot_hazard("apache2 started\n"), None);
+    }
+
+    /// Milestone 558 (tentative number): the lines a check printed before the line the verdict
+    /// quotes, without a tool's warnings, from the run's process ends or the check's kept output.
+    #[test]
+    fn a_checks_earlier_lines_join_the_verdict() {
+        let out = "mysql: [Warning] Using a password on the command line interface can be insecure.\nmysql: [Warning] Using a password on the command line interface can be insecure.\n120 bookings of room type 1 (5 rooms)\na room is booked twice for the same night: room 1 on 2027-03-01: orders 4,5,1,3,2\na night holds more bookings than rooms: 2027-03-01: 6 bookings (0 back orders);2027-03-02: 6 bookings\n";
+        let p = ProcessEnd {
+            handle: "command 195".into(),
+            command: Some("'/hydo/checks/final_rooms'".into()),
+            status: 1,
+            output: Some(out.into()),
+            ..ProcessEnd::default()
+        };
+        let none = Path::new("/nonexistent-m558");
+        // the verdict's text is cut at its end
+        let core = "VIOLATION [rooms] a night holds more bookings than rooms: 2027-03-01: 6 bookings (0 ba";
+        let w = check_before(std::slice::from_ref(&p), none, core);
+        assert_eq!(
+            w,
+            " (before that line the check printed `120 bookings of room type 1 (5 rooms)` | `a room is booked twice for the same night: room 1 on 2027-03-01: orders 4,5,1,3,2`)"
+        );
+        // a check that printed only its verdict's line, another verdict, and an ERROR
+        let one = ProcessEnd {
+            output: Some("lost: k1, k2\n".into()),
+            ..p.clone()
+        };
+        assert_eq!(
+            check_before(&[one], none, "VIOLATION [keys] lost: k1, k2"),
+            ""
+        );
+        assert_eq!(
+            check_before(
+                std::slice::from_ref(&p),
+                none,
+                "VIOLATION [x] other words here"
+            ),
+            ""
+        );
+        assert_eq!(
+            check_before(std::slice::from_ref(&p), none, "ERROR service start (qlo)"),
+            ""
+        );
+        // the kept output of the check, and long lines cut
+        let dir = std::env::temp_dir().join(format!("m558-check-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("commands")).unwrap();
+        let long = "x".repeat(300);
+        std::fs::write(
+            dir.join("commands/check-final_polls.log"),
+            format!("20 polls, 59 user votes acknowledged twice\n{long}\na\nb\nc\na single-choice poll counts more votes than voters: p1: 8 votes from 4 users\n"),
+        )
+        .unwrap();
+        let w = check_before(
+            &[],
+            &dir,
+            "VIOLATION [polls] a single-choice poll counts more votes than voters: p1: 8 votes",
+        );
+        assert!(w.starts_with(" (before that line the check printed `20 polls, 59 user votes acknowledged twice` | `xxx"), "{w}");
+        assert!(w.contains("x...` | `a` and 2 more lines)"), "{w}");
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(
+            check_noise("WARNING: no TTY")
+                && check_noise("psql: warning: x")
+                && !check_noise("lost keys: k1")
         );
     }
 

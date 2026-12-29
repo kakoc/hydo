@@ -555,6 +555,13 @@ pub struct EpochDefaults {
     /// run with such a process runs another way, so its values move: from epoch 12.
     /// `HYDO_KVM_LOOP_ROOM` turns it on or off for any image.
     pub kvm_loop_room: bool,
+    /// After a verdict that is not OK, the host controller reads the start of each service's log
+    /// too, and the lines between its start and its end that name an error, not only its end
+    /// (Milestone 558, tentative number). OpnForm's worker wrote 826 KB of telemetry's DNS errors
+    /// after its failed jobs, so the end that the run kept lost them. The reads are commands in
+    /// the guest after the verdict, so the values (`fp=`, `ctl=`) of such runs move: from epoch
+    /// 12.
+    pub log_head: bool,
 }
 
 /// How long the host controller lets a service of a run of `start_after: started` start before
@@ -658,6 +665,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         client_fit: epoch >= 12,
         start_settle: epoch >= 12,
         kvm_loop_room: epoch >= 12,
+        log_head: epoch >= 12,
     }
 }
 
@@ -1373,6 +1381,7 @@ mod tests {
                 assert!(!defaults(e, arch).client_fit, "epoch {e} {arch}");
                 assert!(!defaults(e, arch).start_settle, "epoch {e} {arch}");
                 assert!(!defaults(e, arch).kvm_loop_room, "epoch {e} {arch}");
+                assert!(!defaults(e, arch).log_head, "epoch {e} {arch}");
             }
             assert_eq!(
                 defaults(12, arch),
@@ -1380,6 +1389,7 @@ mod tests {
                     client_fit: true,
                     start_settle: true,
                     kvm_loop_room: true,
+                    log_head: true,
                     ..defaults(11, arch)
                 },
                 "{arch}"

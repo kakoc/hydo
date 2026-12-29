@@ -120,6 +120,11 @@ rules that matter most:
   sets the key for such an image, and `hydo build --check` warns when it is missing. The image
   then boots the Mac and KVM kernels for containers. The Paperless-ngx example was written
   before the key: it runs the programs of the image's s6 scripts as services of their own.
+- A start script that starts its daemons with `service <name> start` or `systemctl start`
+  (QloApps' image) needs `pid_namespace: true` as well. Without it systemctl prints `Running in
+  chroot, ignoring command 'start'` and starts nothing. `hydo compose` sets the key when the
+  Compose file's command does so, `hydo build --check` names an entrypoint script that does so,
+  and the diagnosis of the run quotes the line and names the key.
 - `K=<service>@<step>+<n>:term` stops a service as `docker stop` does. Its main process alone
   gets SIGTERM, and SIGKILL after 10 s of guest time. When the main process ends, its other
   processes are killed, as in a container.

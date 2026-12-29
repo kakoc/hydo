@@ -285,6 +285,26 @@ fn starts_s6_overlay(cfg: &Y, ent: Option<&[String]>) -> bool {
         .any(|e| pstr(e).starts_with("S6_"))
 }
 
+/// Milestone 558 (tentative number): the command of a service's start, as Docker runs it (the
+/// Compose file's `entrypoint:`, else the image's `Entrypoint`, then the Compose file's
+/// `command:`, else the image's `Cmd` unless the Compose file set the entrypoint), that starts a
+/// daemon through systemctl ([`hydo_manifest::oci::systemctl_start`]): `sh -c "service apache2
+/// start && tail -f /dev/null"`. An entrypoint script that does so is read from the image's
+/// layers by `hydo build --check`, which this import does not have.
+fn systemctl_start_of(cfg: &Y, ent: Option<&[String]>, cmd: Option<&[String]>) -> Option<String> {
+    let image = |k: &str| -> Vec<String> { as_list(Some(cfg.getn(k))).iter().map(pstr).collect() };
+    let mut argv: Vec<String> = match ent {
+        Some(e) => e.to_vec(),
+        None => image("Entrypoint"),
+    };
+    match cmd {
+        Some(c) => argv.extend(c.iter().cloned()),
+        None if ent.is_none() => argv.extend(image("Cmd")),
+        None => {}
+    }
+    hydo_manifest::oci::systemctl_start(&argv.join(" ")).map(|(_, c)| c)
+}
+
 /// Milestone 435: the version of a MongoDB server image that needs AVX (5.0 and later), by the
 /// repository's last part and the tag; None for an older one or another image. A tag without a
 /// version (`latest`, a digest only) is a new MongoDB.
@@ -1258,6 +1278,37 @@ fn group_name_of_image(image: &str) -> String {
     n
 }
 
+/// The start of [`renamed_note`]'s words.
+const RENAMED: &str = "renamed ";
+
+/// Milestone 558 (tentative number): the note of the Compose services that the import renamed
+/// ((Compose name, hydo name) of each service, [`svc_name`]), or None when it renamed none.
+fn renamed_note(names: &[(String, String)]) -> Option<String> {
+    let r: Vec<String> = names
+        .iter()
+        .filter(|(c, h)| c != h)
+        .map(|(c, h)| shown_name(h, c))
+        .collect();
+    let first = names.iter().find(|(c, h)| c != h)?;
+    Some(format!(
+        "{RENAMED}{} {}, because a hydo service name has only lowercase letters, digits and `_`: {}. Fault tokens (K={}@3+1), hydo's messages and the test's commands use the hydo name; the Compose name still resolves through /etc/hosts",
+        r.len(),
+        if r.len() == 1 { "service" } else { "services" },
+        r.join(", "),
+        first.1
+    ))
+}
+
+/// Milestone 558 (tentative number): a service's name in a message: its hydo name, and its
+/// Compose name in brackets when the import renamed it (`api_worker (Compose: api-worker)`).
+fn shown_name(hydo: &str, compose: &str) -> String {
+    if hydo.is_empty() || hydo == compose {
+        compose.to_string()
+    } else {
+        format!("{hydo} (Compose: {compose})")
+    }
+}
+
 /// `svc_name(n)`: a valid hydo service name for a Compose service name.
 fn svc_name(n: &str) -> String {
     let s: String = n
@@ -1500,6 +1551,9 @@ struct Svc {
     /// The image starts s6-overlay's `/init` ([`starts_s6_overlay`]): `pid_namespace: true`
     /// (Milestone 443, tentative number).
     pid_namespace: bool,
+    /// Milestone 558 (tentative number): the command of the service's start that starts a daemon
+    /// through systemctl ([`systemctl_start_of`]), the other reason for `pid_namespace: true`.
+    pid_systemctl: Option<String>,
     /// Milestone 488 (tentative number): the service's own host name with network: bridge,
     /// Compose's `hostname:` or else its Compose name, when it is not the hydo name; with its
     /// reason for the comment.
@@ -1716,7 +1770,9 @@ impl<'a> Importer<'a> {
                 if let Some(o) = self.start.once_of(&s.compose) {
                     return format!(
                         "{}: a one-shot job (Milestone 435: {}): it idles, and its command runs {}",
-                        s.name, o.why, o.where_
+                        s.name,
+                        o.why,
+                        start::where_words(o, &|x| self.shown(x))
                     );
                 }
                 let how = if i == 0 {
@@ -2692,13 +2748,11 @@ impl<'a> Importer<'a> {
                 ));
             }
             self.names.push((ns.clone(), hn.clone()));
-            if hn != *ns && self.o.origin.is_none() {
-                self.notes.push(format!(
-                    "Compose service {} is hydo service {} (fault tokens use {hn}; the name {ns} still resolves through /etc/hosts)",
-                    hydo_manifest::py::repr_str(ns),
-                    hydo_manifest::py::repr_str(&hn)
-                ));
-            }
+        }
+        // Milestone 558 (tentative number): one note that lists every renamed service, in
+        // hydo.yaml and in the import's output
+        if let Some(n) = renamed_note(&self.names).filter(|_| self.o.origin.is_none()) {
+            self.notes.push(n);
         }
         if order.len() > 250 - ADDR_BASE {
             return err("too many services for one /24");
@@ -2835,13 +2889,26 @@ impl<'a> Importer<'a> {
         lookup(&self.names, n)
     }
 
+    /// Milestone 558 (tentative number): the service `n` in a message ([`shown_name`]); a pod of
+    /// `hydo k8s` names its Kubernetes name in the brackets.
+    fn shown(&self, n: &str) -> String {
+        let h = self.name_of(n).map(String::as_str).unwrap_or("");
+        match &self.o.origin {
+            // a converted document (hydo k8s): the name is the pod's, not a Compose service's
+            Some(_) if !h.is_empty() && h != n => format!("{h} (Kubernetes: {n})"),
+            _ => shown_name(h, n),
+        }
+    }
+
     fn addr_of(&self, n: &str) -> String {
         lookup(&self.addr, n).cloned().unwrap_or_default()
     }
 
     fn service(&mut self, n: &str, s: &Y, jobs: &[String]) -> R<Svc> {
-        let wh = format!("service {n}");
         let hn = self.name_of(n).cloned().unwrap_or_default();
+        // Milestone 558 (tentative number): every message names the service by its hydo name,
+        // which faults and hydo's output use, with its Compose name when they differ
+        let wh = format!("service {}", self.shown(n));
         let mut comments: Vec<String> = Vec::new();
         for k in s.iter_keys() {
             let ks = pstr(&k);
@@ -3143,6 +3210,7 @@ impl<'a> Importer<'a> {
             ulimits: Vec::new(),
             sysctls: Vec::new(),
             pid_namespace: false,
+            pid_systemctl: None,
             hostname: None,
         };
         // Milestone 392: the images of the service's other versions
@@ -3165,7 +3233,8 @@ impl<'a> Importer<'a> {
         if let Some(o) = self.start.once_of(n) {
             svc.once = Some(format!(
                 "a one-shot container ({}): Docker runs it once and never again after it ended with 0, also not after a reboot. It idles here, its command runs {}, and a mark on the data disk keeps a recovery boot from running it again (Milestone 435). job: true keeps the explorer's faults off it",
-                o.why, o.where_
+                o.why,
+                start::where_words(o, &|x| self.shown(x))
             ));
             if o.runners.is_empty() {
                 svc.job_kind = Some("provision".into());
@@ -3456,6 +3525,18 @@ impl<'a> Importer<'a> {
         }
         // Milestone 443 (tentative number): s6-overlay's /init runs only as process 1
         svc.pid_namespace = svc.job.is_none() && starts_s6_overlay(&cfg, ent.as_deref());
+        // Milestone 558 (tentative number): and systemctl starts a daemon only for a program that
+        // is process 1 of its own PID namespace
+        if svc.job.is_none() && !svc.pid_namespace {
+            if let Some(c) = systemctl_start_of(&cfg, ent.as_deref(), cmd.as_deref()) {
+                svc.pid_namespace = true;
+                self.w.warn(
+                    "pid_namespace",
+                    format!("{wh}: its start runs `{c}`, which hands over to systemctl, and systemctl starts nothing unless the program is process 1 of its own PID namespace (`Running in chroot, ignoring command 'start'`): pid_namespace: true added, so that it starts as process 1 there, as under Docker"),
+                );
+                svc.pid_systemctl = Some(c);
+            }
+        }
         // Milestone 428: Compose's ulimits, each limit as hydo.yaml's ulimits: takes it
         if let Some(u) = s.get("ulimits").filter(|x| x.is_map()) {
             for (k, v) in u.map_items() {
@@ -3511,7 +3592,8 @@ impl<'a> Importer<'a> {
                      runs it, so the import left it out and the service runs as its image's user \
                      (set user: to a real uid:gid to change that)"
                 );
-                self.w.warn(&format!("{n}.user"), format!("{n}: {note}"));
+                self.w
+                    .warn(&format!("{n}.user"), format!("{}: {note}", self.shown(n)));
                 svc.comments.push(note);
             } else {
                 svc.user = Some(u);
@@ -3663,7 +3745,11 @@ impl<'a> Importer<'a> {
                 deps = a.iter().map(pstr).collect();
                 svc.start_started = !deps.is_empty();
                 if svc.start_started {
-                    let ds = deps.join(", ");
+                    let ds = deps
+                        .iter()
+                        .map(|d| self.shown(d))
+                        .collect::<Vec<_>>()
+                        .join(", ");
                     svc.start_why = format!(
                         "depends_on {ds} in Compose's short form waits only until it has started"
                     );
@@ -3685,8 +3771,8 @@ impl<'a> Importer<'a> {
                 let mut started = Vec::new();
                 let mut waits = Vec::new();
                 for (d, c) in m {
-                    let ds = pstr(d);
-                    deps.push(ds.clone());
+                    deps.push(pstr(d));
+                    let ds = self.shown(&pstr(d));
                     let cond = cond_of(c);
                     if cond == Y::s("service_started") {
                         started.push(ds.clone());
@@ -5419,7 +5505,9 @@ impl<'a> Importer<'a> {
                     words.join(", ")
                 ));
             }
-            if s.pid_namespace {
+            if let Some(c) = s.pid_systemctl.as_ref().filter(|_| s.pid_namespace) {
+                l.push_str(&format!("    pid_namespace: true   # its start runs `{c}`, which hands over to systemctl, and systemctl starts nothing unless the program is process 1: here, as under Docker, process 1 of a PID namespace of its own\n"));
+            } else if s.pid_namespace {
                 l.push_str("    pid_namespace: true   # the image starts s6-overlay's /init, which runs only as process 1: here, as under Docker, process 1 of a PID namespace of its own\n");
             }
             if s.job.is_some() {
@@ -5997,6 +6085,9 @@ pub(crate) fn write_outputs(imp: &mut Importer, text: &str, out: &str, p: &str) 
     for l in imp.group_lines() {
         eprintln!("{p}: {l}");
     }
+    for n in imp.notes.iter().filter(|n| n.starts_with(RENAMED)) {
+        eprintln!("{p}: {n}");
+    }
     for (_, t) in &imp.w.list {
         eprintln!("{p}: warning: {t}");
     }
@@ -6292,6 +6383,76 @@ mod tests {
         assert!(!starts_s6_overlay(&lsio, Some(&sh)));
         assert!(starts_s6_overlay(&redis, Some(&["/init".to_string()])));
         assert!(!starts_s6_overlay(&Y::Map(vec![]), None));
+    }
+
+    /// Milestone 558 (tentative number): the note of the renamed services, and a renamed
+    /// service's name in a message.
+    #[test]
+    fn renamed_services_are_listed() {
+        let n = |v: &[(&str, &str)]| {
+            v.iter()
+                .map(|(a, b)| (a.to_string(), b.to_string()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(renamed_note(&n(&[("db", "db"), ("api", "api")])), None);
+        assert_eq!(
+            renamed_note(&n(&[("api", "api"), ("api-worker", "api_worker"), ("Web.1", "web_1")])).unwrap(),
+            "renamed 2 services, because a hydo service name has only lowercase letters, digits and `_`: api_worker (Compose: api-worker), web_1 (Compose: Web.1). Fault tokens (K=api_worker@3+1), hydo's messages and the test's commands use the hydo name; the Compose name still resolves through /etc/hosts"
+        );
+        assert_eq!(
+            shown_name("api_worker", "api-worker"),
+            "api_worker (Compose: api-worker)"
+        );
+        assert_eq!(shown_name("db", "db"), "db");
+        assert_eq!(shown_name("", "left-out"), "left-out");
+    }
+
+    /// Milestone 558 (tentative number): a start that hands over to systemctl, from the Compose
+    /// file's command or the image's own, as Docker puts them together.
+    #[test]
+    fn starts_through_systemctl_are_found() {
+        let cfg = |ent: &[&str], cmd: &[&str]| {
+            Y::Map(vec![
+                (
+                    Y::s("Entrypoint"),
+                    Y::Seq(ent.iter().map(|e| Y::s(e)).collect()),
+                ),
+                (Y::s("Cmd"), Y::Seq(cmd.iter().map(|e| Y::s(e)).collect())),
+            ])
+        };
+        let w = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let own = cfg(
+            &[],
+            &[
+                "/bin/sh",
+                "-c",
+                "service apache2 start && tail -f /dev/null",
+            ],
+        );
+        assert_eq!(
+            systemctl_start_of(&own, None, None).as_deref(),
+            Some("service apache2 start")
+        );
+        // a Compose entrypoint drops the image's Cmd; a Compose command takes its place
+        assert_eq!(
+            systemctl_start_of(&own, Some(&w(&["/start.sh"])), None),
+            None
+        );
+        let script = cfg(
+            &["/usr/local/bin/qloapps_entrypoint.sh"],
+            &["tail", "-f", "/dev/null"],
+        );
+        assert_eq!(systemctl_start_of(&script, None, None), None);
+        let c = w(&[
+            "bash",
+            "-c",
+            "/etc/init.d/mysql start; exec apache2-foreground",
+        ]);
+        assert_eq!(
+            systemctl_start_of(&script, Some(&[]), Some(&c)).as_deref(),
+            Some("/etc/init.d/mysql start")
+        );
+        assert_eq!(systemctl_start_of(&Y::Map(vec![]), None, None), None);
     }
 
     /// Milestone 435: MongoDB 5.0 and later need AVX.

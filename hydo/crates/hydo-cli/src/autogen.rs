@@ -7968,6 +7968,67 @@ pub fn owner_from_switch(text: &str, check: &str) -> Option<(String, Vec<String>
     (!said.is_empty()).then_some((out, said))
 }
 
+/// Milestone 558 (tentative number): the services that `hydo build --check` says start their
+/// daemons through systemctl (`services: <svc>: its entrypoint script ... starts its daemons
+/// through systemctl ...`, [`hydo_build::pidns::MARK`]) get `pid_namespace: true`, unless they
+/// have the key. Returns the new text and one line per service; None when there is nothing to
+/// add.
+pub fn pid_namespace_from_check(text: &str, check: &str) -> Option<(String, Vec<String>)> {
+    let mut out = text.to_string();
+    let mut said = Vec::new();
+    for l in check.lines() {
+        if !l.contains(hydo_build::pidns::MARK) {
+            continue;
+        }
+        let Some((svc, why)) = l
+            .split("services: ")
+            .nth(1)
+            .and_then(|r| r.split_once(": "))
+        else {
+            continue;
+        };
+        let what = why
+            .split(hydo_build::pidns::MARK)
+            .nth(1)
+            .and_then(|x| x.split('`').nth(1))
+            .unwrap_or("service ... start");
+        let Some(t) = add_pid_namespace(
+            &out,
+            svc,
+            &format!("hydo onboard --auto: its start runs `{what}`, which hands over to systemctl, and systemctl starts nothing unless the program is process 1 of its own PID namespace (hydo build --check)"),
+        ) else {
+            continue;
+        };
+        out = t;
+        said.push(format!(
+            "{svc}: its start runs `{what}`, which hands over to systemctl: pid_namespace: true in hydo/hydo.yaml, so that it starts as process 1 of its own PID namespace, as under Docker"
+        ));
+    }
+    (!said.is_empty()).then_some((out, said))
+}
+
+/// Milestone 558 (tentative number): `pid_namespace: true` for the service `svc` of a manifest's
+/// text, with the comment `why`; None when the service is not there or has the key.
+pub fn add_pid_namespace(text: &str, svc: &str, why: &str) -> Option<String> {
+    let head = format!("\n  - name: {svc}\n");
+    let start = text.find(&head)? + head.len();
+    let end = text[start..]
+        .find("\n  - ")
+        .map(|i| start + i + 1)
+        .unwrap_or(text.len());
+    if text[start..end]
+        .lines()
+        .any(|x| x.trim_start().starts_with("pid_namespace:"))
+    {
+        return None;
+    }
+    Some(format!(
+        "{}    pid_namespace: true   # {why}\n{}",
+        &text[..start],
+        &text[start..]
+    ))
+}
+
 /// Milestone 445 (tentative number): `writable: overlay` for the service `svc` of a manifest's
 /// text, with the comment `why`, in place of its tmpfs on the user's home (`dst: "~"`), which
 /// would hide the overlay's changes there. None when the service is not there or is writable
@@ -8960,6 +9021,18 @@ pub fn run_auto(
                     }
                 }
             }
+            // Milestone 558 (tentative number): a service whose start hands over to systemctl
+            // starts as process 1 of its own PID namespace
+            if let Some((t, lines)) = std::fs::read_to_string(&y)
+                .ok()
+                .and_then(|text| pid_namespace_from_check(&text, &said))
+            {
+                if std::fs::write(&y, t).is_ok() {
+                    for l in lines {
+                        println!("hydo: auto: {l}");
+                    }
+                }
+            }
         }
     }
     // 5. the first exploration's command (hydo guide workflow, "The first hour of exploring")
@@ -9241,6 +9314,39 @@ pub fn run_auto(
                     println!("hydo: auto: the run without faults did not pass ({text}): {what}; the image and the run once more");
                     continue;
                 }
+            }
+        }
+        // Milestone 558 (tentative number): a service whose log says that systemctl ignored a
+        // start (`Running in chroot, ignoring command 'start'`) starts as process 1 of its own
+        // PID namespace, once per service
+        if !had_hydo {
+            let names: Vec<String> = services(&manifest)
+                .map(|v| v.into_iter().map(|s| s.name).collect())
+                .unwrap_or_default();
+            let mut t = manifest.clone();
+            let mut got: Vec<String> = Vec::new();
+            for n in names {
+                let log = std::fs::read(clean.join("logs").join(format!("{n}.log")))
+                    .map(|b| String::from_utf8_lossy(&b).into_owned())
+                    .unwrap_or_default();
+                if !log.contains(crate::inspect::diagnose::IN_CHROOT) {
+                    continue;
+                }
+                if let Some(t2) = add_pid_namespace(
+                    &t,
+                    &n,
+                    "hydo onboard --auto: its log said `Running in chroot, ignoring command`: systemctl starts nothing unless the program is process 1 of its own PID namespace",
+                ) {
+                    t = t2;
+                    got.push(n);
+                }
+            }
+            if !got.is_empty() && std::fs::write(&y, &t).is_ok() {
+                println!(
+                    "hydo: auto: the run without faults did not pass ({text}): systemctl ignored a start of {} (`Running in chroot, ignoring command`); pid_namespace: true in hydo/hydo.yaml, and the image and the run once more",
+                    got.join(", ")
+                );
+                continue;
             }
         }
         // Milestone 437 (tentative number), for the service that the verdict names; Milestone
@@ -12561,6 +12667,28 @@ mod tests {
         assert!(t.contains("      - {src: /data/vol/x, dst: /x}\n"));
         assert!(owner_from_switch(&t, check).is_none());
         assert!(owner_from_switch(y, "hydo-build: hydo/hydo.yaml OK\n").is_none());
+    }
+
+    /// Milestone 558 (tentative number): `hydo build --check`'s warning of a start through
+    /// systemctl gives the service `pid_namespace: true`, once.
+    #[test]
+    fn a_start_through_systemctl_gets_a_pid_namespace() {
+        let y = "format: 1\nname: x\n\nservices:\n  - name: qlo\n    image: {x86_64: images/q.tar}\n    port: 80\n  - name: db\n    image: {x86_64: images/d.tar}\n";
+        let check = "hydo-build: warning: services: qlo: its entrypoint script /usr/local/bin/qloapps_entrypoint.sh starts its daemons through systemctl (line 4: `service mysql start`): systemctl starts nothing ...\n";
+        let (t, said) = pid_namespace_from_check(y, check).unwrap();
+        assert!(t.contains("  - name: qlo\n    pid_namespace: true   # hydo onboard --auto: its start runs `service mysql start`"), "{t}");
+        assert!(
+            !t[t.find("- name: db").unwrap()..].contains("pid_namespace"),
+            "{t}"
+        );
+        assert_eq!(said.len(), 1);
+        assert!(
+            said[0].starts_with("qlo: its start runs `service mysql start`"),
+            "{}",
+            said[0]
+        );
+        assert!(pid_namespace_from_check(&t, check).is_none());
+        assert!(pid_namespace_from_check(y, "hydo-build: hydo/hydo.yaml OK\n").is_none());
     }
 
     /// Milestone 503 (tentative number): an empty value that a program refuses at its start. A

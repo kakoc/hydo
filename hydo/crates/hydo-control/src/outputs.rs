@@ -25,6 +25,13 @@
 //! error-log scan reads before every verdict (`errors:`, no command more), and those
 //! `guest.violation_logs` reads after a verdict that is not OK.
 //!
+//! Milestone 558 (tentative number): a long service log keeps its start too ([`KEEP_HEAD`]
+//! bytes) when the host read it, and the lines between its start and its end that name an error
+//! ([`ERROR_WORDS`]): from the guest's command that `guest.violation_logs` runs from the
+//! fingerprint epoch 12 ([`errors_script`]), or from the bytes between when the error-log scan
+//! read the whole log. OpnForm's worker log kept only its last 16 KiB, after 826 KB of
+//! telemetry's DNS errors that came after the failed jobs' lines.
+//!
 //! Milestone 463 (tentative number): a run whose verdict is not OK also keeps the agent's events
 //! that the runner saw, `<prefix>agent-events.jsonl` ([`write_agent_events`]): on hvx the agent's
 //! lines go over the host-call port, so the console has none of them, and the diagnosis replayed
@@ -95,7 +102,7 @@ pub const KEEP: usize = 16 * 1024;
 pub const MAX_FILES: usize = 1000;
 
 /// One command's output as the host read it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CmdOutput {
     /// The number of the command's start in the run (`HYDO_CMD_ID`).
     pub entry: u64,
@@ -108,6 +115,157 @@ pub struct CmdOutput {
     pub data: Vec<u8>,
     /// How many bytes before them were left out.
     pub omitted: u64,
+    /// Milestone 558 (tentative number): a service's log only: its first bytes, up to
+    /// [`KEEP_HEAD`], when the host read them and `data` does not hold them.
+    pub head: Vec<u8>,
+    /// Milestone 558 (tentative number): a service's log only: the lines between `head` and
+    /// `data` that name an error ([`error_lines`]), when they are known.
+    pub errors: Option<String>,
+}
+
+/// Milestone 558 (tentative number): the bytes kept of a long service log's start, besides its
+/// end ([`KEEP`]).
+pub const KEEP_HEAD: usize = 8 * 1024;
+/// Milestone 558 (tentative number): at most this many bytes of the lines between a long log's
+/// start and its end that name an error (the agent's largest captured output).
+pub const ERRORS_KEEP: usize = 3000;
+/// Milestone 558 (tentative number): the variable that names the log of the guest's command that
+/// prints a log's lines that name an error ([`errors_script`]), so that the runner keeps its
+/// output with the log.
+pub const ERRORS_ENV: &str = "HYDO_LOG_ERRORS";
+
+/// Milestone 558 (tentative number): the words of a log line that names an error, in lower case.
+/// `awk` in [`errors_script`] and [`error_lines`] read the same words.
+pub const ERROR_WORDS: &[&str] = &[
+    "error",
+    "exception",
+    "fatal",
+    "fail",
+    "panic",
+    "traceback",
+    "refused",
+    "denied",
+    "timed out",
+    "timeout",
+    "abort",
+    "killed",
+    "lost connection",
+];
+
+/// Milestone 558 (tentative number): the guest's shell text that prints the lines of the bytes
+/// `from..to` of the log `path` that name an error ([`ERROR_WORDS`]), a line that repeats another
+/// but for its numbers once, at most [`ERRORS_KEEP`] bytes: busybox's `tail`, `head` and `awk`.
+pub fn errors_script(bb: &str, path: &str, from: u64, to: u64) -> String {
+    format!(
+        "{bb} tail -c +{} '{path}' | {bb} head -c {} | {bb} awk '{{ l = tolower($0) }} l ~ /{}/ {{ k = $0; gsub(/[0-9]+/, \"#\", k); if (!(k in s)) {{ s[k] = 1; print }} }}' | {bb} head -c {ERRORS_KEEP}",
+        from + 1,
+        to.saturating_sub(from),
+        ERROR_WORDS.join("|")
+    )
+}
+
+/// Milestone 558 (tentative number): what [`errors_script`] prints for `text`, on the host: the
+/// lines that name an error, each shape (the line with its numbers as `#`) once, at most
+/// [`ERRORS_KEEP`] bytes.
+pub fn error_lines(text: &str) -> String {
+    let mut seen: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let mut out = String::new();
+    for l in text.lines() {
+        let low = l.to_lowercase();
+        if !ERROR_WORDS.iter().any(|w| low.contains(w)) {
+            continue;
+        }
+        let mut shape = String::new();
+        let mut digits = false;
+        for c in l.chars() {
+            if c.is_ascii_digit() {
+                if !digits {
+                    shape.push('#');
+                }
+                digits = true;
+            } else {
+                shape.push(c);
+                digits = false;
+            }
+        }
+        if seen.insert(shape) {
+            out.push_str(l);
+            out.push('\n');
+        }
+    }
+    let mut cut = out.len().min(ERRORS_KEEP);
+    while !out.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    out.truncate(cut);
+    out
+}
+
+/// A read of `bytes` at `offset` into a log's segments (offset, bytes), kept sorted and apart: a
+/// read that starts inside or at the end of a segment goes on from there, any other is a segment
+/// of its own (Milestone 558, tentative number: the start of a log and its end).
+fn merge_read(segs: &mut Vec<(u64, Vec<u8>)>, offset: u64, bytes: &[u8]) {
+    if bytes.is_empty() {
+        return;
+    }
+    match segs
+        .iter_mut()
+        .find(|(o, d)| *o <= offset && offset <= *o + d.len() as u64)
+    {
+        Some((o, d)) => {
+            let at = (offset - *o) as usize;
+            let end = at + bytes.len();
+            if end > d.len() {
+                d.truncate(at);
+                d.extend_from_slice(bytes);
+            }
+        }
+        None => segs.push((offset, bytes.to_vec())),
+    }
+    segs.sort_by_key(|(o, _)| *o);
+    let mut i = 0;
+    while i + 1 < segs.len() {
+        let (o, len) = (segs[i].0, segs[i].1.len() as u64);
+        if segs[i + 1].0 <= o + len {
+            let (no, nd) = segs.remove(i + 1);
+            let skip = (o + len - no) as usize;
+            if skip < nd.len() {
+                segs[i].1.extend_from_slice(&nd[skip..]);
+            }
+        } else {
+            i += 1;
+        }
+    }
+}
+
+/// Milestone 558 (tentative number): what a service's log keeps of its read segments (offset,
+/// bytes, sorted): the last [`KEEP`] bytes of the last segment, the first [`KEEP_HEAD`] bytes
+/// when a segment starts the log and they are not in the end, and the lines between that name an
+/// error, from the guest (`guest`) or, when the reads hold the whole log, from the bytes between.
+/// (end, the bytes before the end, head, errors).
+fn kept_log(
+    segs: &[(u64, Vec<u8>)],
+    guest: Option<&String>,
+) -> (Vec<u8>, u64, Vec<u8>, Option<String>) {
+    let Some((lo, ld)) = segs.last() else {
+        return (Vec::new(), 0, Vec::new(), None);
+    };
+    let cut = ld.len().saturating_sub(KEEP);
+    let base = lo + cut as u64;
+    let data = ld[cut..].to_vec();
+    let first = segs.first().filter(|(o, _)| *o == 0);
+    let Some((_, fd)) = first.filter(|_| base > 0) else {
+        return (data, base, Vec::new(), None);
+    };
+    let head_len = (KEEP_HEAD as u64).min(base).min(fd.len() as u64) as usize;
+    let head = fd[..head_len].to_vec();
+    let errors = match guest {
+        Some(g) => Some(g.clone()),
+        // one segment from the log's start to its end: the lines between head and end
+        None if segs.len() == 1 => Some(error_lines(&String::from_utf8_lossy(&fd[head_len..cut]))),
+        None => None,
+    };
+    (data, base, head, errors)
 }
 
 /// What the runner saw of the commands' outputs while the conversation ran.
@@ -129,8 +287,14 @@ pub(crate) struct Collector {
     svc_logs: BTreeMap<String, String>,
     /// read command id -> (log file, hex, offset)
     log_reads: BTreeMap<u64, (String, bool, u64)>,
-    /// log file -> (the offset of the first byte kept, the bytes read from there on)
-    logs: BTreeMap<String, (u64, Vec<u8>)>,
+    /// log file -> the parts read, (offset, bytes), sorted and apart (Milestone 558, tentative
+    /// number: the start of a log besides its end)
+    logs: BTreeMap<String, Vec<(u64, Vec<u8>)>>,
+    /// Milestone 558 (tentative number): run command id -> the log whose error lines it prints
+    /// ([`ERRORS_ENV`])
+    error_runs: BTreeMap<u64, String>,
+    /// Milestone 558 (tentative number): log file -> its error lines, from the guest
+    log_errors: BTreeMap<String, String>,
 }
 
 impl Collector {
@@ -154,7 +318,7 @@ impl Collector {
                 continue;
             }
             let base = size.saturating_sub(data.len() as u64);
-            self.logs.insert(path, (base, data));
+            self.logs.insert(path, vec![(base, data)]);
         }
     }
 
@@ -207,6 +371,16 @@ impl Collector {
                     .insert(out.clone(), (kind, entry, name.to_string()));
             }
             Command::Run(r) => {
+                // Milestone 558 (tentative number): the lines of a log that name an error
+                if let Some(p) = r
+                    .env
+                    .iter()
+                    .flatten()
+                    .find_map(|v| v.strip_prefix(ERRORS_ENV)?.strip_prefix('='))
+                {
+                    self.error_runs.insert(id, p.to_string());
+                    return;
+                }
                 // a composed plan's check names itself in HYDO_CHECK; a check of the folder's
                 // checks/ runs as `exec '/hydo/checks/<name>'`
                 let check = r
@@ -243,12 +417,8 @@ impl Collector {
             } else {
                 r.data.as_bytes().to_vec()
             };
-            let e = self.logs.entry(path).or_insert((offset, Vec::new()));
-            // a read that goes on where the last one ended adds to it; any other starts anew
-            if e.0 + e.1.len() as u64 != offset {
-                *e = (offset, Vec::new());
-            }
-            e.1.extend_from_slice(&bytes);
+            // a read that goes on where one ended adds to it; any other is a part of its own
+            merge_read(self.logs.entry(path).or_default(), offset, &bytes);
             return;
         }
         let Some((path, hex, start)) = self.reads.remove(&id) else {
@@ -269,6 +439,10 @@ impl Collector {
     /// An event of the agent: the end of a check's run, with its output (Milestone 424).
     pub(crate) fn event(&mut self, ev: &Event) {
         let Event::Done(d) = ev else { return };
+        if let Some(p) = self.error_runs.remove(&d.id) {
+            self.log_errors.insert(p, d.out.clone());
+            return;
+        }
         let Some(c) = self.checks.remove(&d.id) else {
             return;
         };
@@ -290,6 +464,7 @@ impl Collector {
                     kind,
                     data: d[cut..].to_vec(),
                     omitted: cut as u64,
+                    ..Default::default()
                 })
             })
             .collect();
@@ -309,6 +484,7 @@ impl Collector {
                 kind: "check-",
                 data: out.into_bytes(),
                 omitted: 0,
+                ..Default::default()
             })
             .collect();
         checks.sort_by_key(|o| o.entry);
@@ -319,16 +495,18 @@ impl Collector {
         let mut logs: Vec<CmdOutput> = self
             .logs
             .iter()
-            .filter(|(_, (_, d))| !d.is_empty())
-            .filter_map(|(path, (base, d))| {
+            .filter(|(_, segs)| segs.iter().any(|(_, d)| !d.is_empty()))
+            .filter_map(|(path, segs)| {
                 let svc = self.svc_logs.get(path)?;
-                let cut = d.len().saturating_sub(KEEP);
+                let (data, omitted, head, errors) = kept_log(segs, self.log_errors.get(path));
                 Some(CmdOutput {
                     entry: 0,
                     id: svc.clone(),
                     kind: "log-",
-                    data: d[cut..].to_vec(),
-                    omitted: base + cut as u64,
+                    data,
+                    omitted,
+                    head,
+                    errors,
                 })
             })
             .collect();
@@ -410,7 +588,34 @@ fn write_logs(dir: &Path, prefix: &str, pre: &str, outs: &[CmdOutput]) {
     }
     for o in logs {
         let mut body = Vec::new();
-        if o.omitted > 0 {
+        if !o.head.is_empty() {
+            // Milestone 558 (tentative number): the log's start, what was left out between, the
+            // lines of it that name an error, and the end
+            body.extend_from_slice(&o.head);
+            if !o.head.ends_with(b"\n") {
+                body.push(b'\n');
+            }
+            let between = o.omitted.saturating_sub(o.head.len() as u64);
+            match o.errors.as_deref().filter(|e| !e.trim().is_empty()) {
+                Some(e) => {
+                    body.extend_from_slice(
+                        format!(
+                            "[hydo: {between} bytes of the log left out here; the lines of them that name an error:]\n"
+                        )
+                        .as_bytes(),
+                    );
+                    body.extend_from_slice(e.as_bytes());
+                    if !e.ends_with('\n') {
+                        body.push(b'\n');
+                    }
+                    body.extend_from_slice(b"[hydo: the log's end:]\n");
+                }
+                None if between > 0 => body.extend_from_slice(
+                    format!("[hydo: {between} bytes of the log left out here]\n").as_bytes(),
+                ),
+                None => {}
+            }
+        } else if o.omitted > 0 {
             body.extend_from_slice(
                 format!(
                     "[hydo: the first {} bytes of the log left out]\n",
@@ -493,7 +698,8 @@ mod tests {
                 id: "parallel_driver_post".into(),
                 kind: "",
                 data: b"abcdef\n".to_vec(),
-                omitted: 0
+                omitted: 0,
+                ..Default::default()
             }]
         );
         let dir = std::env::temp_dir().join(format!("hydo-outputs-{}", std::process::id()));
@@ -556,7 +762,8 @@ mod tests {
                 id: "web".into(),
                 kind: "log-",
                 data: b"crash\n".to_vec(),
-                omitted: 100
+                omitted: 100,
+                ..Default::default()
             }]
         );
         let o = c.finish();
@@ -588,6 +795,128 @@ mod tests {
         named.replied(1, &ok("crash", true));
         let o = named.finish();
         assert_eq!((o[0].id.as_str(), o[0].omitted), ("db", 7));
+    }
+
+    /// Milestone 558 (tentative number): a long log keeps its start, its end, and the lines
+    /// between that name an error, from the guest's command or from a whole log read.
+    #[test]
+    fn a_long_log_keeps_its_start_and_its_errors() {
+        use hydo_agent_proto::msg::{Done, Run, Spawn};
+        let svc = Command::Spawn(Spawn {
+            h: "worker".into(),
+            argv: vec!["sh".into()],
+            env: Some(vec![
+                "HYDO_SVC=worker".into(),
+                "HYDO_LOG=/tmp/hydo/worker.log".into(),
+            ]),
+            cwd: None,
+            uid: None,
+            gid: None,
+            netns: None,
+            stdout: Some("/tmp/hydo/worker.log".into()),
+            stderr: Some("/tmp/hydo/worker.log".into()),
+            append: None,
+            kill_after_ms: None,
+        });
+        let hexr = |off: u64| {
+            Command::Read(Read {
+                path: "/tmp/hydo/worker.log".into(),
+                offset: Some(off),
+                max: 1500,
+                hex: Some(true),
+            })
+        };
+        let hex = |t: &str| t.bytes().map(|b| format!("{b:02x}")).collect::<String>();
+        let size = (KEEP + KEEP_HEAD + 5000) as u64;
+        // the end first (read_tail), then the start, then the guest's error lines
+        let mut c = Collector::default();
+        c.sent(1, &svc);
+        c.sent(2, &hexr(size - KEEP as u64));
+        c.replied(2, &ok(&hex(&("e".repeat(KEEP - 4) + "end\n")), true));
+        c.sent(3, &hexr(0));
+        c.replied(3, &ok(&hex("start\n"), false));
+        c.sent(4, &hexr(6));
+        c.replied(4, &ok(&hex(&"s".repeat(KEEP_HEAD - 6)), false));
+        c.sent(
+            5,
+            &Command::Run(Run {
+                argv: vec!["sh".into()],
+                env: Some(vec![format!("{ERRORS_ENV}=/tmp/hydo/worker.log")]),
+                cwd: None,
+                uid: None,
+                gid: None,
+                netns: None,
+                capture: Some(ERRORS_KEEP as u32),
+                kill_after_ms: None,
+            }),
+        );
+        c.event(&Event::Done(Done {
+            id: 5,
+            status: 0,
+            sig: None,
+            timed_out: None,
+            out: "job 7 failed: could not translate host name db\n".into(),
+            out_len: 48,
+        }));
+        let o = c.finish();
+        assert_eq!(o.len(), 1, "{o:?}");
+        assert_eq!(o[0].head.len(), KEEP_HEAD);
+        assert!(o[0].head.starts_with(b"start\n"));
+        assert_eq!(o[0].omitted, size - KEEP as u64);
+        assert!(o[0].data.ends_with(b"end\n"));
+        let dir = std::env::temp_dir().join(format!("hydo-outputs-head-{}", std::process::id()));
+        write(&dir, "", "", &o);
+        let got = std::fs::read_to_string(dir.join("logs/worker.log")).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(got.starts_with("start\nsss"), "{}", &got[..40]);
+        assert!(got.contains("\n[hydo: 5000 bytes of the log left out here; the lines of them that name an error:]\njob 7 failed: could not translate host name db\n[hydo: the log's end:]\neee"), "{got}");
+        assert!(got.ends_with("end\n"));
+        // a whole log read from its start: the error lines come from the bytes between
+        let mut w = Collector::default();
+        w.sent(1, &svc);
+        let mid = "x\nERROR 1 lost\nERROR 2 lost\nok\nPanic: boom\n";
+        let whole = "h".repeat(KEEP_HEAD) + mid + &"t".repeat(KEEP);
+        w.sent(2, &hexr(0));
+        w.replied(2, &ok(&hex(&whole), true));
+        let o = w.finish();
+        assert_eq!(o[0].errors.as_deref(), Some("ERROR 1 lost\nPanic: boom\n"));
+        assert_eq!(o[0].omitted as usize, KEEP_HEAD + mid.len());
+        // a log of the end only keeps the old form
+        let mut t = Collector::default();
+        t.sent(1, &svc);
+        t.sent(2, &hexr(100));
+        t.replied(2, &ok(&hex("crash\n"), true));
+        let o = t.finish();
+        assert!(o[0].head.is_empty() && o[0].errors.is_none() && o[0].omitted == 100);
+    }
+
+    /// Milestone 558 (tentative number): reads that overlap or touch join one part; others stay
+    /// apart; the guest's script names the bytes between and the words.
+    #[test]
+    fn log_reads_join_and_the_error_script() {
+        let mut s: Vec<(u64, Vec<u8>)> = Vec::new();
+        merge_read(&mut s, 10, b"klmn");
+        merge_read(&mut s, 0, b"abcd");
+        merge_read(&mut s, 4, b"efghij");
+        merge_read(&mut s, 30, b"z");
+        merge_read(&mut s, 31, b"");
+        assert_eq!(
+            s,
+            vec![(0, b"abcdefghijklmn".to_vec()), (30, b"z".to_vec())]
+        );
+        let t = errors_script("/bb", "/tmp/hydo/w.log", 8192, 100000);
+        assert!(
+            t.starts_with("/bb tail -c +8193 '/tmp/hydo/w.log' | /bb head -c 91808 | /bb awk '"),
+            "{t}"
+        );
+        assert!(
+            t.contains("/error|exception|fatal|") && t.ends_with("| /bb head -c 3000"),
+            "{t}"
+        );
+        assert_eq!(
+            error_lines("a\nfailed 1\nfailed 22\nb timeout\n"),
+            "failed 1\nb timeout\n"
+        );
     }
 
     /// An output longer than [`KEEP`] keeps its end and says how much it left out.

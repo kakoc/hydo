@@ -2,7 +2,7 @@
 
 Generated from `hydo/crates/hydo-config/src/registry.rs` by `hydo_config::registry::inventory_markdown` (M144); `cargo test -p hydo-config` fails when this file differs, and `HYDO_BLESS=1` rewrites it. How to add an option: `hydo/crates/hydo-config/src/lib.rs`.
 
-85 user-facing and 113 developer-only variables are read from hydo's environment, only by `hydo_config::Env::process` at a program's start; 47 test switches are read by test code; 38 names are the guest interface, 4 are variables of an image's manifest.sh and 10 are set for programs hydo starts. 8 variables were removed (M144, M145). Shell scripts (`hv/`, `hydo/dist/`, build scripts) and the C programs have their own variables, not listed here.
+85 user-facing and 113 developer-only variables are read from hydo's environment, only by `hydo_config::Env::process` at a program's start; 47 test switches are read by test code; 39 names are the guest interface, 4 are variables of an image's manifest.sh and 10 are set for programs hydo starts. 8 variables were removed (M144, M145). Shell scripts (`hv/`, `hydo/dist/`, build scripts) and the C programs have their own variables, not listed here.
 
 ## Engine (`hydo_config::engine::Engine`)
 
@@ -341,6 +341,7 @@ Generated from `hydo/crates/hydo-config/src/registry.rs` by `hydo_config::regist
 | `HYDO_ROUND` | guest | integer | - | set by hydo-control (the composer) | A composed command's round. |
 | `HYDO_SEED` | guest | integer | - | set by hydo-control (the composer); read by hydo-grpc | A composed command's seed. |
 | `HYDO_CHECK` | guest | id | - | set by hydo-control (the composer) | A composed check's id. |
+| `HYDO_LOG_ERRORS` | guest | path | - | set by hydo-control (guest.violation_logs) | Milestone 558 (tentative number): the service log whose error lines a command after a failed verdict prints, so that the runner keeps them with the log. |
 | `HYDO_AGENT_TTY` | guest | path | - | hydo-agent (guest) | The agent's console device (hydo-agent, a guest program with pinned bytes). |
 | `HYDO_WORLD_LOG` | guest | path | - | hydo-world (guest) | hydo-world's record log. |
 | `HYDO_WORLD_SOCK` | guest | path | - | hydo-world (guest) | hydo-world's control socket. |
