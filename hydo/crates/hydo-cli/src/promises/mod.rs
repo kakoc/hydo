@@ -16,6 +16,7 @@
 //! `hydo rules propose [DIR]` prints them; `--write` writes them; `--drop` drops one for good.
 //! `hydo onboard --auto` writes the promises of confidence medium and high with its plan.
 
+pub mod fronts;
 pub mod mine;
 pub mod orm;
 pub mod schema;
@@ -178,6 +179,8 @@ pub struct Scan {
     pub by: std::collections::BTreeMap<&'static str, usize>,
     /// The table prefix that the repository's code uses by default (`'app_'`).
     pub prefix_default: Option<String>,
+    /// Files of code and settings that name SQLite (a driver, a `file:` URL, a `.sqlite` path).
+    pub lite_hint: usize,
 }
 
 fn django_label(root: &Path, rel: &str) -> String {
@@ -226,6 +229,14 @@ pub fn scan(root: &Path, dialect: Option<&str>) -> Scan {
         let ext = name.rsplit_once('.').map(|x| x.1).unwrap_or("").to_string();
         let sql_like =
             ext == "sql" || name.ends_with(".sql.postgres") || name.ends_with(".sql.mysql");
+        if ext == "prisma" && !not_app(&rel) {
+            if let Ok(text) = std::fs::read_to_string(&f) {
+                if fronts::prisma(&mut sc.schema, &text, &rel) > 0 {
+                    *sc.by.entry("prisma").or_default() += 1;
+                }
+            }
+            continue;
+        }
         let code = CODE.contains(&ext.as_str());
         let setting = SETTINGS.contains(&ext.as_str());
         if !(sql_like || code || setting) || not_app(&rel) {
@@ -287,6 +298,68 @@ pub fn scan(root: &Path, dialect: Option<&str>) -> Scan {
                 *sc.by.entry("sqlalchemy").or_default() += 1;
                 read = true;
             }
+            // Milestone 562 (tentative number): more front ends
+            if ext == "php"
+                && text.contains("dbforge->")
+                && fronts::codeigniter(&mut sc.schema, &text, &rel) > 0
+            {
+                *sc.by.entry("codeigniter").or_default() += 1;
+            }
+            if ext == "php"
+                && !migration
+                && text.contains("ORM\\Entity")
+                && fronts::doctrine(&mut sc.schema, &text, &rel) > 0
+            {
+                *sc.by.entry("doctrine").or_default() += 1;
+                read = true;
+            }
+            if ext == "rb"
+                && (lower.ends_with("db/schema.rb") || lower.contains("db/migrate/"))
+                && fronts::rails(&mut sc.schema, &text, &rel) > 0
+            {
+                *sc.by.entry("rails").or_default() += 1;
+                read = true;
+            }
+            let js = matches!(ext.as_str(), "js" | "mjs" | "cjs" | "ts");
+            if js
+                && migration
+                && (text.contains("createTable(")
+                    || text.contains("alterTable(")
+                    || text.contains("addColumn("))
+                && fronts::js_migrations(&mut sc.schema, &text, &rel) > 0
+            {
+                *sc.by.entry("js migrations").or_default() += 1;
+            }
+            if js
+                && text.contains("@Entity(")
+                && fronts::typeorm_entities(&mut sc.schema, &text, &rel) > 0
+            {
+                *sc.by.entry("typeorm").or_default() += 1;
+            }
+            if js
+                && (text.contains("pgTable(")
+                    || text.contains("mysqlTable(")
+                    || text.contains("sqliteTable("))
+                && fronts::drizzle(&mut sc.schema, &text, &rel) > 0
+            {
+                *sc.by.entry("drizzle").or_default() += 1;
+            }
+            if ext == "go"
+                && (text.contains("gorm:\"")
+                    || text.contains("xorm:\"")
+                    || text.contains("gorm.Model"))
+                && fronts::go_structs(&mut sc.schema, &text, &rel) > 0
+            {
+                *sc.by.entry("go structs").or_default() += 1;
+            }
+            if ext == "exs"
+                && migration
+                && text.contains("table(")
+                && fronts::ecto(&mut sc.schema, &text, &rel) > 0
+            {
+                *sc.by.entry("ecto").or_default() += 1;
+                read = true;
+            }
             if !read
                 && (tl.contains("create table")
                     || tl.contains("alter table")
@@ -320,6 +393,9 @@ pub fn scan(root: &Path, dialect: Option<&str>) -> Scan {
                 }
             }
         }
+        if (code || setting) && tl.contains("sqlite") {
+            sc.lite_hint += 1;
+        }
         if (code && !migration || setting) && (tl.contains("limit") || tl.contains("max")) {
             settings_files.push((rel.clone(), text));
         }
@@ -347,6 +423,12 @@ pub struct Target {
     pub env: Vec<(String, String)>,
     /// How it was found, for the person.
     pub said: Vec<String>,
+    /// An app's service whose folders on the data disk may hold a SQLite file, for an app that
+    /// uses SQLite: (service, its folders as (guest path, the service's path)).
+    pub lite: Option<(String, Vec<(String, String)>)>,
+    /// Shell text that a check needs before its query command (the function that reads a
+    /// SQLite file through the service's own reader).
+    pub prelude: Option<String>,
 }
 
 const INFRA: &[&str] = &[
@@ -539,6 +621,7 @@ pub fn target(manifest: &str, conf: Option<&str>) -> Target {
             if image_dialect(&image).is_some() || INFRA.iter().any(|i| last.contains(i)) {
                 continue;
             }
+            let mut mine: Vec<(String, String)> = Vec::new();
             for m in s
                 .get("mounts")
                 .and_then(Value::as_array)
@@ -554,11 +637,63 @@ pub fn target(manifest: &str, conf: Option<&str>) -> Target {
                 if src.starts_with("/data/") {
                     t.dirs
                         .push((name.clone(), src.to_string(), dst.to_string()));
+                    mine.push((src.to_string(), dst.to_string()));
                 }
+            }
+            if t.lite.is_none() && !mine.is_empty() {
+                t.lite = Some((name.clone(), mine));
             }
         }
     }
     t
+}
+
+/// The shell function `hydo_lite '<query>' [rw]` of a check of a SQLite database: it finds the
+/// SQLite files in the service's folders on the data disk, and runs the query in the service
+/// (`hydo-oci`) with the first reader that its image has (sqlite3, python3, node). It prints
+/// the rows with tabs between the values. A file without the query's table is passed over for
+/// the next one. `rw` opens the file for writing (a planted change of `hydo rules check`).
+pub fn lite_prelude(service: &str, dirs: &[(String, String)]) -> String {
+    let reader = r#"f=$1; q=$2; m=${3:-ro}; ro=-readonly; [ "$m" = rw ] && ro=
+if command -v sqlite3 >/dev/null 2>&1; then exec sqlite3 $ro -batch -noheader -separator "$(printf '\t')" "$f" "$q"; fi
+if command -v python3 >/dev/null 2>&1; then exec python3 -c 'import sqlite3,sys
+c=sqlite3.connect("file:"+sys.argv[1]+"?mode="+sys.argv[3],uri=True)
+for r in c.execute(sys.argv[2]): print("\t".join("" if v is None else str(v) for v in r))
+c.commit()' "$f" "$q" "$m"; fi
+js='const {DatabaseSync}=require("node:sqlite");const d=new DatabaseSync(process.argv[1],{readOnly:process.argv[3]!=="rw"});const s=d.prepare(process.argv[2]);if(/^\s*(select|with)\b/i.test(process.argv[2])){for(const r of s.all())console.log(Object.values(r).map(v=>v===null?"":String(v)).join("\t"))}else{s.run()}'
+if command -v node >/dev/null 2>&1; then o=$(node -e "$js" "$f" "$q" "$m" 2>&1); r=$?; case "$o" in *ERR_UNKNOWN_BUILTIN_MODULE*) exec node --experimental-sqlite -e "$js" "$f" "$q" "$m";; esac; [ -n "$o" ] && printf '%s\n' "$o"; exit $r; fi
+echo "no SQLite reader (sqlite3, python3, node) in the service" >&2; exit 3"#;
+    let finds: Vec<String> = dirs.iter().map(|(g, _)| sq(g)).collect();
+    let mut map = String::new();
+    for (g, d) in dirs {
+        map.push_str(&format!(
+            "    {g}*) p={d}${{f#{g}}};;\n",
+            g = sq(g),
+            d = sq(d)
+        ));
+    }
+    format!(
+        "HYDO_LITE={reader}
+hydo_lite() {{
+  last=''; n=0
+  for f in $(find {finds} -type f 2>/dev/null | sort); do
+    [ \"$(head -c 15 \"$f\" 2>/dev/null)\" = 'SQLite format 3' ] || continue
+    n=$((n + 1))
+    case \"$f\" in
+{map}    *) continue;;
+    esac
+    o=$(hydo-oci {svc} sh -c \"$HYDO_LITE\" hydo-lite \"$p\" \"$1\" \"${{2:-ro}}\" 2>&1); rc=$?
+    case \"$o\" in *'no such table'*|*'no such column'*) last=$o; continue;; esac
+    if [ \"$rc\" = 0 ]; then [ -n \"$o\" ] && printf '%s\\n' \"$o\"; return 0; fi
+    printf '%s\\n' \"$o\" >&2; return \"$rc\"
+  done
+  if [ -n \"$last\" ]; then printf '%s\\n' \"$last\" >&2; return 1; fi
+  echo \"no SQLite file in {finds} ($n found)\" >&2; return 1
+}}",
+        reader = sq(reader),
+        finds = finds.join(" "),
+        svc = sq(service),
+    )
 }
 
 // ---------------------------------------------------------------- one run of the miner
@@ -579,8 +714,22 @@ pub fn propose(
     conf: Option<&str>,
     prefix: Option<&str>,
 ) -> Mined {
-    let target = manifest.map(|m| target(m, conf)).unwrap_or_default();
+    let mut target = manifest.map(|m| target(m, conf)).unwrap_or_default();
     let mut sc = scan(root, target.dialect);
+    // no database service that the guest reaches, and an app that names SQLite: its database is
+    // a file in the app's folders on the data disk, read through the service's own reader
+    if !target.reaches() && sc.lite_hint >= 2 && !sc.schema.tables.is_empty() {
+        if let Some((svc, dirs)) = target.lite.clone() {
+            target.dialect = Some("sqlite");
+            target.in_service = Some("hydo_lite".into());
+            target.prelude = Some(lite_prelude(&svc, &dirs));
+            target.said.push(format!(
+                "no database service: the app names SQLite, so the checks read the SQLite file in the folders of the service {svc} ({}) with a reader of its image (sqlite3, python3 or node, through hydo-oci)",
+                dirs.iter().map(|d| d.1.as_str()).collect::<Vec<_>>().join(", ")
+            ));
+            sc = scan(root, target.dialect);
+        }
+    }
     let dialect = target
         .dialect
         .unwrap_or(if sc.schema.votes.1 > sc.schema.votes.0 {
@@ -609,16 +758,42 @@ pub fn propose(
     sc.env.store = target.store.clone();
     let sql = Sql {
         pg: dialect == "postgres",
+        lite: dialect == "sqlite",
         prefix: prefix.clone(),
     };
     let mut promises = mine::mine(&sc.schema, &sql, &sc.env);
     // a database inside a service: each SQL check runs through its client
     if let Some(cmd) = &target.in_service {
         for p in &mut promises {
-            if let Body::Sql { query, .. } = &p.body {
+            if let Body::Sql {
+                query,
+                cases,
+                mutate,
+            } = &p.body
+            {
                 p.body = Body::Command {
                     run: in_service_check(cmd, query),
+                    cases: Some(format!("{cmd} {}", sq(cases))),
+                    // a planted change writes: the SQLite reader opens the file for writing
+                    mutate: mutate.as_ref().map(|m| {
+                        format!(
+                            "{cmd} {}{}",
+                            sq(m),
+                            if target.prelude.is_some() { " rw" } else { "" }
+                        )
+                    }),
                 };
+            }
+        }
+    }
+    // the shell text that the query command needs, before each command
+    if let Some(pre) = &target.prelude {
+        for p in &mut promises {
+            if let Body::Command { run, cases, mutate } = &mut p.body {
+                *run = format!("{pre}\n{run}");
+                for x in [cases, mutate].into_iter().flatten() {
+                    *x = format!("{pre}\n{x}");
+                }
             }
         }
     }
@@ -658,7 +833,13 @@ pub fn candidate(p: &Promise, store: Option<&str>) -> Candidate {
             Some(cases.clone()),
             mutate.clone(),
         ),
-        Body::Command { run } => ("command", None, Some(run.clone()), None, None),
+        Body::Command { run, cases, mutate } => (
+            "command",
+            None,
+            Some(run.clone()),
+            cases.clone(),
+            mutate.clone(),
+        ),
     };
     Candidate {
         id: p.id.clone(),
@@ -687,7 +868,7 @@ pub fn check_file(p: &Promise, store: Option<&str>) -> Option<(String, String, b
             sq(store.unwrap_or("\"$(sed -n 's/^endpoint \\([^ ]*\\).*/\\1/p' /hydo/workload/helper_sql.conf | head -n 1)\"")),
             sq(query)
         ),
-        Body::Command { run } => run.clone(),
+        Body::Command { run, .. } => run.clone(),
     };
     let mut c = candidate(p, store);
     c.kind = "command".into();
@@ -1084,7 +1265,7 @@ pub fn text_report(dir: &Path, m: &Mined, dropped: &[String], has_manifest: bool
         }
         match &p.body {
             Body::Sql { query, .. } => o.push_str(&format!("   check: {query}\n")),
-            Body::Command { run } => o.push_str(&format!(
+            Body::Command { run, .. } => o.push_str(&format!(
                 "   check: a shell check ({} lines)\n",
                 run.lines().count()
             )),
@@ -1178,6 +1359,93 @@ mod tests {
         let sqlcheck = fit_guard("hydo-sql none db 'SELECT 1'", "promise_s");
         let (rc, _) = run(&sqlcheck, "db: 1 rows where none may be", 1);
         assert_eq!(rc, 1);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A check of a SQLite file: `hydo_lite` finds the file, and the reader of the service (here
+    /// python3, through a fake hydo-oci that runs the command here) answers the query.
+    #[cfg(unix)]
+    #[test]
+    fn a_sqlite_file_read_through_the_service() {
+        use std::os::unix::fs::PermissionsExt;
+        let ok = std::process::Command::new("python3")
+            .args(["-c", "import sqlite3"])
+            .status()
+            .is_ok_and(|s| s.success());
+        if !ok {
+            eprintln!("no python3 with sqlite3: skipped");
+            return;
+        }
+        let d = std::env::temp_dir().join(format!("hydo-promise-lite-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("bin")).unwrap();
+        std::fs::create_dir_all(d.join("data/db")).unwrap();
+        let db = d.join("data/db/app.sqlite");
+        let made = std::process::Command::new("python3")
+            .arg("-c")
+            .arg("import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('create table seats (id integer primary key, seats_left int)'); c.execute('insert into seats values (1, -2), (2, 3)'); c.commit()")
+            .arg(&db)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let fake = d.join("bin/hydo-oci");
+        std::fs::write(&fake, "#!/bin/sh\nshift\nexec \"$@\"\n").unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let data = d.join("data").display().to_string();
+        let pre = lite_prelude("app", &[(data.clone(), data.clone())]);
+        let run = |q: &str| {
+            let script = format!(
+                "{pre}\n{}",
+                fit_guard(&in_service_check("hydo_lite", q), "promise_x")
+            );
+            let o = std::process::Command::new("sh")
+                .arg("-c")
+                .arg(&script)
+                .env(
+                    "PATH",
+                    format!(
+                        "{}:{}",
+                        d.join("bin").display(),
+                        std::env::var("PATH").unwrap_or_default()
+                    ),
+                )
+                .output()
+                .unwrap();
+            (
+                o.status.code().unwrap_or(-1),
+                String::from_utf8_lossy(&o.stdout).into_owned(),
+            )
+        };
+        let (rc, out) = run("SELECT id, seats_left FROM seats WHERE seats_left < 0");
+        assert_eq!(rc, 1, "{out}");
+        assert!(
+            out.contains("1\t-2") && out.contains("1 rows where none may be"),
+            "{out}"
+        );
+        let (rc, out) = run("SELECT id FROM seats WHERE seats_left > 100");
+        assert_eq!(rc, 0, "{out}");
+        let (rc, out) = run("SELECT id FROM missing_table");
+        assert_eq!(rc, 0, "{out}");
+        assert!(out.contains("does not fit"), "{out}");
+        // a planted change opens the file for writing
+        let w = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(format!(
+                "{pre}\nhydo_lite 'UPDATE seats SET seats_left = -1 WHERE id = 2' rw"
+            ))
+            .env(
+                "PATH",
+                format!(
+                    "{}:{}",
+                    d.join("bin").display(),
+                    std::env::var("PATH").unwrap_or_default()
+                ),
+            )
+            .status()
+            .unwrap();
+        assert!(w.success());
+        let (rc, out) = run("SELECT id FROM seats WHERE seats_left < 0");
+        assert!(rc == 1 && out.contains("2 rows where none may be"), "{out}");
         let _ = std::fs::remove_dir_all(&d);
     }
 

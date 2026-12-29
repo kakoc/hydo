@@ -39,7 +39,7 @@ pub fn words(s: &str) -> Vec<String> {
         .collect()
 }
 
-fn singular(w: &str) -> String {
+pub fn singular(w: &str) -> String {
     if let Some(b) = w.strip_suffix("ies") {
         format!("{b}y")
     } else if w.ends_with("sses")
@@ -107,6 +107,9 @@ fn is_text(c: &Col) -> bool {
 #[derive(Clone, Debug)]
 pub struct Sql {
     pub pg: bool,
+    /// SQLite (`pg` is false): MySQL's quoting, which SQLite reads too, with SQLite's casts and
+    /// `||`.
+    pub lite: bool,
     /// The table prefix that the code adds (`app_`), when the schema's names have one.
     pub prefix: Option<String>,
 }
@@ -158,11 +161,33 @@ impl Sql {
         }
     }
     fn text(&self, e: &str) -> String {
-        if self.pg {
+        if self.pg || self.lite {
             format!("CAST({e} AS TEXT)")
         } else {
             format!("CAST({e} AS CHAR)")
         }
+    }
+    /// The type of a cast to an integer.
+    fn int(&self) -> &'static str {
+        if self.pg || self.lite {
+            "INTEGER"
+        } else {
+            "SIGNED"
+        }
+    }
+    /// Text joined: `a || ' ' || b`, MySQL's `CONCAT(a, ' ', b)`.
+    fn concat(&self, parts: &[String]) -> String {
+        if self.pg || self.lite {
+            parts.join(" || ")
+        } else {
+            format!("CONCAT({})", parts.join(", "))
+        }
+    }
+    /// A condition that picks the first row of `t` (by its key `pk`) among those of `w`: a
+    /// planted change of one row. The inner query is materialized (an aggregate), so MySQL lets
+    /// an UPDATE of the same table use it.
+    pub fn first_row(&self, tn: &str, pk: &str, w: &str) -> String {
+        format!("{pk} IN (SELECT hydo_pk FROM (SELECT min({pk}) AS hydo_pk FROM {tn}{w}) hydo_x)")
     }
 }
 
@@ -178,8 +203,13 @@ pub enum Body {
         cases: String,
         mutate: Option<String>,
     },
-    /// A shell check (exit 0 holds, 1 broken, 2 cannot judge).
-    Command { run: String },
+    /// A shell check (exit 0 holds, 1 broken, 2 cannot judge), with a command whose last line
+    /// counts the cases it judges, and a planted change of the state that must break it.
+    Command {
+        run: String,
+        cases: Option<String>,
+        mutate: Option<String>,
+    },
 }
 
 /// One proposed promise.
@@ -474,12 +504,34 @@ pub fn live_rows_by(
             // the state of an address is no status
             && !(n == "state" && t.cols.iter().any(|x| matches!(snake(&x.name).as_str(), "city" | "country" | "zip" | "zipcode" | "postcode" | "postal_code" | "address")))
         {
+            // the app's own codes of those values (`STATUS_CANCELED = "c"`)
+            let codes = if c.dead.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " AND {alias}{} NOT IN ({})",
+                    sql.col(c),
+                    c.dead
+                        .iter()
+                        .map(|v| format!("'{}'", v.replace('\'', "''")))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            };
             conds.push(format!(
-                "({alias}{c0} IS NULL OR LOWER({t0}) NOT IN ('draft', 'partial', 'cancelled', 'canceled', 'rejected', 'withdrawn', 'refunded', 'deleted', 'expired', 'failed', 'void', 'voided'))",
+                "({alias}{c0} IS NULL OR LOWER({t0}) NOT IN ('draft', 'partial', 'cancelled', 'canceled', 'rejected', 'withdrawn', 'refunded', 'deleted', 'expired', 'failed', 'void', 'voided'){codes})",
                 c0 = sql.col(c),
                 t0 = sql.text(&format!("{alias}{}", sql.col(c)))
             ));
-            notes.push(format!("not the rows whose {} says draft, partial, cancelled, rejected, withdrawn, refunded, deleted, expired, failed or void", c.name));
+            notes.push(format!(
+                "not the rows whose {} says draft, partial, cancelled, rejected, withdrawn, refunded, deleted, expired, failed or void{}",
+                c.name,
+                if c.dead.is_empty() {
+                    String::new()
+                } else {
+                    format!(" (the app's codes {})", c.dead.join(", "))
+                }
+            ));
         }
     }
     (conds, notes)
@@ -738,21 +790,11 @@ fn not_negative(s: &Schema, sql: &Sql, env: &Env, firsts: &[String], out: &mut V
             }
             let tn = sql.table(t);
             let judged: Vec<String> = conds[1..].to_vec();
-            let mutate = if sql.pg {
-                format!(
-                    "UPDATE {tn} SET {c0} = -1 WHERE {p} = (SELECT min({p}) FROM {tn}{w})",
-                    c0 = sql.col(c),
-                    p = sql.col(pk),
-                    w = where_(&judged)
-                )
-            } else {
-                format!(
-                    "UPDATE {tn} SET {c0} = -1{w} ORDER BY {p} LIMIT 1",
-                    c0 = sql.col(c),
-                    p = sql.col(pk),
-                    w = where_(&judged)
-                )
-            };
+            let mutate = format!(
+                "UPDATE {tn} SET {c0} = -1 WHERE {f}",
+                c0 = sql.col(c),
+                f = sql.first_row(&tn, &sql.col(pk), &where_(&judged))
+            );
             let mut evidence = vec![format!(
                 "{}: the column {}.{} ({})",
                 c.at.show(),
@@ -913,7 +955,12 @@ fn child_limit(s: &Schema, sql: &Sql, env: &Env, firsts: &[String], out: &mut Ve
                         continue;
                     }
                     if let Some((pt, _)) = parent_of(s, c, &col.name, firsts) {
-                        if pt.key() == p.key() && !kids.iter().any(|(k, _)| k.key() == c.key()) {
+                        // a table of pairs links the parent to other things: its rows are no
+                        // rows that the limit counts (rule group_limit counts through it)
+                        if pt.key() == p.key()
+                            && !kids.iter().any(|(k, _)| k.key() == c.key())
+                            && pair_table(s, c, p, firsts).is_none()
+                        {
                             kids.push((c, col.name.clone()));
                         }
                     }
@@ -1144,17 +1191,12 @@ fn row_limit(s: &Schema, sql: &Sql, env: &Env, out: &mut Vec<Promise>) {
                 judged.extend(live);
                 let mut bad = judged.clone();
                 bad.push(format!("{} > {}", sql.col(u), sql.col(l)));
-                let mutate = if sql.pg {
-                    format!("UPDATE {tn} SET {u0} = {l0} + 1 WHERE {p} = (SELECT min({p}) FROM {tn} WHERE {w})", u0 = sql.col(u), l0 = sql.col(l), p = sql.col(pk), w = and(&judged))
-                } else {
-                    format!(
-                        "UPDATE {tn} SET {u0} = {l0} + 1 WHERE {w} ORDER BY {p} LIMIT 1",
-                        u0 = sql.col(u),
-                        l0 = sql.col(l),
-                        p = sql.col(pk),
-                        w = and(&judged)
-                    )
-                };
+                let mutate = format!(
+                    "UPDATE {tn} SET {u0} = {l0} + 1 WHERE {f}",
+                    u0 = sql.col(u),
+                    l0 = sql.col(l),
+                    f = sql.first_row(&tn, &sql.col(pk), &where_(&judged))
+                );
                 out.push(Promise {
                     id: id_of("row_limit", t, &u.name),
                     rule: "row_limit",
@@ -1299,45 +1341,92 @@ const NOT_BOOKING: &[&str] = &[
     "status",
 ];
 
+/// The shape of a booking table: a time range, a bookable resource, and a party.
+struct Booking<'a> {
+    from: &'a Col,
+    to: &'a Col,
+    res: &'a Col,
+    party: &'a Col,
+}
+
+fn booking_shape(t: &Table) -> Option<Booking<'_>> {
+    let tw = words(&t.name);
+    if tw.iter().any(|w| NOT_BOOKING.contains(&w.as_str())) {
+        return None;
+    }
+    let (from, to) = RANGES.iter().find_map(|(a, b)| {
+        let f = t.cols.iter().find(|c| snake(&c.name) == *a && is_time(c))?;
+        let e = t.cols.iter().find(|c| snake(&c.name) == *b && is_time(c))?;
+        Some((f, e))
+    })?;
+    let res = t.cols.iter().find(|c| {
+        let w = words(&c.name);
+        (w.contains(&"id".to_string()) || w.len() == 1)
+            && w.iter().any(|x| BOOKABLE.contains(&x.as_str()))
+            && !w
+                .iter()
+                .any(|x| x == "type" || x == "types" || x == "category")
+    })?;
+    let party = t.cols.iter().find(|c| {
+        words(&c.name).iter().any(|x| PARTY.contains(&x.as_str())) && c.name != res.name
+    })?;
+    Some(Booking {
+        from,
+        to,
+        res,
+        party,
+    })
+}
+
 /// R4: a resource is never booked twice for the same time.
-fn no_overlap(s: &Schema, sql: &Sql, env: &Env, out: &mut Vec<Promise>) {
+fn no_overlap(s: &Schema, sql: &Sql, env: &Env, firsts: &[String], out: &mut Vec<Promise>) {
     for t in &s.tables {
-        let tw = words(&t.name);
-        if tw.iter().any(|w| NOT_BOOKING.contains(&w.as_str())) {
-            continue;
-        }
-        let Some(pk) = pk_of(t) else { continue };
-        let Some((from, to)) = RANGES.iter().find_map(|(a, b)| {
-            let f = t.cols.iter().find(|c| snake(&c.name) == *a && is_time(c))?;
-            let e = t.cols.iter().find(|c| snake(&c.name) == *b && is_time(c))?;
-            Some((f, e))
-        }) else {
+        let Some(Booking {
+            from,
+            to,
+            res,
+            party,
+        }) = booking_shape(t)
+        else {
             continue;
         };
-        let res = t.cols.iter().find(|c| {
-            let w = words(&c.name);
-            (w.contains(&"id".to_string()) || w.len() == 1)
-                && w.iter().any(|x| BOOKABLE.contains(&x.as_str()))
-                && !w
-                    .iter()
-                    .any(|x| x == "type" || x == "types" || x == "category")
-        });
-        let Some(res) = res else { continue };
-        let party = t
-            .cols
-            .iter()
-            .find(|c| words(&c.name).iter().any(|x| PARTY.contains(&x.as_str())));
-        let Some(party) = party else { continue };
-        if party.name == res.name {
-            continue;
-        }
+        let Some(pk) = pk_of(t) else { continue };
         let tn = sql.table(t);
-        let (la, mut notes) = live_rows(sql, t, "a.");
-        let (lb, _) = live_rows(sql, t, "b.");
+        let (mut la, mut notes) = live_rows(sql, t, "a.");
+        let (mut lb, _) = live_rows(sql, t, "b.");
+        let (ba, bnotes) = bookings_only(sql, t, "a.");
+        let (bb, _) = bookings_only(sql, t, "b.");
+        la.extend(ba);
+        lb.extend(bb);
+        notes.extend(bnotes);
+        // a thing booked with a capacity above 1 (a group class) takes several bookings at once
+        let mut join_cap = String::new();
+        for c in &t.cols {
+            if c.name == res.name || c.name == party.name {
+                continue;
+            }
+            let Some((pt, pref)) = parent_of(s, t, &c.name, firsts) else {
+                continue;
+            };
+            if let (Some(cap), Some(pr)) = (capacity_col(pt), pt.col(&pref)) {
+                join_cap = format!(
+                    " LEFT JOIN {pn} hydo_c ON hydo_c.{pr0} = a.{c0}",
+                    pn = sql.table(pt),
+                    pr0 = sql.col(pr),
+                    c0 = sql.col(c)
+                );
+                la.push(format!("COALESCE(hydo_c.{}, 1) <= 1", sql.col(cap)));
+                notes.push(format!(
+                    "only the bookings of a {} whose {} is 1 or less ({} takes several at once)",
+                    pt.name, cap.name, cap.name
+                ));
+                break;
+            }
+        }
         let mut conds = la.clone();
         conds.extend(lb);
         let query = format!(
-            "SELECT a.{p} AS {f1}, b.{p} AS {f2}, a.{r} FROM {tn} a JOIN {tn} b ON a.{r} = b.{r} AND a.{p} < b.{p} AND a.{fr} < b.{to} AND b.{fr} < a.{to}{w}",
+            "SELECT a.{p} AS {f1}, b.{p} AS {f2}, a.{r} FROM {tn} a JOIN {tn} b ON a.{r} = b.{r} AND a.{p} < b.{p} AND a.{fr} < b.{to} AND b.{fr} < a.{to}{join_cap}{w}",
             p = sql.col(pk),
             f1 = sql.id("first", false),
             f2 = sql.id("second", false),
@@ -1346,7 +1435,11 @@ fn no_overlap(s: &Schema, sql: &Sql, env: &Env, out: &mut Vec<Promise>) {
             to = sql.col(to),
             w = where_(&conds)
         );
-        let lc: Vec<String> = la.iter().map(|x| x.replace("a.", "")).collect();
+        let lc: Vec<String> = la
+            .iter()
+            .filter(|x| !x.contains("hydo_c."))
+            .map(|x| x.replace("a.", ""))
+            .collect();
         // the code compares the start of one booking with the end of another (an
         // availability query)
         let code = env.compared(
@@ -1375,6 +1468,12 @@ fn no_overlap(s: &Schema, sql: &Sql, env: &Env, out: &mut Vec<Promise>) {
                 res.name, from.name, to.name
             ),
         );
+        // the planted change: a copy of a booking, for the same resource and time
+        let mutate = if join_cap.is_empty() {
+            dup_row(sql, t, &[], &where_(&lc), 1)
+        } else {
+            None
+        };
         out.push(Promise {
             id: id_of("no_overlap", t, &res.name),
             rule: "no_overlap",
@@ -1391,7 +1490,7 @@ fn no_overlap(s: &Schema, sql: &Sql, env: &Env, out: &mut Vec<Promise>) {
             body: Body::Sql {
                 query,
                 cases: format!("SELECT count(*) FROM {tn}{}", where_(&lc)),
-                mutate: None,
+                mutate,
             },
             notes,
         });
@@ -1482,6 +1581,27 @@ fn single_choice(s: &Schema, sql: &Sql, firsts: &[String], out: &mut Vec<Promise
                 let mut conds = vec![sql.falsity("p.", flag)];
                 conds.extend(live);
                 let rest: Vec<&String> = u.cols.iter().filter(|x| *x != owner && *x != r).collect();
+                // the planted change: a second row of one owner for a single-choice parent, with
+                // another choice
+                let mutate = rest.first().and_then(|ch| c.col(ch)).and_then(|chc| {
+                    let other = if is_int(chc) {
+                        format!("{} + 1", sql.col(chc))
+                    } else {
+                        sql.concat(&[sql.col(chc), "'h'".into()])
+                    };
+                    dup_row(
+                        sql,
+                        c,
+                        &[(chc.name.clone(), other)],
+                        &format!(
+                            " WHERE {r0} IN (SELECT {pk0} FROM {pn} WHERE {f})",
+                            r0 = sql.col(rc),
+                            pk0 = sql.col(pk),
+                            f = sql.falsity("", flag)
+                        ),
+                        1,
+                    )
+                });
                 out.push(Promise {
                     id: id_of("single_choice", c, owner),
                     rule: "single_choice",
@@ -1508,7 +1628,7 @@ fn single_choice(s: &Schema, sql: &Sql, firsts: &[String], out: &mut Vec<Promise
                             w = and(&conds)
                         ),
                         cases: format!("SELECT count(*) FROM {cn} v JOIN {pn} p ON p.{pk} = v.{r0} WHERE {f}", pk = sql.col(pk), r0 = sql.col(rc), f = sql.falsity("p.", flag)),
-                        mutate: None,
+                        mutate,
                     },
                     notes,
                 });
@@ -1720,7 +1840,7 @@ fn open_limit(s: &Schema, sql: &Sql, env: &Env, firsts: &[String], out: &mut Vec
                         )
                     })
                     .expect("found above");
-                let int = if sql.pg { "INTEGER" } else { "SIGNED" };
+                let int = sql.int();
                 format!(
                     "COALESCE((SELECT CAST({v} AS {int}) FROM {cfg} WHERE {k} = '{key}'), {n})",
                     v = sql.col(value),
@@ -1731,6 +1851,7 @@ fn open_limit(s: &Schema, sql: &Sql, env: &Env, firsts: &[String], out: &mut Vec
             None => n.to_string(),
         };
         let (live, mut notes) = live_rows(sql, t, "");
+        let live_only = live.clone();
         let mut conds = vec![format!("{} IS NULL", sql.col(en))];
         conds.extend(live);
         notes.insert(0, format!("an open row has no {}", en.name));
@@ -1758,7 +1879,14 @@ fn open_limit(s: &Schema, sql: &Sql, env: &Env, firsts: &[String], out: &mut Vec
                     w = and(&conds)
                 ),
                 cases: format!("SELECT count(*) FROM {tn}"),
-                mutate: None,
+                // the planted change: one more open row than the default allows, for one owner
+                mutate: dup_row(
+                    sql,
+                    t,
+                    &[(en.name.clone(), "NULL".into())],
+                    &where_(&live_only),
+                    (n as usize).clamp(1, 20) + 1,
+                ),
             },
             notes,
         });
@@ -1878,11 +2006,12 @@ fn file_size(s: &Schema, sql: &Sql, env: &Env, firsts: &[String], out: &mut Vec<
             notes.push(format!("not the encrypted files ({} is set)", e.name));
         }
         live.push(format!("{} IS NOT NULL", sql.col(key)));
-        let row = if sql.pg {
-            format!("{} || ' ' || {}", sql.text(&sql.col(size)), sql.col(key))
+        let first = if sql.pg {
+            sql.text(&sql.col(size))
         } else {
-            format!("CONCAT({}, ' ', {})", sql.col(size), sql.col(key))
+            sql.col(size)
         };
+        let row = sql.concat(&[first, "' '".into(), sql.col(key)]);
         let q = format!("SELECT {row} AS r FROM {tn}{}", where_(&live));
         // the rows as `<size> <key>` lines: a client's rows as they are, hydo-sql's records
         // (`{"r":"..."}`) unwrapped
@@ -1903,8 +2032,15 @@ fn file_size(s: &Schema, sql: &Sql, env: &Env, firsts: &[String], out: &mut Vec<
                 unwrap,
             ),
         };
-        let dlist: Vec<String> = dirs.iter().map(|d| d.1.clone()).collect();
+        let mut dlist: Vec<String> = Vec::new();
+        for d in &dirs {
+            if !dlist.contains(&d.1) {
+                dlist.push(d.1.clone());
+            }
+        }
         let run = file_check_script(&fetch, &filter, &dlist);
+        let cases = format!("{fetch} 2>/dev/null | {filter} | grep -c .",);
+        let mutate = file_mutate_script(&fetch, &filter, &dlist);
         notes.insert(0, format!("the files under {}", dlist.join(", ")));
         out.push(Promise {
             id: id_of("file_size", t, &size.name),
@@ -1928,10 +2064,28 @@ fn file_size(s: &Schema, sql: &Sql, env: &Env, firsts: &[String], out: &mut Vec<
                     dirs[0].0, dirs[0].2, dirs[0].1
                 ),
             ],
-            body: Body::Command { run },
+            body: Body::Command {
+                run,
+                cases: Some(cases),
+                mutate: Some(mutate),
+            },
             notes,
         });
     }
+}
+
+/// The planted change of R7: one byte more in the first file that a row names.
+pub fn file_mutate_script(fetch: &str, filter: &str, dirs: &[String]) -> String {
+    format!(
+        "{fetch} 2>/dev/null | {filter} | while IFS= read -r r; do
+  key=${{r#* }}
+  for d in {dirs}; do
+    f=''; if [ -f \"$d/$key\" ]; then f=\"$d/$key\"; else f=$(find \"$d\" -type f -name \"${{key##*/}}\" 2>/dev/null | head -n 1); fi
+    if [ -n \"$f\" ]; then printf x >> \"$f\" && echo \"one byte more in $f\"; exit 0; fi
+  done
+done",
+        dirs = dirs.iter().map(|d| super::sq(d)).collect::<Vec<_>>().join(" ")
+    )
 }
 
 /// The shell check of R7: each row (`<size> <key>`) and its file under one of `dirs`, found by
@@ -2007,10 +2161,818 @@ fn idempotency_lock(s: &Schema, sql: &Sql, out: &mut Vec<Promise>) {
             body: Body::Sql {
                 query: format!("SELECT {p}, {k}, {l} FROM {tn} WHERE {held}", p = sql.col(pk), k = sql.col(key), l = sql.col(lock)),
                 cases: format!("SELECT count(*) FROM {tn}"),
-                mutate: None,
+                mutate: Some(format!(
+                    "UPDATE {tn} SET {l} = {v} WHERE {f}",
+                    l = sql.col(lock),
+                    v = held_value(sql, lock),
+                    f = sql.first_row(&tn, &sql.col(pk), "")
+                )),
             },
             notes: vec!["it may take up to the check's time to come true: a request may still end".into()],
         });
+    }
+}
+
+// ---------------------------------------------------------------- planted changes
+
+/// A new value for a copy of a key column: a new uuid, the text with `h` (and the copy's
+/// number) added, or the number past the table's largest.
+fn fresh(sql: &Sql, tn: &str, c: &Col, n: &str) -> Option<String> {
+    let col = sql.col(c);
+    if c.ty == "uuid" {
+        return Some(if sql.pg {
+            "gen_random_uuid()".into()
+        } else if sql.lite {
+            "lower(hex(randomblob(16)))".into()
+        } else {
+            "UUID()".into()
+        });
+    }
+    if is_int(c) {
+        return Some(format!(
+            "{col} + {n} + (SELECT hydo_m FROM (SELECT max({col}) AS hydo_m FROM {tn}) hydo_y)"
+        ));
+    }
+    if is_text(c) {
+        let first = if sql.pg { sql.text(&col) } else { col };
+        return Some(sql.concat(&[first, "'h'".into(), n.to_string()]));
+    }
+    None
+}
+
+/// A planted change that copies the first row of `t` among those of `w` (`copies` times), with
+/// `overrides` (column, expression) in the copies. A key column gets a new value; a column that
+/// the database fills (an auto-increment key) is left to it.
+pub fn dup_row(
+    sql: &Sql,
+    t: &Table,
+    overrides: &[(String, String)],
+    w: &str,
+    copies: usize,
+) -> Option<String> {
+    let tn = sql.table(t);
+    let pk = pk_of(t)?;
+    let n = if copies > 1 { "hydo_n.n" } else { "1" };
+    let mut cols = Vec::new();
+    let mut exprs = Vec::new();
+    for c in &t.cols {
+        if let Some((_, e)) = overrides
+            .iter()
+            .find(|(o, _)| o.eq_ignore_ascii_case(&c.name))
+        {
+            cols.push(sql.col(c));
+            exprs.push(e.clone());
+            continue;
+        }
+        let key = t.pk.iter().any(|p| p.eq_ignore_ascii_case(&c.name))
+            || t.uniques.iter().any(|u| {
+                u.pred.is_none() && u.cols.len() == 1 && u.cols[0].eq_ignore_ascii_case(&c.name)
+            });
+        if key {
+            if c.has_default && (is_int(c) || c.ty.contains("serial")) {
+                continue;
+            }
+            cols.push(sql.col(c));
+            exprs.push(fresh(sql, &tn, c, n)?);
+            continue;
+        }
+        cols.push(sql.col(c));
+        exprs.push(sql.col(c));
+    }
+    let from = if copies > 1 {
+        let nums: Vec<String> = (1..=copies).map(|i| format!("SELECT {i} AS n")).collect();
+        format!("{tn} CROSS JOIN ({}) hydo_n", nums.join(" UNION ALL "))
+    } else {
+        tn.clone()
+    };
+    Some(format!(
+        "INSERT INTO {tn} ({}) SELECT {} FROM {from} WHERE {}",
+        cols.join(", "),
+        exprs.join(", "),
+        sql.first_row(&tn, &sql.col(pk), w)
+    ))
+}
+
+/// A value that sets a lock: true, now, or a word.
+fn held_value(sql: &Sql, c: &Col) -> String {
+    if is_bool(c) {
+        if sql.pg && c.ty.contains("bool") {
+            "TRUE".into()
+        } else {
+            "1".into()
+        }
+    } else if is_time(c) {
+        "CURRENT_TIMESTAMP".into()
+    } else if is_int(c) {
+        "1".into()
+    } else {
+        "'hydo'".into()
+    }
+}
+
+// ---------------------------------------------------------------- bookings
+
+/// Flags of a row of a booking table that is no booking: a time when the resource is blocked.
+const NOT_A_BOOKING_FLAGS: &[&str] = &[
+    "unavailability",
+    "unavailable",
+    "unavailabilities",
+    "blocked",
+    "block",
+    "break",
+    "absence",
+    "holiday",
+    "closed",
+    "blackout",
+];
+
+/// The rows of a booking table that are no bookings (`is_unavailability`), left out.
+fn bookings_only(sql: &Sql, t: &Table, alias: &str) -> (Vec<String>, Vec<String>) {
+    let mut conds = Vec::new();
+    let mut notes = Vec::new();
+    for c in &t.cols {
+        let w = words(&c.name);
+        if is_bool(c) && w.iter().any(|x| NOT_A_BOOKING_FLAGS.contains(&x.as_str())) {
+            conds.push(sql.falsity(alias, c));
+            notes.push(format!(
+                "not the rows that block the resource ({} is set)",
+                c.name
+            ));
+        }
+    }
+    (conds, notes)
+}
+
+/// Words of a column that hold how many bookings a thing takes at once.
+const CAPACITY_WORDS: &[&str] = &[
+    "capacity",
+    "attendants",
+    "attendees",
+    "participants",
+    "seats",
+    "places",
+    "spots",
+    "slots",
+    "persons",
+    "people",
+    "guests",
+];
+
+/// A column of `p` that says how many bookings it takes at once (`attendants_number`,
+/// `capacity`, `max_participants`).
+fn capacity_col(p: &Table) -> Option<&Col> {
+    p.cols.iter().find(|c| {
+        let w = words(&c.name);
+        is_int(c)
+            && w.iter().any(|x| CAPACITY_WORDS.contains(&x.as_str()))
+            && !w.iter().any(|x| {
+                matches!(
+                    x.as_str(),
+                    "min" | "minimum" | "booked" | "used" | "taken" | "sold" | "left" | "remaining"
+                )
+            })
+    })
+}
+
+/// The table of the resource that a booking's column names: the table it refers to, else a
+/// table named for it with a generic word after (`room_information`, `room_info`).
+fn resource_table<'a>(
+    s: &'a Schema,
+    t: &Table,
+    col: &str,
+    firsts: &[String],
+) -> Option<(&'a Table, String)> {
+    if let Some(x) = parent_of(s, t, col, firsts) {
+        return Some(x);
+    }
+    let w: Vec<String> = words(col).into_iter().filter(|x| x != "id").collect();
+    let base = singular(&w.join("_"));
+    if base.is_empty() {
+        return None;
+    }
+    let generic = [
+        "information",
+        "info",
+        "infos",
+        "detail",
+        "details",
+        "data",
+        "record",
+        "records",
+        "list",
+        "master",
+        "inventory",
+    ];
+    let p = s.tables.iter().find(|p| {
+        let bw = bare_words(p, firsts);
+        p.key() != t.key()
+            && bw.len() == 2
+            && singular(&bw[0]) == base
+            && generic.contains(&bw[1].as_str())
+    })?;
+    let r = pk_of(p)?.name.clone();
+    Some((p, r))
+}
+
+// ---------------------------------------------------------------- R9: a limit of a group
+
+/// Names of a table that holds a capacity shared by a group of things (a quota of tickets).
+const GROUP_TABLES: &[&str] = &[
+    "quota",
+    "quotas",
+    "capacity",
+    "capacities",
+    "allotment",
+    "allotments",
+    "allocation",
+    "allocations",
+    "contingent",
+    "contingents",
+    "pool",
+    "pools",
+];
+/// Names of the column of such a table that holds the capacity.
+const GROUP_SIZES: &[&str] = &[
+    "size", "capacity", "amount", "total", "limit", "max", "maximum", "quantity", "seats",
+    "places", "slots",
+];
+
+/// A column that refers to a table, with the table and the column that it refers to.
+type Ref<'a> = (&'a Col, &'a Table, String);
+
+/// The other side of a table of pairs (`quota_items`: a quota and an item): its columns that
+/// refer to `p`, and to another table.
+fn pair_table<'a>(
+    s: &'a Schema,
+    j: &'a Table,
+    p: &Table,
+    firsts: &[String],
+) -> Option<(&'a Col, Vec<Ref<'a>>)> {
+    let pk = pk_of(j).map(|c| c.name.to_lowercase());
+    let refs: Vec<(&Col, &Table, String)> = j
+        .cols
+        .iter()
+        .filter(|c| Some(c.name.to_lowercase()) != pk || j.pk.len() > 1)
+        .filter_map(|c| parent_of(s, j, &c.name, firsts).map(|(t, r)| (c, t, r)))
+        .collect();
+    let to_p: Vec<&(&Col, &Table, String)> =
+        refs.iter().filter(|(_, t, _)| t.key() == p.key()).collect();
+    let others: Vec<(&Col, &Table, String)> = refs
+        .iter()
+        .filter(|(_, t, _)| t.key() != p.key() && t.key() != j.key())
+        .cloned()
+        .collect();
+    // a table of pairs holds little besides the pair: its key, times, an order
+    let extra = j
+        .cols
+        .iter()
+        .filter(|c| !refs.iter().any(|(r, _, _)| r.name == c.name))
+        .filter(|c| {
+            !is_time(c)
+                && !matches!(
+                    snake(&c.name).as_str(),
+                    "id" | "position" | "sort" | "sort_order" | "ordering"
+                )
+        })
+        .count();
+    if to_p.len() != 1 || others.is_empty() || extra > 1 {
+        return None;
+    }
+    Some((to_p[0].0, others))
+}
+
+/// R9: a capacity held on a table of a group (a quota) bounds the rows that reach it through a
+/// table of pairs (the order positions of the quota's items).
+fn group_limit(s: &Schema, sql: &Sql, env: &Env, firsts: &[String], out: &mut Vec<Promise>) {
+    for p in &s.tables {
+        let pw = bare_words(p, firsts);
+        let named_group = pw.iter().any(|w| GROUP_TABLES.contains(&w.as_str()));
+        let Some(lim) = p.cols.iter().find(|c| {
+            is_int(c)
+                && (named_group && GROUP_SIZES.contains(&snake(&c.name).as_str())
+                    || limit_of(&c.name).is_some_and(|w| !w.is_empty()))
+        }) else {
+            continue;
+        };
+        let Some(ppk) = pk_of(p) else { continue };
+        for j in &s.tables {
+            if j.key() == p.key() {
+                continue;
+            }
+            let Some((jp, others)) = pair_table(s, j, p, firsts) else {
+                continue;
+            };
+            for (jx, x, xref) in &others {
+                // the counted rows: rows of an order (a party) that refer to x
+                let mut cands: Vec<(&Table, &Col, &Table, &Col, String, usize)> = Vec::new();
+                for c in &s.tables {
+                    if [p.key(), j.key(), x.key()].contains(&c.key()) {
+                        continue;
+                    }
+                    let cw = bare_words(c, firsts);
+                    if cw.iter().any(|w| {
+                        NOT_BOOKING.contains(&w.as_str()) || LEDGER_WORDS.contains(&w.as_str())
+                    }) {
+                        continue;
+                    }
+                    let Some(cx) = c.cols.iter().find(|col| {
+                        parent_of(s, c, &col.name, firsts).is_some_and(|(t, _)| t.key() == x.key())
+                    }) else {
+                        continue;
+                    };
+                    let Some((cq, q, qref)) = c.cols.iter().find_map(|col| {
+                        let (t, r) = parent_of(s, c, &col.name, firsts)?;
+                        let qw = bare_words(t, firsts);
+                        (t.key() != x.key()
+                            && t.key() != p.key()
+                            && t.key() != c.key()
+                            && qw.len() == 1
+                            && PARTY.contains(&singular(&qw[0]).as_str()))
+                        .then_some((col, t, r))
+                    }) else {
+                        continue;
+                    };
+                    // a row named for its party ranks first (`orderposition` of `order`)
+                    let qn = singular(&bare_words(q, firsts).join("_"));
+                    let rank = if cw.join("_").contains(&qn) { 0 } else { 1 };
+                    cands.push((c, cx, q, cq, qref, rank));
+                }
+                cands.sort_by_key(|x| x.5);
+                let Some(&(c, cx, q, cq, ref qref, rank)) = cands.first() else {
+                    continue;
+                };
+                if rank == 1 && cands.len() > 1 {
+                    continue;
+                }
+                let Some(qk) = q.col(qref) else { continue };
+                let _ = xref;
+                let pn = sql.table(p);
+                let jn = sql.table(j);
+                let cn = sql.table(c);
+                let qn = sql.table(q);
+                let (mut conds, mut notes) = live_rows(sql, c, "c.");
+                let (ql, qnotes) = live_rows(sql, q, "o.");
+                conds.extend(ql);
+                notes.extend(qnotes.into_iter().map(|n| format!("{n} ({})", q.name)));
+                let lim_set = if lim.nullable {
+                    format!("p.{} IS NOT NULL", sql.col(lim))
+                } else {
+                    format!("p.{} > 0", sql.col(lim))
+                };
+                // the group's scope: a column of p and one of the counted rows that refer to the
+                // same table (a quota of one date counts the positions of that date)
+                let mut scope = Vec::new();
+                for pc in &p.cols {
+                    let Some((pt, _)) = parent_of(s, p, &pc.name, firsts) else {
+                        continue;
+                    };
+                    if let Some(cc) = c.cols.iter().find(|col| {
+                        parent_of(s, c, &col.name, firsts).is_some_and(|(t, _)| t.key() == pt.key())
+                    }) {
+                        scope.push(format!(
+                            "(p.{a} IS NULL OR p.{a} = c.{b})",
+                            a = sql.col(pc),
+                            b = sql.col(cc)
+                        ));
+                        notes.push(format!(
+                            "a row of {} with {} counts only the rows of the same {}",
+                            p.name, pc.name, cc.name
+                        ));
+                    }
+                }
+                // the group's other pairs: a counted row that names one of those things counts
+                // only when the group lists it (a quota of some variations of an item)
+                for j2 in &s.tables {
+                    if j2.key() == j.key() {
+                        continue;
+                    }
+                    let Some((j2p, o2)) = pair_table(s, j2, p, firsts) else {
+                        continue;
+                    };
+                    for (j2y, y, _) in &o2 {
+                        if let Some(cy) = c.cols.iter().find(|col| {
+                            col.nullable
+                                && parent_of(s, c, &col.name, firsts)
+                                    .is_some_and(|(t, _)| t.key() == y.key())
+                        }) {
+                            scope.push(format!(
+                                "(c.{cy} IS NULL OR c.{cy} IN (SELECT {y0} FROM {j2n} WHERE {p0} = p.{pk}))",
+                                cy = sql.col(cy),
+                                y0 = sql.col(j2y),
+                                j2n = sql.table(j2),
+                                p0 = sql.col(j2p),
+                                pk = sql.col(ppk)
+                            ));
+                            notes.push(format!(
+                                "a row with {} counts only when {} lists it",
+                                cy.name, j2.name
+                            ));
+                        }
+                    }
+                }
+                let joins = format!(
+                    "{pn} p JOIN {jn} j ON j.{jp0} = p.{pk} JOIN {cn} c ON c.{cx0} = j.{jx0} JOIN {qn} o ON o.{qk0} = c.{cq0}",
+                    jp0 = sql.col(jp),
+                    pk = sql.col(ppk),
+                    cx0 = sql.col(cx),
+                    jx0 = sql.col(jx),
+                    qk0 = sql.col(qk),
+                    cq0 = sql.col(cq)
+                );
+                let mut all = vec![lim_set.clone()];
+                all.extend(conds.clone());
+                all.extend(scope.clone());
+                // a row of an order with a quantity counts its quantity
+                let qty = c.cols.iter().find(|x| {
+                    is_int(x)
+                        && matches!(
+                            snake(&x.name).as_str(),
+                            "quantity" | "qty" | "count" | "seats" | "tickets"
+                        )
+                });
+                let counted = match qty {
+                    Some(q) => {
+                        notes.push(format!("each row of {} counts its {}", c.name, q.name));
+                        format!("COALESCE(sum(c.{}), 0)", sql.col(q))
+                    }
+                    None => "count(*)".to_string(),
+                };
+                let query = format!(
+                    "SELECT p.{pk} AS {pa}, p.{l} AS hydo_limit, {counted} AS hydo_rows FROM {joins} WHERE {w} GROUP BY p.{pk}, p.{l} HAVING {counted} > p.{l}",
+                    pk = sql.col(ppk),
+                    pa = sql.id("parent", false),
+                    l = sql.col(lim),
+                    w = and(&all)
+                );
+                let mut two = conds.clone();
+                two.extend(scope.clone());
+                let mutate = format!(
+                    "UPDATE {pn} SET {l} = 1 WHERE {pk} IN (SELECT hydo_ref FROM (SELECT p.{pk} AS hydo_ref FROM {joins}{w} GROUP BY p.{pk} HAVING count(*) >= 2) hydo_x)",
+                    l = sql.col(lim),
+                    pk = sql.col(ppk),
+                    w = where_(&two)
+                );
+                let code = env.compared(
+                    &[lim.name.to_lowercase(), snake(&lim.name)],
+                    &[
+                        "count", "len(", ".length", "size(", "total", "number", "sum(",
+                    ],
+                );
+                let mut evidence = vec![
+                    format!(
+                        "{}: the column {}.{} ({})",
+                        lim.at.show(),
+                        p.name,
+                        lim.name,
+                        lim.ty
+                    ),
+                    format!(
+                        "{}: {} pairs {} with {}",
+                        j.at.show(),
+                        j.name,
+                        p.name,
+                        x.name
+                    ),
+                    format!(
+                        "{}: {}.{} refers to {}, and {}.{} to {}",
+                        cx.at.show(),
+                        c.name,
+                        cx.name,
+                        x.name,
+                        c.name,
+                        cq.name,
+                        q.name
+                    ),
+                ];
+                if let Some(k) = &code {
+                    evidence.push(format!("{k}: the code compares {} with a count", lim.name));
+                }
+                notes.insert(
+                    0,
+                    format!("only where {lim_set}", lim_set = lim_set.replace("p.", "")),
+                );
+                out.push(Promise {
+                    id: id_of("group_limit", p, &format!("{}_{}", lim.name, c.name)),
+                    rule: "group_limit",
+                    says: format!(
+                        "A row of {} never counts more rows of {} than its {}: the rows of {} that are not cancelled, of the {} that {} lists for it.",
+                        p.name, c.name, lim.name, c.name, x.name, j.name
+                    ),
+                    confidence: if named_group || code.is_some() { "medium" } else { "low" },
+                    evidence,
+                    body: Body::Sql {
+                        query,
+                        cases: format!("SELECT count(*) FROM {pn} p WHERE {lim_set}"),
+                        mutate: Some(mutate),
+                    },
+                    notes,
+                });
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- R10: a pool of resources
+
+/// Words of a column that names the kind of a resource (a room type).
+const KIND_WORDS: &[&str] = &[
+    "type", "category", "class", "kind", "product", "plan", "model", "tier", "group",
+];
+
+/// R10: at no time does a group of resources hold more bookings than it has resources (a night
+/// of a room type holds no more bookings than the type has rooms).
+fn pool_limit(s: &Schema, sql: &Sql, env: &Env, firsts: &[String], out: &mut Vec<Promise>) {
+    for t in &s.tables {
+        let Some(b) = booking_shape(t) else { continue };
+        let Some((rm, _)) = resource_table(s, t, &b.res.name, firsts) else {
+            continue;
+        };
+        if rm.key() == t.key() {
+            continue;
+        }
+        // the group: an id column that the booking and the resource both have
+        let mut groups: Vec<&Col> = t
+            .cols
+            .iter()
+            .filter(|c| {
+                let w = words(&c.name);
+                c.name != b.res.name
+                    && c.name != b.party.name
+                    && w.contains(&"id".to_string())
+                    && w.len() > 1
+                    && rm.col(&c.name).is_some()
+                    && !rm.pk.iter().any(|p| p.eq_ignore_ascii_case(&c.name))
+            })
+            .collect();
+        groups.sort_by_key(|c| {
+            !words(&c.name)
+                .iter()
+                .any(|w| KIND_WORDS.contains(&w.as_str()))
+        });
+        let Some(g) = groups.first().copied() else {
+            continue;
+        };
+        let Some(rg) = rm.col(&g.name) else { continue };
+        let Some(pk) = pk_of(t) else { continue };
+        let tn = sql.table(t);
+        let rn = sql.table(rm);
+        let (mut la, mut notes) = live_rows(sql, t, "a.");
+        let (lb, _) = live_rows(sql, t, "b.");
+        let (ba, bnotes) = bookings_only(sql, t, "a.");
+        let (bb, _) = bookings_only(sql, t, "b.");
+        let (lr, rnotes) = live_rows(sql, rm, "r.");
+        la.extend(ba);
+        notes.extend(bnotes);
+        let mut conds = la.clone();
+        conds.extend(lb);
+        conds.extend(bb);
+        let mut rconds = vec![format!("r.{} = a.{}", sql.col(rg), sql.col(g))];
+        rconds.extend(lr);
+        notes.extend(rnotes.into_iter().map(|n| format!("{n} ({})", rm.name)));
+        let query = format!(
+            "SELECT a.{p} AS {f1}, a.{g0}, count(*) AS hydo_rows FROM {tn} a JOIN {tn} b ON b.{g0} = a.{g0} AND b.{fr} <= a.{fr} AND a.{fr} < b.{to}{w} GROUP BY a.{p}, a.{g0} HAVING count(*) > (SELECT count(*) FROM {rn} r WHERE {rw})",
+            p = sql.col(pk),
+            f1 = sql.id("booking", false),
+            g0 = sql.col(g),
+            fr = sql.col(b.from),
+            to = sql.col(b.to),
+            w = where_(&conds),
+            rw = and(&rconds)
+        );
+        let lc: Vec<String> = la.iter().map(|x| x.replace("a.", "")).collect();
+        // the planted change: the resources of one group move to another group
+        let mutate = Some(format!(
+            "UPDATE {rn} SET {rg0} = {rg0} + 1000000007 WHERE {rg0} IN (SELECT hydo_g FROM (SELECT min({g0}) AS hydo_g FROM {tn}{w}) hydo_x)",
+            rg0 = sql.col(rg),
+            g0 = sql.col(g),
+            w = where_(&lc)
+        ));
+        let code = env.compared(
+            &[b.from.name.to_lowercase(), snake(&b.from.name)],
+            &[b.to.name.to_lowercase().as_str()],
+        );
+        notes.insert(
+            0,
+            format!(
+                "at the start of each booking, the bookings of its {} that cover that time, against the rows of {} with that {}",
+                g.name, rm.name, rg.name
+            ),
+        );
+        let mut evidence = vec![
+            format!(
+                "{}: {}.{} and the times {} to {}, of a {}",
+                t.at.show(),
+                t.name,
+                b.res.name,
+                b.from.name,
+                b.to.name,
+                g.name
+            ),
+            format!(
+                "{}: {} holds the resources, each of one {}",
+                rm.at.show(),
+                rm.name,
+                rg.name
+            ),
+        ];
+        if let Some(k) = &code {
+            evidence.push(format!(
+                "{k}: the code compares {} and {}",
+                b.from.name, b.to.name
+            ));
+        }
+        out.push(Promise {
+            id: id_of("pool_limit", t, &g.name),
+            rule: "pool_limit",
+            says: format!(
+                "At no time does one {} hold more bookings of {} than it has rows of {}.",
+                g.name, t.name, rm.name
+            ),
+            confidence: if code.is_some() { "medium" } else { "low" },
+            evidence,
+            body: Body::Sql {
+                query,
+                cases: format!("SELECT count(*) FROM {tn}{}", where_(&lc)),
+                mutate,
+            },
+            notes,
+        });
+    }
+}
+
+// ---------------------------------------------------------------- R11: counts in an array
+
+/// Names of an array column that holds counts, one per choice.
+const COUNT_ARRAYS: &[&str] = &[
+    "votes",
+    "counts",
+    "tallies",
+    "tally",
+    "results",
+    "answers_count",
+    "vote_counts",
+];
+/// Names of the column of a row that says which choice it is.
+const CHOICE_COLS: &[&str] = &["choice", "option", "answer", "choice_index", "option_index"];
+
+/// R11: the counts that a row keeps in an array (a poll's votes, one per choice) never sum to
+/// more than the rows that they count, and where the parent's flag says one choice, to more than
+/// the owners of those rows.
+fn array_count(s: &Schema, sql: &Sql, firsts: &[String], out: &mut Vec<Promise>) {
+    if !sql.pg {
+        return;
+    }
+    for p in &s.tables {
+        let Some(a) = p.cols.iter().find(|c| {
+            let n = snake(&c.name);
+            (c.array && is_int(c) || c.ty.starts_with("json")) && COUNT_ARRAYS.contains(&n.as_str())
+        }) else {
+            continue;
+        };
+        let Some(ppk) = p.pk.first().and_then(|k| p.col(k)).or_else(|| p.col("id")) else {
+            continue;
+        };
+        // the rows it counts: a table that refers to p, with a choice and an owner
+        for c in &s.tables {
+            if c.key() == p.key() {
+                continue;
+            }
+            let Some(cr) = c.cols.iter().find(|col| {
+                parent_of(s, c, &col.name, firsts).is_some_and(|(t, _)| t.key() == p.key())
+                    || col.name.eq_ignore_ascii_case(&ppk.name)
+                        && !c.pk.iter().any(|k| k.eq_ignore_ascii_case(&col.name))
+            }) else {
+                continue;
+            };
+            let Some(ch) = c
+                .cols
+                .iter()
+                .find(|col| CHOICE_COLS.contains(&snake(&col.name).as_str()) && is_int(col))
+            else {
+                continue;
+            };
+            let Some(ow) = c
+                .cols
+                .iter()
+                .find(|col| OWNERS.contains(&snake(&col.name).as_str()))
+            else {
+                continue;
+            };
+            let flag = p
+                .cols
+                .iter()
+                .find(|x| MULTI_FLAGS.contains(&snake(&x.name).as_str()) && is_bool(x));
+            let sum = if a.array {
+                format!(
+                    "(SELECT COALESCE(sum(x), 0) FROM unnest(p.{}) x)",
+                    sql.col(a)
+                )
+            } else {
+                format!(
+                    "(CASE WHEN json_typeof(CAST(p.{a0} AS json)) = 'array' THEN (SELECT COALESCE(sum(CAST(x AS numeric)), 0) FROM json_array_elements_text(CAST(p.{a0} AS json)) x) ELSE 0 END)",
+                    a0 = sql.col(a)
+                )
+            };
+            let (live, notes) = live_rows(sql, c, "v.");
+            let mut lw = vec![format!("v.{} = p.{}", sql.col(cr), sql.col(ppk))];
+            lw.extend(live);
+            let rows = format!(
+                "(SELECT count(*) FROM {} v WHERE {})",
+                sql.table(c),
+                and(&lw)
+            );
+            let owners = format!(
+                "(SELECT count(DISTINCT v.{}) FROM {} v WHERE {})",
+                sql.col(ow),
+                sql.table(c),
+                and(&lw)
+            );
+            let bound = match flag {
+                Some(f) => format!(
+                    "CASE WHEN {} THEN {owners} ELSE {rows} END",
+                    sql.falsity("p.", f)
+                ),
+                None => rows.clone(),
+            };
+            let pn = sql.table(p);
+            let query = format!(
+                "SELECT p.{pk} AS {pa}, {sum} AS hydo_counted, {bound} AS hydo_bound FROM {pn} p WHERE {sum} > {bound}",
+                pk = sql.col(ppk),
+                pa = sql.id("parent", false),
+            );
+            let mutate = if a.array {
+                Some(format!(
+                    "UPDATE {pn} SET {a0}[1] = {a0}[1] + 1000 WHERE {f}",
+                    a0 = sql.col(a),
+                    f = sql.first_row(
+                        &pn,
+                        &sql.col(ppk),
+                        &format!(" WHERE cardinality({}) > 0", sql.col(a))
+                    )
+                ))
+            } else {
+                None
+            };
+            let mut n = notes;
+            n.insert(
+                0,
+                format!(
+                    "the sum of {} against the rows of {} of the row{}",
+                    a.name,
+                    c.name,
+                    match flag {
+                        Some(f) =>
+                            format!(", and their owners ({}) where {} is off", ow.name, f.name),
+                        None => String::new(),
+                    }
+                ),
+            );
+            n.push("counts that come from elsewhere (another server's votes) break it".into());
+            let mut evidence = vec![
+                format!(
+                    "{}: {}.{} keeps counts ({}{})",
+                    a.at.show(),
+                    p.name,
+                    a.name,
+                    a.ty,
+                    if a.array { " array" } else { "" }
+                ),
+                format!(
+                    "{}: {}.{} and {}.{} say which row and which choice",
+                    ch.at.show(),
+                    c.name,
+                    cr.name,
+                    c.name,
+                    ch.name
+                ),
+            ];
+            if let Some(f) = flag {
+                evidence.push(format!("{}: the flag {}.{}", f.at.show(), p.name, f.name));
+            }
+            out.push(Promise {
+                id: id_of("array_count", p, &a.name),
+                rule: "array_count",
+                says: format!(
+                    "The counts in {}.{} never add up to more than the rows of {} that they count{}.",
+                    p.name,
+                    a.name,
+                    c.name,
+                    match flag {
+                        Some(f) => format!(", nor, where {} is off, to more than the {} of those rows", f.name, ow.name),
+                        None => String::new(),
+                    }
+                ),
+                confidence: "medium",
+                evidence,
+                body: Body::Sql {
+                    query,
+                    cases: format!("SELECT count(*) FROM {pn}"),
+                    mutate,
+                },
+                notes: n,
+            });
+            break;
+        }
     }
 }
 
@@ -2021,11 +2983,14 @@ pub fn mine(s: &Schema, sql: &Sql, env: &Env) -> Vec<Promise> {
     not_negative(s, sql, env, &firsts, &mut out);
     child_limit(s, sql, env, &firsts, &mut out);
     row_limit(s, sql, env, &mut out);
-    no_overlap(s, sql, env, &mut out);
+    no_overlap(s, sql, env, &firsts, &mut out);
     single_choice(s, sql, &firsts, &mut out);
     open_limit(s, sql, env, &firsts, &mut out);
     file_size(s, sql, env, &firsts, &mut out);
     idempotency_lock(s, sql, &mut out);
+    group_limit(s, sql, env, &firsts, &mut out);
+    pool_limit(s, sql, env, &firsts, &mut out);
+    array_count(s, sql, &firsts, &mut out);
     let mut seen = std::collections::BTreeSet::new();
     out.retain(|p| seen.insert(p.id.clone()));
     out
@@ -2044,6 +3009,7 @@ mod tests {
     fn pg() -> Sql {
         Sql {
             pg: true,
+            lite: false,
             prefix: None,
         }
     }
@@ -2117,6 +3083,7 @@ mod tests {
         let s = schema("CREATE TABLE hotel_booking_detail (id INT PRIMARY KEY, id_room INT, id_order INT, date_from DATETIME, date_to DATETIME, is_back_order TINYINT); CREATE TABLE hotel_cart_booking_data (id INT PRIMARY KEY, id_room INT, id_cart INT, date_from DATETIME, date_to DATETIME)");
         let sql = Sql {
             pg: false,
+            lite: false,
             prefix: None,
         };
         let ps = mine(&s, &sql, &Env::default());
@@ -2174,6 +3141,7 @@ mod tests {
         };
         let sql = Sql {
             pg: false,
+            lite: false,
             prefix: None,
         };
         let ps = mine(&s, &sql, &env);
@@ -2207,10 +3175,160 @@ mod tests {
             vec!["row_limit", "file_size", "idempotency_lock"],
             "{ps:#?}"
         );
-        let Body::Command { run } = &ps[1].body else {
+        let Body::Command { run, .. } = &ps[1].body else {
             panic!()
         };
         assert!(run.contains("hydo-sql read sql 'postgresql' 'SELECT CAST(\"size\" AS TEXT) || '\\'' '\\'' || \"name\" AS r FROM \"File\" WHERE \"name\" IS NOT NULL'"), "{run}");
         assert!(run.contains("for d in '/data/vol/bind-uploads'; do"));
+    }
+
+    fn my() -> Sql {
+        Sql {
+            pg: false,
+            lite: false,
+            prefix: None,
+        }
+    }
+
+    #[test]
+    fn a_quota_through_a_table_of_pairs() {
+        let mut s = Schema::default();
+        let models = "from django.db import models\n\nclass Order(models.Model):\n    STATUS_PENDING = \"n\"\n    STATUS_PAID = \"p\"\n    STATUS_EXPIRED = \"e\"\n    STATUS_CANCELED = \"c\"\n    STATUS_CHOICE = ((STATUS_PENDING, 'pending'),)\n    code = models.CharField(max_length=16)\n    status = models.CharField(max_length=3, choices=STATUS_CHOICE)\n\nclass Item(models.Model):\n    name = models.CharField(max_length=200)\n\nclass Variation(models.Model):\n    item = models.ForeignKey(Item, on_delete=models.CASCADE)\n\nclass SubEvent(models.Model):\n    name = models.CharField(max_length=200)\n\nclass AbstractPosition(models.Model):\n    item = models.ForeignKey(Item, on_delete=models.PROTECT)\n    variation = models.ForeignKey(Variation, null=True, on_delete=models.PROTECT)\n    subevent = models.ForeignKey(SubEvent, null=True, on_delete=models.PROTECT)\n\n    class Meta:\n        abstract = True\n\nclass OrderPosition(AbstractPosition):\n    order = models.ForeignKey(Order, on_delete=models.PROTECT)\n    canceled = models.BooleanField(default=False)\n\nclass CartPosition(AbstractPosition):\n    cart_id = models.CharField(max_length=255)\n\nclass Quota(models.Model):\n    subevent = models.ForeignKey(SubEvent, null=True, on_delete=models.CASCADE)\n    size = models.PositiveIntegerField(null=True)\n    items = models.ManyToManyField(Item, related_name='quotas')\n    variations = models.ManyToManyField(Variation, related_name='quotas')\n";
+        super::super::orm::django(&mut s, models, "app/models.py", "shop");
+        assert!(s.table("shop_quota_items").is_some());
+        assert!(s
+            .table("shop_orderposition")
+            .unwrap()
+            .col("item_id")
+            .is_some());
+        assert_eq!(
+            s.table("shop_order").unwrap().col("status").unwrap().dead,
+            vec!["c".to_string(), "e".to_string()]
+        );
+        let ps = mine(&s, &pg(), &Env::default());
+        let p = ps
+            .iter()
+            .find(|p| p.rule == "group_limit")
+            .expect("group_limit");
+        assert_eq!(p.confidence, "medium");
+        let Body::Sql { query, mutate, .. } = &p.body else {
+            panic!()
+        };
+        assert!(query.contains("FROM \"shop_quota\" p JOIN \"shop_quota_items\" j ON j.\"quota_id\" = p.\"id\" JOIN \"shop_orderposition\" c ON c.\"item_id\" = j.\"item_id\" JOIN \"shop_order\" o ON o.\"id\" = c.\"order_id\""), "{query}");
+        assert!(query.contains("o.\"status\" NOT IN ('c', 'e')"), "{query}");
+        assert!(query.contains("c.\"canceled\" IS NOT TRUE"), "{query}");
+        assert!(
+            query.contains("(p.\"subevent_id\" IS NULL OR p.\"subevent_id\" = c.\"subevent_id\")"),
+            "{query}"
+        );
+        assert!(query.contains("c.\"variation_id\" IN (SELECT \"variation_id\" FROM \"shop_quota_variations\" WHERE \"quota_id\" = p.\"id\")"), "{query}");
+        assert!(
+            query.contains("p.\"size\" IS NOT NULL")
+                && query.ends_with("HAVING count(*) > p.\"size\""),
+            "{query}"
+        );
+        assert!(mutate
+            .as_deref()
+            .unwrap()
+            .starts_with("UPDATE \"shop_quota\" SET \"size\" = 1 WHERE"));
+    }
+
+    #[test]
+    fn a_night_of_a_room_type_and_a_service_that_takes_several() {
+        let s = schema("CREATE TABLE product (id_product int NOT NULL AUTO_INCREMENT, PRIMARY KEY (id_product)); CREATE TABLE htl_room_information (id int NOT NULL AUTO_INCREMENT, id_product int NOT NULL, id_hotel int NOT NULL, PRIMARY KEY (id)); CREATE TABLE htl_booking_detail (id int NOT NULL AUTO_INCREMENT, id_product int NOT NULL, id_order int NOT NULL, id_room int NOT NULL, id_hotel int NOT NULL, date_from datetime NOT NULL, date_to datetime NOT NULL, is_back_order tinyint(4) NOT NULL, PRIMARY KEY (id)); CREATE TABLE htl_hotel_x (id int primary key); CREATE TABLE htl_y (id int primary key)");
+        let env = Env {
+            code: vec![(
+                "classes/Booking.php".into(),
+                3,
+                "where date_from < $date_to and date_to > $date_from".into(),
+            )],
+            ..Env::default()
+        };
+        let ps = mine(&s, &my(), &env);
+        let p = ps
+            .iter()
+            .find(|p| p.rule == "pool_limit")
+            .expect("pool_limit");
+        assert_eq!(p.confidence, "medium");
+        let Body::Sql { query, mutate, .. } = &p.body else {
+            panic!()
+        };
+        assert!(query.contains("JOIN `htl_booking_detail` b ON b.`id_product` = a.`id_product` AND b.`date_from` <= a.`date_from` AND a.`date_from` < b.`date_to`"), "{query}");
+        assert!(query.contains("HAVING count(*) > (SELECT count(*) FROM `htl_room_information` r WHERE r.`id_product` = a.`id_product`)"), "{query}");
+        assert!(
+            query.contains("COALESCE(a.`is_back_order`, 0) = 0"),
+            "{query}"
+        );
+        assert!(mutate.is_some());
+        let o = ps
+            .iter()
+            .find(|p| p.rule == "no_overlap")
+            .expect("no_overlap");
+        let Body::Sql { mutate, .. } = &o.body else {
+            panic!()
+        };
+        assert!(
+            mutate.as_deref().unwrap().starts_with(
+                "INSERT INTO `htl_booking_detail` (`id_product`, `id_order`, `id_room`"
+            ),
+            "{mutate:?}"
+        );
+        // a provider's appointments, of a service that may take several attendants at once
+        let s = schema("CREATE TABLE services (id bigint NOT NULL AUTO_INCREMENT, attendants_number int DEFAULT 1, PRIMARY KEY (id)); CREATE TABLE appointments (id bigint NOT NULL AUTO_INCREMENT, start_datetime datetime, end_datetime datetime, is_unavailability tinyint DEFAULT 0, id_users_provider bigint, id_users_customer bigint, id_services bigint, PRIMARY KEY (id))");
+        let ps = mine(&s, &my(), &Env::default());
+        let o = ps
+            .iter()
+            .find(|p| p.rule == "no_overlap")
+            .expect("no_overlap");
+        let Body::Sql { query, .. } = &o.body else {
+            panic!()
+        };
+        assert!(
+            query.contains("LEFT JOIN `services` hydo_c ON hydo_c.`id` = a.`id_services`"),
+            "{query}"
+        );
+        assert!(
+            query.contains("COALESCE(hydo_c.`attendants_number`, 1) <= 1"),
+            "{query}"
+        );
+        assert!(
+            query.contains("COALESCE(a.`is_unavailability`, 0) = 0")
+                && query.contains("COALESCE(b.`is_unavailability`, 0) = 0"),
+            "{query}"
+        );
+    }
+
+    #[test]
+    fn counts_in_an_array() {
+        let s = schema("CREATE TABLE \"poll\" (\"noteId\" character varying(32) NOT NULL, \"multiple\" boolean NOT NULL, \"choices\" character varying(128) array NOT NULL DEFAULT '{}'::varchar[], \"votes\" integer array NOT NULL, CONSTRAINT \"PK_1\" PRIMARY KEY (\"noteId\")); CREATE TABLE \"poll_vote\" (\"id\" character varying(32) NOT NULL, \"userId\" character varying(32) NOT NULL, \"noteId\" character varying(32) NOT NULL, \"choice\" integer NOT NULL, CONSTRAINT \"PK_2\" PRIMARY KEY (\"id\")); CREATE UNIQUE INDEX \"IDX_1\" ON \"poll_vote\" (\"userId\", \"noteId\", \"choice\")");
+        assert!(s.table("poll").unwrap().col("votes").unwrap().array);
+        assert_eq!(s.table("poll").unwrap().col("votes").unwrap().ty, "integer");
+        let ps = mine(&s, &pg(), &Env::default());
+        let p = ps
+            .iter()
+            .find(|p| p.rule == "array_count")
+            .expect("array_count");
+        let Body::Sql { query, mutate, .. } = &p.body else {
+            panic!()
+        };
+        assert!(
+            query.contains("(SELECT COALESCE(sum(x), 0) FROM unnest(p.\"votes\") x)"),
+            "{query}"
+        );
+        assert!(query.contains("CASE WHEN p.\"multiple\" IS NOT TRUE THEN (SELECT count(DISTINCT v.\"userId\") FROM \"poll_vote\" v WHERE v.\"noteId\" = p.\"noteId\")"), "{query}");
+        assert!(mutate
+            .as_deref()
+            .unwrap()
+            .starts_with("UPDATE \"poll\" SET \"votes\"[1] = \"votes\"[1] + 1000 WHERE"));
+        // the single-choice rule's planted change: a second vote of one user with another choice
+        let sc = ps
+            .iter()
+            .find(|p| p.rule == "single_choice")
+            .expect("single_choice");
+        let Body::Sql { mutate, .. } = &sc.body else {
+            panic!()
+        };
+        let m = mutate.as_deref().unwrap();
+        assert!(m.starts_with("INSERT INTO \"poll_vote\" (\"id\", \"userId\", \"noteId\", \"choice\") SELECT CAST(\"id\" AS TEXT) || 'h' || 1, \"userId\", \"noteId\", \"choice\" + 1 FROM \"poll_vote\" WHERE \"id\" IN (SELECT hydo_pk FROM (SELECT min(\"id\") AS hydo_pk FROM \"poll_vote\" WHERE \"noteId\" IN (SELECT \"noteId\" FROM \"poll\" WHERE \"multiple\" IS NOT TRUE)) hydo_x)"), "{m}");
     }
 }

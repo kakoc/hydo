@@ -33,6 +33,11 @@ pub struct Col {
     /// A `CHECK` on this column alone, as written.
     pub check: Option<String>,
     pub at: Loc,
+    /// An array of the type (PostgreSQL's `integer[]`, `integer ARRAY`, Prisma's `Int[]`).
+    pub array: bool,
+    /// The stored values that mark a row that no longer counts, from the code's names for the
+    /// column's values (Django's `STATUS_CANCELED = "c"` beside `status = CharField(choices=...)`).
+    pub dead: Vec<String>,
 }
 
 /// A unique key: its columns, and the predicate of a partial index (`WHERE ...`).
@@ -109,6 +114,10 @@ pub struct Schema {
     pub tables: Vec<Table>,
     /// Signs of the dialect in the statements: (PostgreSQL, MySQL).
     pub votes: (usize, usize),
+    /// The abstract model classes read so far, whose fields their subclasses inherit (Django's
+    /// `class Meta: abstract = True`, an `@MappedSuperclass`, a base struct): the class name and
+    /// its file, line, body and the classes it extends.
+    pub bases: std::collections::BTreeMap<String, (String, usize, String, String)>,
 }
 
 impl Schema {
@@ -432,6 +441,15 @@ fn column_def(p: &[Tok], at: &Loc, t: &mut Table) -> Option<Col> {
                     && p.get(i + 1).is_some_and(|y| y.kw("set")) =>
             {
                 break
+            }
+            // `integer[]`: the lexer reads `[]` as an empty bracketed name
+            Tok::Id(w, false) if w.is_empty() && !ty.is_empty() => {
+                c.array = true;
+                i += 1;
+            }
+            Tok::Id(w, false) if w.eq_ignore_ascii_case("array") && !ty.is_empty() => {
+                c.array = true;
+                i += 1;
             }
             Tok::Id(w, false) if !TYPE_STOP.contains(&w.to_lowercase().as_str()) => {
                 ty.push(w.to_lowercase());
@@ -985,12 +1003,17 @@ pub fn scan_text(s: &mut Schema, text: &str, file: &str, sql_file: bool) -> usiz
     let b = lower.as_bytes();
     let mut n = 0;
     let mut i = 0;
+    // the next place of each starting word, found again only when the scan has passed it (a
+    // search from every statement would read a large schema file once per statement)
+    let mut next: Vec<Option<usize>> = STARTS.iter().map(|w| lower.find(w)).collect();
+    let (mut seen, mut seen_line) = (0usize, 1usize);
     while i < b.len() {
-        let Some(k) = STARTS
-            .iter()
-            .filter_map(|w| lower[i..].find(w).map(|p| p + i))
-            .min()
-        else {
+        for (w, x) in STARTS.iter().zip(next.iter_mut()) {
+            if x.is_some_and(|p| p < i) {
+                *x = lower.get(i..).and_then(|r| r.find(w)).map(|p| p + i);
+            }
+        }
+        let Some(k) = next.iter().flatten().min().copied() else {
             break;
         };
         i = k + 1;
@@ -1025,7 +1048,11 @@ pub fn scan_text(s: &mut Schema, text: &str, file: &str, sql_file: bool) -> usiz
                 .find(|c| !c.is_whitespace())
                 .filter(|c| matches!(c, '"' | '\'' | '`'))
         };
-        let line = text[..k].matches('\n').count() + 1;
+        if k >= seen {
+            seen_line += text.get(seen..k).map_or(0, |x| x.matches('\n').count());
+            seen = k;
+        }
+        let line = seen_line;
         let at = Loc {
             file: file.to_string(),
             line,

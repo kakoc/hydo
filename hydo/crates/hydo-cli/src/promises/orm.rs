@@ -59,7 +59,7 @@ pub fn strs(s: &str) -> Vec<String> {
     out
 }
 
-fn line_at(text: &str, pos: usize) -> usize {
+pub fn line_at(text: &str, pos: usize) -> usize {
     text[..pos.min(text.len())].matches('\n').count() + 1
 }
 
@@ -547,7 +547,7 @@ fn py_fields(body: &str) -> Vec<(String, String, String, usize)> {
 }
 
 /// A keyword argument's text: `nullable=True` -> `True`.
-fn kwarg(args: &str, k: &str) -> Option<String> {
+pub fn kwarg(args: &str, k: &str) -> Option<String> {
     let mut depth = 0;
     let b = args.as_bytes();
     let pat = format!("{k}=");
@@ -612,17 +612,144 @@ fn py_type(ty: &str) -> String {
 
 /// Django models of one `models.py` (or a file of a `models/` package): `app_label` is the
 /// app's label (its `AppConfig.label`, else its package's name).
+/// The words of a value's name that say that a row no longer counts (`STATUS_CANCELED`).
+pub const DEAD_WORDS: &[&str] = &[
+    "draft",
+    "partial",
+    "cancelled",
+    "canceled",
+    "rejected",
+    "withdrawn",
+    "refunded",
+    "deleted",
+    "expired",
+    "failed",
+    "void",
+    "voided",
+];
+
+/// `NAME = "lit"` assignments at the first indentation of a class body (Python constants, the
+/// members of a `TextChoices` class): (name, literal).
+fn py_consts(body: &str) -> Vec<(String, String)> {
+    let first = body
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .map(|l| l.len() - l.trim_start().len())
+        .unwrap_or(4);
+    let mut out = Vec::new();
+    for l in body.lines() {
+        let t = l.trim_start();
+        if l.len() - t.len() != first {
+            continue;
+        }
+        let Some(eq) = t.find('=') else { continue };
+        let name = t[..eq].trim();
+        if name.is_empty()
+            || !name
+                .chars()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+        {
+            continue;
+        }
+        let rhs = t[eq + 1..].trim_start();
+        if rhs.starts_with('\'') || rhs.starts_with('"') {
+            if let Some(v) = first_str(rhs) {
+                out.push((name.to_string(), v));
+            }
+        }
+    }
+    out
+}
+
+/// The stored values of `col` whose constant names say that the row no longer counts: the
+/// constants `COL_<WORD>` of the class, or the members of the choices class that `choices=`
+/// names.
+fn dead_values(
+    col: &str,
+    args: &str,
+    consts: &[(String, String)],
+    choice_classes: &std::collections::BTreeMap<String, Vec<(String, String)>>,
+) -> Vec<String> {
+    let Some(ch) = kwarg(args, "choices") else {
+        return Vec::new();
+    };
+    let dead = |n: &str| n.to_lowercase().split('_').any(|w| DEAD_WORDS.contains(&w));
+    let mut out: Vec<String> = Vec::new();
+    let class = ch.split('.').next().unwrap_or("").trim();
+    if let Some(members) = choice_classes.get(class) {
+        out.extend(
+            members
+                .iter()
+                .filter(|(n, _)| dead(n))
+                .map(|(_, v)| v.clone()),
+        );
+    }
+    let pre = format!("{}_", col.to_uppercase());
+    out.extend(
+        consts
+            .iter()
+            .filter(|(n, _)| n.starts_with(&pre) && dead(&n[pre.len()..]))
+            .map(|(_, v)| v.clone()),
+    );
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// The fields of the abstract classes that `bases` names, theirs first (a few levels):
+/// (name, function, arguments, file, line).
+fn inherited_fields(
+    s: &Schema,
+    bases: &str,
+    depth: usize,
+) -> Vec<(String, String, String, String, usize)> {
+    let mut out = Vec::new();
+    if depth > 4 {
+        return out;
+    }
+    for b in bases.split(',') {
+        let b = b.trim().rsplit('.').next().unwrap_or("").trim();
+        if let Some((file, line, body, up)) = s.bases.get(b) {
+            out.extend(inherited_fields(s, up, depth + 1));
+            for (n, f, a, off) in py_fields(body) {
+                out.retain(|x: &(String, String, String, String, usize)| x.0 != n);
+                out.push((n, f, a, file.clone(), line + 1 + off));
+            }
+        }
+    }
+    out
+}
+
 pub fn django(s: &mut Schema, text: &str, file: &str, app_label: &str) -> usize {
     let mut n = 0;
-    for (class, bases, body, line) in py_classes(text) {
+    let classes = py_classes(text);
+    // the abstract models first: their subclasses in this file and later files inherit them
+    let mut choice_classes: std::collections::BTreeMap<String, Vec<(String, String)>> =
+        Default::default();
+    for (class, bases, body, line) in &classes {
+        if bases.contains("Choices") {
+            choice_classes.insert(class.clone(), py_consts(body));
+        }
+        let meta = body.find("class Meta").map(|i| &body[i..]).unwrap_or("");
+        if meta.contains("abstract = True") {
+            s.bases.insert(
+                class.clone(),
+                (file.to_string(), *line, body.clone(), bases.clone()),
+            );
+        }
+    }
+    for (class, bases, body, line) in classes {
         if bases.is_empty() || class == "Meta" {
             continue;
         }
-        let fields = py_fields(&body);
-        let is_model = fields
+        // the fields of the abstract classes it extends, then its own
+        let mut all: Vec<(String, String, String, String, usize)> = inherited_fields(s, &bases, 0);
+        let own = py_fields(&body);
+        let is_model = own
             .iter()
             .any(|(_, f, _, _)| f.starts_with("models.") && f.ends_with("Field"))
-            || bases.contains("Model");
+            || bases.contains("Model")
+            || !all.is_empty();
         if !is_model {
             continue;
         }
@@ -630,6 +757,12 @@ pub fn django(s: &mut Schema, text: &str, file: &str, app_label: &str) -> usize 
         if meta.contains("abstract = True") || meta.contains("proxy = True") {
             continue;
         }
+        let consts = py_consts(&body);
+        for (f, fu, a, off) in own {
+            all.retain(|x| x.0 != f);
+            all.push((f, fu, a, file.to_string(), line + 1 + off));
+        }
+        let fields = all;
         let name = meta
             .find("db_table")
             .and_then(|i| first_str(&meta[i..]))
@@ -651,21 +784,28 @@ pub fn django(s: &mut Schema, text: &str, file: &str, app_label: &str) -> usize 
             has_default: true,
             ..Col::default()
         });
-        for (fname, func, args, off) in fields {
+        let mut joins: Vec<Table> = Vec::new();
+        for (fname, func, args, ffile, fline) in fields {
             if !func.contains("Field")
                 && !func.ends_with("ForeignKey")
                 && !func.ends_with("OneToOneField")
             {
                 continue;
             }
+            let loc = Loc {
+                file: ffile.clone(),
+                line: fline,
+            };
             if func.ends_with("ManyToManyField") {
+                // Django makes the table of the pairs itself, unless `through=` names a model
+                if kwarg(&args, "through").is_none() {
+                    if let Some(j) = django_m2m(&name, &class, &fname, &args, app_label, &loc) {
+                        joins.push(j);
+                    }
+                }
                 continue;
             }
             let ty = py_type(&func);
-            let loc = Loc {
-                file: file.to_string(),
-                line: line + 1 + off,
-            };
             let fk = ty == "fk";
             let col = kwarg(&args, "db_column")
                 .and_then(|v| first_str(&v))
@@ -684,6 +824,7 @@ pub fn django(s: &mut Schema, text: &str, file: &str, app_label: &str) -> usize 
                 has_default: kwarg(&args, "default").is_some(),
                 unsigned: func.contains("Positive"),
                 at: loc.clone(),
+                dead: dead_values(&fname, &args, &consts, &choice_classes),
                 ..Col::default()
             };
             if fk {
@@ -781,9 +922,80 @@ pub fn django(s: &mut Schema, text: &str, file: &str, app_label: &str) -> usize 
             }
         }
         s.put(t);
+        for j in joins {
+            s.put(j);
+        }
         n += 1;
     }
     n
+}
+
+/// The table that Django makes for a `ManyToManyField` without `through=`: `<table>_<field>`
+/// (or `db_table=`), with `<model>_id` and `<target>_id`, unique together.
+fn django_m2m(
+    table: &str,
+    class: &str,
+    field: &str,
+    args: &str,
+    app_label: &str,
+    at: &Loc,
+) -> Option<Table> {
+    let target = args.split(',').next().unwrap_or("").trim();
+    let target = first_str(target).unwrap_or_else(|| target.to_string());
+    let target = target.rsplit('.').next().unwrap_or(&target).to_string();
+    if target.is_empty() || target.contains('=') {
+        return None;
+    }
+    let me = class.to_lowercase();
+    let (tt, other) = if target == "self" || target.eq_ignore_ascii_case(class) {
+        (table.to_string(), me.clone())
+    } else {
+        (
+            format!("{}_{}", app_label, target.to_lowercase()),
+            target.to_lowercase(),
+        )
+    };
+    let (a, b) = if other == me {
+        (format!("from_{me}_id"), format!("to_{me}_id"))
+    } else {
+        (format!("{me}_id"), format!("{other}_id"))
+    };
+    let name = kwarg(args, "db_table")
+        .and_then(|v| first_str(&v))
+        .unwrap_or_else(|| format!("{table}_{field}"));
+    let mut j = Table {
+        name,
+        at: at.clone(),
+        source: "django",
+        pk: vec!["id".into()],
+        ..Table::default()
+    };
+    for (c, ty) in [("id", "int"), (a.as_str(), "int"), (b.as_str(), "int")] {
+        j.put_col(Col {
+            name: c.into(),
+            ty: ty.into(),
+            has_default: c == "id",
+            at: at.clone(),
+            ..Col::default()
+        });
+    }
+    j.fks.push(Fk {
+        cols: vec![a.clone()],
+        table: table.to_lowercase(),
+        refs: Vec::new(),
+    });
+    j.fks.push(Fk {
+        cols: vec![b.clone()],
+        table: tt.to_lowercase(),
+        refs: Vec::new(),
+    });
+    j.uniques.push(Uniq {
+        name: None,
+        cols: vec![a, b],
+        pred: None,
+        at: at.clone(),
+    });
+    Some(j)
 }
 
 /// A field name of `unique_together` as its column (a foreign key's `<name>_id`).
@@ -976,7 +1188,7 @@ pub fn sqlalchemy(s: &mut Schema, text: &str, file: &str) -> usize {
 }
 
 /// The top-level comma-separated parts of an argument list.
-fn split_top(args: &str) -> Vec<String> {
+pub fn split_top(args: &str) -> Vec<String> {
     let mut out = vec![String::new()];
     let mut depth = 0;
     let mut q: Option<char> = None;
