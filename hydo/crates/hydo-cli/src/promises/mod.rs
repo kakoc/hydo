@@ -571,7 +571,44 @@ pub fn target(manifest: &str, conf: Option<&str>) -> Target {
         .iter()
         .find(|s| image_dialect(&s.image).is_some() && !s.job)
     {
-        if let Some((dialect, dsn, _)) = crate::autogen::sql_of(db) {
+        if let Some((dialect, mut dsn, _)) = crate::autogen::sql_of(db) {
+            // the database service names no database, and the app names the one it uses
+            // (Mastodon's `DB_NAME: mastodon_production` beside PostgreSQL's default)
+            let own = db.env.iter().any(|(k, v)| {
+                matches!(
+                    k.as_str(),
+                    "POSTGRES_DB" | "MYSQL_DATABASE" | "MARIADB_DATABASE"
+                ) && !v.is_empty()
+            });
+            let app_db = svcs.iter().filter(|s| s.name != db.name).find_map(|s| {
+                s.env
+                    .iter()
+                    .find(|(k, v)| {
+                        matches!(
+                            k.as_str(),
+                            "DB_NAME"
+                                | "DB_DATABASE"
+                                | "DATABASE_NAME"
+                                | "POSTGRES_DB"
+                                | "MYSQL_DATABASE"
+                        ) && !v.is_empty()
+                            && v.chars()
+                                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+                    })
+                    .map(|(_, v)| v.clone())
+            });
+            if let (false, Some(name)) = (own, app_db) {
+                let q = dsn.find('?').unwrap_or(dsn.len());
+                if let Some(sl) = dsn[..q].rfind('/') {
+                    if dsn[..sl].contains("@") {
+                        dsn = format!("{}/{name}{}", &dsn[..sl], &dsn[q..]);
+                        t.said.push(format!(
+                            "the database {name} that an app's service names, on the service {}",
+                            db.name
+                        ));
+                    }
+                }
+            }
             let argv: Vec<String> = [
                 "--dialect",
                 dialect,
@@ -1648,6 +1685,16 @@ mod tests {
                 "/data/vol/bind-uploads".to_string(),
                 "/app/uploads".to_string()
             )]
+        );
+        let named = "format: 1\nname: x\nservices:\n  - name: web\n    image_ref: \"acme/social:1\"\n    env:\n      DB_NAME: \"social_production\"\n  - name: db\n    image_ref: \"postgres:14-alpine\"\n    env:\n      POSTGRES_PASSWORD: \"pw\"\n    port: 5432\n    addr: 10.89.0.12\n";
+        let t = target(named, None);
+        assert!(
+            t.conf
+                .as_deref()
+                .unwrap()
+                .contains("@10.89.0.12:5432/social_production?sslmode=disable"),
+            "{:?}",
+            t.conf
         );
         let one = "format: 1\nname: x\nservices:\n  - name: qlo\n    image_ref: \"acme/hotel:1\"\n    env:\n      MYSQL_ROOT_PASSWORD: \"rootpw\"\n      MYSQL_DATABASE: \"hotel\"\n";
         let t = target(one, None);
