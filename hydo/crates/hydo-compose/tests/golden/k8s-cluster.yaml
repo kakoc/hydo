@@ -15,12 +15,12 @@
 # - Deployment api: replicas: 2: one pod is imported (the pods of a Deployment are alike, and a Service name resolves to one address in hydo, without load balancing); copy the service for more
 # - Service api: port 80 goes to the container's port 8080; hydo has no proxy between them, so a client must use api:8080 (or make the program listen on 80)
 # - StatefulSet kv: affinity: scheduling does not apply, hydo runs every pod on one machine; ignored
-# - service kv-0-init-volume-permissions: image busybox:1.36 is not pinned by digest (--no-resolve)
-# - service kv-0: image registry.example.com/kv/server:2.1 is not pinned by digest (--no-resolve)
-# - service kv-1-init-volume-permissions: image busybox:1.36 is not pinned by digest (--no-resolve)
-# - service kv-1: image registry.example.com/kv/server:2.1 is not pinned by digest (--no-resolve)
-# - service kv-2-init-volume-permissions: image busybox:1.36 is not pinned by digest (--no-resolve)
-# - service kv-2: image registry.example.com/kv/server:2.1 is not pinned by digest (--no-resolve)
+# - service kv_0_init_volume_permissions (Kubernetes: kv-0-init-volume-permissions): image busybox:1.36 is not pinned by digest (--no-resolve)
+# - service kv_0 (Kubernetes: kv-0): image registry.example.com/kv/server:2.1 is not pinned by digest (--no-resolve)
+# - service kv_1_init_volume_permissions (Kubernetes: kv-1-init-volume-permissions): image busybox:1.36 is not pinned by digest (--no-resolve)
+# - service kv_1 (Kubernetes: kv-1): image registry.example.com/kv/server:2.1 is not pinned by digest (--no-resolve)
+# - service kv_2_init_volume_permissions (Kubernetes: kv-2-init-volume-permissions): image busybox:1.36 is not pinned by digest (--no-resolve)
+# - service kv_2 (Kubernetes: kv-2): image registry.example.com/kv/server:2.1 is not pinned by digest (--no-resolve)
 # - service api: image registry.example.com/kv/api:2.1 is not pinned by digest (--no-resolve)
 #
 # Notes:
