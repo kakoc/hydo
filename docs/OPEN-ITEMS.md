@@ -5083,3 +5083,25 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       shows the room at work on an image of that epoch.
     - `hydo compose` no longer takes a published image of a `build:` service's tag unless the lock
       file pins it. A Compose file that builds and pulls the same image gets the local build.
+
+320. What Milestone 560 (tentative number, promise mining) left open. The number may change at
+    the merge, because other branches add items too.
+    - A promise across a second table is not proposed. QloApps' bookings of one night against
+      the rooms of a room type, and Pretix's quota against its items' order positions, need a
+      join through a second table.
+    - A count kept in an array column is not read, such as Misskey's `poll.votes`.
+    - One order per idempotency key needs a workload that retries a request with the same key,
+      not a check alone. The API source of the design (documented keys and status codes) gives
+      only evidence so far.
+    - The scan does not read Doctrine attributes, TypeORM, Drizzle, or Prisma schemas without SQL
+      migrations, Rails' `schema.rb`, CodeIgniter's arrays, GORM's struct tags, or Ecto.
+      `Easy!Appointments`' double booking is missed for that reason.
+    - A limit that the app shows but does not enforce looks like one that it enforces, such as
+      Kanboard's limit of tasks in a column. It stays `low` only because no code outside the
+      templates compares it.
+    - A proposal whose table or column is not in the database holds with a message. Only
+      `hydo rules check` reports it as unevaluated.
+    - A SQLite file is no database that hydo-sql reaches, so Papra's proposal is listed but not
+      written as a check.
+    - `hydo rules check --mutate` has not run on the proposals.
+    - A medium proposal that is wrong fails `--auto`'s first run until a person drops it.

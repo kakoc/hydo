@@ -2439,3 +2439,9 @@ build machine, before 2026-10-13.
   fingerprint epoch 12 the KVM engine's loop clock counts at three loops of one process. Kestra's
   schedule with 4 vCPUs and turns then no longer ends as a SPIN. Nothing recorded moves at the
   epoch 11.
+- Milestone 560 (tentative number): promise mining. `hydo rules propose [DIR]` reads the tables
+  that a repository declares and proposes the promises that the app keeps in its code. Its eight
+  rules read the shapes of the tables, such as stock that goes below zero, a limit beside the rows
+  that refer to it, and overlapping bookings. `--write` and `hydo
+  onboard --auto` write them as checks. It proposed 9 of 13 hand-written checks of nine bug
+  campaigns' examples, and those checks caught the known bugs on KVM. Nothing recorded moves.

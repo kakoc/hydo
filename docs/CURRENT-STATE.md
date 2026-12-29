@@ -2772,6 +2772,25 @@ Blnk's (the overdraft bug, the lost commits) and four are Lago's (lago-api 6901,
 invoice, the skipped billing day, the lost in-advance fees). Blnk's atomic-bulk bug was caught
 only by a rule written after the miss. The proof files are in `docs/design/rule-suggestion/`.
 
+**Promise mining (M560, tentative number).** `hydo rules propose [DIR]` proposes checks from the
+app's own declarations, without a person. It reads the tables, keys and constraints of `.sql`
+files, of the SQL inside migrations in any language, of Laravel migrations, and of Django and
+SQLAlchemy models. It also reads the code lines that compare a column and the settings that limit
+open rows. Eight rules know no domain: `not_negative`, `child_limit`, `row_limit`, `no_overlap`,
+`single_choice`, `open_limit`, `file_size`, and `idempotency_lock`. A check counts the live rows:
+those of the app's partial unique index, else no soft-deleted, cancelled, draft or back-ordered
+row. A promise that the database enforces is not proposed. `--write` writes `hydo/promises.yaml`
+(the candidates format of `hydo rules check`) and the checks of confidence medium and high as
+`hydo/checks/eventually_promise_*`, each with 120 s to come true. A check whose table or column
+is missing says that the proposal does not fit and holds. `--drop ID` drops a proposal for good.
+`hydo onboard --auto` writes the same files. The checks reach the database through
+`helper_sql.conf`, the database service, or the database's own client inside an app's service
+(QloApps). The scan proposed 9 of the 13 hand-written checks of the EverShop, Kimai, QloApps,
+Indico, OpnForm, Misskey, Zipline, Papra, and Pretix examples. Each runnable hit caught its known
+bug on KVM and held on the example's contrast. On nine apps that passed their campaigns it made 5
+proposals, none of which broke a run without faults. The design and the numbers are in
+`docs/design/promise-mining.md`, the guide in `hydo guide rules`.
+
 **The clock audit (M248).** `hydo rules scan --kind clock` lists the code that measures a
 duration with the wall clock: a lease, a timeout, a throttle, a lag, or a delay. The audit reads
 eight languages and SQL as text. A reading is followed through functions, variables, fields,

@@ -50648,3 +50648,120 @@ import of a `build:` service with an `image:` tag, and the KVM engine's room is 
 before the epoch 12. At the epoch 12 the room moves the values of a KVM run in which one process
 maps three or more addresses of `loop=`. No recorded schedule names a loop. Open item 105 gets the
 line. Open item 319 has what stays open.
+
+## Milestone 560 (tentative number): promise mining
+
+Status: done on 2026-12-29, on the branch `m560-promise-mining` (from `origin/main` at
+`f6f78836b`, the fingerprint epoch 11), with tests on the bare-metal machine and proofs on
+GitHub's KVM runners. The number may change at the merge. No VM ran on the Mac or on the
+bare-metal machine. Nothing recorded moves: the milestone adds a command, its part of `hydo
+onboard --auto`, and files in new folders. hydo-sql is not changed, because its bytes are in the
+recorded images of the SQL examples.
+
+The user chose this milestone on 2026-12-29 as an innovation of the product. In every recent
+bug campaign the checks that found real bugs were written by hand, and `--auto` checked only that
+acknowledged writes read back. The examples are EverShop, Kimai, QloApps, Indico, OpnForm,
+Misskey, Zipline, Papra, and Pretix. The design is `docs/design/promise-mining.md`.
+
+**What was built.**
+
+- `hydo/crates/hydo-cli/src/promises/schema.rs`: the schema model and its SQL front end. It reads
+  `CREATE TABLE`, `ALTER TABLE` (add, drop, rename, change, modify), `CREATE UNIQUE INDEX ...
+  WHERE`, `DROP` and `RENAME` statements, in `.sql` files and inside the strings of code. A
+  statement in a string ends at its `;` or at the end of its string, also across a concatenated
+  table prefix such as `"._DB_PREFIX_."orders`.
+- `promises/orm.rs`: the front ends of Laravel migrations (`Schema::create`, `table`, `rename`,
+  `drop`, only in `up()`), Django models (with the app's label), and SQLAlchemy models (with
+  `postgresql_where` of a partial unique index).
+- `promises/mine.rs`: the eight rules, the live rows of a table, the code lines that compare a
+  column, and the settings that limit open rows with their defaults.
+- `promises/mod.rs`: the scan of a repository in natural name order, without tests, examples,
+  seeds and `upgrade` folders. It also has where the checks connect and the table prefix. It
+  writes the review file and the checks, and holds the command `hydo rules propose`.
+- `rules.rs`: the subcommand `propose`, the top-level key `dropped:` of a candidates file, and a
+  check file's origin line as a parameter.
+- `autogen.rs`: `generate()` adds the promise files. A `helper_sql.conf` whose `workloads` line
+  is empty counts as no resource.
+- `hydo guide rules`: a new section, "Let hydo propose the rules."
+
+**Recall and precision.** The scan ran on the sources at each example's tag, on the bare-metal
+machine. It proposed 9 of the 13 hand-written checks of a promise in the app's data:
+
+| example | proposed | confidence |
+|---|---|---|
+| EverShop | `not_negative` of `product_inventory.qty` where `manage_stock` is on | medium |
+| Kimai | `open_limit` of `kimai2_timesheet`, the setting `timesheet.active_entries.hard_limit` with its default 1 | high |
+| QloApps | `no_overlap` of `htl_booking_detail.id_room` without back orders; not the nightly count against the rooms of a type | medium |
+| Indico | `child_limit` of `forms.registration_limit` with `NOT is_deleted AND (state NOT IN (3, 4))` | medium |
+| OpnForm | `child_limit` of `forms.max_submissions_count` | medium |
+| Misskey | `single_choice` of `poll_vote` where `poll.multiple` is off; not the vote counts | medium |
+| Zipline | `file_size` of `File.size` and the uploads folder | medium |
+| Papra | `file_size` of `documents.original_size`, not written as a check: the database is a SQLite file | medium |
+| Pretix | `idempotency_lock` of `pretixapi_apicall.locked`; not the quota, not one order per key | medium |
+
+Of the 15 proposals on these nine repositories, 9 are hits and 4 are plausible promises that the
+examples do not exercise. One is noise (QloApps' `product_attribute.quantity`), and one is wrong
+and `low` (QloApps' `product.quantity`, which back orders may take below zero). On ten more apps
+the scan proposed nothing on Etherpad, Synapse, pg-boss, KurrentDB, LavinMQ, Listmonk, Mealie, and
+`Easy!Appointments`. It proposed 3 on Kanboard and 2 on Hi Events. Of these 5, 2 are plausible,
+1 is noise, and the 2 of confidence `low` are wrong. The design's tables have each proposal.
+
+**The checks on KVM.** Each example's folder ran with only the proposed checks in
+`hydo/checks/`, on GitHub's KVM runners with the published hydo 0.16.0 Linux release
+(`install.sh --no-module`). The folders were written by `hydo rules propose --write --all` on the
+bare-metal machine. The first pass (run 52581620637) showed two problems. Kanboard's check named
+a table that a later version renamed, and Hi Events' named a table that a Laravel
+`Schema::rename` renamed. The check then failed with exit 2, and the eventually check turned it
+into a VIOLATION. Since then a check whose table or column is missing says that the proposal
+does not fit and holds, and the Laravel front end reads `Schema::rename` and `drop`. The second
+pass (run 52585037858) ran that form. In it Kanboard's check held, but its query named SQL
+Server's schema `dbo`, from `Schema/Mssql.php`. Since then the scan leaves out the schema files of
+another dialect and reads a file of versions in the order of the versions. A check names no
+default schema, and a template's comparison is no evidence. The third pass (run 52587312497)
+ran Kanboard's final proposals. The results of the second and third passes:
+
+| example | schedule | the proposed check | fingerprint |
+|---|---|---|---|
+| EverShop | `disk=none dseed=1 \| run` | VIOLATION, 1 product below zero | `678ea29c2e9f3e86` |
+| EverShop, `serial/` | `disk=none dseed=1 \| run` | OK | `7362b3875b03936c` |
+| Kimai | `disk=none dseed=0 \| run N=sqldb-kimai@10-11:delay,20ms,reorder,18% W=ca251a75,p3,q3,r150` | VIOLATION, 1 user over the limit | `d15f16aa7eeaf402` |
+| Kimai | `disk=none dseed=1 \| run` | OK | `bfac3ad086faf53f` |
+| Kimai, `serial/` | `disk=none dseed=0 \| run` | OK | `4fca3693d96a5bbb` |
+| QloApps | `disk=none dseed=1 \| run` | VIOLATION, 248 pairs of overlapping bookings of one room | `057e737a638fce5e` |
+| QloApps, `serial/` | `disk=none dseed=1 \| run` | OK | `ef0b7dd894820746` |
+| Indico | `disk=none dseed=1 \| run` | VIOLATION, 20 forms over their limit | `fff33073611d8922` |
+| Indico, `serial/` | `disk=none dseed=1 \| run` | OK | `c488da598f25aeff` |
+| OpnForm | `disk=none dseed=1 \| run` | VIOLATION, 1 form over its limit | `7e3e39edca0a5caa` |
+| OpnForm, `durable/` | `disk=none dseed=1 \| run` | OK | `5f9250e3470c29d0` |
+| Misskey | `disk=none dseed=1 \| run` | VIOLATION, 51 pairs of a user and a single-choice poll with two votes | `2902cee40386601d` |
+| Misskey, `serial/` | `disk=none dseed=1 \| run` | OK | `442e5532427a4b1a` |
+| Zipline | `disk=cut \| run C=9` | VIOLATION, 15 of 16 files with 0 bytes | `a8dd98689af24b29` |
+| Zipline | `disk=none \| run` | OK | `43b31863cd2818b2` |
+| Pretix | `disk=none dseed=0 \| run N=pretix-*@17-20:loss,57% W=5764a73c,p1,q2,r300` | VIOLATION, 1 key locked | `4c71f95b99f076e1` |
+| Pretix | `disk=none dseed=1 \| run` | OK | `89d781b946619ac9` |
+| Hi Events (passed its campaign) | `disk=none dseed=1 \| run` | OK, both proposals held | `a0110d2906ac327b` |
+| Kanboard (passed its campaign) | `disk=none dseed=1 \| run` | OK, its 3 proposals held; the file checks found 0 rows, because the workload uploads no file | `a7a03f79b95e210e` |
+
+Every runnable hit failed the run with a VIOLATION of its own check on the example's failing
+schedule, and held on the contrast. Each fingerprint is of one run. A fingerprint differs from the
+example's recorded one, because the image holds other checks.
+
+**`hydo onboard --auto`.** On a copy of OpnForm's repository at `v2.10.0` with its own
+`docker-compose.yml`, step 1 of `--auto` printed `promise mining: 1 promises from the
+repository's schema and code (hydo/promises.yaml); 1 written as checks
+(eventually_promise_child_limit_forms_max_submissions_count_form_submissions)`. The run then stopped
+at step 2, which needs a registry login for the images that the bare-metal machine does not have.
+
+**Tests.** On the bare-metal machine, in the tree `~/hydo-m560`:
+
+- `cargo fmt --all --check`;
+- `cargo clippy --locked -p hydo --all-targets -- -D warnings`;
+- `cargo test --locked -p hydo --bin hydo`: 440 passed. Among them are the 22 tests of
+  `promises::`, which include a shell test of the checks with a fake hydo-sql, and
+  `autogen::tests::promise_mining_writes_its_checks` and `endpoints_alone_drive_nothing`;
+- `cargo test --locked -p hydo-agents --test it`: 16 passed (the public content and the skill);
+- `cargo test --locked -p hydo --test it equivalence::cli_matches_golden`: passed. No golden
+  changed, because the goldens hold `hydo guide composer` and `manifest`, not `rules`;
+- `sh ci/vale.sh` on the new and changed text of the documents.
+
+**Recorded values.** Nothing moves at any epoch. Open item 320 has what stays open.
