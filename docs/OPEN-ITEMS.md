@@ -378,10 +378,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       three or more addresses of `loop=`. No recorded schedule names a loop. The EverShop
       example's two manifests lost a comment; the goldens that pin them by hash compare answers
       and still pass.
-    - M558 (tentative number): nothing moves at the epoch 11. At the epoch 12 the reads of a long
-      service log's start and its error lines after a verdict that is not OK (`log_head`) move the
-      values of every failed run with a service log longer than 16 KiB: recorded violations and
-      errors, not passing runs.
+    - M558 (tentative number): nothing moves at the epoch 11. At the epoch 12 the host controller
+      reads the start of a long service log and its error lines after a verdict that is not OK
+      (`log_head`). This moves the values of every failed run with a service log longer than
+      16 KiB: recorded violations and errors, not passing runs.
     - M413 (tentative number): no value of `hydo/onboard/recorded.json` moves, because no
       recorded image has a restart policy. Values that the examples' RESULTS.md files give can
       move where a service with `restart: always`, `unless-stopped` or `on-failure` exits during
