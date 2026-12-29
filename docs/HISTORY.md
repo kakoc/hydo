@@ -50515,3 +50515,136 @@ build failed or a new import is made. At the epoch 12, `client_fit` moves the by
 with `client.partition: true` whose client size changes, and `start_settle` moves every run of an
 image with a run of `start_after: started`. Open item 105 gets the line. Open item 318 has what
 stays open.
+
+## Milestone 557 (tentative number): two problems that bug campaign AA found
+
+Status: done on 2026-12-29, on the branch `m557-campaign-aa-fixes` (from `origin/main` at
+`5a36ff4f4`, the fingerprint epoch 11), with tests on the bare-metal machine and proofs on
+GitHub's KVM runners. The number may change at the merge. No VM ran on the Mac or on the
+bare-metal machine. Nothing recorded moves at the epoch 11. One default waits for the epoch 12.
+
+Bug campaign AA onboarded EverShop, Kestra, LavinMQ, Inngest and pg-boss with the published hydo
+0.15.1 on GitHub's KVM runners. Its examples are in `hydo/onboard/examples/`. It wrote down two
+problems of hydo. This milestone fixes them.
+
+**AA1, a registry lookup for a local build.** EverShop's Compose file builds its app
+(`build:`) and names the image `evershop-dev:935c5b568c7a`. `hydo compose` still asked Docker
+Hub for that tag before it imported the service as a local build. The runner's
+`~/.docker/config.json` had an `auths` entry for Docker Hub whose login had expired. So the
+import wrote this warning into `hydo.yaml`, with the runner's path, and the example kept it:
+
+```text
+# - service app: image evershop-dev:935c5b568c7a is not in its registry (registry docker.io/library/evershop-dev: https://registry-1.docker.io/v2/library/evershop-dev/manifests/935c5b568c7a: HTTP 401 (unauthorized): the registry refused the credential from the auths entry "https://index.docker.io/v1/" in /home/runner/.docker/config.json (expired, or without access to this repository). ...): imported as a local build
+```
+
+The lookup came from the Python importer (Milestone 106). It let a Compose file that both builds
+and pulls an image take the published one. The tag of a `build:` service names a local build in
+almost every Compose file, so the lookup gave nothing but the warning. `hydo compose`
+(`hydo/crates/hydo-compose/src/lib.rs`) now never looks up the tag of a `build:` service in a
+registry. A lock entry that already pins a published image of the tag stays in use, as before.
+The test `a_build_with_an_image_tag_never_asks_a_registry` imports EverShop's service with a
+registry that records every request and refuses it with the 401 of the warning. No request is
+made, and
+`hydo.yaml` names no credential file. The two EverShop manifests
+(`hydo/onboard/examples/evershop/hydo/hydo.yaml` and `serial/hydo/hydo.yaml`) lose the stale
+warning. No other example had it.
+
+**AA2, a SPIN at an address of `loop=` (KVM, 4 vCPUs, turns).** Kestra 2.1.2's exploration with
+`--vcpus 4 --turns` ended seed 14 so, twice with the fingerprint `9866a8dd9056455f`:
+
+```text
+disk=none dseed=0 q=23 qs=7733f65d4857efe loop=7fffdc443108,7fffdc967f08,7ffff6e561cb | run P=rcv@5~489:18312 W=726d723b,p1,q2,r600
+ERROR check: SPIN (guest loops without exits; run invalid; a loop at 0x7ffff6e561cb, which loop= resolves)
+```
+
+The explorer's log shows the three rounds of Milestone 546: the worker found `0x7fffdc443108`,
+then `0x7fffdc967f08`, then `0x7ffff6e561cb`, and booted again with each. All three are code of
+the one Java virtual machine. The KVM engine has four debug registers. The system-call clock
+takes one, and the breakpoint at the guest kernel's `__switch_to` takes one. `lc_choose`
+(`hydo/crates/hydo-kvm/src/vmm.rs`) put in the first two addresses that the running process maps
+(`hydo_engine_proto::loop_clock::ACTIVE`). So the third was never counted, and its thread spun
+without a tick. The campaign's runs with one vCPU never named three loops of one process.
+
+With the room (`VmOpts::loop_room`), a process that maps more addresses than fit beside the
+context switch's breakpoint gets that register too. With the system-call clock that is three
+addresses, and four without it. The engine then chooses again at the vCPU's next exit or system
+call instead of at the next context switch. A process with one or two addresses keeps the
+context switch's breakpoint and runs as before. The choice is a function of the guest's state at
+the choice, as before. A SPIN at an address that `loop=` names but the registers did not hold now
+says so in the engine's log. The room changes how a run with such a process goes on, so it is the
+default from the fingerprint epoch 12 (`EpochDefaults::kvm_loop_room`). `HYDO_KVM_LOOP_ROOM`
+turns it on (`1`) or off (`0`) for any image. The test
+`a_process_with_three_loops_counts_at_all_three` runs a scripted guest whose loop is the third of
+three addresses. Without the room the run ends as a SPIN. With the room it passes twice with one
+fingerprint. The Mac engine has more breakpoint pairs
+and is not changed.
+
+**The proofs.** One GitHub run, 52406853402, on a temporary branch that was deleted after.
+Each job installs the published hydo 0.15.1 Linux tarball with `install.sh --no-module`. It also
+installs copies in which five programs are replaced: `hydo`, `hydo-kvm`, `hydo-build`,
+`hydo-compose` and `hydo-fetch-image`. The programs come from `origin/main` (`5a36ff4f4`,
+before) and from this branch's `3c9d0e007` (after, and after with `EPOCH` set to 12).
+
+For AA1 the job cloned EverShop at `935c5b568c7a` and ran `hydo compose` of the example's
+Compose file under `strace -e trace=connect`. The runner's `~/.docker/config.json` has an
+`auths` entry for `https://index.docker.io/v1/`:
+
+| programs | `--no-build` | with the build |
+|---|---|---|
+| before | 6 connections to port 443; `hydo.yaml` has the `not in its registry` warning that names `config.json` | 8 connections; the same warning, then the image built and pinned |
+| after | 4 connections, for `postgres:16`, the import's only other image; no warning, `built locally (build:) and not built now (--no-build)` | 4 connections; no warning, `built locally (build:) with docker build -f ../Dockerfile ..; pinned by its content` |
+
+For AA2 the jobs cloned Kestra 2.1.2 with the campaign's round-7 folder, with the `hydo.yaml` that
+the campaign generated. The published 0.15.1 built the image, as in the campaign: its
+`explore-ob-kestra-disk.img` had the campaign's sha256, `15d3b359…`, at the epoch 10. Every run
+is `hydo run --backend kvm --vcpus 4` of seed 14's reported schedule with its three loops:
+
+| programs | host | verdict | fingerprint and `ctl` | host time |
+|---|---|---|---|---|
+| 0.15.1 | AMD EPYC 9V74 | `ERROR check: SPIN ... a loop at 0x7ffff6e561cb` | `9866a8dd9056455f`, `98a298a9c2bf1356` | 301 s |
+| before | AMD EPYC 9V74 | the same | the same | 286 s |
+| after, the room off by the epoch | AMD EPYC 9V74 | the same | the same | 348 s |
+| after, `HYDO_KVM_LOOP_ROOM=0` | AMD EPYC 9V74 | the same | the same | 345 s |
+| after, `HYDO_KVM_LOOP_ROOM=1` | Intel Xeon 6975P-C | `HYDO-ORACLE: OK invariants=2 held`, 28 commands passed | `378c005c19426cc1`, `a7834613d37cd540` | 794 s |
+| the same again | the same | the same | the same | 790 s |
+
+The engine's log of each run with the room says `this process maps 3 addresses of loop=
+(0x7fffdc443108 0x7fffdc967f08 0x7ffff6e561cb), more than the 2 that fit beside the context
+switch's breakpoint`. The fingerprints of the runs before are the campaign's.
+
+The after programs at the epoch 12 built another image (`b6864c53…`, on an AMD EPYC 7763). The
+schedule without `loop=` passed there twice with `92002f7c34caaf16` (`ctl` `5af9760abb93d95b`).
+The two runs took 348 s and 341 s. That run never spun, so it shows only that the epoch 12's
+image runs the
+schedule. It does not exercise the room.
+
+**Tests.** On the bare-metal machine, in the tree `~/hydo-m557`:
+
+- `cargo fmt --all --check`;
+- `cargo clippy --locked -p hydo-image -p hydo-compose -p hydo-config -p hydo-kvm -p
+  hydo-engine-proto --all-targets -- -D warnings`;
+- `cargo test --locked -p hydo-image`: 13 and 11 passed, with the epoch 12's third key;
+- `cargo test --locked -p hydo-compose`: 58 and 65 passed, among them
+  `a_build_with_an_image_tag_never_asks_a_registry`; its goldens did not change;
+- `cargo test --locked -p hydo-kvm`: 83 and 40 passed, among them
+  `a_process_with_three_loops_counts_at_all_three`;
+- `cargo test --locked -p hydo-engine-proto`: 32 passed;
+- `cargo test --locked -p hydo-config`: passed, after `HYDO_BLESS=1` wrote the new variable into
+  `INVENTORY.md`;
+- `cargo test --locked -p hydo-build`: 93 and 42 passed, and `-p hydo-manifest`: 89 and 28
+  passed. Their goldens pin the EverShop manifests' old hashes, but they compare the answers,
+  which did not change;
+- `cargo test --locked -p hydo-control`: 66 and 178 passed (the identity corpus took 4,305 s),
+  and `-p hydo-explore`: passed;
+- `cargo test --locked -p hydo-agents --test it`: 16 passed;
+- `cargo test --locked -p hydo --test it equivalence::cli_matches_golden`: fails on one golden
+  only, `guide manifest` (linux `c007`, mac `c033`, step `s3`), because this branch changes
+  `hydo/onboard/MANIFEST.md`: `sha256:456629dbb4159c77 len=393155` before and
+  `sha256:a75b113eb6ec3f71 len=393282` now. The lead blesses it at the merge;
+- `sh ci/vale.sh` on the changed lines of the documents.
+
+**Recorded values.** Nothing moves at the epoch 11. The import's change touches only a new
+import of a `build:` service with an `image:` tag, and the KVM engine's room is off for an image
+before the epoch 12. At the epoch 12 the room moves the values of a KVM run in which one process
+maps three or more addresses of `loop=`. No recorded schedule names a loop. Open item 105 gets the
+line. Open item 319 has what stays open.

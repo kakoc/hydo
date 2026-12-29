@@ -266,12 +266,14 @@ waiting for it (docs/REBASELINE.md section 50):
   undecided, so such a run ends as `ERROR` (M550);
 - a nameserver, `127.0.0.11`, in hydo's `/etc/resolv.conf` (M552).
 
-Two defaults wait for the epoch 12 (M556, tentative number):
+Three defaults wait for the epoch 12 (M556 and M557, tentative numbers):
 
 - the client partition sized from the file system's room (`client_fit`). It moves the bytes of
   each image with `client.partition: true` whose size changes;
 - the services of a run of `start_after: started` started in turn, 2 s apart (`start_settle`). It
-  moves the values of every run of such an image.
+  moves the values of every run of such an image;
+- the KVM engine's loop clock with room for three loops of one process (`kvm_loop_room`). It
+  moves the values of a KVM run in which one process maps three or more addresses of `loop=`.
 
 The pass of M553 re-recorded the list at epoch 11 on hvx, KVM, and the Mac. Every image and run
 moved. One verdict changed: on hvx `stack-errors-fix`'s
@@ -821,6 +823,16 @@ keeps the old search. Pulsar and the example `rocketchat` spin at one loop and k
 values, and Pulsar's search run ends at 32 s instead of 157 s. The Mac's `ledger-loop`, with
 three loops, makes three rounds instead of one, and gives the values of the search
 (`2f5ddb4bf82a69e6` for `disk=none | run` on the Mac).
+
+**Room for three loops of one process (M557, tentative number).** The KVM engine counted at two
+addresses of `loop=` per process, because the system-call clock and the context switch take two of
+its four debug registers. Kestra's Java virtual machine spun at three loops on 4 vCPUs with turns,
+and its run with all three in `loop=` still ended as a SPIN at the third. With the room, a process
+that maps more addresses than fit beside the context switch's breakpoint gets that register too.
+The engine then chooses again at the next exit or system call. It is the default from the
+fingerprint epoch 12 (`EpochDefaults::kvm_loop_room`), and `HYDO_KVM_LOOP_ROOM` turns it on or
+off for any image. The section "Room for three loops of one process" of
+`docs/design/exit-free-loops.md` has the design.
 
 **A limit of host time on every engine (M461 and M462, tentative numbers).** hvx ends a phase of
 a run (the workload, the checks, the recovery) after 900 s of host time. The KVM engine
@@ -1543,7 +1555,11 @@ the image with Docker (`docker`, else `podman`, or `--docker CLI`) for this mach
 Compose's build settings. It reads the image's settings from the saved file and pins the file's
 digest in the lock file (`local_build: true`). fetch-images.sh builds a missing file with
 `hydo-fetch-image build` and stops at a digest other than the pin until `HYDO_ACCEPT_REBUILD=1`.
-`--no-build` leaves the builds to the script. Reference: `hydo guide workflow`.
+`--no-build` leaves the builds to the script. Since M557 (tentative number) the import never
+looks up the tag of such a service in a registry. Before, it asked the registry first, and a
+stale login on the importing machine put a warning that named that machine's credential file
+into `hydo.yaml`. A lock entry that pins a published image of the tag stays in use. Reference:
+`hydo guide workflow`.
 
 **Images in private registries (M320, tentative number).** `hydo compose`, `hydo k8s` and
 `hydo-fetch-image` take the credential that `docker login` saved, found as Docker finds it in
