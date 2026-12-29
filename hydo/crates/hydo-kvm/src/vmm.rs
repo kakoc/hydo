@@ -176,7 +176,15 @@ pub struct VmOpts {
     /// loop from there on, and the run goes on to the next. Off: a SPIN at a loop ends the run,
     /// as in Milestone 514.
     pub loop_search: bool,
+    /// Milestone 557 (tentative number): the loop clock's room ([`Vmm::lc_choose`]): a process
+    /// that maps more addresses of `loop=` than fit beside the context switch's breakpoint gets
+    /// that debug register too. Off: the first [`crate::loops::ACTIVE`] addresses and the
+    /// context switch, as every recorded value was taken.
+    pub loop_room: bool,
 }
+
+/// The debug registers that KVM gives the engine for its breakpoints (DR0 to DR3).
+pub const DEBUG_REGS: usize = 4;
 
 /// The largest seeded amount of a clock read with `guest.clock_jitter`, in ns (Milestone 454).
 pub const JITTER_MASK: u64 = 1023;
@@ -321,6 +329,12 @@ pub struct Vmm {
     /// [`VmOpts::loop_hook`], and the addresses of `loop=` in the debug registers now
     lc_hook: Option<u64>,
     lc_active: Vec<u64>,
+    /// [`VmOpts::loop_room`]; whether the context switch's breakpoint is in the debug registers
+    /// now (out while the running process's addresses take its register); whether the engine's
+    /// log has said so
+    loop_room: bool,
+    lc_hook_in: bool,
+    lc_room_said: bool,
     /// [`VmOpts::guest_debug`]: every vCPU of every fresh VM keeps KVM's guest debugging on
     guest_debug: bool,
     /// [`VmOpts::loop_search`]; the conversation's own `loop=` (the start schedule's), which a
@@ -565,6 +579,9 @@ impl Vmm {
             loops_found: Vec::new(),
             lc_hook: o.loop_hook,
             lc_active: Vec::new(),
+            loop_room: o.loop_room,
+            lc_hook_in: true,
+            lc_room_said: false,
             guest_debug: o.guest_debug,
             loop_search: o.loop_search,
             lc_start: o.loops.clone(),
@@ -1578,6 +1595,20 @@ impl Vmm {
                         if !self.loops_found.contains(&at) {
                             self.loops_found.push(at);
                         }
+                        if self.lc.as_ref().is_some_and(|l| l.has(at)) && !self.loop_at(at) {
+                            // Milestone 557 (tentative number): loop= names it, but the debug
+                            // registers held the process's other addresses
+                            let held = crate::loops::hex_list(&self.lc_active);
+                            let how = if self.loop_room {
+                                "the process maps more addresses than the debug registers hold"
+                            } else {
+                                "HYDO_KVM_LOOP_ROOM=1 (on from the epoch 12) gives a process three addresses"
+                            };
+                            self.say(&format!(
+                                "hydo-kvm: SPIN: loop= names {at:#x}, but the debug registers held the loop clock's other addresses \
+                                 of this process ({held}), so its arrivals were not counted; {how}"
+                            ));
+                        }
                         self.say(&format!(
                             "hydo-kvm: SPIN: the thread loops in user code at {at:#x} without a system call; \
                              the host can run the schedule again with loop={at:x}, which lets the guest's clock move there"
@@ -2347,6 +2378,7 @@ impl Vmm {
             self.sc = None;
         }
         self.lc_active.clear();
+        self.lc_hook_in = true;
         let b = self.clock_bps();
         for i in 0..self.cpus.len() {
             self.cpus[i].set_contract_bps(&b);
@@ -2358,7 +2390,9 @@ impl Vmm {
     pub(crate) fn clock_bps(&self) -> Vec<u64> {
         let mut b: Vec<u64> = self.sc.as_ref().and_then(|s| s.entry).into_iter().collect();
         if self.lc.is_some() {
-            b.extend(self.lc_hook);
+            if self.lc_hook_in {
+                b.extend(self.lc_hook);
+            }
             b.extend(self.lc_active.iter().copied());
         }
         b
@@ -2372,28 +2406,54 @@ impl Vmm {
 
     /// Whether `pc` is the loop clock's context-switch breakpoint.
     pub(crate) fn loop_hook_at(&self, pc: u64) -> bool {
-        self.lc.is_some() && self.lc_hook == Some(pc)
+        self.lc.is_some() && self.lc_hook_in && self.lc_hook == Some(pc)
     }
 
     /// The loop clock (Milestone 514, tentative number): the addresses of `loop=` that the
     /// current page tables map, the first [`crate::loops::ACTIVE`] in their order, go into the
     /// debug registers. A function of the guest's state: at every exit and at every context
     /// switch, so each process counts the arrivals at its own loops.
+    ///
+    /// Milestone 557 (tentative number), with [`VmOpts::loop_room`]: KVM has four debug
+    /// registers, and the system-call clock's entry takes one. When the process maps more
+    /// addresses than fit beside the context switch's breakpoint, its addresses take that
+    /// register too, up to all the registers left. The choice is then made again at the vCPU's
+    /// next exit or system call, not at the next context switch: a process that the kernel
+    /// switches to counts at the outgoing process's addresses until then. Still a function of
+    /// the guest's state at the choice.
     pub(crate) fn lc_choose(&mut self) {
         let Some(lc) = self.lc.as_ref() else { return };
         let cr3 = self.cpu().cr3();
         let ram = self.ram.bytes();
-        let want: Vec<u64> = lc
+        // without page tables (CR3 0: the scripted vCPU) every address counts; else only code
+        // that user mode may run (Milestone 517, tentative number: another process's loop may be
+        // at an address that this one maps as data)
+        let mapped = lc
             .at
             .iter()
             .copied()
-            // without page tables (CR3 0: the scripted vCPU) every address counts; else only
-            // code that user mode may run (Milestone 517, tentative number: another process's
-            // loop may be at an address that this one maps as data)
-            .filter(|&a| cr3 == 0 || user_code(ram, cr3, a))
-            .take(crate::loops::ACTIVE)
-            .collect();
+            .filter(|&a| cr3 == 0 || user_code(ram, cr3, a));
+        if !self.loop_room {
+            self.lc_active = mapped.take(crate::loops::ACTIVE).collect();
+            self.lc_hook_in = true;
+            return;
+        }
+        let sc = usize::from(self.sc.as_ref().is_some_and(|s| s.entry.is_some()));
+        let room = DEBUG_REGS - sc;
+        let beside = room - usize::from(self.lc_hook.is_some());
+        let want: Vec<u64> = mapped.take(room).collect();
+        let n = want.len();
+        self.lc_hook_in = n <= beside;
         self.lc_active = want;
+        if !self.lc_hook_in && !self.lc_room_said {
+            self.lc_room_said = true;
+            let at = crate::loops::hex_list(&self.lc_active);
+            self.say(&format!(
+                "hydo-kvm: the loop clock: this process maps {n} addresses of loop= ({at}), more than the {beside} that fit beside \
+                 the context switch's breakpoint; they take its debug register too, and the engine chooses again at the next exit \
+                 or system call (Milestone 557)"
+            ));
+        }
     }
 
     /// `HYDO_KVM_PHASES`: the host time since `t0` to the part `p` ([`crate::phases`]).
@@ -2954,7 +3014,7 @@ impl Vmm {
             self.state_gave_up += 1;
             return Outcome::GaveUp;
         }
-        if self.loop_at(r0) || self.loop_hook_at(r0) || self.clock_bps().len() >= 4 {
+        if self.loop_at(r0) || self.loop_hook_at(r0) || self.clock_bps().len() >= DEBUG_REGS {
             // the loop clock (Milestone 514, tentative number): as for the system-call entry;
             // and with four of its breakpoints in, the look's own does not fit
             self.state_why = "a kick at an address of loop= (the loop clock's)";

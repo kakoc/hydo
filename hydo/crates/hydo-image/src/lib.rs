@@ -544,6 +544,17 @@ pub struct EpochDefaults {
     /// are commands in the guest, so the values of such runs move: from epoch 12. From the same
     /// epoch `hydo compose` gives the nodes of one cluster `start_after: started`.
     pub start_settle: bool,
+    /// The KVM engine's loop clock has room for three addresses of one process (Milestone 557,
+    /// tentative number). KVM gives the engine four debug registers: the system-call clock takes
+    /// one, the context switch one, and two were left for the addresses of `loop=` that the
+    /// running process maps. A process with three loops, such as a Java virtual machine whose
+    /// threads spin at once on four vCPUs, got no count at its third, and the run ended as a SPIN
+    /// at an address that `loop=` named (bug campaign AA's Kestra). When the running process maps
+    /// more addresses than fit beside the context switch's breakpoint, its addresses take that
+    /// register too, and the engine chooses again at the process's next exit or system call. A
+    /// run with such a process runs another way, so its values move: from epoch 12.
+    /// `HYDO_KVM_LOOP_ROOM` turns it on or off for any image.
+    pub kvm_loop_room: bool,
 }
 
 /// How long the host controller lets a service of a run of `start_after: started` start before
@@ -646,6 +657,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         resolv_nameserver: epoch >= 11,
         client_fit: epoch >= 12,
         start_settle: epoch >= 12,
+        kvm_loop_room: epoch >= 12,
     }
 }
 
@@ -1354,17 +1366,20 @@ mod tests {
         }
         // Milestone 556 (tentative number): the client partition sized from the file system's
         // room and the services of a run of `start_after: started` started in turn wait for the
-        // epoch 12, its only keys so far, on both architectures
+        // epoch 12, on both architectures; and Milestone 557's (tentative number) room for three
+        // loops of one process on KVM
         for arch in ["x86_64", "arm64"] {
             for e in 0..=11 {
                 assert!(!defaults(e, arch).client_fit, "epoch {e} {arch}");
                 assert!(!defaults(e, arch).start_settle, "epoch {e} {arch}");
+                assert!(!defaults(e, arch).kvm_loop_room, "epoch {e} {arch}");
             }
             assert_eq!(
                 defaults(12, arch),
                 EpochDefaults {
                     client_fit: true,
                     start_settle: true,
+                    kvm_loop_room: true,
                     ..defaults(11, arch)
                 },
                 "{arch}"

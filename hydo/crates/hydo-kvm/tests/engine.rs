@@ -2684,9 +2684,23 @@ fn loop_runs(
     search: Option<&str>,
 ) -> Vec<RunResult> {
     let o = KvmOptions {
-        spin_secs: Some("0.3".into()),
         loop_clock: search.map(String::from),
         ..KvmOptions::default()
+    };
+    loop_runs_with(hv, boot_s, tags, spin, o)
+}
+
+/// [`loop_runs`] with the engine's options `o` (the SPIN after 0.3 s).
+fn loop_runs_with(
+    hv: Script,
+    boot_s: &str,
+    tags: &[&str],
+    spin: bool,
+    o: KvmOptions,
+) -> Vec<RunResult> {
+    let o = KvmOptions {
+        spin_secs: Some("0.3".into()),
+        ..o
     };
     let (mut h, _) = Host::start_epoch(
         Mode::Serve {
@@ -2748,6 +2762,48 @@ fn the_loop_clock_ends_a_loop_in_user_code() {
     let p_on = loop_run(Script::new(program(3)), &never, "q", false);
     assert_eq!(p_off.verdict, "HYDO-ORACLE: OK ticks");
     assert_eq!((p_off.fp, p_off.wfp), (p_on.fp, p_on.wfp));
+}
+
+/// Milestone 557 (tentative number): a process with three addresses in `loop=`. The KVM engine
+/// counted at the first two only, so a loop at the third ended the run as a SPIN although
+/// `loop=` named it (bug campaign AA's Kestra, a Java virtual machine whose threads spun at three
+/// loops on four vCPUs). With the loop clock's room (`HYDO_KVM_LOOP_ROOM`, the default from the
+/// epoch 12) all three count: twice the same run. With one or two addresses the room changes
+/// nothing.
+#[test]
+fn a_process_with_three_loops_counts_at_all_three() {
+    let l = loop_program(3);
+    // two addresses below the loop's, which the scripted guest never runs (without page tables
+    // every address counts as mapped code), and the loop's own as the third
+    let (a1, a2) = (
+        hydo_kvm::script::ENTRY - 0x100,
+        hydo_kvm::script::ENTRY - 0x80,
+    );
+    let three = format!("rb=4 loop={a1:x},{a2:x},{:x} | run", at_op(15));
+    let room = |on: bool| KvmOptions {
+        loop_room: Some(on),
+        ..KvmOptions::default()
+    };
+    let off = loop_runs_with(Script::new(l.clone()), &three, &["off"], true, room(false)).remove(0);
+    assert!(
+        off.verdict.contains(hydo_engine_proto::SPIN_WORDS),
+        "{}",
+        off.verdict
+    );
+    let a = loop_runs_with(Script::new(l.clone()), &three, &["a"], false, room(true)).remove(0);
+    let b = loop_runs_with(Script::new(l.clone()), &three, &["b"], false, room(true)).remove(0);
+    assert_eq!(a.verdict, "HYDO-ORACLE: OK ticks");
+    assert_eq!((&a.fp, &a.wfp), (&b.fp, &b.wfp));
+    // the same three without the room, but the loop's address among the first two: the same run
+    let first = format!("rb=4 loop={a1:x},{:x},{:x} | run", at_op(15), at_op(500));
+    let c = loop_runs_with(Script::new(l.clone()), &first, &["c"], false, room(false)).remove(0);
+    assert_eq!(c.verdict, "HYDO-ORACLE: OK ticks");
+    // one address: the room changes nothing
+    let one = format!("rb=4 loop={:x} | run", at_op(15));
+    let d = loop_runs_with(Script::new(l.clone()), &one, &["d"], false, room(false)).remove(0);
+    let e = loop_runs_with(Script::new(l.clone()), &one, &["e"], false, room(true)).remove(0);
+    assert_eq!(d.verdict, "HYDO-ORACLE: OK ticks");
+    assert_eq!((&d.fp, &d.wfp), (&e.fp, &e.wfp));
 }
 
 #[test]

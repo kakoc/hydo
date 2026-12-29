@@ -51,5 +51,6 @@
 //!   `loop=` with either.
 
 pub use hydo_engine_proto::loop_clock::{
-    canonical, enough, is_user, outer_frame, LoopClock, ACTIVE, FIND_STEPS, MAX, MIN_PASSES,
+    canonical, enough, hex_list, is_user, outer_frame, LoopClock, ACTIVE, FIND_STEPS, MAX,
+    MIN_PASSES,
 };

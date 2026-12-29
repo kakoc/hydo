@@ -373,6 +373,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       whose client changes size. The 2 s between the services of a run of `start_after: started`
       (`start_settle`) moves every run of such an image: 38 example folders have such a run, and
       44 have `client.partition: true`.
+    - M557 (tentative number): nothing moves at the epoch 11. At the epoch 12 the KVM engine's
+      loop clock room (`kvm_loop_room`) moves the values of a KVM run in which one process maps
+      three or more addresses of `loop=`. No recorded schedule names a loop. The EverShop
+      example's two manifests lost a comment; the goldens that pin them by hash compare answers
+      and still pass.
     - M413 (tentative number): no value of `hydo/onboard/recorded.json` moves, because no
       recorded image has a restart policy. Values that the examples' RESULTS.md files give can
       move where a service with `restart: always`, `unless-stopped` or `on-failure` exits during
@@ -5062,3 +5067,19 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The diagnosis quotes a cause line by its words: an error in the environment or a fatal
       level. A program that names its cause with other words is quoted only through the log's
       last lines.
+
+319. What Milestone 557 (tentative number) left of the two problems that bug campaign AA found.
+    The number may change at the merge, because other branches add items too.
+    - Until the fingerprint epoch 12 is the default, the KVM engine counts at two addresses of
+      `loop=` per process. A process with three loops, such as Kestra's Java virtual machine on
+      4 vCPUs with turns, still ends as a SPIN, and `HYDO_KVM_LOOP_ROOM=1` is the way round it.
+    - With the room, a process that maps three addresses takes the context switch's debug
+      register. A process that the kernel switches to then counts at the outgoing process's
+      addresses until its next exit or system call. A loop that it enters before either goes
+      uncounted and ends as a SPIN.
+    - A process with four or more loops gets three addresses with the system-call clock. Its
+      fourth loop still ends as a SPIN, and the engine's log names it.
+    - The Kestra image of the epoch 12 ran the campaign's schedule without a SPIN, so no run yet
+      shows the room at work on an image of that epoch.
+    - `hydo compose` no longer takes a published image of a `build:` service's tag unless the lock
+      file pins it. A Compose file that builds and pulls the same image gets the local build.

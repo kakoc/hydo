@@ -7,7 +7,8 @@ The Mac engine has no answer for a loop whose memory changes in every pass. Mile
 system calls ("The system-call clock" below). Milestone 507 (tentative number) gave the Mac
 engine the same clock ("The system-call clock on the Mac engine" below). Milestone 514
 (tentative number) added the loop clock of both engines for a thread that loops in user code
-without a system call ("The loop clock" below).
+without a system call ("The loop clock" below). Milestone 557 (tentative number) gave the KVM
+engine's loop clock room for three loops of one process.
 
 ## The problem
 
@@ -356,6 +357,34 @@ registers, and the system-call clock takes one. So at most two addresses are in 
 
 Each choice is a function of the guest's state at that point, so it is the same in every run of
 the schedule.
+
+**Room for three loops of one process (Milestone 557, tentative number).** Bug campaign AA ran
+Kestra 2.1.2 on KVM with 4 vCPUs and turns. Kestra is a Java program. One schedule spun at three
+loops in its one Java virtual machine: two in compiled Java code (`0x7fffdc443108` and `0x7fffdc967f08`)
+and one at `0x7ffff6e561cb`. The host added them one round at a time. The run with all three in
+`loop=` still ended as a SPIN at `0x7ffff6e561cb`, twice with the fingerprint `9866a8dd9056455f`:
+
+```text
+ERROR check: SPIN (guest loops without exits; run invalid; a loop at 0x7ffff6e561cb, which loop= resolves)
+```
+
+The system-call clock took one debug register and the context switch one. So the KVM engine put
+in the first two addresses that the process mapped, and it never counted the third. With 4
+vCPUs, three threads of the process spun at once, so all three loops were needed.
+
+- With the room on, a process that maps more addresses than fit beside the context switch's
+  breakpoint gets that register too: three with the system-call clock, four without it.
+- The engine then chooses again at the vCPU's next exit or system call. Until then, a process that
+  the kernel switches to counts at the outgoing process's addresses. A loop of that process ends
+  as a SPIN only when it starts before its first system call or exit.
+- A process with one or two addresses keeps the context switch's breakpoint, so its runs do not
+  change.
+- A SPIN at an address of `loop=` that the registers did not hold says so in the engine's log.
+
+The room changes how a run with such a process goes on, so it is the default for an image of the
+fingerprint epoch 12 (`hydo_image::EpochDefaults::kvm_loop_room`). `HYDO_KVM_LOOP_ROOM=1` turns it
+on for any image, and `0` turns it off. The Mac engine has more breakpoint pairs and is not
+changed.
 
 **Where the address comes from.** When an engine is about to end a run as a SPIN with the vCPU in
 user mode, it single-steps the vCPU, up to 200,000 steps. It takes the loop's outermost frame. That

@@ -2433,3 +2433,9 @@ build machine, before 2026-10-13.
   the first, and `hydo compose` knows KurrentDB's chunk files. From the fingerprint epoch 12 the
   client partition is sized from the file system's room, and the nodes of one cluster start
   together, 2 s apart. Nothing recorded moves at the epoch 11.
+- Milestone 557 (tentative number): two problems of bug campaign AA. `hydo compose` imports a
+  `build:` service with an `image:` tag as a local build without asking a registry. A stale login
+  on the importing machine no longer puts a credential warning into `hydo.yaml`. From the
+  fingerprint epoch 12 the KVM engine's loop clock counts at three loops of one process. Kestra's
+  schedule with 4 vCPUs and turns then no longer ends as a SPIN. Nothing recorded moves at the
+  epoch 11.

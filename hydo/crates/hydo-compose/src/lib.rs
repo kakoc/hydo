@@ -2281,20 +2281,6 @@ impl<'a> Importer<'a> {
         ))
     }
 
-    /// The image of `r` is a local build already: an image file of either architecture is there,
-    /// or the lock pins it as a local build.
-    fn local_known(&self, r: &str) -> R<bool> {
-        if self
-            .lock
-            .get(r)
-            .is_some_and(|e| e.getn("local_build").truthy())
-        {
-            return Ok(true);
-        }
-        let (x86, arm) = self.image_files(r)?;
-        Ok(exists(&join(&self.odir, &x86)) || exists(&join(&self.odir, &arm)))
-    }
-
     /// The image of a service built locally (M214). When neither this machine's file nor a pin
     /// for its architecture is there, it is built now (unless --no-build, or no Docker CLI
     /// answers: the second value then says why it is not pinned). The files there are read for
@@ -2886,10 +2872,12 @@ impl<'a> Importer<'a> {
         }
         // A service built locally (`build:`): its image is a file that Docker builds, never a
         // pull of the tag, which usually names only the local build. A lock entry of the
-        // registry pins a published image the Compose file also builds, by digest as before; a
-        // tag the registry has, when nothing local is there yet, too. Otherwise the service is a
-        // local build (M214): hydo compose builds its file now when it can, the lock pins the
-        // file's digest, and fetch-images.sh builds it again where it is missing.
+        // registry pins a published image the Compose file also builds, by digest as before.
+        // Otherwise the service is a local build (M214): hydo compose builds its file now when it
+        // can, the lock pins the file's digest, and fetch-images.sh builds it again where it is
+        // missing. The tag is never looked up in a registry (M557): the lookup gave nothing but a
+        // warning for a tag of a local build, and a stale credential of the importing machine
+        // made that warning name the credential file and blame it.
         let mut local_build: Option<Vec<String>> = None;
         let rf = if s.has("build") {
             let (bargs, skipped) = self.build_args(s.getn("build"));
@@ -2934,35 +2922,9 @@ impl<'a> Importer<'a> {
         let mut why_unpinned = String::new();
         let info = match local_build.clone() {
             Some(b) => {
-                let published = if !self.o.no_resolve
-                    && s.get("image").is_some()
-                    && !self.local_known(&rf)?
-                {
-                    // a tag the registry may have; a refusal (401, 404) leaves it a local build
-                    match self.image_info(&rf, false) {
-                        Ok(i) => Some(i),
-                        Err(e) => {
-                            self.w.warn(
-                                "build",
-                                format!("{wh}: image {rf} is not in its registry ({e}): imported as a local build"),
-                            );
-                            None
-                        }
-                    }
-                } else {
-                    None
-                };
-                match published {
-                    Some(i) => {
-                        local_build = None;
-                        i
-                    }
-                    None => {
-                        let (i, why) = self.local_build_info(&rf, &b, &tag_ref, &wh)?;
-                        why_unpinned = why;
-                        i
-                    }
-                }
+                let (i, why) = self.local_build_info(&rf, &b, &tag_ref, &wh)?;
+                why_unpinned = why;
+                i
             }
             None => self.image_info(&rf, true)?,
         };
