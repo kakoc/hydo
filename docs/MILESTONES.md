@@ -2433,3 +2433,10 @@ build machine, before 2026-10-13.
   the first, and `hydo compose` knows KurrentDB's chunk files. From the fingerprint epoch 12 the
   client partition is sized from the file system's room, and the nodes of one cluster start
   together, 2 s apart. Nothing recorded moves at the epoch 11.
+- Milestone 558 (tentative number): four problems of bug campaign AB. An image service whose
+  start runs `service ... start` or `systemctl start` gets `pid_namespace: true` from `hydo
+  compose`, `hydo build --check` or `--auto`, and the diagnosis quotes systemctl's `Running in
+  chroot` line. The import lists its renamed services and names them as `api_worker (Compose:
+  api-worker)`. The diagnosis of a failed check shows the check's earlier lines. From the
+  fingerprint epoch 12 a failed run keeps the start and the error lines of a long service log.
+  Nothing recorded moves at the epoch 11.

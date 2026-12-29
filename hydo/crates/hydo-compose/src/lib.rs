@@ -2903,9 +2903,15 @@ impl<'a> Importer<'a> {
         lookup(&self.names, n)
     }
 
-    /// Milestone 558 (tentative number): the Compose service `n` in a message ([`shown_name`]).
+    /// Milestone 558 (tentative number): the service `n` in a message ([`shown_name`]); a pod of
+    /// `hydo k8s` names its Kubernetes name in the brackets.
     fn shown(&self, n: &str) -> String {
-        shown_name(self.name_of(n).map(String::as_str).unwrap_or(""), n)
+        let h = self.name_of(n).map(String::as_str).unwrap_or("");
+        match &self.o.origin {
+            // a converted document (hydo k8s): the name is the pod's, not a Compose service's
+            Some(_) if !h.is_empty() && h != n => format!("{h} (Kubernetes: {n})"),
+            _ => shown_name(h, n),
+        }
     }
 
     fn addr_of(&self, n: &str) -> String {
@@ -2916,7 +2922,7 @@ impl<'a> Importer<'a> {
         let hn = self.name_of(n).cloned().unwrap_or_default();
         // Milestone 558 (tentative number): every message names the service by its hydo name,
         // which faults and hydo's output use, with its Compose name when they differ
-        let wh = format!("service {}", shown_name(&hn, n));
+        let wh = format!("service {}", self.shown(n));
         let mut comments: Vec<String> = Vec::new();
         for k in s.iter_keys() {
             let ks = pstr(&k);

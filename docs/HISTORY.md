@@ -50515,3 +50515,174 @@ build failed or a new import is made. At the epoch 12, `client_fit` moves the by
 with `client.partition: true` whose client size changes, and `start_settle` moves every run of an
 image with a run of `start_after: started`. Open item 105 gets the line. Open item 318 has what
 stays open.
+
+## Milestone 558 (tentative number): four problems that bug campaign AB found
+
+Status: done on 2026-12-29, on the branch `m558-campaign-ab-fixes` (from `origin/main` at
+`5a36ff4f4`, the fingerprint epoch 11), with tests on the bare-metal machine and proofs on
+GitHub's KVM runners. The number may change at the merge. No VM ran on the Mac or on the
+bare-metal machine. Nothing recorded moves at the epoch 11. One default waits for the epoch 12.
+
+Bug campaign AB onboarded OpnForm, QloApps, Misskey and Indico with the published hydo 0.16.0 on
+GitHub's KVM runners (the examples are on the local branch `campaign-ab`). It wrote down four
+problems of hydo and worked round each one in its folders. This milestone fixes them.
+
+**AB1, daemons that systemctl does not start.** QloApps' official image starts MySQL and Apache in
+its entrypoint script `/usr/local/bin/qloapps_entrypoint.sh` with `service mysql start` and
+`service apache2 start`. The image has `/run/systemd/system` from its base, so Debian's init
+scripts hand the start over to `systemctl`. Under hydo an image service is one more process of
+the guest after a `chroot`. `systemctl` compares its root with the root of process 1, finds them
+different, and does nothing:
+
+```text
+Invoking 'systemctl start apache2'.
+Use 'systemctl status apache2' for more info.
+Running in chroot, ignoring command 'start'
+ * The apache2 instance did not start within 20 seconds. Please read the log files to discover problems
+```
+
+The command ends with status 0, so the start goes on without Apache. Under Docker the
+container's program is process 1 of its own PID namespace. Campaign AB's round R16 ran the image's
+own entrypoint with `pid_namespace: true` (Milestone 443), and Apache started. Before, `hydo
+compose` wrote the key only for s6-overlay's `/init`.
+
+- `hydo_manifest::oci::systemctl_start` finds the first command of a shell text that hands over
+  to systemctl: `service <name> start` (and `restart`, `reload`), `systemctl start <name>`,
+  `invoke-rc.d <name> start`, `/etc/init.d/<name> start` and `apache2ctl start`. It skips
+  comments, `echo` and other commands that only name the words, assignments before the command,
+  `exec`, `sudo`, and `sh -c`.
+- `hydo compose` (`systemctl_start_of`) reads the start as Docker puts it together: the Compose
+  file's or the image's entrypoint, then the Compose file's command, else the image's `Cmd`
+  unless the Compose file set the entrypoint. When it has such a command, the service gets
+  `pid_namespace: true` with a comment that quotes the command, and the import warns.
+- `hydo build --check` (`hydo/crates/hydo-build/src/pidns.rs`) reads the image's entrypoint
+  script and the scripts that it starts from the layers. It follows them to the two levels of
+  Milestone 496's `userswitch::follow`, now `follow_with`, which takes the question to ask of each
+  script. It
+  warns with the script and its line: ``its entrypoint script
+  /usr/local/bin/qloapps_entrypoint.sh starts its daemons through systemctl (line 15: `service
+  mysql start`)``.
+- `hydo onboard --auto` adds the key for that warning (`pid_namespace_from_check`), and for a
+  service whose log of the run without faults has the line `Running in chroot, ignoring
+  command`.
+- The diagnosis (`chroot_hazard`) quotes that line and the `Invoking 'systemctl ...'` line before
+  it, says why systemctl started nothing, and names `pid_namespace: true`.
+
+No recorded image changes: the import writes text that a person commits, and the check, `--auto`
+and the diagnosis change only a new or failed project's files.
+
+**AB2, renamed services.** A hydo service name has only lowercase letters, digits and `_`, so
+`hydo compose` renames OpnForm's `api-worker` to `api_worker` (`svc_name`). Its note in
+`hydo.yaml` named each service on a line of its own, and its warnings named the Compose name:
+`service api-worker: no healthcheck and no port ...`. Campaign AB's `mkhydo.py` looked for
+`api-worker` and stopped. Now:
+
+- one note at the top of `hydo.yaml` lists every renamed service (`renamed_note`), and the import
+  prints it: ``renamed 1 service, because a hydo service name has only lowercase letters, digits
+  and `_`: api_worker (Compose: api-worker). Fault tokens (K=api_worker@3+1), hydo's messages and
+  the test's commands use the hydo name; the Compose name still resolves through /etc/hosts``;
+- every message of the import about a service names it by its hydo name with the Compose name in
+  brackets (`shown_name`): the warnings, the `depends_on` reasons and comments, and where a
+  one-shot job runs (`start::where_words`).
+
+**AB3, the start of a long log.** A failed run keeps the end of each service's log, 16 KiB
+(`guest.violation_logs`, Milestone 428). OpnForm's queue worker logged its failed jobs, then about
+826 KB of telemetry's DNS errors, so the kept file began with `[hydo: the first 826... bytes of the
+log left out]` and held none of the jobs. Now:
+
+- from the fingerprint epoch 12 (`EpochDefaults::log_head`, `Plan::log_head`) the host
+  controller reads the first 8 KiB of a log longer than 16 KiB too (`text::read_range`, in the
+  chunks of 1,500 bytes that `read_tail` always asked for). When more is left between, a busybox
+  `awk` in the guest prints the lines between that name an error, at most 3,000 bytes
+  (`outputs::errors_script`). It takes the words of `ERROR_WORDS`, and a line that repeats
+  another but for its numbers once. The command carries `HYDO_LOG_ERRORS=<log>`, so the runner keeps its output with the
+  log;
+- the runner keeps the parts of each log that it read (`merge_read`) instead of the last
+  contiguous one, and writes the start, a line `[hydo: N bytes of the log left out here; the
+  lines of them that name an error:]`, those lines, `[hydo: the log's end:]` and the end
+  (`kept_log`, `write_logs`). A log that the error-log scan read whole keeps the same parts at
+  every epoch, with the error lines taken on the host (`error_lines`);
+- the loop detection of Milestone 545 (`busyrun::log_loop`) leaves the runner's lines out.
+
+The reads are guest commands after the verdict, so they move the values of a failed run with a
+long log. An image of the epoch 11 keeps only the end, and its reads and transcript stay the same.
+
+**AB4, the check's earlier lines.** The verdict of a failed check quotes the check's last line
+(`inv_detail`). Campaign AB's checks wrote what they found first and a sum last. The check of
+QloApps printed four warnings of `mysql`, then `120 bookings of room type 1 (5 rooms)`, then `a
+room is booked twice for the same night: room 1 on 2027-03-01: orders 4,5,1,3,2;...`. Its last
+line was `a night holds more bookings than rooms: ...`. Only `result.json` had the rooms booked
+twice.
+
+The verdict text stays, because recorded verdicts are compared across epochs. The diagnosis's
+summary, which `hydo run` prints after the verdict, now adds the lines that the check printed
+before the verdict's line (`check_before`). It adds up to three, each cut at 160 characters. It
+leaves out blank lines, assertion records, the shell's trace and tools' warnings
+(`check_noise`). It reads the check's output from the run's process ends, else from
+`commands/check-<check>.log`.
+
+**The proofs.** One GitHub run, 52462304619, on a temporary branch that was deleted after. Its
+build job built `hydo`, `hydo-kvm`, `hydo-build` and `hydo-fetch-image` three times: from
+`origin/main` (`5a36ff4f4`, before), from this branch's `83e4bea74` (after, the epoch 11), and
+from the same commit with `EPOCH` set to 12 (after at the epoch 12). Each job installs the
+published hydo 0.16.0 Linux tarball with `install.sh --no-module` and replaces those programs.
+Each folder is campaign AB's folder of the app, with the campaign's Compose file, test client,
+`mkhydo.py` and `tail.yaml`. QloApps runs the image's own entrypoint, unchanged.
+
+| problem | before | after |
+|---|---|---|
+| AB1, QloApps as the import writes it, `hydo build --check` | no word of the start | ``services: qlo: its entrypoint script /usr/local/bin/qloapps_entrypoint.sh starts its daemons through systemctl (line 15: `service mysql start`) ...`` |
+| AB1, the same, `disk=none dseed=1 \| run` (Xeon 6973P-C before, Xeon 6975P-C after) | `ERROR service start (qlo)`, `d78210b7bc16a8f7`; the diagnosis quotes the log's last lines and names no cause | the same verdict and fingerprint; the first likely cause quotes `Running in chroot, ignoring command 'start'` and names `pid_namespace: true` |
+| AB1, `hydo onboard --auto` on the Compose file alone (Xeon Platinum 8573C) | | ``qlo: its start runs `service mysql start`, which hands over to systemctl: pid_namespace: true in hydo/hydo.yaml ...``; the first run then stopped at `chpasswd` on the read-only root, `--auto` added `writable: overlay`, and the second run passed (`OK`, `d0a278fe72c901fb`), with Apache's port 80 open, 49 s from the start |
+| AB4, QloApps with `pid_namespace: true`, `disk=none dseed=1 \| run` | `VIOLATION [rooms] a night holds more bookings than rooms: ...`, `57176a86729522ff`, `ctl=c74610757215eb46`; the summary is the verdict | the same verdict, fingerprint and `ctl=`; the summary adds ``(before that line the check printed `120 bookings of room type 1 (5 rooms)` | `a room is booked twice for the same night: room 1 on 2027-03-01: orders 2,5,3,1,4;...`)`` |
+| AB2, OpnForm's Compose file, `hydo compose` | `warning: service api-worker: no healthcheck and no port ...`, and the note `Compose service 'api-worker' is hydo service 'api_worker' ...` | prints ``renamed 1 service, because a hydo service name has only lowercase letters, digits and `_`: api_worker (Compose: api-worker). ...``, the same note in `hydo.yaml`, and `warning: service api_worker (Compose: api-worker): no healthcheck ...` |
+| AB2, Indico's Compose file with the setup's own names (`indico-web`, `indico-celery`, `indico-redis`, `indico-postgres`) | `depends_on indico-redis, indico-postgres in Compose's short form ...`, `warning: service indico-celery: ...` | `renamed 4 services ...`, `depends_on indico_redis (Compose: indico-redis), indico_postgres (Compose: indico-postgres) ...`, `warning: service indico_celery (Compose: indico-celery): ...` |
+| AB3, OpnForm's durability folder, `disk=none dseed=0 \| run K=db@2+4 W=efeb48a8,p1,q1,r600` (EPYC 9V74 before, EPYC 7763 after) | `VIOLATION [forms] answers acknowledged as saved were never stored: d0.4, ... d1.3` (8 answers), `c874c66bae9bdb1e` (campaign AB's value), `ctl=c29c019cd9a90680`; `logs/api_worker.log` starts `[hydo: the first 826131 bytes of the log left out]` and has no line of the failed jobs | the same verdict and `ctl=`, and the same kept log byte for byte; the fingerprint is `5593d82f80d98d3f`, because the import's comments in `hydo.yaml` name `api_worker` differently and the manifest is in the image |
+| AB3, the same schedule at the epoch 12 (EPYC 9V74) | | `VIOLATION [forms] ... d1.2, d1.3, d1.4, d1.1`, `84b10b0c61091c0b`, `ctl=c40204bfb0cddcfb`; the kept log is the worker's first 8 KiB, `[hydo: 291390 bytes of the log left out here; the lines of them that name an error:]`, the jobs' `QueryException: SQLSTATE[08006] [7] connection to server at "db" (10.89.0.14), port 5432 failed: Connection refused` and the insert into `failed_jobs`, `[hydo: the log's end:]`, and the last 16 KiB; the summary adds the check's first line `LIM: 0 answers acknowledged, 0 stored, limit 10; DUR: 64 acknowledged, 4 not stored after 90 s; 16 unknown` |
+
+The QloApps rows have one fingerprint on both sides on two CPUs. The check, the import, and the
+diagnosis run on the host, and the KVM fingerprints are portable since the epoch 9. The epoch 12
+row is another run: the epoch's defaults move its values, and its worker log was 316 KB.
+
+The first after run quoted the line `Use 'systemctl status apache2' for more info.` as the line
+before `Running in chroot`. `chroot_hazard` now takes the `Invoking 'systemctl ...'` line first,
+as its test says. Then `hydo compose` names a pod of `hydo k8s` as `kv_0 (Kubernetes: kv-0)`, not
+as a Compose service. Neither change touches what the runs proved.
+
+**Tests.** On the bare-metal machine, in the tree `~/hydo-m558`:
+
+- `cargo fmt --all --check`;
+- `cargo clippy --locked -p hydo-image -p hydo-compose -p hydo-manifest -p hydo-build -p
+  hydo-control -p hydo --all-targets -- -D warnings`;
+- `cargo test --locked -p hydo-image`: 13 and 11 passed, with the epoch 12's third key;
+- `cargo test --locked -p hydo-manifest`: 90 and 28 passed, among them
+  `starts_through_systemctl_are_found`;
+- `cargo test --locked -p hydo-build`: 94 and 42 passed, among them `a_start_through_systemctl_is_found`
+  and Milestone 496's user switch tests through `follow_with`;
+- `cargo test --locked -p hydo-control`: 68 and 178 passed (the identity corpus took 4,823 s in
+  the debug profile), among them
+  `a_long_log_keeps_its_start_and_its_errors` and `log_reads_join_and_the_error_script`;
+- `cargo test --locked -p hydo --bin hydo`: 420 passed, among them
+  `systemctl_in_a_chroot_names_the_pid_namespace`, `a_checks_earlier_lines_join_the_verdict` and
+  `a_start_through_systemctl_gets_a_pid_namespace`;
+- `cargo test --locked -p hydo-config`: passed, after `INVENTORY.md` was written again for
+  `HYDO_LOG_ERRORS` (`HYDO_BLESS=1 cargo test -p hydo-config --test inventory`);
+- `cargo test --locked -p hydo-agents --test it`: 16 passed;
+- `cargo test --locked -p hydo-compose`: 60 unit tests pass, among them
+  `renamed_services_are_listed` and `starts_through_systemctl_are_found`. Two golden tests fail,
+  and only because of AB2's new words. `k8s::a_rendered_chart_with_a_statefulset_and_secrets`
+  (`tests/golden/k8s-cluster.yaml`) now names `kv_0 (Kubernetes: kv-0)`.
+  `equivalence::compose_equals_python` differs in 39 of 185 cases. They are the cases of
+  `unit-unsupported` (`my-worker.v2`) and the real-world files of Immich, n8n, Sentry and
+  Temporal, in each network mode. All of them have renamed services, and only the note, the
+  printed line and the bracketed names differ. The lead re-records them at the merge;
+- `cargo test --locked -p hydo --test it equivalence::cli_matches_golden`: fails on one golden
+  only, `guide manifest` (linux `c007`, mac `c033`, step `s3`), because this branch changes
+  `hydo/onboard/MANIFEST.md`: `sha256:456629dbb4159c77 len=393155` before and a new value now. The
+  lead blesses it at the merge;
+- `sh ci/vale.sh` on the changed lines of the documents.
+
+**Recorded values.** Nothing moves at the epoch 11: the import, the check, `--auto` and the
+diagnosis change text on the host, and the epoch 11's reads after a verdict are the same. At the
+epoch 12, `log_head` moves the values of every failed run with a service log longer than 16 KiB.
+Open item 105 gets the line. Open item 320 has what stays open.

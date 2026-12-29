@@ -920,6 +920,9 @@ variables! {
     HYDO_SEED: Guest, Guest, "integer", "", "set by hydo-control (the composer); read by hydo-grpc";
     /// A composed check's id.
     HYDO_CHECK: Guest, Guest, "id", "", "set by hydo-control (the composer)";
+    /// Milestone 558 (tentative number): the service log whose error lines a command after a
+    /// failed verdict prints, so that the runner keeps them with the log.
+    HYDO_LOG_ERRORS: Guest, Guest, "path", "", "set by hydo-control (guest.violation_logs)";
     /// The agent's console device (hydo-agent, a guest program with pinned bytes).
     HYDO_AGENT_TTY: Guest, Guest, "path", "", "hydo-agent (guest)";
     /// hydo-world's record log.

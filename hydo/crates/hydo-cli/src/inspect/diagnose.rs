@@ -1879,10 +1879,17 @@ fn chroot_hazard(text: &str) -> Option<String> {
     let lines: Vec<&str> = text.lines().map(str::trim).collect();
     let at = lines.iter().position(|l| l.contains(IN_CHROOT))?;
     let quote = |l: &str| l.chars().take(160).collect::<String>();
-    let invoked = lines[at.saturating_sub(4)..at]
+    let before = &lines[at.saturating_sub(4)..at];
+    let invoked = before
         .iter()
         .rev()
-        .find(|l| l.contains("systemctl "))
+        .find(|l| l.contains("Invoking ") && l.contains("systemctl "))
+        .or_else(|| {
+            before
+                .iter()
+                .rev()
+                .find(|l| l.contains("systemctl ") && !l.starts_with("Use "))
+        })
         .map(|l| format!("`{}`, then ", quote(l)))
         .unwrap_or_default();
     Some(format!(

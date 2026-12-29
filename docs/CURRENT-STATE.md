@@ -266,12 +266,15 @@ waiting for it (docs/REBASELINE.md section 50):
   undecided, so such a run ends as `ERROR` (M550);
 - a nameserver, `127.0.0.11`, in hydo's `/etc/resolv.conf` (M552).
 
-Two defaults wait for the epoch 12 (M556, tentative number):
+Three defaults wait for the epoch 12 (M556 and M558, tentative numbers):
 
 - the client partition sized from the file system's room (`client_fit`). It moves the bytes of
   each image with `client.partition: true` whose size changes;
 - the services of a run of `start_after: started` started in turn, 2 s apart (`start_settle`). It
-  moves the values of every run of such an image.
+  moves the values of every run of such an image;
+- the start of each long service log, and its lines that name an error, read after a verdict that
+  is not OK (`log_head`, M558). It moves the values of every failed run with a service log longer
+  than 16 KiB.
 
 The pass of M553 re-recorded the list at epoch 11 on hvx, KVM, and the Mac. Every image and run
 moved. One verdict changed: on hvx `stack-errors-fix`'s
@@ -2529,7 +2532,9 @@ campaign H (open item 228). The epoch stays 7:
 - `guest.violation_logs: true` keeps the last 16 KiB of each service's log in `logs/` after a
   verdict that is not OK, also of a service that started before the run's snapshot. It is the
   default from the fingerprint epoch 8 (`violation_logs`). A run also keeps the logs that the
-  error-log scan reads.
+  error-log scan reads. From the epoch 12 (`log_head`, M558, tentative number) a longer log keeps
+  its first 8 KiB too. It also keeps the lines between that name an error, which a busybox `awk`
+  prints in the guest. A log that the error-log scan read whole keeps the same parts at every epoch.
 - `hydo inspect logs` keeps the end of an output longer than `--max-bytes`.
 - `hydo guide hazards` names AWS-LC's FIPS mode beside Go's, and the diagnosis names both FIPS
   messages and a program that may not signal its parent.
@@ -2737,6 +2742,27 @@ The details are in `docs/HISTORY.md` Milestone 555. Open item 317 has what stays
   RAM, for its chunk files of 256 MiB that it allocates whole.
 
 The details are in `docs/HISTORY.md` Milestone 556. Open item 318 has what stays.
+
+**Four problems of bug campaign AB (M558, tentative number).** Nothing recorded moves at the
+epoch 11. One default waits for the epoch 12:
+
+- An image service whose start starts its daemons with `service`, `systemctl`, `invoke-rc.d`, an
+  init script or `apache2ctl start` needs `pid_namespace: true`. Without it systemctl sees process
+  1 with another root, prints `Running in chroot, ignoring command 'start'`, and starts nothing.
+  QloApps' image starts Apache so. `hydo compose` writes the key when the start that Docker runs
+  has such a command. `hydo build --check` names an entrypoint script that has one, with its line,
+  and `hydo onboard --auto` adds the key for that warning and for the log line. The diagnosis
+  quotes the line and names the key.
+- `hydo compose` lists the services that it renamed (`api_worker (Compose: api-worker)`) in one
+  note at the top of `hydo.yaml` and in its output. Its messages name a renamed service so.
+- From the epoch 12 (`log_head`) a failed run keeps the start of each service's log longer than
+  16 KiB, and the lines between that name an error, besides its end. A log that the error-log
+  scan read whole keeps the same parts at every epoch.
+- The diagnosis of a failed check shows up to three lines that the check printed before the line
+  that the verdict quotes, without tools' warnings. For QloApps it shows `a room is booked twice
+  for the same night: room 1 on 2027-03-01: orders 4,5,1,3,2`.
+
+The details are in `docs/HISTORY.md` Milestone 558. Open item 320 has what stays.
 
 ## Rules and audits
 
