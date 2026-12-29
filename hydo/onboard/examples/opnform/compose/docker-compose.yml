@@ -1,0 +1,65 @@
+# OpnForm's Compose setup (docker-compose.yml of the repository at v2.10.0) without the Nuxt client
+# and the country worker: the Laravel API (php-fpm), its queue worker, the scheduler, Redis,
+# PostgreSQL, and nginx in front of the API only (nginx-api.conf). The secrets that api/.env holds
+# (APP_KEY, JWT_SECRET) are set here.
+x-api-env: &api-env
+  APP_ENV: production
+  APP_KEY: "base64:aHlkby1jYW1wYWlnbi1hYi1vcG5mb3JtLWtleTAxMjM="
+  APP_DEBUG: "false"
+  APP_URL: http://ingress
+  FRONT_URL: http://ingress
+  JWT_SECRET: hydo-campaign-ab-jwt-secret-0123456789abcdef0123456789abcdef
+  JWT_TTL: "1440"
+  LOG_CHANNEL: errorlog
+  LOG_LEVEL: info
+  CACHE_DRIVER: redis
+  QUEUE_CONNECTION: redis
+  SESSION_DRIVER: redis
+  MAIL_MAILER: log
+  FILESYSTEM_DRIVER: local
+  DB_HOST: db
+  REDIS_HOST: redis
+  DB_DATABASE: forge
+  DB_USERNAME: forge
+  DB_PASSWORD: forge
+  DB_CONNECTION: pgsql
+  SELF_HOSTED: "true"
+  PHP_MEMORY_LIMIT: "512M"
+  PHP_MAX_EXECUTION_TIME: "600"
+services:
+  api:
+    image: jhumanj/opnform-api:2.10.0
+    environment: *api-env
+    volumes:
+      - opnform_storage:/usr/share/nginx/html/storage:rw
+    depends_on: [db, redis]
+  api-worker:
+    image: jhumanj/opnform-api:2.10.0
+    command: ["php", "artisan", "queue:work"]
+    environment: *api-env
+    volumes:
+      - opnform_storage:/usr/share/nginx/html/storage:rw
+    depends_on: [api]
+  redis:
+    image: redis:7
+    volumes:
+      - redis-data:/data
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: forge
+      POSTGRES_USER: forge
+      POSTGRES_PASSWORD: forge
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+  ingress:
+    image: nginx:1.27
+    volumes:
+      - ./nginx-api.conf:/etc/nginx/conf.d/default.conf
+    ports:
+      - 80:80
+    depends_on: [api]
+volumes:
+  postgres-data:
+  opnform_storage:
+  redis-data:
