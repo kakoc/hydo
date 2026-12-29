@@ -287,7 +287,42 @@ pub struct Taker {
     in_engine: bool,
 }
 
+/// Milestone 563 (tentative number): what a [`Taker`] read up to a stop of its run, kept with a
+/// snapshot taken there. A run that continues from the snapshot starts its taker from it
+/// ([`Taker::resume`]). Its account then holds the readings before the snapshot, which its engine
+/// does not run again, and is the account of its run from S1.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Progress {
+    out: RunResources,
+    off: bool,
+    exits: BTreeSet<(String, String, u64)>,
+    more: usize,
+    in_engine: bool,
+}
+
 impl Taker {
+    /// Milestone 563 (tentative number): what this taker read so far ([`Progress`]).
+    pub fn progress(&self) -> Progress {
+        Progress {
+            out: self.out.clone(),
+            off: self.off,
+            exits: self.exits.clone(),
+            more: self.more,
+            in_engine: self.in_engine,
+        }
+    }
+
+    /// Milestone 563 (tentative number): this taker goes on from `p`, the progress of the run
+    /// whose snapshot its run continues from.
+    pub fn resume(mut self, p: &Progress) -> Taker {
+        self.out = p.out.clone();
+        self.off = p.off;
+        self.exits = p.exits.clone();
+        self.more = p.more;
+        self.in_engine = p.in_engine;
+        self
+    }
+
     pub fn new(setup: Arc<Setup>, dump: PathBuf) -> Taker {
         Taker {
             setup,

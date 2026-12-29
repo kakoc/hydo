@@ -171,6 +171,10 @@ impl Link for LockstepLink<'_, '_> {
         self.dark
     }
 
+    fn account_progress(&self) -> Option<crate::resources::Progress> {
+        self.account.as_ref().map(|t| t.progress())
+    }
+
     fn timing(&mut self, tokens: &str) -> Result<(), LinkError> {
         self.ls
             .timing(tokens)

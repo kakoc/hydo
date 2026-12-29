@@ -240,3 +240,107 @@ fn a_shrink_candidate_continues_from_its_parents_range_start() {
         assert!(hydo_control::agent::check_branch(&db, &s, &stops[..=t.index]).is_err());
     }
 }
+
+/// A scripted VM with a resource account that notes each stop it is live at (Milestone 563,
+/// tentative number): the account of a real engine reads the guest at its stops, so a branch
+/// that skips its parent's stops must start from what the parent's account had read.
+struct Counted {
+    vm: Vm,
+    t: hydo_control::resources::Taker,
+}
+
+impl Counted {
+    fn new(vm: Vm, from: Option<&hydo_control::resources::Progress>) -> Counted {
+        let setup = std::sync::Arc::new(hydo_control::resources::Setup::with(vec![], vec![]));
+        let t = hydo_control::resources::Taker::new(setup, "/nonexistent".into());
+        let t = match from {
+            Some(p) => t.resume(p),
+            None => t,
+        };
+        Counted { vm, t }
+    }
+}
+
+impl Link for Counted {
+    fn next_stop(&mut self) -> Result<LinkNext, LinkError> {
+        self.vm.next_stop()
+    }
+    fn send(&mut self, at: u64, bytes: &[u8]) -> Result<u64, LinkError> {
+        self.vm.send(at, bytes)
+    }
+    fn ack(&mut self, send: u64) -> Result<(), LinkError> {
+        self.vm.ack(send)
+    }
+    fn snap(&mut self, name: &str) -> Result<(), LinkError> {
+        self.vm.snap(name)
+    }
+    fn engine(&mut self, a: &EngineAction) -> Result<(), LinkError> {
+        self.vm.engine(a)
+    }
+    fn cont(&mut self) -> Result<(), LinkError> {
+        self.vm.cont()
+    }
+    fn end(&mut self, e: &Ending) -> Result<String, LinkError> {
+        self.vm.end(e)
+    }
+    fn before_step(&mut self, stop: &StopInfo, _seen: &[Seen]) -> Result<(), LinkError> {
+        self.t.out.notes.push(format!("read at stop {}", stop.n));
+        Ok(())
+    }
+    fn account_progress(&self) -> Option<hydo_control::resources::Progress> {
+        Some(self.t.progress())
+    }
+}
+
+/// Milestone 563 (tentative number): a shrink's snapshot keeps what the run's resource account
+/// read up to it, and a candidate that continues from it ends with the account of its run from
+/// S1.
+#[test]
+fn a_continued_candidate_has_the_account_of_its_run_from_s1() {
+    let plan = plan_of("hydo/onboard/examples/redis/hydo.yaml").unwrap();
+    let sb = support::boot(&plan, "search").unwrap();
+    let db = drive::Booted {
+        plan: plan.clone(),
+        s0: (sb.s0.1.clone(), sb.s0.2.clone()),
+        s1: (sb.s1.1.clone(), sb.s1.2.clone()),
+        boot: sb.boot.fin.clone(),
+    };
+    let a: Schedule = "disk=none | run K=redis@5+2 P=redis@9+2".parse().unwrap();
+    let cad = support::cadence(Some(&a));
+    let mut m = Counted::new(vm(&sb.s1.0, cad, 0), None);
+    let policy = SnapPolicy {
+        names: (0..6).map(|i| format!("r{i}")).collect(),
+        ranges: true,
+        ..SnapPolicy::default()
+    };
+    let (stops, taken) = {
+        let mut rec = RecLink::new(&mut m, policy);
+        drive::run(&mut rec, &db, &a, RunFrom::Restored, &Policy::Schedule).unwrap();
+        (rec.stops.clone(), rec.taken.clone())
+    };
+    let snaps = m.vm.f.snaps.clone();
+    assert_eq!(taken.len(), 4, "{taken:?}");
+    for t in &taken {
+        // the account read every stop up to the snapshot's, and no later one
+        let notes = t.account.as_ref().map(|p| {
+            let mut c = Counted::new(vm(&sb.s1.0, cad, 0), Some(p));
+            std::mem::take(&mut c.t.out.notes)
+        });
+        let want: Vec<String> = (1..=t.stop.n)
+            .map(|n| format!("read at stop {n}"))
+            .collect();
+        assert_eq!(notes, Some(want), "{}", t.name);
+    }
+    // leave out P=: continue from the start of 7.. with the account read up to there
+    let s: Schedule = "disk=none | run K=redis@5+2".parse().unwrap();
+    let t = &taken[1];
+    let mut live = Counted::new(vm(&snaps[&t.name], cad, t.stop.n - 1), t.account.as_ref());
+    {
+        let mut br = BranchLink::new(&stops[..=t.index], Some(&mut live));
+        drive::run(&mut br, &db, &s, RunFrom::Restored, &Policy::Schedule).unwrap();
+    }
+    let mut fresh = Counted::new(vm(&sb.s1.0, cad, 0), None);
+    drive::run(&mut fresh, &db, &s, RunFrom::Restored, &Policy::Schedule).unwrap();
+    assert!(!fresh.t.out.notes.is_empty());
+    assert_eq!(live.t.finish(), fresh.t.finish());
+}

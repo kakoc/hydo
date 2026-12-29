@@ -42,6 +42,9 @@ pub struct Entry {
     pub used: u64,
     /// Its generation: a new snapshot under the same name gets a new one.
     pub gen: u64,
+    /// Milestone 563 (tentative number): what the run's resource account read up to the
+    /// snapshot (None: the run took no account).
+    pub account: Option<crate::resources::Progress>,
 }
 
 /// The book: one slot per snapshot name.
@@ -129,7 +132,14 @@ impl Store {
     }
 
     /// Slot `i` holds a new snapshot.
-    pub fn put(&mut self, i: usize, eng: &str, rec: Arc<Vec<RecStop>>, clock: u64) {
+    pub fn put(
+        &mut self,
+        i: usize,
+        eng: &str,
+        rec: Arc<Vec<RecStop>>,
+        clock: u64,
+        account: Option<crate::resources::Progress>,
+    ) {
         self.tick += 1;
         self.gens += 1;
         self.reach.retain(|k, _| k.0 != i);
@@ -139,6 +149,7 @@ impl Store {
             clock,
             used: self.tick,
             gen: self.gens,
+            account,
         });
     }
 
@@ -165,9 +176,9 @@ mod tests {
     fn the_deepest_reached_snapshot_of_the_same_host_part() {
         let mut s = Store::new(4);
         let rec = Arc::new(Vec::new());
-        s.put(0, "disk=none rb=64 | run", rec.clone(), 100);
-        s.put(1, "disk=none rb=64 | run", rec.clone(), 300);
-        s.put(2, "disk=cut rb=64 | run", rec.clone(), 900);
+        s.put(0, "disk=none rb=64 | run", rec.clone(), 100, None);
+        s.put(1, "disk=none rb=64 | run", rec.clone(), 300, None);
+        s.put(2, "disk=cut rb=64 | run", rec.clone(), 900, None);
         let mut asked = 0;
         // slot 1 is deeper but not reached, slot 2 is of another host part
         let mut reach = |_: &[RecStop]| {
@@ -186,7 +197,7 @@ mod tests {
         s.touch(1);
         assert_eq!(s.slots_for_run(None, 2), vec![3, 0]);
         // a new snapshot in a slot forgets the old answers
-        s.put(1, "disk=none rb=64 | run", rec, 50);
+        s.put(1, "disk=none rb=64 | run", rec, 50, None);
         assert_eq!(s.entry(1).map(|e| e.clock), Some(50));
         s.drop_slot(0);
         assert_eq!(s.best("a", "disk=none rb=64 | run", |_| false), None);

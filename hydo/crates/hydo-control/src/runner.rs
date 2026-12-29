@@ -115,6 +115,12 @@ pub trait Link {
     fn at_range_start(&mut self, _stop: &StopInfo) -> Result<(), LinkError> {
         Ok(())
     }
+    /// Milestone 563 (tentative number): what the run's resource account read so far, for a
+    /// snapshot taken now (None: the link takes no account). A link that wraps another passes
+    /// the call on.
+    fn account_progress(&self) -> Option<crate::resources::Progress> {
+        None
+    }
     /// The run's timing from this stop on (the engine's `TIME`; a schedule's `br=` point).
     fn timing(&mut self, _tokens: &str) -> Result<(), LinkError> {
         Err(LinkError(

@@ -132,12 +132,15 @@ pub struct SnapPolicy {
 
 /// A snapshot the run took: its name, the stop's index in the recording, the stop, and the
 /// features new to the run at that stop.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Taken {
     pub name: String,
     pub index: usize,
     pub stop: StopInfo,
     pub new: Vec<String>,
+    /// Milestone 563 (tentative number): what the run's resource account read up to the
+    /// snapshot ([`Link::account_progress`]; None: the run takes no account).
+    pub account: Option<crate::resources::Progress>,
 }
 
 /// A link that records every stop and takes the state search's snapshots.
@@ -241,6 +244,9 @@ impl Link for RecLink<'_> {
     fn disk_dark(&self) -> bool {
         self.inner.disk_dark()
     }
+    fn account_progress(&self) -> Option<crate::resources::Progress> {
+        self.inner.account_progress()
+    }
     fn engine_ended(&mut self, stop: &StopInfo, paths: &[String]) -> Vec<(String, u64, Vec<u8>)> {
         self.inner.engine_ended(stop, paths)
     }
@@ -288,11 +294,13 @@ impl Link for RecLink<'_> {
         match r {
             Ok(()) => {
                 self.last_point = Some(self.range_starts);
+                let account = self.inner.account_progress();
                 self.taken.push(Taken {
                     name,
                     index,
                     stop: *stop,
                     new: Vec::new(),
+                    account,
                 });
                 Ok(())
             }
@@ -344,11 +352,13 @@ impl Link for RecLink<'_> {
         let name = self.policy.names[self.taken.len()].clone();
         match self.inner.snap(&name) {
             Ok(()) => {
+                let account = self.inner.account_progress();
                 self.taken.push(Taken {
                     name,
                     index,
                     stop: *stop,
                     new,
+                    account,
                 });
                 Ok(())
             }
@@ -483,6 +493,12 @@ impl Link for BranchLink<'_> {
         match (&self.live, self.is_live) {
             (Some(l), true) => l.disk_dark(),
             _ => false,
+        }
+    }
+    fn account_progress(&self) -> Option<crate::resources::Progress> {
+        match (&self.live, self.is_live) {
+            (Some(l), true) => l.account_progress(),
+            _ => None,
         }
     }
     fn timing(&mut self, tokens: &str) -> Result<(), LinkError> {
@@ -632,6 +648,9 @@ impl Link for SwitchLink<'_> {
     }
     fn disk_dark(&self) -> bool {
         self.inner.disk_dark()
+    }
+    fn account_progress(&self) -> Option<crate::resources::Progress> {
+        self.inner.account_progress()
     }
     fn engine_ended(&mut self, stop: &StopInfo, paths: &[String]) -> Vec<(String, u64, Vec<u8>)> {
         self.inner.engine_ended(stop, paths)
