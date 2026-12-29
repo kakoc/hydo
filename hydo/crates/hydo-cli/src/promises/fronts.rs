@@ -13,7 +13,8 @@ use super::schema::{Col, Fk, Loc, Schema, Table, Uniq};
 /// A column of a front end: the type as the framework names it, lower case.
 fn col(name: &str, ty: &str, nullable: bool, has_default: bool, at: &Loc) -> Col {
     Col {
-        name: name.to_string(),
+        // a name quoted for the database inside the framework's string (Doctrine's '`user`')
+        name: name.trim_matches(|c| c == '`' || c == '"').to_string(),
         ty: ty.to_lowercase(),
         nullable,
         has_default,

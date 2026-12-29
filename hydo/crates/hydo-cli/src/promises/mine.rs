@@ -1453,6 +1453,7 @@ fn no_overlap(s: &Schema, sql: &Sql, env: &Env, firsts: &[String], out: &mut Vec
         notes.extend(bnotes);
         // a thing booked with a capacity above 1 (a group class) takes several bookings at once
         let mut join_cap = String::new();
+        let mut cap_only: Vec<String> = Vec::new();
         for c in &t.cols {
             if c.name == res.name || c.name == party.name {
                 continue;
@@ -1468,6 +1469,13 @@ fn no_overlap(s: &Schema, sql: &Sql, env: &Env, firsts: &[String], out: &mut Vec
                     c0 = sql.col(c)
                 );
                 la.push(format!("COALESCE(hydo_c.{}, 1) <= 1", sql.col(cap)));
+                cap_only.push(format!(
+                    "({c0} IS NULL OR {c0} IN (SELECT {pr0} FROM {pn} WHERE COALESCE({k}, 1) <= 1))",
+                    c0 = sql.col(c),
+                    pr0 = sql.col(pr),
+                    pn = sql.table(pt),
+                    k = sql.col(cap)
+                ));
                 notes.push(format!(
                     "only the bookings of a {} whose {} is 1 or less ({} takes several at once)",
                     pt.name, cap.name, cap.name
@@ -1520,12 +1528,11 @@ fn no_overlap(s: &Schema, sql: &Sql, env: &Env, firsts: &[String], out: &mut Vec
                 res.name, from.name, to.name
             ),
         );
-        // the planted change: a copy of a booking, for the same resource and time
-        let mutate = if join_cap.is_empty() {
-            dup_row(sql, t, &[], &where_(&lc), 1)
-        } else {
-            None
-        };
+        // the planted change: a copy of a booking, for the same resource and time (of a thing
+        // that takes one booking at a time)
+        let mut lm = lc.clone();
+        lm.extend(cap_only.clone());
+        let mutate = dup_row(sql, t, &[], &where_(&lm), 1);
         out.push(Promise {
             id: id_of("no_overlap", t, &res.name),
             rule: "no_overlap",

@@ -771,7 +771,50 @@ fn wrapped(
         p.cand.within,
         timeout,
     );
-    (p.cand.id.clone(), p.cand.says.clone(), w)
+    (p.cand.id.clone(), p.cand.says.clone(), fit_send(layout, w))
+}
+
+/// The longest wrapper sent as it is. An engine takes a message of at most 4096 bytes, and a
+/// command grows when it is quoted into the message.
+const SEND_PLAIN: usize = 2000;
+
+/// A wrapper that fits one message to the guest: a long one (a check of a SQLite file, a file
+/// check with its planted change) is sent compressed, as base64 that the guest's busybox
+/// decodes and runs (Milestone 562).
+pub fn fit_send(l: &Layout, w: String) -> String {
+    if w.len() <= SEND_PLAIN {
+        return w;
+    }
+    use std::io::Write;
+    let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+    if e.write_all(w.as_bytes()).is_err() {
+        return w;
+    }
+    let Ok(gz) = e.finish() else { return w };
+    let bb = &l.busybox;
+    format!(
+        "{bb} printf %s '{}' | {bb} base64 -d | {bb} gunzip | {bb} sh",
+        base64(&gz)
+    )
+}
+
+/// Standard base64 with padding.
+fn base64(b: &[u8]) -> String {
+    const A: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut o = String::with_capacity(b.len().div_ceil(3) * 4);
+    for c in b.chunks(3) {
+        let n = (c[0] as u32) << 16
+            | (*c.get(1).unwrap_or(&0) as u32) << 8
+            | *c.get(2).unwrap_or(&0) as u32;
+        for (i, sh) in [18, 12, 6, 0].iter().enumerate() {
+            if i <= c.len() {
+                o.push(A[(n >> sh & 63) as usize] as char);
+            } else {
+                o.push('=');
+            }
+        }
+    }
+    o
 }
 
 fn cmd_check(ctx: &Ctx, argv: &[String]) -> i32 {
@@ -1682,6 +1725,42 @@ rules:
         let after = m.split("m=\"$?,$ps\"; ").nth(1).expect("the change");
         assert!(m.starts_with("t=0; while :; do o=$("), "{m}");
         assert!(after.starts_with("o=$(/bin/busybox timeout 60 /bin/busybox sh -c '. /etc/hydo/prelude.sh; true' 2>&1); s=$?; c=-;"), "{after}");
+    }
+
+    /// A long wrapper is sent compressed, and the guest's shell gets it back as it was.
+    #[test]
+    fn a_long_wrapper_fits_one_message() {
+        let l = Layout::default();
+        let check = format!("echo {}", "x".repeat(5000));
+        let w = wrapper(&l, &check, None, Some("true"), Some(120), 60);
+        let f = fit_send(&l, w.clone());
+        assert!(f.len() < 1000, "{}", f.len());
+        assert!(f.ends_with("| /bin/busybox base64 -d | /bin/busybox gunzip | /bin/busybox sh"));
+        let b64 = f.split('\'').nth(1).unwrap();
+        let mut bytes = Vec::new();
+        let val = |c: u8| {
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+                .iter()
+                .position(|x| *x == c)
+        };
+        let mut buf = 0u32;
+        let mut bits = 0;
+        for c in b64.bytes().filter(|c| *c != b'=') {
+            buf = buf << 6 | val(c).unwrap() as u32;
+            bits += 6;
+            if bits >= 8 {
+                bits -= 8;
+                bytes.push((buf >> bits & 0xff) as u8);
+            }
+        }
+        let mut out = String::new();
+        use std::io::Read;
+        flate2::read::GzDecoder::new(&bytes[..])
+            .read_to_string(&mut out)
+            .unwrap();
+        assert_eq!(out, w);
+        assert_eq!(fit_send(&l, "true".into()), "true");
+        assert_eq!(base64(b"hydo!"), "aHlkbyE=");
     }
 
     /// The wrapper in a real shell: the summary line, the exit status, the case count.
