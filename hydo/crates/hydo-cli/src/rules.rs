@@ -370,10 +370,13 @@ pub fn wrapper(
     };
     let mut w = String::new();
     match mutate {
-        // the rule before its change (it must hold), the change, the rule again
+        // the rule before its change (it must hold), the change, the rule again. After the
+        // change the rule runs once: a planted break does not heal, and waiting `within` for it
+        // to come true would outlast the check's time in the run (Milestone 562).
         Some(m) => w.push_str(&format!(
-            "{block}ps=$s; {} >/dev/null 2>&1; m=\"$?,$ps\"; {block}",
-            inner(m)
+            "{block}ps=$s; {} >/dev/null 2>&1; m=\"$?,$ps\"; o=$({} 2>&1); s=$?; ",
+            inner(m),
+            inner(check)
         )),
         None => w.push_str(&format!("m=-; {block}")),
     }
@@ -1674,6 +1677,11 @@ rules:
         let m = wrapper(&l, "true", None, Some("rm x"), None, 60);
         assert!(m.starts_with("o=$(/bin/busybox timeout 60 /bin/busybox sh -c '. /etc/hydo/prelude.sh; true' 2>&1); s=$?; ps=$s; /bin/busybox timeout 60 /bin/busybox sh -c '. /etc/hydo/prelude.sh; rm x' >/dev/null 2>&1; m=\"$?,$ps\"; o=$("));
         assert!(m.contains("c=-;"));
+        // with `within`, the rule waits to come true before the change, and runs once after it
+        let m = wrapper(&l, "true", None, Some("rm x"), Some(120), 60);
+        let after = m.split("m=\"$?,$ps\"; ").nth(1).expect("the change");
+        assert!(m.starts_with("t=0; while :; do o=$("), "{m}");
+        assert!(after.starts_with("o=$(/bin/busybox timeout 60 /bin/busybox sh -c '. /etc/hydo/prelude.sh; true' 2>&1); s=$?; c=-;"), "{after}");
     }
 
     /// The wrapper in a real shell: the summary line, the exit status, the case count.
