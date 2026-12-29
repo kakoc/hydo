@@ -87,6 +87,61 @@ fn prefix_literal(l: &str) -> Option<String> {
     ok.then_some(v)
 }
 
+/// A file of another dialect's schema than the database's (`Schema/Mssql.php` beside
+/// `Schema/Postgres.php`).
+fn other_dialect(rel: &str, dialect: &str) -> bool {
+    let names: &[(&str, &[&str])] = &[
+        ("postgres", &["postgres", "postgresql", "pgsql"]),
+        ("mysql", &["mysql", "mariadb"]),
+        ("sqlite", &["sqlite", "sqlite3"]),
+        ("mssql", &["mssql", "sqlserver", "sqlsrv"]),
+        ("oracle", &["oracle", "oci8"]),
+    ];
+    let words: Vec<&str> = rel.split(|c: char| !c.is_ascii_alphanumeric()).collect();
+    names
+        .iter()
+        .any(|(d, ws)| *d != dialect && words.iter().any(|w| ws.contains(w)))
+}
+
+/// A file of schema versions as functions (`function version_119`, ..., `function version_1`):
+/// the versions in ascending order, so that a later rename comes after the table's creation.
+fn versions_in_order(text: &str) -> String {
+    let mut starts: Vec<(usize, u64)> = Vec::new();
+    for kw in [
+        "function version_",
+        "def version_",
+        "func version_",
+        "fn version_",
+    ] {
+        let mut from = 0;
+        while let Some(i) = text[from..].find(kw).map(|x| x + from) {
+            let n: String = text[i + kw.len()..]
+                .chars()
+                .take_while(|c| c.is_ascii_digit())
+                .collect();
+            if let Ok(v) = n.parse() {
+                starts.push((i, v));
+            }
+            from = i + kw.len();
+        }
+    }
+    starts.sort();
+    if starts.len() < 3 || starts.windows(2).all(|w| w[0].1 < w[1].1) {
+        return text.to_string();
+    }
+    let mut parts: Vec<(u64, &str)> = Vec::new();
+    for (k, (i, v)) in starts.iter().enumerate() {
+        let end = starts.get(k + 1).map(|x| x.0).unwrap_or(text.len());
+        parts.push((*v, &text[*i..end]));
+    }
+    parts.sort_by_key(|p| p.0);
+    let mut out = text[..starts[0].0].to_string();
+    for (_, p) in parts {
+        out.push_str(p);
+    }
+    out
+}
+
 /// A sort key that orders numbers by value (`Version-1.0.9` before `Version-1.0.10`).
 fn natural(s: &str) -> Vec<(u8, u64, String)> {
     let mut out = Vec::new();
@@ -147,7 +202,7 @@ fn django_label(root: &Path, rel: &str) -> String {
 }
 
 /// Read the repository at `root`.
-pub fn scan(root: &Path) -> Scan {
+pub fn scan(root: &Path, dialect: Option<&str>) -> Scan {
     let mut files = Vec::new();
     crate::rules::walk(root, &mut files);
     let mut rels: Vec<(String, PathBuf)> = files
@@ -174,6 +229,9 @@ pub fn scan(root: &Path) -> Scan {
         let code = CODE.contains(&ext.as_str());
         let setting = SETTINGS.contains(&ext.as_str());
         if !(sql_like || code || setting) || not_app(&rel) {
+            continue;
+        }
+        if dialect.is_some_and(|d| other_dialect(&lower, d)) {
             continue;
         }
         let Ok(meta) = std::fs::metadata(&f) else {
@@ -234,7 +292,7 @@ pub fn scan(root: &Path) -> Scan {
                     || tl.contains("alter table")
                     || tl.contains("create unique index"))
             {
-                let up = orm::up_part(&text);
+                let up = versions_in_order(&orm::up_part(&text));
                 if schema::scan_text(&mut sc.schema, &up, &rel, false) > 0 {
                     *sc.by.entry("sql in code").or_default() += 1;
                 }
@@ -521,8 +579,8 @@ pub fn propose(
     conf: Option<&str>,
     prefix: Option<&str>,
 ) -> Mined {
-    let mut sc = scan(root);
     let target = manifest.map(|m| target(m, conf)).unwrap_or_default();
+    let mut sc = scan(root, target.dialect);
     let dialect = target
         .dialect
         .unwrap_or(if sc.schema.votes.1 > sc.schema.votes.0 {
@@ -1121,6 +1179,22 @@ mod tests {
         let (rc, _) = run(&sqlcheck, "db: 1 rows where none may be", 1);
         assert_eq!(rc, 1);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn versions_and_dialects() {
+        let t = "<?php\nfunction version_3(PDO $pdo) { $pdo->exec('ALTER TABLE a RENAME TO b'); }\nfunction version_2(PDO $pdo) {}\nfunction version_1(PDO $pdo) { $pdo->exec('CREATE TABLE a (id int)'); }\n";
+        let o = versions_in_order(t);
+        assert!(
+            o.find("version_1").unwrap() < o.find("version_3").unwrap(),
+            "{o}"
+        );
+        let mut s = Schema::default();
+        schema::scan_text(&mut s, &o, "Schema/Postgres.php", false);
+        assert!(s.table("b").is_some() && s.table("a").is_none());
+        assert!(other_dialect("app/schema/mssql.php", "postgres"));
+        assert!(!other_dialect("app/schema/postgres.php", "postgres"));
+        assert!(!other_dialect("db/migrations/001_init.sql", "postgres"));
     }
 
     #[test]

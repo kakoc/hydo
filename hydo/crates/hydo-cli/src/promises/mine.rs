@@ -133,7 +133,12 @@ impl Sql {
         };
         let quoted = t.quoted || (t.prefixed && self.pg);
         match &t.schema {
-            Some(s) => format!("{}.{}", self.id(s, false), self.id(&name, quoted)),
+            // a dialect's default schema (`public`, SQL Server's `dbo` in a schema file of
+            // another dialect) is no schema of the app's database
+            Some(s) if !matches!(s.to_lowercase().as_str(), "public" | "dbo") => {
+                format!("{}.{}", self.id(s, false), self.id(&name, quoted))
+            }
+            Some(_) => self.id(&name, quoted),
             None => self.id(&name, quoted),
         }
     }
@@ -221,6 +226,10 @@ impl Env {
             }
         }
         for (f, n, l) in &self.code {
+            // a page or a component that shows the value enforces nothing
+            if is_view(f) {
+                continue;
+            }
             if !names.iter().any(|c| has_word(l, c)) || !has_comparison(l) {
                 continue;
             }
@@ -231,6 +240,36 @@ impl Env {
         }
         None
     }
+}
+
+/// A file of the user interface: a template, a view or a component of the front end.
+pub fn is_view(f: &str) -> bool {
+    let l = f.to_lowercase();
+    let name = l.rsplit('/').next().unwrap_or("");
+    l.split('/').any(|d| {
+        matches!(
+            d,
+            "template"
+                | "templates"
+                | "view"
+                | "views"
+                | "components"
+                | "component"
+                | "pages"
+                | "frontend"
+                | "client"
+                | "ui"
+                | "web"
+                | "public"
+                | "assets"
+                | "static"
+                | "resources"
+        )
+    }) || name.ends_with(".blade.php")
+        || name.ends_with(".tsx")
+        || name.ends_with(".jsx")
+        || name.ends_with(".vue")
+        || name.ends_with(".svelte")
 }
 
 pub fn has_word(l: &str, w: &str) -> bool {
