@@ -50921,9 +50921,15 @@ false alarms and a gap of the targets showed, and each got a general fix:
 - Karakeep's web service did not start on the runner (`ERROR service start (web)`), so its
   proposals were not judged.
 
-DOCMOST_CHATWOOT No exploration failed a promise check of these apps, so no new bug is to be
-reported. Mastodon's exploration failed once, in seed 2, with its own check of acknowledged
-writes, not a promise.
+- Chatwoot's app takes Rails' default database `chatwoot_production`, which no variable names, so
+  its check held with the message that it does not fit.
+- Docmost's check held and judged no case: the workload uploads no attachment.
+
+No exploration failed a promise check of these apps, so there is no new bug to report. The
+explorations of Docmost and Chatwoot were stopped after about 2 hours, with 6 schedules run each.
+The failures were of other checks: one seed with `disk=ioerr` in Navidrome, Docmost and Chatwoot
+stopped the app or its database, and Mastodon's seed 2 failed its own check of acknowledged
+writes.
 
 **Tests.** These ran on the bare-metal machine, in the tree `~/hydo-m562`:
 

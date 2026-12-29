@@ -294,7 +294,7 @@ For `Easy!Appointments` the contrast lets one customer book at a time.
 | Papra | `disk=cut \| run C=6, 9, 10, 11, 13, 15` | OK, every file with its size | `078ee082e4cb616f` (C=10) |
 | Pretix | `disk=none dseed=0 \| run N=pretix-*@17-20:loss,57% W=5764a73c,p1,q2,r300` | VIOLATION, 1 key locked; the quota's check held | `c601570d2524a87e` |
 | Pretix | `disk=none dseed=1 \| run` | OK | `deaf87afbe6d3cf0` |
-| `Easy!Appointments` | `disk=none dseed=1 \| run` | VIOLATION, appointments 1 and 2 of provider 2 overlap | `697b3afc9f31c915` |
+| `Easy!Appointments` | `disk=none dseed=1 \| run` | VIOLATION, two overlapping appointments of one provider | `697b3afc9f31c915` |
 | `Easy!Appointments`, one booking at a time | `disk=none dseed=1 \| run` | OK | `7331ec3ee920d687` |
 | Kanboard (passed its campaign) | `disk=none dseed=1 \| run` | OK, its 3 proposals held | `a7a03f79b95e210e` |
 | Hi Events (passed its campaign) | `disk=none dseed=1 \| run` | OK, its 3 proposals held | `b52c5542122da405` |
@@ -327,8 +327,8 @@ hydo built from the branch of Milestone 562:
 | Navidrome | | | `file_size` (the files live elsewhere) |
 
 Of 26 rules, 14 hold and catch their change, and 11 judge no case because the workload does
-not reach them. One is blind: Navidrome's music files live outside the app's folders, so its
-file check finds none of them and holds with a message. None failed without faults.
+not reach them. One is blind, because Navidrome's music files live outside the app's folders.
+Its file check finds none of them and holds with a message. None failed without faults.
 
 ### Precision
 
@@ -373,6 +373,12 @@ The scan ran on 31 more examples whose checks only read writes back. The proposa
 | Lago | `row_limit` of `cached_aggregations.current_aggregation`; `file_size` of `active_storage_blobs`; 4 `low` limits of `organizations.max_wallets` | the first is wrong (an aggregation's value is no use), the file plausible, the `low` ones noise |
 | Chatwoot, Docmost, Firefly III, Navidrome | `file_size` of their attachment or media tables | plausible |
 | 20 more | none | |
+
+Seven of these examples ran on KVM without faults and in an exploration of seeds 1 to 6. No
+promise check failed a run after three general fixes. A check without a SQLite reader in its image
+(Vaultwarden) and a file check that finds no file of any row (Navidrome's music) now say so and
+hold. The checks also query the database that an app's service names (Mastodon). No exploration
+found a new bug through a promise check.
 
 ## What stays open
 

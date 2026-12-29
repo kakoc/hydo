@@ -5130,6 +5130,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       tables.
     - A file check whose folders hold no file of any row holds with a message. A power cut
       that loses every file of the app is then no failure of it; one that loses some is.
-    - The checks of the apps without hand-written promise checks judged no case in their runs,
-      because the examples' workloads upload no file and use no invite or quota. An exploration
-      of seeds 1 to 6 found no failure of a promise check in them.
+    - A database name that only the app's own configuration gives (Rails' `database.yml`
+      default `chatwoot_production`) is not read, so Chatwoot's check queries the database
+      service's own database and holds with the message that it does not fit.
+    - Most checks of the apps without hand-written promise checks judged no case in their runs,
+      because the examples' workloads upload no file and use no invite or quota. Explorations of
+      seeds 1 to 6 found no failure of a promise check in them.
