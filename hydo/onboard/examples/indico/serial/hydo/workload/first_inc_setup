@@ -1,0 +1,12 @@
+#!/bin/sh
+# hydo: timeout=600
+# A meeting with 20 registration forms open to anyone, each limited to 3 registrations (setup.py,
+# run with Indico's Python in the web container), then wait until its pages answer
+mkdir -p /data/inc
+if [ ! -s /data/inc/forms.json ]; then
+  b=$(/bin/inc setup-b64)
+  out=$(hydo-oci indico bash -c "echo $b | base64 -d > /opt/indico/tmp/setup.py && cd /opt/indico && /opt/indico/.venv/bin/python /opt/indico/tmp/setup.py 3 20" 2>&1)
+  echo "$out" | tail -3
+  echo "$out" | tail -1 | grep '^{' > /data/inc/forms.json.tmp && sync && mv /data/inc/forms.json.tmp /data/inc/forms.json && sync
+fi
+test -s /data/inc/forms.json

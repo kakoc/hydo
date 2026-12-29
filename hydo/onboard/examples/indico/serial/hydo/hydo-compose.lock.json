@@ -1,0 +1,182 @@
+{
+ "generated_by": "hydo compose",
+ "images": {
+  "getindico/indico:3.3.15": {
+   "index_digest": "sha256:83a4d424260f5f6d2e580688b3a6b29c10185dab2f57bd670aa4e0dfd979b568",
+   "name": "getindico/indico",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": null,
+      "Entrypoint": [
+       "/opt/indico/docker_entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "LANG=C.UTF-8",
+       "GPG_KEY=7169605F62C751356D054A26A821E680E5FA6305",
+       "PYTHON_VERSION=3.12.16",
+       "PYTHON_SHA256=b5796915dc45ff745cfb4e990a7e7c93d6f546328a102ce31448d69ebc37575c",
+       "INDICO_VIRTUALENV=/opt/indico/.venv",
+       "INDICO_CONFIG=/opt/indico/etc/indico.conf"
+      ],
+      "ExposedPorts": {
+       "59999/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": "indico",
+      "Volumes": null,
+      "WorkingDir": "/opt/indico"
+     },
+     "digest": "sha256:83a4d424260f5f6d2e580688b3a6b29c10185dab2f57bd670aa4e0dfd979b568",
+     "variant": "",
+     "variants": []
+    }
+   },
+   "ref": "getindico/indico:3.3.15",
+   "registry": "docker.io",
+   "repo": "getindico/indico",
+   "tag": "3.3.15"
+  },
+  "postgres:15-bookworm": {
+   "index_digest": "sha256:d779f60c7ab018259d986f11f14f5ab741e76f94d2d8781019d1b946bb4bd4f7",
+   "name": "postgres",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "postgres"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/lib/postgresql/15/bin",
+       "GOSU_VERSION=1.20",
+       "LANG=en_US.utf8",
+       "PG_MAJOR=15",
+       "PG_VERSION=15.20-1.pgdg12+1",
+       "PGDATA=/var/lib/postgresql/data"
+      ],
+      "ExposedPorts": {
+       "5432/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/var/lib/postgresql/data": {}
+      },
+      "WorkingDir": null
+     },
+     "digest": "sha256:345221c76319d9ebc9a11196356e7d51a19b76d26ad102be2d2258c612eed3e9",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "postgres"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/lib/postgresql/15/bin",
+       "GOSU_VERSION=1.20",
+       "LANG=en_US.utf8",
+       "PG_MAJOR=15",
+       "PG_VERSION=15.20-1.pgdg12+1",
+       "PGDATA=/var/lib/postgresql/data"
+      ],
+      "ExposedPorts": {
+       "5432/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/var/lib/postgresql/data": {}
+      },
+      "WorkingDir": null
+     },
+     "digest": "sha256:9dd1680c1b268dee1c6134a61a42f4b65d2a1178345c216f6cfc8338284bbaf5",
+     "variant": "v8",
+     "variants": [
+      "v8"
+     ]
+    }
+   },
+   "ref": "postgres:15-bookworm",
+   "registry": "docker.io",
+   "repo": "library/postgres",
+   "tag": "15-bookworm"
+  },
+  "redis:7": {
+   "index_digest": "sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669",
+   "name": "redis",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "redis-server"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "REDIS_VERSION=7.4.12"
+      ],
+      "ExposedPorts": {
+       "6379/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/data": {}
+      },
+      "WorkingDir": "/data"
+     },
+     "digest": "sha256:f8dada23a30c9fb17a076b41caffd5e0fa2f9cb8e8d4fbd6a433fff301b7a102",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "redis-server"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "REDIS_VERSION=7.4.12"
+      ],
+      "ExposedPorts": {
+       "6379/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/data": {}
+      },
+      "WorkingDir": "/data"
+     },
+     "digest": "sha256:4e3fa216a8e0cfd0d336f3057ad3c90e2bf513acd67933da17fd3f7f4e412b15",
+     "variant": "v8",
+     "variants": [
+      "v8"
+     ]
+    }
+   },
+   "ref": "redis:7",
+   "registry": "docker.io",
+   "repo": "library/redis",
+   "tag": "7"
+  }
+ }
+}

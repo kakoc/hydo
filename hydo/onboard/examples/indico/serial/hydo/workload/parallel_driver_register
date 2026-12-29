@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=100
+# Six guests register for one form limited to 3, one after the other
+exec /bin/inc register $HYDO_CMD_ID 6 serial

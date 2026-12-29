@@ -1,0 +1,15 @@
+{
+  "name": "indico",
+  "description": "Indico 3.3.15 (its published image: Flask under uWSGI, Celery, Redis and PostgreSQL) with a meeting whose registration forms are limited to 3 registrations each: guests register at once, and a form must not take more registrations than its limit, under kills, graceful stops, pauses, network faults, power cuts, clock steps and disk faults",
+  "client": "inc",
+  "ram_mib": 3072,
+  "ram_why": "uWSGI with 4 workers, Celery, PostgreSQL, Redis and the kernel",
+  "size_mib": 1536,
+  "add": {
+    "indico": ["writable: overlay   # run_indico.sh copies the static files and writes its caches into the image's tree"],
+    "celery": ["writable: overlay   # Celery writes its caches into the image's tree"]
+  },
+  "ready": {
+    "indico": {"cmd": "timeout 8 /bin/inc ready", "why": "Indico answers its home page", "timeout": 900}
+  }
+}
