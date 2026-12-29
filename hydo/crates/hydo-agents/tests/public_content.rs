@@ -6,7 +6,9 @@
 //! bytes) and in the few files listed in `ALLOWED`. A line fails when it holds
 //!
 //! 1. a remote-shell or remote-copy command word followed by a blank (the scripts reach a machine
-//!    only through `tools/machines.sh`, whose details live in the git-ignored `machines.local.sh`);
+//!    only through `tools/machines.sh`, whose details live in the git-ignored `machines.local.sh`),
+//!    and not counting the word right after `service` (`service ssh start` in an image's own
+//!    start script names the local SSH daemon);
 //! 2. an IPv4 address outside the ranges that name no machine: 0.0.0.0/8, 10.0.0.0/8 (the
 //!    guests' own networks), 127.0.0.0/8, the netmasks 255.x.x.x and the documentation ranges of
 //!    RFC 5737, and not counting an image tag (`alpine/socat:1.8.0.3`: right after a name and `:`)
@@ -152,7 +154,17 @@ impl Rules {
 
     /// What is wrong with one line, if anything.
     fn check(&self, line: &str) -> Option<&'static str> {
-        if self.command.is_match(line) {
+        // `service ssh start` (an image's start script, SysV's `service` command) names the local
+        // SSH daemon, not a remote shell: a command word right after the word `service` and
+        // blanks is a service's name
+        let remote = self.command.captures_iter(line).any(|c| {
+            let before = line[..c.get(2).map_or(0, |m| m.start())].trim_end_matches([' ', '\t']);
+            let word = before
+                .rsplit(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_' || ch == '-'))
+                .next();
+            word != Some("service")
+        });
+        if remote {
             return Some("a remote-shell or remote-copy command");
         }
         if self.provider.is_match(line) {
@@ -247,6 +259,9 @@ fn rules_catch_what_they_should() {
     for bad in [
         format!("{rsh} -o BatchMode=yes \"$BOX\" uptime"),
         format!("  ({rsh} box 'ls')"),
+        format!("myservice {rsh} box uptime"),
+        format!("service x; {rsh} box uptime"),
+        format!("service {rsh} start && {rsh} box uptime"),
         format!("{}p -q a b:c", "sc"),
         format!("copy it to 198.18.{}.7 first", 4),
         format!("someone@172.31.{}.9", 9),
@@ -266,6 +281,7 @@ fn rules_catch_what_they_should() {
         "image alpine/socat:1.8.0.3 by digest",
         "\"JAVA_VERSION=jdk-25.0.5.1+2\"",
         "/etc/ssh/sshd_config and ~/.ssh/config are files",
+        "sed -e 's|^service ssh start|true|' /usr/local/bin/entrypoint.sh",
         "on_bare_metal \"uptime\"",
         "the bare-metal machine and the build machine",
         "a payment provider answers 500",
