@@ -1,0 +1,12 @@
+{
+  "name": "misskey",
+  "description": "Misskey 2026.12.1 (Node.js, PostgreSQL and Redis) with single-choice polls: users vote, sometimes for two choices at once, and a single-choice poll must count each user once, under kills, graceful stops, pauses, network faults, power cuts, clock steps and disk faults",
+  "client": "mkc",
+  "ram_mib": 3072,
+  "ram_why": "the Node.js server, PostgreSQL, Redis and the kernel",
+  "size_mib": 1536,
+  "add": {"web": ["writable: overlay   # the server writes its files and caches into its own tree"]},
+  "ready": {
+    "web": {"cmd": "timeout 8 /bin/mkc ready", "why": "the API answers /api/meta", "timeout": 900}
+  }
+}

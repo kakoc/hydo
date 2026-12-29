@@ -1,0 +1,235 @@
+{
+ "generated_by": "hydo compose",
+ "images": {
+  "misskey/misskey:2026.12.1": {
+   "index_digest": "sha256:298bf930aa2dda37a44f940adb991c605f13cfb3fc0dcd57933ad2182dd94409",
+   "name": "misskey/misskey",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "node",
+       "scripts/start.mjs",
+       "--migrate"
+      ],
+      "Entrypoint": [
+       "/usr/bin/tini",
+       "--"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "NODE_VERSION=26.15.1",
+       "PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN=false",
+       "LD_PRELOAD=/usr/local/lib/libjemalloc.so",
+       "NODE_ENV=production"
+      ],
+      "ExposedPorts": null,
+      "Healthcheck": {
+       "Interval": 5000000000,
+       "Retries": 20,
+       "Test": [
+        "CMD",
+        "/bin/bash",
+        "/misskey/healthcheck.sh"
+       ]
+      },
+      "User": "misskey",
+      "Volumes": null,
+      "WorkingDir": "/misskey"
+     },
+     "digest": "sha256:695177aaea92218834963d5ec45431355b976c14fcca4ba953cde0a9e70f4457",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "node",
+       "scripts/start.mjs",
+       "--migrate"
+      ],
+      "Entrypoint": [
+       "/usr/bin/tini",
+       "--"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "NODE_VERSION=26.15.1",
+       "PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN=false",
+       "LD_PRELOAD=/usr/local/lib/libjemalloc.so",
+       "NODE_ENV=production"
+      ],
+      "ExposedPorts": null,
+      "Healthcheck": {
+       "Interval": 5000000000,
+       "Retries": 20,
+       "Test": [
+        "CMD",
+        "/bin/bash",
+        "/misskey/healthcheck.sh"
+       ]
+      },
+      "User": "misskey",
+      "Volumes": null,
+      "WorkingDir": "/misskey"
+     },
+     "digest": "sha256:5162da8932eff8a520798da812347367f9f23ac01a182192a8027ba0d505834a",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    }
+   },
+   "ref": "misskey/misskey:2026.12.1",
+   "registry": "docker.io",
+   "repo": "misskey/misskey",
+   "tag": "2026.12.1"
+  },
+  "postgres:18-alpine": {
+   "index_digest": "sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5",
+   "name": "postgres",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "postgres"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "GOSU_VERSION=1.20",
+       "LANG=en_US.utf8",
+       "PG_MAJOR=18",
+       "PG_VERSION=18.7",
+       "PG_SHA256=441dfae4280cae3e0425e5f876f80559fb0731c140f1aae22b3e5a54d0411bfd",
+       "DOCKER_PG_LLVM_DEPS=llvm22-dev \t\tclang22",
+       "PGDATA=/var/lib/postgresql/18/docker"
+      ],
+      "ExposedPorts": {
+       "5432/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/var/lib/postgresql": {}
+      },
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:e36f9d7e8a6e720033ec2c0e2592d0bcbdd805a9dc76f03345ff107388c4af79",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "postgres"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "GOSU_VERSION=1.20",
+       "LANG=en_US.utf8",
+       "PG_MAJOR=18",
+       "PG_VERSION=18.7",
+       "PG_SHA256=441dfae4280cae3e0425e5f876f80559fb0731c140f1aae22b3e5a54d0411bfd",
+       "DOCKER_PG_LLVM_DEPS=llvm22-dev \t\tclang22",
+       "PGDATA=/var/lib/postgresql/18/docker"
+      ],
+      "ExposedPorts": {
+       "5432/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/var/lib/postgresql": {}
+      },
+      "WorkingDir": "/"
+     },
+     "digest": "sha256:b9b4c4309aca6f72bd8a820ebfd61a03fe45a1362d54c79e79aa11145ecf1fd1",
+     "variant": "v8",
+     "variants": [
+      "v8"
+     ]
+    }
+   },
+   "ref": "postgres:18-alpine",
+   "registry": "docker.io",
+   "repo": "library/postgres",
+   "tag": "18-alpine"
+  },
+  "redis:7-alpine": {
+   "index_digest": "sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+   "name": "redis",
+   "platforms": {
+    "amd64": {
+     "config": {
+      "Cmd": [
+       "redis-server"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "REDIS_VERSION=7.4.12"
+      ],
+      "ExposedPorts": {
+       "6379/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/data": {}
+      },
+      "WorkingDir": "/data"
+     },
+     "digest": "sha256:e4ee3e03ce8f75471f40937a7c6b2b0e500390b6812fcdf5cb32c01295ded446",
+     "variant": "",
+     "variants": [
+      ""
+     ]
+    },
+    "arm64": {
+     "config": {
+      "Cmd": [
+       "redis-server"
+      ],
+      "Entrypoint": [
+       "docker-entrypoint.sh"
+      ],
+      "Env": [
+       "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+       "REDIS_VERSION=7.4.12"
+      ],
+      "ExposedPorts": {
+       "6379/tcp": {}
+      },
+      "Healthcheck": null,
+      "User": null,
+      "Volumes": {
+       "/data": {}
+      },
+      "WorkingDir": "/data"
+     },
+     "digest": "sha256:52d1ea8a654b10f06af3ecda4e9dbcd035c7868b5c49ee7975de917f81de13db",
+     "variant": "v8",
+     "variants": [
+      "v8"
+     ]
+    }
+   },
+   "ref": "redis:7-alpine",
+   "registry": "docker.io",
+   "repo": "library/redis",
+   "tag": "7-alpine"
+  }
+ }
+}

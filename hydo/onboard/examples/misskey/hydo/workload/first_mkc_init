@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=300
+# Create the admin (the first account) and 8 users
+exec /bin/mkc init
