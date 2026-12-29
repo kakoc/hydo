@@ -56,6 +56,11 @@ pub const CW_SALT: u64 = 0xC0390538C0FFEE57;
 pub const SWARM_SALT: u64 = 0x5A4A5A4A5A4A5A4A;
 pub const POS_SALT: u64 = 0x9051710E9051710E;
 pub const PROC_SALT: u64 = 0x7E5751A47E5751A4;
+/// Milestone 559 (tentative number): `--strategy races`, its slots and its composition.
+pub const RACE_SALT: u64 = 0x5ACE_5107_C0FF_E559;
+pub const RACE_W_SALT: u64 = 0x5ACE_C0B5_C0FF_E559;
+/// The slot lengths `--strategy races` draws, in ms (docs/design/race-finder.md).
+pub const RACE_SLOTS_MS: [i64; 4] = [5, 10, 20, 40];
 pub const TIMING_SALT: u64 = 0x7417D1CE7417D1CE;
 pub const PREEMPT_SALT: u64 = 0x9EE397C0FFEE9EE3;
 pub const GF_SALT: u64 = 0x475250435F464C54;
@@ -728,11 +733,84 @@ impl Ex {
         s
     }
 
+    /// Milestone 559 (tentative number): the services where `--strategy races` puts its slots,
+    /// as (fronts, stores). A store is a service with a port that another service depends on
+    /// (`depends_on`); a front is one with a port that no service depends on, which the
+    /// workload's commands call. Without `depends_on` every service with a port is a front, and
+    /// there is no store. Without a manifest (the stack): the services of `N=`.
+    pub fn race_ports(&self) -> (Vec<String>, Vec<String>) {
+        let Some(sp) = &self.space else {
+            let v: Vec<String> = self
+                .net_svcs
+                .iter()
+                .filter(|x| !x.contains('-') && *x != "-")
+                .cloned()
+                .collect();
+            return (v, Vec::new());
+        };
+        let mut used: Vec<String> = Vec::new();
+        if let Some(svcs) = sp.m.get("services").and_then(|v| v.as_array()) {
+            for x in svcs {
+                if let Some(d) = x.get("depends_on").and_then(|v| v.as_array()) {
+                    used.extend(d.iter().filter_map(|v| v.as_str()).map(str::to_string));
+                }
+            }
+        }
+        let fronts: Vec<String> = sp
+            .ported
+            .iter()
+            .filter(|p| !used.contains(p))
+            .cloned()
+            .collect();
+        let stores: Vec<String> = sp
+            .ported
+            .iter()
+            .filter(|p| used.contains(p))
+            .cloned()
+            .collect();
+        (fronts, stores)
+    }
+
+    /// Milestone 559 (tentative number): `--strategy races` (docs/design/race-finder.md). No
+    /// fault: lockstep slots (netem's `slot`, `slot,<ms>ms`) for the whole workload on the port
+    /// of a front (`N=<front>`), so that requests under way at the same time reach it together,
+    /// and on the port of a store (`O=<store>:req`, or `N=<store>` alone), so that the statements
+    /// of those requests reach it in rounds: every request's read before any request's write.
+    /// Half of the schedules slot both, a quarter the front only, a quarter the store only. The
+    /// slot is 5, 10, 20 or 40 ms. The composition comes from [`compose::race_draw`]. Every draw
+    /// is made whether it is used or not.
+    pub fn generate_races(&self, seed: u64) -> S {
+        let n_ = self.norders;
+        let mut r = SplitMix::new(seed ^ RACE_SALT);
+        let mut s = S::new("none", r.next());
+        let w = r.pick(&RACE_SLOTS_MS);
+        let place = r.below(4);
+        let (fi, si) = (r.next(), r.next());
+        let (fronts, stores) = self.race_ports();
+        let at = |v: &Vec<String>, i: u64| (!v.is_empty()).then(|| v[(i % v.len() as u64) as usize].clone());
+        let (front, store) = (at(&fronts, fi), at(&stores, si));
+        let slot = one("slot", w);
+        match (front, store) {
+            (Some(f), Some(st)) => match place {
+                0 | 1 => {
+                    s.n = Some((f, 0, n_, slot.clone()));
+                    s.o = Some((st, 0, n_, "req".into(), slot));
+                }
+                2 => s.n = Some((f, 0, n_, slot)),
+                _ => s.n = Some((st, 0, n_, slot)),
+            },
+            (Some(x), None) | (None, Some(x)) => s.n = Some((x, 0, n_, slot)),
+            (None, None) => {}
+        }
+        s
+    }
+
     pub fn generator(&self, strategy: &str, seed: u64) -> S {
         match strategy {
             "swarm" => self.generate_swarm(seed),
             "swarm-pos" => self.generate_swarm_pos(seed),
             "process" => self.generate_process(seed),
+            "races" => self.generate_races(seed),
             _ => self.generate(seed),
         }
     }
@@ -2059,7 +2137,7 @@ impl Ex {
         if durable_only {
             s = self.durable_only(s);
         }
-        if strategy != "swarm-pos" && strategy != "process" {
+        if strategy != "swarm-pos" && strategy != "process" && strategy != "races" {
             s = self.add_new_faults(s, seed, strategy == "swarm");
         }
         s = self.add_more_faults(s, seed, strategy);
@@ -2081,7 +2159,17 @@ impl Ex {
         s = self.add_service_clocks(s, seed);
         s = self.add_answer_faults(s, seed);
         s = self.add_link_cuts(s, seed);
-        let s = self.add_point_streams(s, seed);
+        let mut s = self.add_point_streams(s, seed);
+        // Milestone 559 (tentative number): the races' composition, from its own stream
+        if strategy == "races" && self.compose && self.space_composed() {
+            let meta = self
+                .space
+                .as_ref()
+                .and_then(|sp| sp.compose.as_ref())
+                .expect("a composed plan");
+            let mut r = SplitMix::new(seed ^ RACE_W_SALT);
+            s.w = Some(compose::race_draw(&mut || r.next(), meta));
+        }
         if self.no_faults {
             // `--no-faults` (Milestone 306): the seed's workload alone
             let mut c = S::new("none", s.dseed);
@@ -2795,11 +2883,18 @@ impl Ex {
             || s.a
                 .iter()
                 .any(|r| r.kind() != "cut" && !r.kind().starts_with("clock"));
-        had[1] = s.n.is_some() || s.o.is_some() || s.lc.is_some();
+        // Milestone 559 (tentative number): lockstep slots alone change only when packets
+        // arrive, not what arrives: the timing family, as the host's tick and turn tokens
+        let slots = |k: &Kinds| !k.is_empty() && k.iter().all(|(x, _)| x == "slot");
+        let n_slots = s.n.as_ref().is_some_and(|n| slots(&n.3));
+        let o_slots = s.o.as_ref().is_some_and(|o| slots(&o.4));
+        had[1] = (s.n.is_some() && !n_slots) || (s.o.is_some() && !o_slots) || s.lc.is_some();
         had[2] =
             s.t.is_some() || !s.ts.is_empty() || s.a.iter().any(|r| r.kind().starts_with("clock"));
         had[3] = !s.h.is_empty();
-        had[4] = s.tj.is_some()
+        had[4] = n_slots
+            || o_slots
+            || s.tj.is_some()
             || s.xt.is_some()
             || s.pp.is_some()
             || s.q.is_some()
@@ -2912,6 +3007,34 @@ impl Ex {
             if b - a > 1 {
                 let n = (svc.clone(), *a, a + 1.max(fdiv(b - a, 2)), kinds.clone());
                 var(&|t| t.n = Some(n.clone()));
+            }
+        }
+        // Milestone 559 (tentative number): lockstep slots also shrink towards the steps where
+        // the race is (the second half of the window), and an `O=` of slots as an `N=` does
+        let slots = |k: &Kinds| k.iter().any(|(x, _)| x == "slot");
+        if let Some((svc, a, b, kinds)) = &s.n {
+            if slots(kinds) && b - a > 1 {
+                let n = (svc.clone(), a + 1.max(fdiv(b - a, 2)), *b, kinds.clone());
+                var(&|t| t.n = Some(n.clone()));
+            }
+        }
+        if let Some((svc, a, b, d, kinds)) = &s.o {
+            if slots(kinds) {
+                for (i, (k, v)) in kinds.iter().enumerate() {
+                    if *v > 1 {
+                        let mut k2 = kinds.clone();
+                        k2[i] = (k.clone(), 1.max(fdiv(*v, 2)));
+                        let o = (svc.clone(), *a, *b, d.clone(), k2);
+                        var(&|t| t.o = Some(o.clone()));
+                    }
+                }
+                if b - a > 1 {
+                    let h = a + 1.max(fdiv(b - a, 2));
+                    let o1 = (svc.clone(), *a, h, d.clone(), kinds.clone());
+                    var(&|t| t.o = Some(o1.clone()));
+                    let o2 = (svc.clone(), h, *b, d.clone(), kinds.clone());
+                    var(&|t| t.o = Some(o2.clone()));
+                }
             }
         }
         if let Some((svc, at, down)) = &s.k {

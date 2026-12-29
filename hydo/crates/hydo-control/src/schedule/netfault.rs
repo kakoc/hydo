@@ -93,10 +93,11 @@ fn drops(n: &Netem) -> u64 {
     matches!(n, Netem::Loss(p) | Netem::Corrupt(p) if *p > 0) as u64
 }
 
-/// Milestone 529 (tentative number): a netem argument's delay in ms (0 for the others).
+/// Milestone 529 (tentative number): a netem argument's delay in ms (0 for the others). A slot
+/// (Milestone 559) holds a packet at most its length, so it counts as a delay of that length.
 fn delay_ms(n: &Netem) -> u64 {
     match n {
-        Netem::Delay(ms) => *ms,
+        Netem::Delay(ms) | Netem::Slot(ms) => *ms,
         _ => 0,
     }
 }
@@ -142,6 +143,9 @@ fn netem_words(l: &[Netem]) -> Vec<String> {
             Netem::Duplicate(p) => ["duplicate".to_string(), format!("{p}%")],
             Netem::Reorder(p) => ["reorder".to_string(), format!("{p}%")],
             Netem::Corrupt(p) => ["corrupt".to_string(), format!("{p}%")],
+            // netem's `slot MIN_DELAY [MAX_DELAY]`: without MAX_DELAY every slot is MIN_DELAY
+            // long, so the kernel draws nothing for it
+            Netem::Slot(ms) => ["slot".to_string(), format!("{ms}ms")],
         })
         .collect()
 }
@@ -203,7 +207,17 @@ pub(super) fn bound_of(args: &[Netem]) -> i64 {
             _ => None,
         })
         .unwrap_or(0.0);
-    (m + 500.0).trunc() as i64
+    // Milestone 559 (tentative number): a slot holds the queue up to its length more; a list
+    // without a slot drains as before
+    let slot = args
+        .iter()
+        .rev()
+        .find_map(|n| match n {
+            Netem::Slot(ms) => Some(*ms as f64),
+            _ => None,
+        })
+        .unwrap_or(0.0);
+    (m + slot + 500.0).trunc() as i64
 }
 
 /// The awk of net_qlen/ns_qsum: the backlog (packets) of the netem qdisc 40:, None if none.
@@ -1185,6 +1199,11 @@ mod tests {
         assert_eq!(bound_of(&netem("delay,100ms,delay,20ms")), 520);
         assert_eq!(bound_of(&netem("loss,5%")), 500);
         assert_eq!(bound_of(&[]), 500);
+        // Milestone 559 (tentative number): netem's slot, and the drain waits its length more
+        assert_eq!(netem_words(&netem("slot,20ms")), ["slot", "20ms"]);
+        assert_eq!(bound_of(&netem("slot,20ms")), 520);
+        assert_eq!(bound_of(&netem("slot,20ms,delay,100ms")), 620);
+        assert_eq!(delay_ms(&Netem::Slot(20)), 20);
         assert_eq!(step_of(7), 7);
         assert_eq!(step_of(u64::MAX), -1);
         assert_eq!(awk_num("12k"), 12.0);

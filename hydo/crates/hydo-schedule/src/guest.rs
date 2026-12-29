@@ -30,6 +30,11 @@ pub enum Netem {
     Reorder(u64),
     /// `corrupt,<n>%`
     Corrupt(u64),
+    /// `slot,<ms>ms` (Milestone 559, tentative number; docs/design/race-finder.md): netem's
+    /// slots. A packet that reaches the idle queue waits `<ms>` ms, and every packet that comes
+    /// while it waits leaves with it, so requests and statements that are in flight at about the
+    /// same time arrive together. Nothing is lost or reordered. At least 1 ms.
+    Slot(u64),
 }
 
 impl Netem {
@@ -60,9 +65,19 @@ impl Netem {
                 "duplicate" => Netem::Duplicate(pct(v)?),
                 "reorder" => Netem::Reorder(pct(v)?),
                 "corrupt" => Netem::Corrupt(pct(v)?),
+                "slot" => {
+                    let n = v
+                        .strip_suffix("ms")
+                        .ok_or_else(|| err(format!("{what}: slot,{v}: the slot is <n>ms")))?;
+                    let n = dec(n, what)?;
+                    if n == 0 {
+                        return Err(err(format!("{what}: slot,0ms: a slot is at least 1 ms")));
+                    }
+                    Netem::Slot(n)
+                }
                 _ => {
                     return Err(err(format!(
-                        "{what}: netem kind {k:?} (delay, loss, duplicate, reorder, corrupt)"
+                        "{what}: netem kind {k:?} (delay, loss, duplicate, reorder, corrupt, slot)"
                     )))
                 }
             });
@@ -79,6 +94,7 @@ impl fmt::Display for Netem {
             Netem::Duplicate(n) => write!(f, "duplicate,{n}%"),
             Netem::Reorder(n) => write!(f, "reorder,{n}%"),
             Netem::Corrupt(n) => write!(f, "corrupt,{n}%"),
+            Netem::Slot(n) => write!(f, "slot,{n}ms"),
         }
     }
 }

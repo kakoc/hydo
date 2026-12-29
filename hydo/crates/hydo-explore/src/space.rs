@@ -565,6 +565,13 @@ impl Space {
                 self.svcs.join(", ")
             );
         }
+        // Milestone 559 (tentative number): the races draw no fault either
+        if o.strategy == "races" {
+            return "hydo explore: it draws no fault: --strategy races makes concurrent requests \
+                    meet, with lockstep slots on the services' ports and several commands in \
+                    every round (hydo guide races)."
+                .to_string();
+        }
         let (new_faults, strategy) = (o.new_faults, o.strategy.as_str());
         let words = kind_words;
         let all = new_faults || matches!(strategy, "swarm-pos" | "process");
@@ -715,7 +722,10 @@ impl Space {
     /// `faults:` list (every kind is the default), when no such kind is listed, or when the
     /// options draw them.
     pub fn listed_not_drawn(&self, o: &Drawn) -> Option<String> {
-        if o.aimed || o.new_faults || matches!(o.strategy.as_str(), "swarm-pos" | "process") {
+        if o.aimed
+            || o.new_faults
+            || matches!(o.strategy.as_str(), "swarm-pos" | "process" | "races")
+        {
             return None;
         }
         if !self.m.get("faults").is_some_and(truthy) {

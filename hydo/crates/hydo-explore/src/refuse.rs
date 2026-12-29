@@ -102,6 +102,23 @@ fn draws(ex: &Ex, strategy: &str) -> Vec<String> {
 /// fingerprint epoch `epoch`, one line each (empty: the exploration may start).
 pub fn refusals(ex: &Ex, strategy: &str, kind: EngineKind, vcpus: u32, epoch: u64) -> Vec<String> {
     let mut out = Vec::new();
+    // Milestone 559 (tentative number): the races need a port to slot, and tc in the image
+    if strategy == "races" {
+        let (fronts, stores) = ex.race_ports();
+        if fronts.is_empty() && stores.is_empty() {
+            out.push(
+                "hydo explore: --strategy races: no service of this image has a port, so there \
+                 is no request to make meet; give the services their port: (hydo guide races)"
+                    .into(),
+            );
+        } else if ex.backend == Backend::Hvm && !ex.hvm_tc {
+            out.push(
+                "hydo explore: --strategy races: this image has no tc, so it cannot hold \
+                 packets in slots; rebuild it with hydo build (hydo guide races)"
+                    .into(),
+            );
+        }
+    }
     let base = bare(ex);
     let plain = draws(&base, strategy);
     for (name, on, set, instead) in OPTS {

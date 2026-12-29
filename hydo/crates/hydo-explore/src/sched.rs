@@ -320,6 +320,10 @@ pub fn netem_args(kinds: &[(String, i64)]) -> String {
         if k == "delay" {
             out.push("delay".into());
             out.push(format!("{v}ms"));
+        } else if k == "slot" {
+            // Milestone 559 (tentative number): lockstep slots, `slot,<ms>ms`
+            out.push("slot".into());
+            out.push(format!("{v}ms"));
         } else if k == "reorder" {
             if !has_delay {
                 out.push("delay".into());
