@@ -4494,6 +4494,18 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
         unchanged.
       - The hvx numbers were measured against `main` without Milestone 525 (tentative number),
         which reuses hvx VMs in place. They may change when both are merged.
+    - Milestone 561 (tentative number) measured fork at a fault: a first run continues from a
+      snapshot that an earlier first run of its worker took before the faults of their common
+      first fault step. It is not built. Left:
+      - On KVM the part of a first run before its first fault is 9.9 % to 27.7 % of the first
+        runs' engine time, but few first runs share it. The prototype on the branch
+        `m561-fork-prototype` explored Redis's seeds 1-400 7.5 % faster with the same runs. More
+        sharing needs other draws: one host part and fewer first fault steps per exploration.
+        Milestone 337 found that such draws cost search.
+      - On KVM the reruns of a failure and the shrink candidates run through the shrinks'
+        snapshots by default (Milestone 340), and that path takes no resource account. Their
+        `resources` are empty, while a run from S1 has its accounts. The prototype gives that path
+        the account and `QUIET` for the first runs only.
 
 292. What Milestone 498 (tentative number) left of loops through system calls. It also has what
     it left of RabbitMQ on the Mac and KVM engines.

@@ -120,6 +120,15 @@ snapshots of an exploration took 0.0 to 0.1 s together. The shrinks and the reru
 7 % less time. On the Mac they took longer, because each snapshot reads the whole guest RAM. The
 numbers are in `docs/HISTORY.md` Milestone 340.
 
+## First runs
+
+The first runs of an exploration take no snapshots and run from S1. Milestone 561 (tentative
+number) measured a fork at a fault for them. A first run continued from a snapshot that an
+earlier first run took before the faults of their common first fault step. A range start is after
+the faults of the step before it, so that prototype took its snapshots at the stop where the
+first range ended. Few first runs share such a part, and on hvx a snapshot costs more than the
+part, so it is not built. The numbers are in `docs/HISTORY.md` Milestone 561.
+
 ## What is left
 
 The list is in open item 172 of `docs/OPEN-ITEMS.md`.

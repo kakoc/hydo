@@ -3522,6 +3522,18 @@ less time. So it is on by default with the KVM engine only (`--shrink-from-s1`,
 `HYDO_SHRINK_SNAPSHOTS`). The design is `docs/design/shrink-snapshots.md`, the reference `hydo
 guide workflow`, "Shrinks that continue from snapshots" (open item 172).
 
+**Fork at a fault (M561, tentative number; measured, not built).** Every first run still starts from
+S1. A prototype let a first run continue from a snapshot that an earlier first run of its worker
+took before the faults of their common first fault step. Each forked first run gave the
+fingerprints, the verdict, the control transcript, the consoles, and the resource account of its run
+from S1. The explorations were the seeds 1-40 of the Redis quickstart, the stack, and the voting
+app. Only 3 to 8 of their 40 first runs shared such a part with another. On hvx the part from the
+workload's start to the first fault is 2.4 % to 6.0 % of the first runs' engine time. One snapshot
+there costs 0.11 s to 0.82 s, so forked explorations took longer. On KVM the part is 9.9 % to 27.7
+%, and a snapshot costs 2 ms to 0.1 s. The explorations of seeds 1-40 took as long forked, and
+Redis's seeds 1-400 took 7.5 % less time. The prototype is on the branch `m561-fork-prototype`, not
+merged (open item 291).
+
 **The report before the shrinks (M387, tentative number).** `hydo explore` writes
 `exploration.json`, `report.md` and `stats.json` once its first runs and the re-runs of each
 failure are done, before any shrink ends, and writes them again as each shrink ends. Each write
