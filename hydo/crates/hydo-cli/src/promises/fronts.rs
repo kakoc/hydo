@@ -592,6 +592,77 @@ pub fn rails(s: &mut Schema, text: &str, file: &str) -> usize {
     n
 }
 
+/// The `enum` declarations of a Rails model: the codes whose names say that a row no longer
+/// counts (`enum status: { open: 0, canceled: 2 }`), for its table (`self.table_name`, else the
+/// class's name in snake case, plural).
+pub fn rails_enums(s: &mut Schema, text: &str) {
+    let Some(class) = text
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("class "))
+        .map(|r| r.split(['<', ' ']).next().unwrap_or("").trim().to_string())
+    else {
+        return;
+    };
+    let table = text
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("self.table_name ="))
+        .and_then(first_str)
+        .unwrap_or_else(|| plural(&snake(class.rsplit("::").next().unwrap_or(&class))));
+    for l in text.lines() {
+        let l = l.trim();
+        let Some(r) = l.strip_prefix("enum ") else {
+            continue;
+        };
+        // `enum status: {...}` or `enum :status, {...}`
+        let (col, rest) = if let Some(x) = r.strip_prefix(':') {
+            let n: String = x
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            let rest = x[n.len()..].trim_start_matches([',', ' ']).to_string();
+            (n, rest)
+        } else {
+            let n: String = r
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            let rest = r[n.len()..].trim_start_matches([':', ' ']).to_string();
+            (n, rest)
+        };
+        let Some(o) = rest.find(['{', '[']) else {
+            continue;
+        };
+        let close = if rest.as_bytes()[o] == b'{' {
+            b'}'
+        } else {
+            b']'
+        };
+        let Some((inner, _)) = balanced(&rest, o, rest.as_bytes()[o], close) else {
+            continue;
+        };
+        let mut dead = Vec::new();
+        for (i, p) in split_top(&inner).iter().enumerate() {
+            let p = p.trim();
+            let (k, v) = match p.split_once(':') {
+                Some((k, v)) if !k.is_empty() && !k.starts_with(':') => {
+                    (k.trim().trim_matches('"').to_string(), v.trim().to_string())
+                }
+                _ => (p.trim_start_matches(':').to_string(), i.to_string()),
+            };
+            let named_dead = k
+                .to_lowercase()
+                .split('_')
+                .any(|w| super::orm::DEAD_WORDS.contains(&w));
+            if named_dead {
+                dead.push(first_str(&v).unwrap_or(v));
+            }
+        }
+        if !dead.is_empty() && !col.is_empty() {
+            s.dead_later.push((table.clone(), col, dead));
+        }
+    }
+}
+
 // ---------------------------------------------------------------- JavaScript: Knex, Kysely, Sequelize, TypeORM migrations
 
 /// A chain of calls after `at`: `.name(args)` repeated (with `.name` without parentheses too):
@@ -2440,6 +2511,19 @@ mod tests {
         rails(&mut s, "class A < ActiveRecord::Migration[7.1]\n  def change\n    add_column :polls, :votes_count, :integer, default: 0, null: false\n    rename_column :polls, :expires_at, :ends_at\n  end\nend\n", "db/migrate/2_a.rb");
         let p = s.table("polls").unwrap();
         assert!(p.col("votes_count").is_some() && p.col("ends_at").is_some());
+        // a model's enum names the codes of the rows that no longer count
+        let mut s = Schema::default();
+        rails_enums(&mut s, "class Booking < ApplicationRecord\n  enum :status, { pending: 0, confirmed: 1, canceled: 2 }\nend\n");
+        rails(
+            &mut s,
+            "create_table \"bookings\" do |t|\n  t.integer \"status\", default: 0\nend\n",
+            "db/schema.rb",
+        );
+        s.settle();
+        assert_eq!(
+            s.table("bookings").unwrap().col("status").unwrap().dead,
+            vec!["2".to_string()]
+        );
     }
 
     #[test]

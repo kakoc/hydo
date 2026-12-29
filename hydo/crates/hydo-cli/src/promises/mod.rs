@@ -220,6 +220,49 @@ pub fn scan(root: &Path, dialect: Option<&str>) -> Scan {
         })
         .collect();
     rels.sort_by_key(|(r, _)| natural(r));
+    // a SQL file that a migration loads (`file_get_contents(__DIR__.'/schema.sql')`) is read where
+    // that migration runs, not in the order of its name
+    let mut moved: Vec<(usize, usize)> = Vec::new();
+    for (si, (sr, _)) in rels.iter().enumerate() {
+        let sl = sr.to_lowercase();
+        if !sl.ends_with(".sql") {
+            continue;
+        }
+        let (dir, base) = sl.rsplit_once('/').unwrap_or(("", sl.as_str()));
+        for (ci, (cr, cf)) in rels.iter().enumerate() {
+            let cl = cr.to_lowercase();
+            if ci >= si
+                || cl.rsplit_once('/').map(|x| x.0).unwrap_or("") != dir
+                || !CODE.contains(&cl.rsplit_once('.').map(|x| x.1).unwrap_or(""))
+            {
+                continue;
+            }
+            let loads = std::fs::metadata(cf).is_ok_and(|m| m.len() < 200_000)
+                && std::fs::read_to_string(cf).is_ok_and(|t| {
+                    let tl = t.to_lowercase();
+                    tl.contains(&format!("/{base}'"))
+                        || tl.contains(&format!("/{base}\""))
+                        || tl.contains(&format!("'{base}'"))
+                        || tl.contains(&format!("\"{base}\""))
+                });
+            if loads {
+                moved.push((si, ci));
+                break;
+            }
+        }
+    }
+    if !moved.is_empty() {
+        let mut order: Vec<usize> = Vec::with_capacity(rels.len());
+        for i in 0..rels.len() {
+            if moved.iter().any(|(si, _)| *si == i) {
+                continue;
+            }
+            order.extend(moved.iter().filter(|(_, ci)| *ci == i).map(|(si, _)| *si));
+            order.push(i);
+        }
+        let mut old: Vec<Option<(String, PathBuf)>> = rels.into_iter().map(Some).collect();
+        rels = order.into_iter().filter_map(|i| old[i].take()).collect();
+    }
     let mut sc = Scan::default();
     let mut settings_files: Vec<(String, String)> = Vec::new();
     let mut prefixes: std::collections::BTreeMap<String, usize> = Default::default();
@@ -313,6 +356,9 @@ pub fn scan(root: &Path, dialect: Option<&str>) -> Scan {
                 *sc.by.entry("doctrine").or_default() += 1;
                 read = true;
             }
+            if ext == "rb" && lower.contains("app/models/") && text.contains("enum") {
+                fronts::rails_enums(&mut sc.schema, &text);
+            }
             if ext == "rb"
                 && (lower.ends_with("db/schema.rb") || lower.contains("db/migrate/"))
                 && fronts::rails(&mut sc.schema, &text, &rel) > 0
@@ -400,6 +446,7 @@ pub fn scan(root: &Path, dialect: Option<&str>) -> Scan {
             settings_files.push((rel.clone(), text));
         }
     }
+    sc.schema.settle();
     sc.env.settings = mine::open_settings(&settings_files);
     sc.prefix_default = prefixes.into_iter().max_by_key(|(_, n)| *n).map(|(p, _)| p);
     sc
@@ -1034,11 +1081,13 @@ pub fn files(
 
 pub const HELP: &str =
     "usage: hydo rules propose [DIR] [--hydo DIR] [--manifest FILE] [--table-prefix P]
-                          [--write] [--all] [--drop ID[,ID...]] [--json]
+                          [--write] [--all] [--drop ID[,ID...]] [--json] [--schema]
   Promise mining: the checks of what the app in DIR (default .) promises, proposed from its own
   declarations. It reads the tables, columns, keys and constraints of the repository's SQL files,
-  of the SQL inside its migrations (any language), of Laravel migrations, Django models and
-  SQLAlchemy models, and the code that compares a column. Each rule knows no domain:
+  of the SQL inside its migrations (any language), of Laravel, CodeIgniter, Rails, Knex, Kysely,
+  Sequelize, TypeORM and Ecto migrations, of Django, SQLAlchemy, TypeORM and Doctrine models,
+  Prisma schemas, Drizzle tables and Go structs with GORM or xorm tags, and the code that compares
+  a column. Each rule knows no domain:
     not_negative      a quantity in stock (stock, qty, quantity, available, remaining) that the
                       database lets go below zero
     child_limit       a parent's limit (max_<rows>, <rows>_limit, capacity) bounds how many rows
@@ -1051,6 +1100,12 @@ pub const HELP: &str =
     open_limit        an owner never has more open rows (a start, no end) than a setting allows
     file_size         every file that a row names is there with the size that the row says
     idempotency_lock  no idempotency record stays locked after its request
+    group_limit       a group's capacity (a quota's size) bounds the order rows of the things
+                      that a table of pairs lists for it (the order positions of its items)
+    pool_limit        at no time does a group of resources (the rooms of a room type) hold more
+                      bookings than it has resources
+    array_count       counts kept in an array (a poll's votes) never add up to more than the rows
+                      they count, nor, where the flag `multiple` is off, to more than their owners
   A check counts only the live rows: those of the app's partial unique index when it has one,
   else not the soft-deleted, cancelled, rejected, draft or back-ordered rows. A promise that the
   database enforces itself (CHECK, UNSIGNED, a unique key) is not proposed.
@@ -1058,14 +1113,18 @@ pub const HELP: &str =
   shape says it), low (only the names suggest it).
   Where the checks connect comes from hydo.yaml (--manifest, default <hydo>/hydo.yaml): the
   endpoint of workload/helper_sql.conf, else the database service (hydo-sql), else a database
-  inside an app's service (its own client through hydo-oci). The table prefix that the code adds
+  inside an app's service (its own client through hydo-oci), else, for an app that names SQLite,
+  its SQLite file in a service's folders (the service's sqlite3, python3 or node, through
+  hydo-oci). Each proposal has a planted change for `hydo rules check --mutate`. The table prefix that the code adds
   (`_DB_PREFIX_`) is --table-prefix, else a service's *PREFIX* variable, else the code's default.
   --write writes <hydo>/promises.yaml (every proposal, a candidates file of `hydo rules check`)
   and the checks of confidence medium and high (--all: also low) as
   <hydo>/checks/eventually_promise_*, with workload/helper_sql.conf when the folder has none.
   Each check may take 120 s after the faults to come true. --drop ID drops a proposal for good:
   it is listed under `dropped:` and its check is deleted. <hydo> is --hydo, default DIR/hydo.
-  Validate the proposals on runs without faults: hydo rules check <hydo>/promises.yaml --mutate.";
+  Validate the proposals on runs without faults: hydo rules check <hydo>/promises.yaml --mutate.
+  --schema prints the tables, columns, keys and references that the scan read, and proposes
+  nothing.";
 
 pub fn cmd_propose(argv: &[String]) -> i32 {
     use crate::ctx::{die, take};
@@ -1082,6 +1141,7 @@ pub fn cmd_propose(argv: &[String]) -> i32 {
         None => false,
     };
     let json_out = flag(&mut a, "--json");
+    let show_schema = flag(&mut a, "--schema");
     let write = flag(&mut a, "--write");
     let all = flag(&mut a, "--all");
     let drop = take(&mut a, "--drop");
@@ -1155,6 +1215,55 @@ pub fn cmd_propose(argv: &[String]) -> i32 {
     let mtext = std::fs::read_to_string(&mpath).ok();
     let conf_path = hydo.join("workload/helper_sql.conf");
     let conf = std::fs::read_to_string(&conf_path).ok();
+    if show_schema {
+        // the schema model that the scan read: what the rules see
+        let target = mtext
+            .as_deref()
+            .map(|m| target(m, conf.as_deref()))
+            .unwrap_or_default();
+        let sc = scan(&dir, target.dialect);
+        for t in &sc.schema.tables {
+            println!(
+                "{} ({}, {}){}",
+                t.key(),
+                t.source,
+                t.at.show(),
+                if t.pk.is_empty() {
+                    String::new()
+                } else {
+                    format!(" key ({})", t.pk.join(", "))
+                }
+            );
+            for c in &t.cols {
+                println!(
+                    "  {} {}{}{}{}",
+                    c.name,
+                    c.ty,
+                    if c.array { "[]" } else { "" },
+                    if c.nullable { "" } else { " not null" },
+                    if c.dead.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" (not counted: {})", c.dead.join(", "))
+                    }
+                );
+            }
+            for u in &t.uniques {
+                println!(
+                    "  unique ({}){}",
+                    u.cols.join(", "),
+                    u.pred
+                        .as_ref()
+                        .map(|p| format!(" where {p}"))
+                        .unwrap_or_default()
+                );
+            }
+            for f in &t.fks {
+                println!("  ({}) refers to {}", f.cols.join(", "), f.table);
+            }
+        }
+        return 0;
+    }
     let m = propose(&dir, mtext.as_deref(), conf.as_deref(), prefix.as_deref());
     if json_out {
         let v: Vec<Value> = m
@@ -1560,13 +1669,39 @@ mod tests {
             "if (item.qty > inventory.qty) {\n  throw new Error('not enough');\n}\n",
         )
         .unwrap();
+        // a schema file that the first migration loads is read before the later migrations
+        std::fs::write(
+            d.join("src/migrations/schema.sql"),
+            "CREATE TABLE tickets (id int primary key, title text);",
+        )
+        .unwrap();
+        std::fs::write(
+            d.join("src/migrations/2020_01_01_init.php"),
+            "<?php\nDB::unprepared(file_get_contents(__DIR__.'/schema.sql'));\n",
+        )
+        .unwrap();
+        std::fs::write(
+            d.join("src/migrations/2024_09_20_rename.php"),
+            "<?php\nuse Illuminate\\Database\\Schema\\Blueprint;\nSchema::rename('tickets', 'products');\nSchema::table('products', function (Blueprint $table) { $table->string('note'); });\n",
+        )
+        .unwrap();
         std::fs::write(
             d.join("tests/fixture.sql"),
             "CREATE TABLE seats (id int primary key, seats_left int);",
         )
         .unwrap();
+        let sc = scan(&d, None);
+        assert!(
+            sc.schema.table("tickets").is_none(),
+            "{:?}",
+            sc.schema.tables
+        );
+        assert_eq!(
+            sc.schema.table("products").unwrap().pk,
+            vec!["id".to_string()]
+        );
         let m = propose(&d, None, None, None);
-        assert_eq!(m.tables, 1);
+        assert_eq!(m.tables, 2);
         assert_eq!(m.promises.len(), 1);
         assert_eq!(m.promises[0].confidence, "medium");
         assert!(

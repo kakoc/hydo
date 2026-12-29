@@ -353,9 +353,37 @@ fn bare_words(t: &Table, firsts: &[String]) -> Vec<String> {
     }
 }
 
+thread_local! {
+    /// The answers of [`parent_of`] for one schema: the rules ask the same question many times
+    /// (a scan of 200 tables asked it millions of times). [`mine`] empties it.
+    static PARENTS: std::cell::RefCell<std::collections::HashMap<(usize, String, String), Option<(usize, String)>>> =
+        Default::default();
+}
+
 /// The table that a column refers to: its foreign key, else a name such as `form_id`,
 /// `id_room`, `noteId` or `user`. Returns the table and the column it refers to.
 pub fn parent_of<'a>(
+    s: &'a Schema,
+    t: &Table,
+    col: &str,
+    firsts: &[String],
+) -> Option<(&'a Table, String)> {
+    let key = (s as *const Schema as usize, t.key(), col.to_lowercase());
+    if let Some(hit) = PARENTS.with(|m| m.borrow().get(&key).cloned()) {
+        return hit.map(|(i, r)| (&s.tables[i], r));
+    }
+    let found = parent_uncached(s, t, col, firsts);
+    let stored = found.as_ref().and_then(|(p, r)| {
+        s.tables
+            .iter()
+            .position(|x| std::ptr::eq(x, *p))
+            .map(|i| (i, r.clone()))
+    });
+    PARENTS.with(|m| m.borrow_mut().insert(key, stored));
+    found
+}
+
+fn parent_uncached<'a>(
     s: &'a Schema,
     t: &Table,
     col: &str,
@@ -494,6 +522,21 @@ pub fn live_rows_by(
         {
             conds.push(sql.falsity(alias, c));
             notes.push(format!("not the rows with {}", c.name));
+        } else if is_int(c)
+            && !c.dead.is_empty()
+            && (n == "status" || n == "state" || n.ends_with("_status") || n.ends_with("_state"))
+        {
+            // a status kept as a number: the app's codes of its cancelled values
+            conds.push(format!(
+                "({alias}{c0} IS NULL OR {alias}{c0} NOT IN ({}))",
+                c.dead.join(", "),
+                c0 = sql.col(c)
+            ));
+            notes.push(format!(
+                "not the rows whose {} has the app's code of a cancelled or expired value ({})",
+                c.name,
+                c.dead.join(", ")
+            ));
         } else if is_bool(c) && n.contains("back_order") {
             conds.push(sql.falsity(alias, c));
             notes.push(format!("not the back orders ({})", c.name));
@@ -519,12 +562,12 @@ pub fn live_rows_by(
                 )
             };
             conds.push(format!(
-                "({alias}{c0} IS NULL OR LOWER({t0}) NOT IN ('draft', 'partial', 'cancelled', 'canceled', 'rejected', 'withdrawn', 'refunded', 'deleted', 'expired', 'failed', 'void', 'voided'){codes})",
+                "({alias}{c0} IS NULL OR LOWER({t0}) NOT IN ('draft', 'partial', 'cancelled', 'canceled', 'rejected', 'withdrawn', 'refunded', 'deleted', 'expired', 'failed', 'void', 'voided', 'abandoned'){codes})",
                 c0 = sql.col(c),
                 t0 = sql.text(&format!("{alias}{}", sql.col(c)))
             ));
             notes.push(format!(
-                "not the rows whose {} says draft, partial, cancelled, rejected, withdrawn, refunded, deleted, expired, failed or void{}",
+                "not the rows whose {} says draft, partial, cancelled, rejected, withdrawn, refunded, deleted, expired, failed, void or abandoned{}",
                 c.name,
                 if c.dead.is_empty() {
                     String::new()
@@ -849,6 +892,11 @@ const LIMIT_EXCLUDE: &[&str] = &[
     "weeks",
     "months",
     "years",
+    "hour",
+    "day",
+    "week",
+    "month",
+    "year",
     "delay",
     "timeout",
     "ttl",
@@ -2400,6 +2448,19 @@ const GROUP_SIZES: &[&str] = &[
 /// A column that refers to a table, with the table and the column that it refers to.
 type Ref<'a> = (&'a Col, &'a Table, String);
 
+/// Tables of a sale or a booking, whose rows take from a capacity.
+const SALES: &[&str] = &[
+    "order",
+    "booking",
+    "reservation",
+    "purchase",
+    "sale",
+    "registration",
+    "enrollment",
+    "subscription",
+    "checkout",
+];
+
 /// The other side of a table of pairs (`quota_items`: a quota and an item): its columns that
 /// refer to `p`, and to another table.
 fn pair_table<'a>(
@@ -2435,7 +2496,8 @@ fn pair_table<'a>(
                 )
         })
         .count();
-    if to_p.len() != 1 || others.is_empty() || extra > 1 {
+    // a pair: one column to p and one to another table
+    if to_p.len() != 1 || others.len() != 1 || refs.len() != 2 || extra > 1 {
         return None;
     }
     Some((to_p[0].0, others))
@@ -2448,7 +2510,13 @@ fn group_limit(s: &Schema, sql: &Sql, env: &Env, firsts: &[String], out: &mut Ve
         let pw = bare_words(p, firsts);
         let named_group = pw.iter().any(|w| GROUP_TABLES.contains(&w.as_str()));
         let Some(lim) = p.cols.iter().find(|c| {
+            // a counter of what is used (`used_capacity`) is no limit
+            let counter = words(&c.name).iter().any(|w| {
+                USED_WORDS.contains(&w.as_str())
+                    || matches!(w.as_str(), "left" | "remaining" | "available")
+            });
             is_int(c)
+                && !counter
                 && (named_group && GROUP_SIZES.contains(&snake(&c.name).as_str())
                     || limit_of(&c.name).is_some_and(|w| !w.is_empty()))
         }) else {
@@ -2487,14 +2555,14 @@ fn group_limit(s: &Schema, sql: &Sql, env: &Env, firsts: &[String], out: &mut Ve
                             && t.key() != p.key()
                             && t.key() != c.key()
                             && qw.len() == 1
-                            && PARTY.contains(&singular(&qw[0]).as_str()))
+                            && SALES.contains(&singular(&qw[0]).as_str()))
                         .then_some((col, t, r))
                     }) else {
                         continue;
                     };
                     // a row named for its party ranks first (`orderposition` of `order`)
                     let qn = singular(&bare_words(q, firsts).join("_"));
-                    let rank = if cw.join("_").contains(&qn) { 0 } else { 1 };
+                    let rank = if snake(&c.name).contains(&qn) { 0 } else { 1 };
                     cands.push((c, cx, q, cq, qref, rank));
                 }
                 cands.sort_by_key(|x| x.5);
@@ -2978,6 +3046,7 @@ fn array_count(s: &Schema, sql: &Sql, firsts: &[String], out: &mut Vec<Promise>)
 
 /// Every promise the rules find, in a stable order (by rule, then table and column).
 pub fn mine(s: &Schema, sql: &Sql, env: &Env) -> Vec<Promise> {
+    PARENTS.with(|m| m.borrow_mut().clear());
     let firsts = common_firsts(s);
     let mut out = Vec::new();
     not_negative(s, sql, env, &firsts, &mut out);
@@ -2991,6 +3060,7 @@ pub fn mine(s: &Schema, sql: &Sql, env: &Env) -> Vec<Promise> {
     group_limit(s, sql, env, &firsts, &mut out);
     pool_limit(s, sql, env, &firsts, &mut out);
     array_count(s, sql, &firsts, &mut out);
+    PARENTS.with(|m| m.borrow_mut().clear());
     let mut seen = std::collections::BTreeSet::new();
     out.retain(|p| seen.insert(p.id.clone()));
     out

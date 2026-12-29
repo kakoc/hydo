@@ -614,6 +614,7 @@ fn py_type(ty: &str) -> String {
 /// app's label (its `AppConfig.label`, else its package's name).
 /// The words of a value's name that say that a row no longer counts (`STATUS_CANCELED`).
 pub const DEAD_WORDS: &[&str] = &[
+    "abandoned",
     "draft",
     "partial",
     "cancelled",

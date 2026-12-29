@@ -118,6 +118,27 @@ pub struct Schema {
     /// `class Meta: abstract = True`, an `@MappedSuperclass`, a base struct): the class name and
     /// its file, line, body and the classes it extends.
     pub bases: std::collections::BTreeMap<String, (String, usize, String, String)>,
+    /// The codes of a column's values that mark a row that no longer counts, read from a model
+    /// before its table (Rails' `enum status: { canceled: 2 }`): (table, column, codes).
+    pub dead_later: Vec<(String, String, Vec<String>)>,
+}
+
+impl Schema {
+    /// Give the columns the codes of [`Schema::dead_later`], once every table is read.
+    pub fn settle(&mut self) {
+        for (t, c, v) in std::mem::take(&mut self.dead_later) {
+            if let Some(col) = self
+                .table_mut(&t)
+                .and_then(|t| t.cols.iter_mut().find(|x| x.name.eq_ignore_ascii_case(&c)))
+            {
+                for x in v {
+                    if !col.dead.contains(&x) {
+                        col.dead.push(x);
+                    }
+                }
+            }
+        }
+    }
 }
 
 impl Schema {
