@@ -50764,4 +50764,180 @@ at step 2, which needs a registry login for the images that the bare-metal machi
   changed, because the goldens hold `hydo guide composer` and `manifest`, not `rules`;
 - `sh ci/vale.sh` on the new and changed text of the documents.
 
-**Recorded values.** Nothing moves at any epoch. Open item 320 has what stays open.
+**Recorded values.** Nothing moves at any epoch. Open item 321 has what stays open.
+
+## Milestone 562 (tentative number): promise mining across tables, in more frameworks, and in SQLite
+
+Status: done on 2026-12-29, on the branch `m562-promise-mining-2` (from `m560-promise-mining` at
+`c42a02757`, the fingerprint epoch 11), with tests on the bare-metal machine and proofs on GitHub's
+KVM runners. The number may change at the merge. No VM ran on the Mac or on the bare-metal
+machine. Nothing recorded moves: the milestone changes only `hydo rules propose`, its part of
+`hydo onboard --auto`, the wrapper of `hydo rules check`, and the guide. hydo-sql is not
+changed.
+
+Milestone 560 proposed 9 of the 13 hand-written checks of nine bug campaigns' examples, and its
+open item 320 listed what it missed. This milestone closes the items with the most reach.
+
+**What was built.**
+
+- Three rules that know no domain (`promises/mine.rs`):
+  - `group_limit`: a capacity on a table of a group bounds the rows of an order that reach the
+    group through a table of pairs. Pretix's `quota.size` bounds the order positions of the
+    items that `quota_items` lists. The check counts only the positions whose order is not
+    cancelled, of the quota's date, and of the variations that the quota lists. A row with a
+    quantity counts its quantity.
+  - `pool_limit`: at no time does a group of resources hold more bookings than it has resources.
+    QloApps' bookings of one room type against the rows of `htl_room_information` of that type.
+  - `array_count`: the counts in an array or JSON column never add up to more than the rows that
+    they count, and, where a single-choice flag is off, to more than the owners of those rows.
+    Misskey's `poll.votes` against `poll_vote`.
+- Guards: a table of pairs is no child of a limit, so the wrong `child_limit` proposal of Hi Events
+  is gone. A row that blocks a resource (`is_unavailability`) is no booking. A booking of a thing
+  whose capacity is more than 1 (`services.attendants_number`) may overlap others.
+- Django: the fields of abstract models, the tables of `ManyToManyField`, and the codes of a
+  status (`STATUS_CANCELED = "c"`, `TextChoices` members), which the live rows leave out.
+- Eleven front ends (`promises/fronts.rs`). They read CodeIgniter migrations, Rails, Knex,
+  Kysely, Sequelize, and TypeORM migrations, TypeORM and Doctrine entities, Prisma, Drizzle, Go
+  structs with GORM or xorm tags, and Ecto migrations.
+- SQLite (`promises/mod.rs`). An app without a database service whose code names SQLite gets
+  checks of its SQLite file. A check finds the file in an app service's folders on the data disk.
+  It queries the file through `hydo-oci` with the service's own reader (`sqlite3`, `python3`, or
+  `node`).
+- Planted changes: every rule has one, also through a client inside a service and in a SQLite
+  file, so `hydo rules check --mutate` validates each proposal.
+- The SQL scan reads a file in one pass, and the rules cache each answer of which table a column
+  refers to. The scan of QloApps took 106 s in Milestone 560 and takes 25 s now. Lago's took 785 s
+  and takes 17 s.
+- `hydo rules check`: a rule with `within` runs once after its planted change, and a long rule is
+  sent compressed (below).
+- `hydo rules propose --schema` prints the tables, columns, keys and references that the scan
+  read.
+
+**The front ends by reach.** A survey of the 113 examples with a public repository named each
+app's schema framework by its files and dependencies (blob-less clones on the bare-metal machine).
+The mining then ran on the sources of 50 apps. The new front ends read tables in 26 examples.
+JavaScript migrations read 8 of them, TypeORM entities 4, Go structs 4, Rails 3, Drizzle 3, and
+Doctrine 2. CodeIgniter, Prisma, and Ecto read 1 each. The design's table names them. Django,
+SQLAlchemy, and Laravel cover 10 more.
+
+**Recall and precision.** The scan proposes 13 of the 14 hand-written checks of a promise in the
+data of the ten examples (Milestone 560: 9 of 13). The new hits are QloApps' nightly count
+(`pool_limit`), Misskey's vote counts (`array_count`), Pretix's quota (`group_limit`), Papra's
+file sizes (the SQLite file), and `Easy!Appointments`' one appointment per slot (CodeIgniter). The
+miss is Pretix's one order per key. Of the 19 proposals, 13 are hits, 4 are plausible, 1 is noise
+and 1 (the only `low` one) is wrong. Of the 18 of confidence `medium` and `high`, 17 state a
+promise of the app.
+
+On the nine apps that passed their campaigns, Etherpad, Synapse, pg-boss, KurrentDB, LavinMQ,
+Listmonk, and Mealie still get no proposal. Kanboard gets its 3 of Milestone 560. Hi Events gets 3:
+a plausible `group_limit` of `capacity_assignments.capacity` and 2 `not_negative` proposals of
+noise. Milestone 560's wrong `child_limit` of Hi Events is gone. On 31 more examples whose checks
+only read writes back, 10 apps get proposals (the design's table). Most are plausible counters
+beside their maximums and file sizes. One is wrong (Lago's `current_aggregation`), and one is
+noise, a Twenty billing table's `seats` taken for a resource. Since then a one-word plural column
+is no resource, and Twenty gets none.
+
+**The checks on KVM.** Each example's folder ran with only the proposed checks in
+`hydo/checks/` (`hydo rules propose --write --all` on the bare-metal machine), on GitHub's KVM
+runners with the published hydo 0.16.0 Linux release (`install.sh --no-module`). The first pass
+was run 52601174123, the second 52602817414:
+
+| example | schedule | the proposed checks | fingerprint |
+|---|---|---|---|
+| EverShop | `disk=none dseed=1 \| run` | VIOLATION, product 1 at -2 | `d845dd970c9a20ae` |
+| EverShop, `serial/` | `disk=none dseed=1 \| run` | OK | `1fa0f803a7e89ce5` |
+| Kimai | `disk=none dseed=0 \| run N=sqldb-kimai@10-11:delay,20ms,reorder,18% W=ca251a75,p3,q3,r150` | VIOLATION, user 1 with 3 running timers | `d15f16aa7eeaf402` |
+| Kimai | `disk=none dseed=1 \| run` | OK | `bfac3ad086faf53f` |
+| Kimai, `serial/` | `disk=none dseed=0 \| run` | OK | `4fca3693d96a5bbb` |
+| QloApps | `disk=none dseed=1 \| run` | VIOLATION: `no_overlap` 248 pairs, `pool_limit` 120 bookings at whose night the type holds 6 bookings for 5 rooms | `0cdda90164568fa1` |
+| QloApps, `serial/` | `disk=none dseed=1 \| run` | OK | `23dbc15f77c9f920` |
+| Indico | `disk=none dseed=1 \| run` | VIOLATION, 20 forms over their limit | `fff33073611d8922` |
+| Indico, `serial/` | `disk=none dseed=1 \| run` | OK | `c488da598f25aeff` |
+| OpnForm | `disk=none dseed=1 \| run` | VIOLATION, form 1 with 24 submissions for a limit of 10 | `702d915383f52d6b` |
+| OpnForm, `durable/` | `disk=none dseed=1 \| run` | OK | `7e8a2c26cf733ddb` |
+| Misskey | `disk=none dseed=1 \| run` | VIOLATION: `array_count` 20 polls (8 votes counted for 4 voters), `single_choice` 51 pairs | `48ba19018c45438c` |
+| Misskey, `serial/` | `disk=none dseed=1 \| run` | OK | `6d1d068bee557fd2` |
+| Zipline | `disk=cut \| run C=9` | VIOLATION, 15 of 16 files with 0 bytes | `caac5ab61d862d12` |
+| Zipline | `disk=none \| run` | OK | `dd5c7b9d0af1aa4d` |
+| Papra (SQLite) | `disk=cut \| run C=8` | VIOLATION, 12 of 13 documents' files with 0 bytes; the check of acknowledged writes held | `c8f4299ba6e0e914` |
+| Papra | `disk=cut \| run C=12` and `C=14` | VIOLATION, 6 of 20 and 8 of 22 files with 0 bytes | `14bcfb91862fc448`, `f52891ad2654d59e` |
+| Papra | `disk=cut \| run C=6, 9, 10, 11, 13, 15` | OK, every file with its size | `078ee082e4cb616f` (C=10) |
+| Pretix | `disk=none dseed=0 \| run N=pretix-*@17-20:loss,57% W=5764a73c,p1,q2,r300` | VIOLATION, 1 key locked; the quota's check held | `c601570d2524a87e` |
+| Pretix | `disk=none dseed=1 \| run` | OK | `deaf87afbe6d3cf0` |
+| `Easy!Appointments` | `disk=none dseed=1 \| run` | VIOLATION, two overlapping appointments of one provider | `697b3afc9f31c915` |
+| `Easy!Appointments`, one booking at a time | `disk=none dseed=1 \| run` | OK | `7331ec3ee920d687` |
+| Kanboard (passed its campaign) | `disk=none dseed=1 \| run` | OK, its 3 proposals held | `a7a03f79b95e210e` |
+| Hi Events (passed its campaign) | `disk=none dseed=1 \| run` | OK, its 3 proposals held | `b52c5542122da405` |
+
+Every hit failed the run with a VIOLATION of its own check on the example's failing schedule, and
+held on the contrast. The first schedule of Papra's campaign (seed 22) gave OK here: the image
+holds other checks, so its events fall elsewhere. Ten power cuts at the steps 6 to 15 then gave
+three runs with documents whose files have 0 bytes, which the campaign's checks reported only as
+an ERROR. Papra's check read the SQLite file through the `node` of Papra's own image. The
+`Easy!Appointments` contrast lets one customer book at a time (`parallel: 1`). Each fingerprint is
+of one run, and it differs from the example's recorded one, because the image holds other checks.
+
+**`hydo rules check --mutate`.** The first two passes showed two gaps of `hydo rules check` itself.
+A rule with `within` waited up to its time after the planted change, and the run ended before the
+rule's second answer. A rule with its planted change and its case count can be longer than the
+4096 bytes that an engine takes in one message: the run broke with `send length 4119 not in [1,
+4096]` (OpnForm, Zipline, Papra). The rule now runs once after its change, and a wrapper longer
+than 2000 bytes is sent gzipped as base64 that the guest's busybox decodes. The third pass (run
+52605418594) ran `hydo rules check hydo/promises.yaml --mutate --runs 1` with hydo built from this
+branch, on the images of the contrasts:
+
+| example | holds, and its planted change is caught | vacuous (no case in the run) | blind |
+|---|---|---|---|
+| EverShop, `serial/` | `not_negative` | | |
+| Kimai, `serial/` | `open_limit` | | |
+| QloApps, `serial/` | `no_overlap`, `pool_limit`, `not_negative` of `product` | `not_negative` of `product_attribute` | |
+| Indico, `serial/` | `child_limit` of forms | `child_limit` of surveys | |
+| OpnForm, `durable/` | `child_limit` | | |
+| Misskey, `serial/` | `single_choice`, `array_count` | | |
+| Zipline | `file_size` | 3 `row_limit` | |
+| Papra | `file_size` (in the SQLite file) | | |
+| Pretix | `idempotency_lock`, `group_limit` | | |
+| `Easy!Appointments`, one at a time | `no_overlap` | | |
+| Kanboard | | 3 | |
+| Hi Events | | 3 | |
+| Navidrome | | | `file_size` (the files live elsewhere) |
+
+Of 26 rules, 14 hold and catch their change, 11 judge no case because the workload does not reach
+them, and 1 is blind. None failed without faults, and none was unevaluated.
+
+**Apps without hand-written promise checks.** Seven examples with proposals ran once without
+faults and then an exploration of seeds 1 to 6 (`hydo explore --seeds 1-6`), at their tags. Three
+false alarms and a gap of the targets showed, and each got a general fix:
+
+- Vaultwarden's image has no SQLite reader, and its checks failed the run with exit 2. A check
+  that finds no reader now says so and holds.
+- Navidrome's rows name music files outside the app's folders, so the file check found none and
+  failed the run. A file check that finds no file of any row now says so and holds. The third
+  pass's run held (`95451afc4e60b542`). Its exploration failed once, with `disk=ioerr`, which
+  stopped the app.
+- Mastodon's database service names no database, and the app names `mastodon_production`. The
+  check queried PostgreSQL's default database, and it held with the message that it does not
+  fit. The checks now query the database that an app's service names.
+- Karakeep's web service did not start on the runner (`ERROR service start (web)`), so its
+  proposals were not judged.
+
+DOCMOST_CHATWOOT No exploration failed a promise check of these apps, so no new bug is to be
+reported. Mastodon's exploration failed once, in seed 2, with its own check of acknowledged
+writes, not a promise.
+
+**Tests.** These ran on the bare-metal machine, in the tree `~/hydo-m562`:
+
+- `cargo fmt --all --check`;
+- `cargo clippy --locked -p hydo --all-targets -- -D warnings`;
+- `cargo test --locked -p hydo --bin hydo`: 450 passed. Among them are the 30 tests of
+  `promises::`. They test each group of front ends, and the three new rules on schemas shaped
+  as Pretix's, QloApps', and Misskey's. A shell test reads a SQLite file through a fake
+  `hydo-oci` with `python3`, and a test reads a loaded `schema.sql` before a rename. `rules::`
+  adds a test of a long wrapper sent compressed and of one run after a planted change;
+- `cargo test --locked -p hydo --test it`: 93 passed, 1 ignored;
+- `cargo test --locked -p hydo-agents --test it`: 16 passed (the public content and the skill);
+- `cargo test --locked -p hydo --test it equivalence::cli_matches_golden`: passed. No golden
+  changed;
+- `sh ci/vale.sh` on the changed documents.
+
+**Recorded values.** Nothing moves at any epoch. Open item 321 has what stays open.

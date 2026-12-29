@@ -166,7 +166,10 @@ the app keeps in its code but not in its database. It reads these sources as tex
 
 - `.sql` files, and the SQL inside migrations of any language (`CREATE TABLE`, `ALTER TABLE`,
   `CREATE UNIQUE INDEX`).
-- Laravel migrations, Django models, and SQLAlchemy models.
+- Laravel, CodeIgniter, Rails (`db/schema.rb` and `db/migrate/`), Knex, Kysely, Sequelize,
+  TypeORM, and Ecto migrations.
+- Django, SQLAlchemy, TypeORM, and Doctrine models, Prisma schemas, Drizzle tables, and Go
+  structs with GORM or xorm tags.
 - The app's code, for the lines that compare a column with a value or a count.
 - The settings in code and configuration files, for a limit of open rows and its default.
 
@@ -182,11 +185,16 @@ Its rules know no domain. Each rule reads the shape of the tables:
 | `open_limit` | an owner has no more open rows than a setting allows | Kimai's `timesheet.active_entries.hard_limit` |
 | `file_size` | each file that a row names has the size that its row says | Zipline's `File.size` and its uploads folder |
 | `idempotency_lock` | no idempotency record stays locked after its request | Pretix's `pretixapi_apicall.locked` |
+| `group_limit` | a capacity of a group bounds the rows of orders that reach it through a table of pairs | Pretix's `quota.size`, its `quota_items`, and the order positions of those items |
+| `pool_limit` | at no time does a group of resources hold more bookings than it has resources | QloApps' bookings of a room type against its rooms |
+| `array_count` | counts kept in an array never add up to more than the rows that they count | Misskey's `poll.votes` against the votes of `poll_vote` |
 
 A check counts only the live rows. These are the rows of the app's partial unique index when the
 table has one. Otherwise the check leaves out rows that are soft-deleted, cancelled, rejected,
-draft, or back-ordered. A promise that the database enforces is not proposed: a `CHECK`, an
-`UNSIGNED` column, or a unique key.
+draft, or back-ordered, and the rows whose status has a code that the app names cancelled or
+expired (`STATUS_CANCELED = "c"`). A booking rule leaves out the rows that block a resource
+(`is_unavailability`), and the bookings of a thing whose capacity is more than 1. A promise that the
+database enforces is not proposed: a `CHECK`, an `UNSIGNED` column, or a unique key.
 
 Each proposal has a confidence:
 
@@ -196,8 +204,12 @@ Each proposal has a confidence:
 
 The command connects the checks as `hydo/hydo.yaml` says. It uses the endpoint of
 `workload/helper_sql.conf`, else the database service through hydo-sql. A database inside an
-app's service is queried with that service's own client through `hydo-oci`. A table prefix that
-the code adds comes from `--table-prefix`, a service's `*PREFIX*` variable, or the code's default.
+app's service is queried with that service's own client through `hydo-oci`. An app without a
+database service whose code names SQLite gets checks of its SQLite file. The check finds the file
+in the folders of an app's service on the data disk. It queries the file in that service through
+`hydo-oci`, with the first reader that the service's image has: `sqlite3`, `python3`, or `node`.
+A table prefix that the code adds comes from `--table-prefix`, a service's `*PREFIX*` variable,
+or the code's default.
 
 `--write` writes `hydo/promises.yaml` with every proposal, in the format of the candidates file
 below. It also writes the proposals of confidence `medium` and `high` as checks named
@@ -205,7 +217,10 @@ below. It also writes the proposals of confidence `medium` and `high` as checks 
 after the faults to come true. `hydo onboard --auto` does the same.
 
 Review each proposal before you rely on it. Validate them on runs without faults with
-`hydo rules check hydo/promises.yaml --mutate`. Drop a wrong proposal for good with
+`hydo rules check hydo/promises.yaml --mutate`. Each proposal has a planted change of the data
+that must break it. Examples are a copy of a booking for the same room and time, and a second
+vote of one user in a single-choice poll. A proposal that holds and catches its change states a
+promise that the run exercises. Drop a wrong proposal for good with
 `hydo rules propose --drop <id>`. The command lists it under `dropped:` in `hydo/promises.yaml`,
 deletes its check, and does not propose it again.
 

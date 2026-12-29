@@ -2445,3 +2445,9 @@ build machine, before 2026-10-13.
   that refer to it, and overlapping bookings. `--write` and `hydo
   onboard --auto` write them as checks. It proposed 9 of 13 hand-written checks of nine bug
   campaigns' examples, and those checks caught the known bugs on KVM. Nothing recorded moves.
+- Milestone 562 (tentative number): promise mining across tables, in more frameworks, and in
+  SQLite. Three rules count through a second table or an array: a quota through a table of
+  pairs, a room type's bookings against its rooms, and a poll's vote counts. Eleven front ends
+  read CodeIgniter, Rails, Knex, Kysely, Sequelize, TypeORM, Doctrine, Prisma, Drizzle, GORM,
+  xorm, and Ecto. A SQLite file is read through the app's own image, and every rule has a planted
+  change. The scan proposes 13 of 14 hand-written checks. Nothing recorded moves.

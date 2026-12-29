@@ -5105,3 +5105,31 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       written as a check.
     - `hydo rules check --mutate` has not run on the proposals.
     - A medium proposal that is wrong fails `--auto`'s first run until a person drops it.
+    - Milestone 562 (tentative number) closed the items of a second table (rules `group_limit` and
+      `pool_limit`), of an array column (rule `array_count`), of the front ends (eleven more), of
+      SQLite (a check of the file through the app's image), and of `--mutate` (a planted change
+      for every rule). Item 321 has what it left open.
+
+321. What Milestone 562 (tentative number, promise mining across tables and frameworks) left open.
+    The number may change at the merge, because other branches add items too.
+    - One order per idempotency key (Pretix) still needs a workload that retries a request with
+      the same key. It is the one hand-written check of the ten examples that the scan misses.
+    - A counter beside a maximum that is no use of it reads as a use. The scan proposes Lago's
+      `cached_aggregations.current_aggregation` beside `max_aggregation` as `medium`.
+    - A quantity that the app counts sales against but never decrements reads as stock. Hi
+      Events' `quantity_available` of `product_prices` is noise, and its check holds.
+    - A count kept in a JSON object, not an array, is not read, nor counts in MySQL's JSON.
+    - A front end reads the common forms of its framework. A schema that the framework's code
+      builds at run time is not read: n8n's own migration builder, Payload's collections. A
+      table name built from a variable in a loop (`Easy!Appointments`' timestamp migration) is not
+      read either.
+    - A SQLite check needs `sqlite3`, `python3`, or `node` in the service's image. Without one the
+      check says so and holds, so it judges nothing. No run checked an image without one.
+    - A front end's table prefix comes from the code's default literal; n8n's scan took `test_`
+      from a test helper's default. It proposed nothing there, but a check would name the wrong
+      tables.
+    - A file check whose folders hold no file of any row holds with a message. A power cut
+      that loses every file of the app is then no failure of it; one that loses some is.
+    - The checks of the apps without hand-written promise checks judged no case in their runs,
+      because the examples' workloads upload no file and use no invite or quota. An exploration
+      of seeds 1 to 6 found no failure of a promise check in them.
