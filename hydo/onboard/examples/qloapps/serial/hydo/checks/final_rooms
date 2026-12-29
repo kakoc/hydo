@@ -1,0 +1,12 @@
+#!/bin/sh
+# hydo-msg: no room is booked twice for a night, and a night holds no more bookings than the room type has rooms
+Q() { hydo-oci qlo mysql -uroot -phydo-root-pass qloapps -N -e "$1"; }
+rooms=$(Q "SELECT COUNT(*) FROM qlo_htl_room_information WHERE id_product=1") || { echo "check: no answer from MySQL"; exit 2; }
+twice=$(Q "SELECT CONCAT('room ', id_room, ' on ', DATE(date_from), ': orders ', GROUP_CONCAT(id_order)) FROM qlo_htl_booking_detail WHERE id_product=1 AND is_back_order=0 GROUP BY id_room, date_from HAVING COUNT(*) > 1") || exit 2
+over=$(Q "SELECT CONCAT(DATE(date_from), ': ', COUNT(*), ' bookings (', SUM(is_back_order), ' back orders)') FROM qlo_htl_booking_detail WHERE id_product=1 GROUP BY date_from HAVING COUNT(*) > $rooms") || exit 2
+n=$(Q "SELECT COUNT(*) FROM qlo_htl_booking_detail WHERE id_product=1")
+echo "$n bookings of room type 1 ($rooms rooms)"
+rc=0
+[ -n "$twice" ] && { echo "a room is booked twice for the same night: $(echo "$twice" | tr '\n' ';')"; rc=1; }
+[ -n "$over" ] && { echo "a night holds more bookings than rooms: $(echo "$over" | tr '\n' ';')"; rc=1; }
+exit $rc

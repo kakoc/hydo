@@ -1,0 +1,9 @@
+{
+  "name": "qloapps",
+  "description": "QloApps 1.8.0 (its official image: Apache, PHP and MySQL in one container) with the demo hotel: guests book the same night at once through the bookings API, and the hotel must not give a room to two guests for one night or take more bookings than it has rooms, under kills, graceful stops, pauses, network faults, power cuts, clock steps and disk faults",
+  "client": "qlc",
+  "ram_mib": 3072,
+  "ram_why": "Apache with PHP, MySQL 8 and the kernel",
+  "size_mib": 2048,
+  "add": {"qlo": ["writable: overlay   # the installer, MySQL and QloApps write into the image's tree"]}
+}

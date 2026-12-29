@@ -1,0 +1,20 @@
+#!/bin/sh
+# hydo: timeout=900
+# Install QloApps with its command-line installer (with the demo hotel: room type 1 has 5 rooms),
+# turn the developer mode off (the image ships it on: PHP warnings become answers 500), enable the
+# webservice with a key that may use the bookings API, remove the installer, and wait for the API
+q() { hydo-oci qlo bash -c "$1"; }
+R=/home/qloapps/www/QloApps
+t0=$(date +%s)
+until q 'mysqladmin -uroot -phydo-root-pass ping' 2>/dev/null | grep -q alive; do
+  sleep 3; [ $(( $(date +%s) - t0 )) -gt 400 ] && { echo "no MySQL"; exit 1; }
+done
+if q "test -d $R/install"; then
+  q "cd $R/install && php index_cli.php --domain=qlo --db_server=127.0.0.1 --db_user=root --db_password=hydo-root-pass --db_name=qloapps --db_create=1 --email=admin@hydo.dev --password=Passw0rd123 --country=us --name=HydoHotel" | tail -5
+  q "sed -i \"s/define('_PS_MODE_DEV_', true)/define('_PS_MODE_DEV_', false)/\" $R/config/defines.inc.php; grep _PS_MODE_DEV_ $R/config/defines.inc.php | head -1"
+  q "mysql -uroot -phydo-root-pass qloapps -e \"UPDATE qlo_configuration SET value='1' WHERE name='PS_WEBSERVICE'; INSERT INTO qlo_webservice_account (\\\`key\\\`, description, class_name, is_module, active) VALUES ('HYDOCAMPAIGNABWEBSERVICEKEY00001','hydo','WebserviceRequest',0,1); SET @w=LAST_INSERT_ID(); INSERT INTO qlo_webservice_account_shop (id_webservice_account, id_shop) VALUES (@w,1); INSERT INTO qlo_webservice_permission (resource, method, id_webservice_account) VALUES ('bookings','GET',@w),('bookings','POST',@w),('bookings','HEAD',@w);\""
+  q "sync; rm -rf $R/install"
+fi
+until /bin/qlc ready; do
+  sleep 3; [ $(( $(date +%s) - t0 )) -gt 850 ] && { echo "no webservice"; exit 1; }
+done

@@ -1,0 +1,11 @@
+workload:
+  steps: 20
+  timeout: 300
+
+faults: [kill, term, pause, network, oneway, cut, clock, disk]
+test:   # the commands of workload/ (qlc): six guests booking the same night at once
+  parallel: 2
+  per_round: 1
+  round_ms: 300
+  command_timeout: 120
+errors: false   # Apache and MySQL log every refused booking

@@ -1,0 +1,16 @@
+# QloApps 1.8.0 in its official Docker image (Apache, PHP and MySQL in one container, as the
+# image's documentation runs it), with the passwords and the database name the image requires.
+# The entrypoint is the image's own qloapps_entrypoint.sh with two lines changed: Apache's binary
+# starts Apache instead of `service apache2 start` (apache2ctl hands over to systemctl, which under
+# hydo sees another root than PID 1's and ignores the start), and sshd does not start (the test
+# does not use it).
+services:
+  qlo:
+    image: webkul/qloapps_docker:1.8.0
+    entrypoint: ["/bin/bash", "-c", "sed -e 's|^service apache2 start|. /etc/apache2/envvars; mkdir -p /var/run/apache2 /var/lock/apache2 /var/log/apache2; /usr/sbin/apache2 -k start|' -e 's|^service ssh start|true|' /usr/local/bin/qloapps_entrypoint.sh > /tmp/qloapps_entrypoint.sh && exec bash /tmp/qloapps_entrypoint.sh tail -f /dev/null"]
+    environment:
+      USER_PASSWORD: hydo-user-pass
+      MYSQL_ROOT_PASSWORD: hydo-root-pass
+      MYSQL_DATABASE: qloapps
+    ports:
+      - 8080:80
