@@ -50743,8 +50743,13 @@ hydo-control, hydo-explore, hydo and hydo-agents passed. These tests passed:
 - hydo-control: the slot's `tc` words and its drain bound;
 - hydo-explore: `races::`, what the strategy draws and refuses, its class, its shrink
   candidates, and that no other strategy draws a slot;
-- hydo, hydo-agents and hydo-config. `HYDO_BLESS=1` rewrote the guide's sizes (the new topic `races`) and the command's golden
-answers (`hydo help explore`).
+- hydo, hydo-agents and hydo-config; hydo-control's 178 tests took 5,066 s on the loaded
+  bare-metal machine.
+
+`HYDO_BLESS=1` rewrote three goldens for the new topic `races` and the longer `faults` and
+`strategies` topics. They are the guide's sizes (`hydo-agents/tests/guide-sizes.txt`), and the
+answers of `hydo guide` and `hydo guide --list` (`hydo-cli/tests/golden/cli.jsonl` and
+`agents.jsonl`).
 
 **Recorded values.** Nothing moves. A schedule without `slot,` runs the same `tc` commands as
 before, the other strategies draw the same schedules, and no default changed. Open item 320 has

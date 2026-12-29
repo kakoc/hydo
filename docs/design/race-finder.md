@@ -24,7 +24,7 @@ AB found such races without any fault:
 Each test client sent a burst: several requests held behind one gate and released together.
 Kimai's first client sent one request per command, and the test composer ran up to four commands
 at once. Its runs without faults passed with one vCPU and with four vCPUs. Its exploration with four vCPUs
-and vCPU turns hit the race in 3 of 20 schedules, each with a fault that slowed the requests
+and vCPU turns hit the race in 3 of 20 schedules, each of them with faults
 ([kimai/RESULTS.md](../../hydo/onboard/examples/kimai/RESULTS.md)).
 
 So the races were found by luck twice over: an author who knew to write a burst, and requests
