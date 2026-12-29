@@ -3447,6 +3447,20 @@ not be read back. An image of an earlier epoch keeps the old rule.
 
 ## Exploration
 
+**The race finder (M559, tentative number, opt-in).** `hydo explore --strategy races` finds
+races between requests that arrive at the same moment, such as two checkouts of the last item.
+It draws no fault. It starts as many commands together as the plan allows (`test.parallel` and
+`test.per_round` at their largest). It holds the packets to a front's port and to a store's port
+in lockstep slots of 5 to 40 ms for the whole workload. The tokens are
+`N=<front>@0-<steps>:slot,<ms>ms` and `O=<store>@0-<steps>:req:slot,<ms>ms`. `slot,<ms>ms` is a netem argument of `N=`
+and `O=` on every engine (netem's `slot`). A front is a service with a port that no service
+depends on, and a store one that another service depends on. A failure with slots alone has the
+class `timing`. The shrink drops slots, halves them, and halves their windows. The strategy needs
+`network` or `oneway` in `faults:` (or no list) and a service with a port, else `hydo explore`
+refuses it. On plain workloads on KVM it hit the race in 14 to 20 of 20 runs. The default strategy hit
+it in 2 to 8 of 20, and the serial contrasts held in 40 runs. Design and numbers:
+`docs/design/race-finder.md`, `hydo guide races`; `docs/HISTORY.md` Milestone 559; open item 320.
+
 **Steered search (M209, experimental and opt-in).** It did not help on the one system it was
 measured on (below), so treat it as an experiment, not a better default. `hydo explore --steer
 <id>` or `--steer-match REGEX` keeps

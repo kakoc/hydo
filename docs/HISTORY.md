@@ -50648,3 +50648,104 @@ import of a `build:` service with an `image:` tag, and the KVM engine's room is 
 before the epoch 12. At the epoch 12 the room moves the values of a KVM run in which one process
 maps three or more addresses of `loop=`. No recorded schedule names a loop. Open item 105 gets the
 line. Open item 319 has what stays open.
+
+## Milestone 559 (tentative number): the race finder
+
+Status: done on 2026-12-29, on the branch `m559-race-finder` (from `origin/main` at `f6f78836b`,
+the fingerprint epoch 11), with tests on the bare-metal machine, measurements on GitHub's KVM
+runners, and a proof on hvx. The number may change at the merge. No VM ran on the Mac. Nothing
+recorded moves at the epoch 11, and no default waits for the epoch 12. The design and every
+number are in `docs/design/race-finder.md`. Users read `hydo guide races`.
+
+Bug campaigns Y, AA and AB found races between requests that arrive at the same moment, with no
+fault. EverShop oversold its stock, Kimai ran more timers than its limit, QloApps booked one room
+twice, Indico and OpnForm took more than their limits, and Misskey counted a vote twice. Each
+client had to send hand-made bursts for the requests to meet. This milestone makes hydo explore
+the meeting of concurrent requests on purpose.
+
+**The level.** A web app's worker waits for its database between a check and an act. The
+interleaving that decides such a race is the order of the database statements of concurrent
+requests, and before that whether the requests are under way at the same time. Thread preemption
+and vCPU turns move thread switches but cannot make two requests overlap. So the race finder
+works at the arrival of requests and statements at the services' ports.
+
+**Lockstep slots.** The new netem argument `slot,<ms>ms` of `N=` and `O=` (hydo-schedule
+`Netem::Slot`) is netem's `slot` option. A packet that reaches the idle queue waits the slot,
+and every packet that comes meanwhile leaves with it. On a store's port the statements of
+concurrent requests then arrive in rounds, so every request reads before any request writes.
+The host controller passes `slot <ms>ms` to `tc`, and its drain waits the slot's length more.
+The plain words call it lockstep slots, not a fault. A failure with slots alone has the class
+`timing`. Existing schedules parse, run, and print as before.
+
+**The strategy.** `hydo explore --strategy races` draws no fault. Each seed draws a slot of 5,
+10, 20 or 40 ms, and puts it for the whole workload on a front's port (`N=`) and a store's port
+(`O=<store>:req`). Half of the seeds slot both, a quarter one of them. A front is a service with a
+port that no service names in `depends_on`, and a store one that a service depends on. The
+composition starts as many commands together as the plan allows: the seed form's `p` and `q` at
+the plan's `parallel` and `per_round`. So a plan of `parallel: 1` stays serial. The shrink also
+halves a slot's length and tries both halves of its window, for `N=` and `O=`. `hydo explore`
+refuses the strategy without a service with a port, or without `network` or `oneway` in
+`faults:` (the image then has no `tc`). The summary line, the report's class words and `hydo
+help explore` name it.
+
+**Measurements.** The workflow run `52582993268` on GitHub's KVM runners built hydo from this
+branch over the 0.16.0 release. It built 8 images: plain variants of `kimai` (the example as
+committed), `qloapps`, `indico` and `evershop`, where every command sends one request to one
+shared resource with `parallel: 4` and `per_round: 4`, and their serial contrasts with
+`parallel: 1`. The variants were made on the runner and are not committed: the QloApps and
+Indico clients took the night and the form from `QLC_DAY=0` and `INC_FORM=0`.
+
+| example | default, 1 vCPU | default, 4 vCPUs, `--turns` | races, 1 vCPU | races, 4 vCPUs |
+|---|---|---|---|---|
+| Kimai | 6 of 20, first seed 2 | 4 of 20, first seed 12 | 18 of 20, seed 1 | 18 of 20, seed 1 |
+| QloApps | 8 of 20, seed 2 | 8 of 20, seed 2 | 20 of 20, seed 1 | 20 of 20, seed 1 |
+| Indico | 3 of 20, seed 2 | 2 of 20, seed 12 | 14 of 20, seed 2 | 14 of 20, seed 2 |
+| EverShop | 2 of 20, seed 2 | 2 of 20, seed 2 | 18 of 20, seed 2 | 17 of 20, seed 2 |
+
+Each cell counts the first runs of seeds 1 to 20 that broke the example's rule. The default
+strategy's seed 2 draws `W=5764a73c,p3,q4,r300`, so its first race came at seed 2 in most cells.
+
+- The slots against the composition alone: each races schedule of seeds 1 to 10 ran again
+  without its `N=` and `O=` tokens. Kimai failed 9 of 10 both ways, and QloApps 10 of 10.
+  Indico failed 7 with slots and 4 without on one vCPU, and 7 and 6 on four vCPUs. EverShop
+  failed 8 and 6 on one vCPU, and 7 and 6 on four.
+- Kimai's own composition on one vCPU ran with `hydo run`, each schedule twice with one
+  fingerprint. `disk=none | run` passed (`e30e9a5d4ef011a3`), and so did
+  `N=kimai@0-20:slot,20ms` (`8bc98423e36174a9`). These broke the rule with 2 timers running:
+  `N=sqldb@0-20:slot,20ms` (`52ef613474b673c8`), both ports (`c73610171e6498f9`), and
+  `O=sqldb@0-20:req:delay,20ms` (`b66c36a1ba7fb07b`).
+- The serial contrasts with the races strategy, seeds 1 to 10, one vCPU: 40 runs, all OK.
+- Every re-run of a failure (52 in all) gave its first run's fingerprint, and each minimal
+  schedule's two confirmations gave one fingerprint.
+- Of the 12 shrinks of the races explorations, 9 ended without a slot and with the class
+  `no-fault`. They kept 3 timer starts in one round for Kimai, 6 bookings for QloApps, 5
+  registrations for Indico, and 14 to 23 checkouts for EverShop. Three of EverShop kept their slots, among them
+  `N=app@2-5:slot,20ms O=database@0-20:req:slot,10ms` from seed 6, whose run without slots
+  passed.
+- The mean host time of a first run on one vCPU, with the default strategy and with races:
+
+  | example | default | races |
+  |---|---|---|
+  | Kimai | 31.9 s | 15.2 s |
+  | QloApps | 26.2 s | 35.5 s |
+  | Indico | 35.9 s | 30.8 s |
+  | EverShop | 50.5 s | 25.8 s |
+
+**hvx.** On the bare-metal machine, the Redis example of the 0.16.0 release with `network` added
+to its `faults:`, built with this branch: `disk=none | run` OK `05bc6e08099c33f0`,
+`N=redis@0-20:slot,10ms` OK `2842c3b9243698d3`, `N=redis@0-20:slot,40ms` OK
+`8fdfb5ef051c0745`, each twice.
+
+**Tests.** `cargo fmt --all --check`, and `cargo clippy -D warnings` on hydo-schedule,
+hydo-control, hydo-explore, hydo and hydo-agents passed. These tests passed:
+
+- hydo-schedule: `lockstep_slots`, and the plain words of `N=...:slot` and `O=...:slot`;
+- hydo-control: the slot's `tc` words and its drain bound;
+- hydo-explore: `races::`, what the strategy draws and refuses, its class, its shrink
+  candidates, and that no other strategy draws a slot;
+- hydo, hydo-agents and hydo-config. `HYDO_BLESS=1` rewrote the guide's sizes (the new topic `races`) and the command's golden
+answers (`hydo help explore`).
+
+**Recorded values.** Nothing moves. A schedule without `slot,` runs the same `tc` commands as
+before, the other strategies draw the same schedules, and no default changed. Open item 320 has
+what stays open.

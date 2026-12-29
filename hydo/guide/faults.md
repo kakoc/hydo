@@ -25,6 +25,11 @@ call`, `Clock steps to a time`, `Clock after a power cut`, `Link faults`, `One-s
 | `powerloss` | a power loss of one service: what it had not written back to its own file system (`storage: {dir:, size_mib:}`) is lost, the others run on | `L=<svc>@<step>+<down>[:strict]` |
 | `term` | a graceful stop, as `docker stop` or a rolling restart makes it. hydo sends SIGTERM, then SIGKILL when the service still runs 10 s later, and starts it again later (section "Graceful stops"). It is not in the default list | `K=<svc>@<step>+<down>:term`, the reaction `term-<svc>` |
 
+The netem arguments of `N=` and `O=` are `delay,<n>ms`, `loss,<n>%`, `duplicate,<n>%`,
+`reorder,<n>%`, `corrupt,<n>%`, and `slot,<n>ms`. A slot holds the packets and lets them go in
+batches, so requests that are under way at the same time arrive together. It is not a fault, and
+`hydo explore --strategy races` draws it (`hydo guide races`).
+
 `<step>` counts the workload's steps: a step is one numbered part of `workload.run`, or one round
 of commands of the test composer (`workload.steps` sets how many). A fault at step n happens
 before step n runs.

@@ -5083,3 +5083,18 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       shows the room at work on an image of that epoch.
     - `hydo compose` no longer takes a published image of a `build:` service's tag unless the lock
       file pins it. A Compose file that builds and pulls the same image gets the local build.
+
+320. What Milestone 559 (tentative number), the race finder, left (docs/design/race-finder.md).
+    The number may change at the merge, because other branches add items too.
+    - A schedule names the slots and the commands, not the statements. A readable list of which
+      request's statement ran when needs a proxy that reads the database's protocol, or a trace
+      of the store's own log.
+    - A race between two threads of one process, which share memory without the network, needs
+      thread timing (`--preempt`, `--timing`, or `--turns` on several vCPUs). `--strategy races`
+      does not draw those, and the two were not measured together.
+    - A database inside the front's own container has no port of its own, as in QloApps' image.
+      The slots there align the requests only.
+    - The strategy did not run on the Mac engine. Its slots ran on KVM and on hvx.
+    - The composition is the larger part of the gain: for Kimai and QloApps the races' composition
+      alone hit the race as often as with slots. The composer's usual draw (`p` and `q` from 1 up)
+      stays as it was, because a new draw would change every seed's composition.

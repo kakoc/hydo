@@ -156,3 +156,28 @@ fn a_slot_shrinks_on_o_too() {
         assert!(ts.iter().any(|t| t == want), "no candidate {want}: {ts:#?}");
     }
 }
+
+#[test]
+fn races_are_refused_without_tc_or_ports() {
+    let refusals = |m: &Value| {
+        hydo_explore::refuse::refusals(&ex(m), "races", hydo_engine::EngineKind::Kvm, 1, 11)
+    };
+    assert!(refusals(&system(false)).is_empty());
+    // the redis example's faults: lists no network fault, so its image has no tc
+    let mut m = system(false);
+    m["faults"] = json!(["kill", "pause", "cut"]);
+    let r = refusals(&m);
+    assert!(
+        r.iter().any(|x| x.contains("neither network nor oneway")),
+        "{r:?}"
+    );
+    m["faults"] = json!(["kill", "network"]);
+    assert!(refusals(&m).is_empty());
+    // no service with a port: nothing to slot
+    let mut m = system(false);
+    for s in m["services"].as_array_mut().unwrap() {
+        s.as_object_mut().unwrap().remove("port");
+    }
+    let r = refusals(&m);
+    assert!(r.iter().any(|x| x.contains("no service")), "{r:?}");
+}
