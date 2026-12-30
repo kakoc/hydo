@@ -2473,3 +2473,9 @@ build machine, before 2026-10-13.
   read CodeIgniter, Rails, Knex, Kysely, Sequelize, TypeORM, Doctrine, Prisma, Drizzle, GORM,
   xorm, and Ecto. A SQLite file is read through the app's own image, and every rule has a planted
   change. The scan proposes 13 of 14 hand-written checks. Nothing recorded moves.
+- Milestone 571 (tentative number): the API consistency check. `hydo-drive api` sends creates,
+  updates, reads, lists and deletes from several clients at once. `type: api-consistency` judges
+  stale reads, reads that go back in time, deleted objects that come back, lost updates of a
+  versioned API, and the list after the faults. `hydo onboard --auto --consistency` writes it.
+  A planted stale cache and lost update were found and shrunk. The fix, Mastodon, NocoDB, and
+  Plane had no false alarm. Nothing recorded moves.

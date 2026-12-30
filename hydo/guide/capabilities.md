@@ -58,6 +58,7 @@ is Rust programs only and needs no Python.
 | `fakes:`, `proxies:`, `H=` protocol faults, `hydo-world` checks | yes | yes | yes |
 | `errors:` error logs as findings, `hydo errors`, `hydo/known-errors.yaml` | yes | yes | yes (the arm64 build with `errors:` was not run) |
 | `hydo onboard --auto` and its client `hydo-drive` (`guest/hydo-drive`, staged only when a command calls it) | yes | yes (not run on kvm yet) | yes (not run on the Mac yet) |
+| `type: api-consistency` checks and `hydo-drive api` (Milestone 571, tentative number; `hydo onboard --auto --consistency`) | yes | yes (not run on kvm yet) | yes (not run on the Mac yet) |
 | `hydo-grpc-gen` generated drivers | yes (`bin/hydo-grpc-gen`, x86_64 client) | yes (the same images) | not shipped (generate with `--arch amd64,arm64` in the repository, copy `hydo-grpc.arm64`) |
 
 ## Schedules and exploring

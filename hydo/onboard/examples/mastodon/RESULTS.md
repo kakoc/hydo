@@ -280,6 +280,15 @@ hand):
 - **A `tmpfs` at `/tmp`** is refused with a message that lists `/tmp` among the paths that are
   not allowed, without saying what to use instead.
 
+## The API consistency check (Milestone 571, tentative number)
+
+`consistency/hydo/` runs the same services with hydo-drive's consistency workload instead of the
+client's workload: the user u1 posts, edits, reads and deletes statuses from three clients at
+once, and the check `api.r0` (`type: api-consistency`) judges what they saw. The plan has no list,
+because a status's text is HTML. On hvx two runs without faults gave `a912243e6063260d` with 112
+reads judged, and seeds 1 to 20 found no stale read, no read that went back in time, and no
+deleted status that came back. `docs/design/api-consistency.md` has the numbers.
+
 ## Summary (moved from AGENTS.md)
 
 **Mastodon 5.0.2 with Sidekiq, PostgreSQL 14 and Redis 7 (M430, tentative number).** Mastodon's

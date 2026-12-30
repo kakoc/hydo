@@ -5193,3 +5193,20 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Most checks of the apps without hand-written promise checks judged no case in their runs,
       because the examples' workloads upload no file and use no invite or quota. Explorations of
       seeds 1 to 6 found no failure of a promise check in them.
+
+326. What Milestone 571 (tentative number, the API consistency check) left open. The number may
+    change at the merge, because other branches add items too.
+    - The check claims that each object behaves as one copy. An app that documents a lag of its
+      read replicas has no `lag` setting yet, so a read within the lag would be reported.
+    - The list is one page. `list-agrees` cannot tell a page that leaves an object out from a lost
+      object, so the plan's `list` line must ask for a page that holds every object.
+    - `hydo-drive init` checks that the list shows its trial write at once, as a whole word of
+      the answer's JSON. A list that a worker fills later, or that shows the value inside HTML
+      (Mastodon's statuses, `<p>value</p>`), fails the init, so Mastodon's plan has no list.
+    - The workload is opt-in. Its records fill hvx's 64 KiB console after about six sessions, so a
+      default on every `--auto` folder waits for shorter records or a larger buffer.
+    - hydo-drive's new commands are in its next pin, at the epoch 12. Until then a folder that uses
+      them needs hydo-drive built from the repository (`HYDO_DRIVE_BIN`).
+    - Karakeep's plan signs in with an API key of a fixed name, which Karakeep refuses a second
+      time. A recovery boot has no saved session, so the read-back after a power cut is an ERROR.
+    - The four apps' plans claim no versions, so no lost update of a real app was judged.

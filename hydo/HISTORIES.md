@@ -9,6 +9,7 @@ Porcupine (linearizability) and Elle (transactional isolation):
 |---|---|---|
 | `linearizable` | the operations can be ordered, consistently with real time, as a single copy of a key-value register (or compare-and-set object) would execute them; checked per key | `register` (read, write) or `cas` (read, write, cas); optional store-assigned versions |
 | `list-append` | lists that clients append unique elements to and read whole lose no acknowledged append, never show an element twice or an element nobody appended, agree on one order per key, and (depending on `consistency:`) never let a process's reads go back in time; plus a dependency-graph search for G0 / G1c / G-single / G2 cycles | `append`, `read`, multi-key `txn` |
+| `api-consistency` | the clients of an app's HTTP API never read a value older than one acknowledged before the read began or than an earlier read saw, no deleted object comes back, no two updates that name the same version both succeed, and the list agrees with the reads after the faults heal; checked per object with direct rules, reported as `<id>.<property>` (Milestone 571, tentative number) | `create`, `update`, `get`, `delete`, `list` (section "`api-consistency`" below) |
 | `messages` | exactly the claims the project declares for a message-passing system (no loss, at most once, no second stored copy, no redelivery after an acknowledgement, processed once, leases, order, dead-letter limits, delays, fan-out, exclusive members, a linearizable queue), each reported as `<id>.<claim>`, and the measures of the history | `send`, `recv`, `ack`, `nack`, `extend`, `commit`, `sub`, `drained` (section "`messages`" below) |
 
 This replaces hand-written invariant scripts for the properties infrastructure systems must
@@ -216,6 +217,42 @@ claim key this hydo does not know makes the check an ERROR that names the key.
   of FIFO order, and an empty receive while values were surely in the queue. Each witness is confirmed by an
   exhaustive search over its operations; a test compares the patterns with the search on 20,000
   generated small histories.
+
+### `api-consistency`
+
+The check of what clients of an HTTP API saw (Milestone 571, tentative number; design
+`docs/design/api-consistency.md`; module `api` of `hydo-history`). `hydo-drive api` records the
+history: several clients at once create, update, read, list and delete a few objects, each value
+unique. After the faults heal, `hydo-drive api-final` (the check's `final:`) reads every object
+and then the list, as the process `final`.
+
+| operation | invoke | `ok` |
+|---|---|---|
+| create | `create <object> <value>` | `create <object> <value>[@<version>]` |
+| update | `update <object> <value> [if=<version>]` | `update <object> <value>[@<version>] [if=<version>]` |
+| read one | `get <object>` | `get <object> <value>[@<version>]`, or `get <object> nil` (`404`, `410`) |
+| delete | `delete <object>` | `delete <object>` |
+| list | `list` | `list <object>=<value> ...`; `<object>=?`: listed, its value not shown |
+
+Each object is judged on its own, by the position of its records. `fail` writes had no effect, and
+`info` writes may take effect at any later time or never, so they make no finding. A read of `nil`
+is the effect of the latest delete that began before the read ended, or else of the state before
+the history. The properties:
+
+- `fresh-reads`: a read returned the value of write A. A write B began after A was acknowledged,
+  and B was acknowledged before the read began. A read of `nil` after an acknowledged create or
+  update breaks it too.
+- `monotonic-reads`: a read R1 ended before a read R2 began, and the write that R2 saw was
+  acknowledged before the write that R1 saw began.
+- `deletes-stay`: either rule, where the newer write is an acknowledged delete and the later read
+  returned a value.
+- `no-lost-updates`: two acknowledged updates of one object that carry the same `if=`. Without any
+  version in the history it judges nothing.
+- `list-agrees`: the last `list` of the process `final` against the last read of each object by
+  `final`. A list that shows none of the objects that their reads find is not judged.
+
+The witness names the requests with their guest times: the older write, the newer acknowledged
+write, and the read that missed it.
 
 ## Verdicts and where they appear
 

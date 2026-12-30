@@ -725,6 +725,17 @@ bytes:
 | x86_64 | x86_64-unknown-linux-gnu (the bare-metal machine twice and a GitHub runner): the same bytes | 992,400 | `d2172da51cd5f8c12f005ec345a2e14683f6a579d0452f2169ca756224f94f25` |
 | aarch64 | x86_64-unknown-linux-gnu (the bare-metal machine twice and a GitHub runner): the same bytes | 825,048 | `c851dd350741be533c8d87a934d91b50c035600abd30be5452b8648e96e56e3c` |
 
+Milestone 571 (tentative number) added the consistency workload of an HTTP API (`hydo-drive api`
+and `hydo-drive api-final`, `src/api.rs`), its plan lines (`update`, `delete`, `field`,
+`version`, `consistency`), and the outcomes lines `&<object>~<id> api` and `apidel`, which the
+read-back leaves out. Both programs changed. The change waits for the re-pin at the epoch 12, so
+`guest-programs.sha256` keeps the epoch 11's values. The bare-metal machine built both
+programs of the branch's last commit (`build.sh all`): x86_64 1,087,184 bytes, `cde404462c64dae6…`,
+and aarch64 896,080 bytes, `830e248de7ce1895…`. The milestone's runs used the x86_64 build
+`2e9f18ef39a3280e…` of an earlier commit. Since that build, an update also checks the deletes of
+other sessions (`apidel` in `$HYDO_OUTCOMES`), which matters only when two sessions run at once,
+and two comments grew.
+
 ## hydo-sql: the ready-made SQL workloads and checks (Milestone 182)
 
 `hydo/crates/hydo-sql` (the program `hydo sql-gen`'s commands call; docs/design/workloads.md) is

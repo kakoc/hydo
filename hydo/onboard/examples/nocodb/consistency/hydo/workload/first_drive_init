@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=900
+# The plan's sign-up, sign-in and setup, then one trial write and read.
+exec hydo-drive init --wait 840

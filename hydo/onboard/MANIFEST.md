@@ -5088,6 +5088,50 @@ scan did not read, and `--auto` fixes two traps of the read-only root by itself:
   that it cannot read (exit 2), for up to 180 s, so a database that recovers from a kill near the
   end is no error.
 
+### The consistency workload of an API (Milestone 571, tentative number)
+
+`hydo-drive api` sends creates, updates, reads, lists and deletes of a few objects from several
+clients at once, and records every request in the history `api.<resource>`. The check `type:
+api-consistency` judges what the clients saw: stale reads, reads that go back in time, deleted
+objects that come back, lost updates of an API that claims versions, and a list that disagrees
+with the reads after the faults heal (`hydo guide checks`; design `docs/design/api-consistency.md`).
+An HTTP resource of the plan takes these lines:
+
+```text
+  update PUT /notes/{sid} {"title":"{v}"}   an update of one object: {sid}, {v}, {ver}
+  delete DELETE /notes/{sid}                a delete (`delete /notes/{sid}` sends DELETE)
+  field title                               the answer's field that holds the value (without it,
+                                            the one hydo-<object>-... in the answer's text)
+  version header ETag                       the app claims versions (json <path> | header <Name>):
+                                            each update names the version that its client read,
+                                            in If-Match for a header, and as {ver}
+  consistency 3 12 3 150                    clients, operations per client, objects, pause in ms
+```
+
+The plan's `write` line creates an object, its first `read` line reads one by `{sid}`, and its
+`list` line reads the list. One session of `hydo-drive api` creates `objects` objects and adds up
+to `objects` of the objects of earlier sessions. Then each client thread sends its operations.
+`hydo-drive api-final`, the check's `final:`, reads every object and then the list, after the
+faults heal. The objects are kept in `$HYDO_OUTCOMES` as `&<object>~<id> api`, so a power cut
+carries them into the recovery boot.
+
+```yaml
+checks:
+  - id: api.r0
+    type: api-consistency
+    history: api.r0
+    final: hydo-drive api-final --resource r0
+```
+
+`hydo onboard --auto --consistency` writes the lines for each HTTP
+resource whose write creates and whose read takes the item's id. The update and the delete come
+from the OpenAPI description, a `PUT` or `PATCH` and a `DELETE` of the read's path, else from the
+write routes of the code. An update with an `If-Match` parameter or a `412` answer gets `version
+header ETag`. It also writes the command `workload/parallel_driver_api_<resource>` and the check
+`api.<resource>`. hvx keeps 64 KiB of a VM's console and a session writes about 6 KiB of records,
+so a folder that runs on hvx limits the sessions (`test.max_commands`). The example is
+`examples/api-consistency`.
+
 ## gRPC services: generated drivers (`hydo-grpc-gen`)
 
 A system whose inputs are gRPC endpoints needs no hand-written workload client.
