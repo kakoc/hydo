@@ -184,6 +184,141 @@ pub fn hash_bytes_zskip(h: u64, ram: &[u8], threads: usize) -> u64 {
     })
 }
 
+/// The hashes of a reference RAM's pages and chunks (a snapshot's bytes), filled as
+/// [`hash_cached`] meets them (Milestone 576, tentative number).
+#[derive(Clone, Default)]
+pub struct Cache {
+    leaves: Vec<u64>,
+    leaf_known: Vec<bool>,
+    nodes: Vec<u64>,
+    node_known: Vec<bool>,
+}
+
+impl Cache {
+    /// An empty cache for `len` bytes of RAM.
+    pub fn new(len: usize) -> Cache {
+        let pages = len.div_ceil(PAGE);
+        let chunks = pages.div_ceil(CHUNK);
+        Cache {
+            leaves: vec![0; pages],
+            leaf_known: vec![false; pages],
+            nodes: vec![0; chunks],
+            node_known: vec![false; chunks],
+        }
+    }
+
+    /// The number of 4 KiB pages whose hash the cache holds.
+    pub fn known(&self) -> usize {
+        self.leaf_known.iter().filter(|&&k| k).count()
+    }
+}
+
+/// A page's hash, [`zero_leaf`] without mixing the words of a zero page (the same value).
+fn leaf_zskip(ram: &[u8], k: usize) -> u64 {
+    let p = &ram[k * PAGE..((k + 1) * PAGE).min(ram.len())];
+    if p.len() == PAGE && crate::fnv::is_zero(p) {
+        zero_leaf()
+    } else {
+        leaf(p)
+    }
+}
+
+/// [`hash_bytes`]'s value of `ram`, continued from `h`, from a cache of a reference RAM's hashes
+/// (Milestone 576, tentative number). `changed(k)` says whether the 4 KiB page k may differ from
+/// the reference's; every other page must hold the reference's bytes. A changed page is hashed
+/// from its bytes and kept out of the cache. A page that is not changed and not in the cache yet
+/// is hashed from its bytes, which are the reference's, and kept; so is a chunk without a changed
+/// page. The value is a function of `ram`'s bytes alone, as [`hash_bytes`]'s: only the work
+/// differs. The pages are hashed on `threads` threads.
+pub fn hash_cached(
+    h: u64,
+    ram: &[u8],
+    threads: usize,
+    c: &mut Cache,
+    changed: &(dyn Fn(usize) -> bool + Sync),
+) -> u64 {
+    let pages = ram.len().div_ceil(PAGE);
+    if c.leaves.len() != pages {
+        *c = Cache::new(ram.len());
+    }
+    let nchunks = pages.div_ceil(CHUNK);
+    let mut out = vec![0u64; nchunks];
+    let one = |i: usize, ls: &mut [u64], lk: &mut [bool], node: &mut u64, nk: &mut bool| -> u64 {
+        let first = i * CHUNK;
+        let dirty = (first..first + ls.len()).any(changed);
+        if !dirty && *nk {
+            return *node;
+        }
+        let mut n = OFFSET;
+        for (j, (l, k)) in ls.iter_mut().zip(lk.iter_mut()).enumerate() {
+            let p = first + j;
+            let v = if changed(p) {
+                leaf_zskip(ram, p)
+            } else if *k {
+                *l
+            } else {
+                *l = leaf_zskip(ram, p);
+                *k = true;
+                *l
+            };
+            n = step(n, v);
+        }
+        if !dirty {
+            *node = n;
+            *nk = true;
+        }
+        n
+    };
+    // one chunk's work: its number, its pages' and its node's cache, and its node out
+    struct Item<'a> {
+        i: usize,
+        ls: &'a mut [u64],
+        lk: &'a mut [bool],
+        node: &'a mut u64,
+        nk: &'a mut bool,
+        out: &'a mut u64,
+    }
+    let mut items: Vec<Item> = c
+        .leaves
+        .chunks_mut(CHUNK)
+        .zip(c.leaf_known.chunks_mut(CHUNK))
+        .zip(c.nodes.iter_mut().zip(c.node_known.iter_mut()))
+        .zip(out.iter_mut())
+        .enumerate()
+        .map(|(i, (((ls, lk), (node, nk)), out))| Item {
+            i,
+            ls,
+            lk,
+            node,
+            nk,
+            out,
+        })
+        .collect();
+    let threads = threads.clamp(1, nchunks.max(1));
+    let per = items.len().div_ceil(threads).max(1);
+    let run = |part: &mut [Item]| {
+        for it in part.iter_mut() {
+            *it.out = one(it.i, it.ls, it.lk, it.node, it.nk);
+        }
+    };
+    if threads == 1 {
+        run(&mut items);
+    } else {
+        std::thread::scope(|s| {
+            for part in items.chunks_mut(per) {
+                s.spawn(|| run(part));
+            }
+        });
+    }
+    drop(items);
+    let mut h = fnv(b"hydo-ram-tree-v1", h);
+    h = fnv_u64(ram.len() as u64, h);
+    for n in out {
+        h = fnv_u64(n, h);
+    }
+    h
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -293,6 +428,58 @@ mod tests {
                 .iter()
                 .enumerate()
                 .fold(OFFSET, |h, (j, &o)| step(h, o ^ j as u64))
+        );
+    }
+
+    #[test]
+    fn a_cache_of_the_reference_gives_the_root_of_the_bytes() {
+        let len = (9 << 20) + PAGE;
+        let r = ram(len, 21);
+        let mut c = Cache::new(len);
+        let none = |_: usize| false;
+        for t in [1, 3] {
+            assert_eq!(
+                hash_cached(OFFSET, &r, t, &mut c, &none),
+                hash_bytes(OFFSET, &r, 2)
+            );
+        }
+        assert_eq!(c.known(), len.div_ceil(PAGE));
+        // pages written after the reference: named as changed, they are hashed from their bytes
+        let mut b = r.clone();
+        let at = [0usize, 5, 600, 1500, 2300];
+        for &k in &at {
+            b[k * PAGE + 9] ^= 0x5a;
+        }
+        b[len - 1] ^= 1;
+        let last = len.div_ceil(PAGE) - 1;
+        let changed = |k: usize| at.contains(&k) || k == last;
+        for t in [1, 4] {
+            assert_eq!(
+                hash_cached(OFFSET, &b, t, &mut c, &changed),
+                hash_bytes(OFFSET, &b, 1)
+            );
+        }
+        // the changed pages stayed out of the cache: the reference's root again
+        assert_eq!(
+            hash_cached(OFFSET, &r, 2, &mut c, &none),
+            hash_bytes(OFFSET, &r, 1)
+        );
+        // a cache filled while pages were changed holds only the reference's hashes
+        let mut c2 = Cache::new(len);
+        assert_eq!(
+            hash_cached(OFFSET, &b, 3, &mut c2, &changed),
+            hash_bytes(OFFSET, &b, 1)
+        );
+        assert_eq!(c2.known(), len.div_ceil(PAGE) - at.len() - 1);
+        assert_eq!(
+            hash_cached(OFFSET, &r, 3, &mut c2, &none),
+            hash_bytes(OFFSET, &r, 1)
+        );
+        // a cache of another length starts again
+        let s = ram(4 << 20, 2);
+        assert_eq!(
+            hash_cached(OFFSET, &s, 2, &mut c2, &none),
+            hash_bytes(OFFSET, &s, 1)
         );
     }
 }

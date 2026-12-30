@@ -167,6 +167,12 @@ pub struct Options {
     /// `HYDO_HVM_CONSOLE_STRINGS`: `0` keeps the console on the UART's registers when the
     /// engine offers the clock page (Milestone 574, tentative number).
     pub console_strings: Option<String>,
+    /// `HYDO_HVM_WRITTEN_PAGES`: `0` turns off the list of the pages a run wrote (Milestone 576,
+    /// tentative number); unset or another value: on.
+    pub written_pages: Option<String>,
+    /// `HYDO_HVM_WRITTEN_CHECK`, set and not `0`: the full restore and fingerprint after each
+    /// one from the list, compared (Milestone 576, tentative number).
+    pub written_check: bool,
 }
 
 impl Options {
@@ -234,6 +240,8 @@ impl Options {
             svc_call: t(HYDO_HVM_SVC_CALL),
             clock_page: t(HYDO_HVM_CLOCK_PAGE),
             console_strings: t(HYDO_HVM_CONSOLE_STRINGS),
+            written_pages: t(HYDO_HVM_WRITTEN_PAGES),
+            written_check: e.set_not_0(HYDO_HVM_WRITTEN_CHECK),
         }
     }
 }

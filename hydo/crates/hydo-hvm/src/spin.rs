@@ -425,7 +425,8 @@ impl Vmm {
         self.sp.rp_on = false;
         self.sp.protected = false;
         self.watch.set_backoff(1.0);
-        hv::vm_protect(RAM_BASE, self.ram_size, hv::RWX);
+        // Milestone 576 (tentative number): read-only where the list of the pages written keeps it
+        hv::vm_protect(RAM_BASE, self.ram_size, self.wp_unprotect_flags());
     }
 
     // ---------------- the observer ----------------
@@ -433,12 +434,15 @@ impl Vmm {
         if !on && self.sp.rw_on && self.sp.ck_valid {
             self.ck_protect_state();
         } else {
-            hv::vm_protect(RAM_BASE, self.ram_size, if on { hv::RX } else { hv::RWX });
+            let off = self.wp_unprotect_flags();
+            hv::vm_protect(RAM_BASE, self.ram_size, if on { hv::RX } else { off });
         }
         self.sp.protected = on;
     }
     pub fn dirty_add(&mut self, pg: u64) {
         self.ck_note(pg);
+        // Milestone 576 (tentative number): a write the list of the pages written must see
+        self.wp_host((pg - RAM_BASE) as usize, PG as usize);
         if self.sp.dirty.iter().any(|c| c.pg == pg) {
             return;
         }
@@ -596,7 +600,7 @@ impl Vmm {
             self.wr(HV_REG_CPSR, self.rd(HV_REG_CPSR) | (1u64 << 21));
             self.v().run();
             let e = self.v().exit();
-            if e.reason == hv::HV_EXIT_REASON_CANCELED {
+            if e.reason == hv::HV_EXIT_REASON_CANCELED || self.wp_fault(&e) {
                 continue;
             }
             let ec = (e.syndrome >> 26) & 0x3f;

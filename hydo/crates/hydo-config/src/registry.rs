@@ -402,6 +402,17 @@ variables! {
     /// console strings and typed input go through the page, one exit for each (Milestone 574,
     /// tentative number).
     HYDO_HVM_CONSOLE_STRINGS: Hvm, Developer, "`0` off, other values on", "on with the clock page", "hydo-hvm";
+    /// `0`: the Mac engine restores and fingerprints guest RAM page by page, as before. Else it
+    /// keeps the list of the pages written since a snapshot was taken or restored (the guest's
+    /// first write to a page stops the vCPU once, unseen by the guest), and a restore of that
+    /// snapshot rewrites only those pages, a fingerprint hashes only those (Milestone 576,
+    /// tentative number). The bytes and every value are the same. Not with RAM bases
+    /// (`HVM_RAM_SHARE`) or the function contracts.
+    HYDO_HVM_WRITTEN_PAGES: Hvm, Developer, "`0` off, other values on", "on", "hydo-hvm";
+    /// Set and not `0`: after each restore and fingerprint from the list of the pages written,
+    /// the Mac engine also compares all of guest RAM with the snapshot and hashes every page, and
+    /// stops with an error when they differ (Milestone 576, tentative number). A check for tests.
+    HYDO_HVM_WRITTEN_CHECK: Hvm, Developer, "flag: set and not `0`", "off", "hydo-hvm";
     /// `0`: no spin observer (the bare watchdog).
     HVM_SPIN_OBSERVE: Hvm, Developer, "flag: not `0`", "on", "hydo-hvm";
     /// The spin observer's log file.
@@ -558,6 +569,11 @@ variables! {
     /// the epoch 12 ask. `0`: off, every byte a write of the 16550's register, as before; any
     /// other value: on. Unset: the image's fingerprint epoch decides (on from 12).
     HYDO_KVM_CONSOLE_STRINGS: Kvm, Developer, "flag: `0` off, any other value on", "the image's epoch: on from 12", "hydo-kvm";
+    /// `0`: a restore of the KVM engine maps all of guest RAM from the snapshot's base again, as
+    /// before Milestone 576 (tentative number). Else a restore to the base that guest RAM is
+    /// mapped from already gives back only the pages written since (the page map names them), and
+    /// every other page stays mapped. The bytes and every value are the same.
+    HYDO_KVM_WRITTEN_PAGES: Kvm, Developer, "flag: `0` off, any other value on", "on", "hydo-kvm";
     /// Words appended to the guest kernel's command line of the KVM engine (Milestone 517,
     /// tentative number), for experiments such as `norandmaps`. Every fingerprint moves with it.
     HYDO_KVM_CMDLINE_EXTRA: Kvm, Developer, "text", "none", "hydo-kvm";

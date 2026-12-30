@@ -207,6 +207,11 @@ struct XSnap {
     base: Option<Base>,
     vio: Option<virtio::Save>,
     con: Vec<u8>,
+    /// Milestone 576 (tentative number): this take's root for the list of the pages written
+    /// ([`crate::written`]; its own identity when it is a root), and the pages where its bytes may
+    /// differ from the root's (sorted)
+    root: u64,
+    own: Vec<u32>,
 }
 
 #[derive(Default)]
@@ -1131,6 +1136,56 @@ fn snap_load(ram: &mut [u8], snap: &[u8], held: &[bool], wrote: &mut Vec<(usize,
     }
 }
 
+/// [`snap_load`] of the pages `pages` only (16 KiB page numbers, sorted; Milestone 576, tentative
+/// number): each page as [`snap_load`] does it. Every other page must hold the snapshot's bytes
+/// already ([`crate::written`]), so the bytes after it are [`snap_load`]'s.
+fn snap_load_pages(
+    ram: &mut [u8],
+    snap: &[u8],
+    held: &[bool],
+    pages: &[u32],
+    wrote: &mut Vec<(usize, usize)>,
+) {
+    assert_eq!(snap.len(), ram.len());
+    let pg = PG as usize;
+    for &k in pages {
+        let k = k as usize;
+        let at = k * pg;
+        if at >= ram.len() {
+            continue;
+        }
+        let end = (at + pg).min(ram.len());
+        let (d, s) = (&mut ram[at..end], &snap[at..end]);
+        let changed = if held[k] {
+            d != s && {
+                d.copy_from_slice(s);
+                true
+            }
+        } else {
+            !crate::mem::is_zero(d) && {
+                d.fill(0);
+                true
+            }
+        };
+        if changed {
+            match wrote.last_mut() {
+                Some((a, n)) if *a + *n == at => *n += end - at,
+                _ => wrote.push((at, end - at)),
+            }
+        }
+    }
+}
+
+/// The first page (16 KiB) where `ram` is not what [`snap_load`] makes of `snap` (Milestone 576,
+/// tentative number: `HYDO_HVM_WRITTEN_CHECK`).
+fn snap_differs(ram: &[u8], snap: &[u8], held: &[bool]) -> Option<usize> {
+    let pg = PG as usize;
+    ram.chunks(pg)
+        .zip(snap.chunks(pg))
+        .zip(held.iter())
+        .position(|((d, s), &h)| if h { d != s } else { !crate::mem::is_zero(d) })
+}
+
 /// [`snap_store`] on `threads` threads, each on its own run of pages (Milestone 572, tentative
 /// number): the same bytes and the same pages held as on one thread.
 fn snap_store_par(snap: &mut [u8], held: &mut [bool], ram: &[u8], threads: usize) {
@@ -1256,6 +1311,11 @@ fn xsnap_take_inner(
             vm.ram.bytes(),
             threads,
         );
+        // Milestone 576 (tentative number): RAM holds this take's bytes. The host's S0 and S1 are
+        // roots of the list of the pages written; a run's own snapshot keeps the list's root
+        let (root, own) = vm.wp_take(crate::written::next_id(), named);
+        s.root = root;
+        s.own = own;
     }
     if vm.vio.attached() {
         s.vio = Some(vm.vio.save());
@@ -1284,13 +1344,24 @@ fn xsnap_restore_inner(vm: &mut Vmm, s: &XSnap, check: bool) {
         let t = vm.ph_now();
         let mut wrote = Vec::new();
         let threads = vm.copy_threads;
-        snap_load_par(
-            vm.ram.bytes_mut(),
-            s.ram.as_ref().expect("a snapshot").bytes(),
-            &s.held,
-            &mut wrote,
-            threads,
-        );
+        let snap = s.ram.as_ref().expect("a snapshot").bytes();
+        // Milestone 576 (tentative number): when the list of the pages written knows the snapshot's
+        // root, only the listed pages and the snapshot's own can differ
+        let listed = vm.wp_restore_pages(s.root, &s.own);
+        let known = listed.is_some();
+        let seen = if let Some(pages) = listed {
+            snap_load_pages(vm.ram.bytes_mut(), snap, &s.held, &pages, &mut wrote);
+            pages.len()
+        } else {
+            snap_load_par(vm.ram.bytes_mut(), snap, &s.held, &mut wrote, threads);
+            s.held.len()
+        };
+        if let Some(ph) = vm.ph.as_deref() {
+            use crate::phases::Count;
+            ph.count(Count::RestoreSeen, seen as u64);
+            let n: usize = wrote.iter().map(|w| w.1).sum();
+            ph.count(Count::RestoreWrote, n.div_ceil(PG as usize) as u64);
+        }
         vm.ph_add(Part::RestoreCopy, t);
         let t = vm.ph_now();
         let p = vm.ram.ptr();
@@ -1298,6 +1369,15 @@ fn xsnap_restore_inner(vm: &mut Vmm, s: &XSnap, check: bool) {
             crate::hv::icache_invalidate(p.wrapping_add(at), n);
         }
         vm.ph_add(Part::RestoreIcache, t);
+        if known && vm.wp.as_deref().is_some_and(|w| w.check) {
+            if let Some(k) = snap_differs(vm.ram.bytes(), snap, &s.held) {
+                fatal(
+                    3,
+                    &format!("hvm: HYDO_HVM_WRITTEN_CHECK: page {k} differs from the snapshot after a restore of the pages written"),
+                );
+            }
+        }
+        vm.wp_sync(s.root, &s.own, true);
     }
     vm.vput(&s.v);
     vm.m = s.m;
@@ -2110,6 +2190,10 @@ pub fn opts_from(o: &HvmOptions, hvmx: bool) -> VmOpts {
         svc_call: None,
         // set by the image's epoch or HYDO_HVM_CLOCK_PAGE in the engine's start (Milestone 574)
         pv_offer: 0,
+        // Milestone 576 (tentative number): on unless `0`; the engine's start turns it off with
+        // RAM bases and the function contracts
+        written: !matches!(o.written_pages.as_deref().map(str::trim), Some("0")),
+        written_check: o.written_check,
     }
 }
 
@@ -2420,6 +2504,11 @@ fn engine_main(
         }
         vm.ct = Some(Box::new(ct));
     }
+    // Milestone 576 (tentative number): the list of the pages written sees neither a restore that
+    // maps a RAM base again nor the contracts' breakpoints in RAM
+    if o.share_ram || vm.ct.is_some() {
+        vm.wp = None;
+    }
     drop(kernel);
     drop(initrd);
     let t0 = now_s();
@@ -2656,5 +2745,42 @@ mod snap_copy_tests {
             assert_eq!(w, w1, "threads {threads}");
             assert_eq!(w1, [(0, pg), (3 * pg, 7 * pg), (22 * pg, pg)]);
         }
+    }
+
+    /// Milestone 576 (tentative number): a restore of the pages written gives the bytes and the
+    /// list of the pages rewritten of the full restore, also where a listed page was written back
+    /// to the snapshot's bytes, and the check finds a page the list missed.
+    #[test]
+    fn a_restore_of_the_pages_written_is_the_full_restore() {
+        let pg = PG as usize;
+        let pages = 23;
+        let mut ram = vec![0u8; pages * pg];
+        for k in [1, 4, 5, 6, 7, 11, 12, 22] {
+            ram[k * pg + k] = k as u8;
+        }
+        let (mut snap, mut held) = (vec![0u8; pages * pg], vec![false; pages]);
+        snap_store(&mut snap, &mut held, &ram);
+        let mut run = ram.clone();
+        run[0] = 1;
+        for k in 3..=9 {
+            run[k * pg + 7] = 9;
+        }
+        run[22 * pg + 22] = 0;
+        // page 12 written and then given its old bytes back: on the list, rewritten by neither
+        let listed: Vec<u32> = vec![0, 3, 4, 5, 6, 7, 8, 9, 12, 22];
+        let (mut full, mut w1) = (run.clone(), Vec::new());
+        snap_load(&mut full, &snap, &held, &mut w1);
+        let (mut part, mut w) = (run.clone(), Vec::new());
+        snap_load_pages(&mut part, &snap, &held, &listed, &mut w);
+        assert_eq!(part, full);
+        assert_eq!(part, ram);
+        assert_eq!(w, w1);
+        assert_eq!(snap_differs(&part, &snap, &held), None);
+        // a write the list missed: the check names its page
+        let mut missed = run.clone();
+        missed[15 * pg + 3] = 1;
+        let mut w = Vec::new();
+        snap_load_pages(&mut missed, &snap, &held, &listed, &mut w);
+        assert_eq!(snap_differs(&missed, &snap, &held), Some(15));
     }
 }

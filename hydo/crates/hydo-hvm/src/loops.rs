@@ -545,8 +545,15 @@ impl Vmm {
                 m0 | SS | (1 << 13),
             );
             self.wr(HV_REG_CPSR, self.rd(HV_REG_CPSR) | PSTATE_SS);
-            self.v().run();
-            let e = self.v().exit();
+            // Milestone 576 (tentative number): a first write since the sync point is no exit:
+            // the step goes on
+            let e = loop {
+                self.v().run();
+                let e = self.v().exit();
+                if !self.wp_fault(&e) {
+                    break e;
+                }
+            };
             if e.reason == hv::HV_EXIT_REASON_CANCELED {
                 continue;
             }

@@ -43,6 +43,13 @@
 //! enable register (`out-ier`), the others, the console's strings with their bytes (`strings`,
 //! `bytes`), and the reads of typed input through the clock page with their bytes (`reads`,
 //! `typed`).
+//!
+//! Milestone 576 (tentative number) splits `restore` into `restore-map` (guest RAM mapped from
+//! the snapshot's base again, or the pages written since given back to it), `restore-copy` (the
+//! snapshot's own pages written back) and `restore-vm` (the fresh VM), and `fp` by `fp-map` (the
+//! kernel's page map read for RAM's own pages). These parts are inside `restore` and `fp`. At
+//! the line's end, `| ram` gives the pages of RAM's own (4 KiB) at the restores and at the
+//! fingerprints.
 
 use std::cell::Cell;
 use std::time::Instant;
@@ -86,9 +93,13 @@ pub enum Part {
     ToWindow,
     ToClockEv,
     ToDebug,
+    RestoreMap,
+    RestoreCopy,
+    RestoreVm,
+    FpMap,
 }
 
-const N: usize = 36;
+const N: usize = 40;
 
 /// The parts in their order (the index of a part is its number).
 const PARTS: [Part; N] = [
@@ -128,6 +139,10 @@ const PARTS: [Part; N] = [
     Part::ToWindow,
     Part::ToClockEv,
     Part::ToDebug,
+    Part::RestoreMap,
+    Part::RestoreCopy,
+    Part::RestoreVm,
+    Part::FpMap,
 ];
 
 const NAMES: [&str; N] = [
@@ -167,6 +182,10 @@ const NAMES: [&str; N] = [
     "to-window",
     "to-clockev",
     "to-debug",
+    "restore-map",
+    "restore-copy",
+    "restore-vm",
+    "fp-map",
 ];
 
 /// KVM's counters a line shows (when they moved).
@@ -207,6 +226,9 @@ pub struct Phases {
     /// the console's exits by register (Milestone 569): [out, in] x the 8 registers, then the
     /// console's strings and their bytes, the typed input's reads and their bytes
     uart: [Cell<u64>; 20],
+    /// Milestone 576 (tentative number): the pages of RAM's own (written since its base) at the
+    /// restores and at the fingerprints
+    own: [Cell<u64>; 2],
 }
 
 impl Phases {
@@ -223,6 +245,7 @@ impl Phases {
             last_run: Cell::new(0.0),
             kvm,
             uart: std::array::from_fn(|_| Cell::new(0)),
+            own: std::array::from_fn(|_| Cell::new(0)),
         }
     }
 
@@ -262,7 +285,19 @@ impl Phases {
 
     /// Whether `p` is a part of the time `to an exit` (Milestone 564, tentative number).
     pub fn inside_run(p: Part) -> bool {
-        (p as usize) >= Part::BpRun as usize
+        (Part::BpRun as usize..=Part::ToDebug as usize).contains(&(p as usize))
+    }
+
+    /// Whether `p` is a part of `restore` or `fp` (Milestone 576, tentative number).
+    pub fn inside_other(p: Part) -> bool {
+        (p as usize) >= Part::RestoreMap as usize
+    }
+
+    /// Count `n` pages of `RAM`'s own at a restore (`at_fp` false) or a fingerprint (Milestone
+    /// 576, tentative number).
+    pub fn own_pages(&self, at_fp: bool, n: u64) {
+        let c = &self.own[at_fp as usize];
+        c.set(c.get() + n);
     }
 
     /// The part of the last `KVM_RUN` before the exit `e` (Milestone 564, tentative number).
@@ -325,6 +360,7 @@ impl Phases {
                 s.push_str(&format!(" | {} {:.2} s n {n}", NAMES[i], t(i)));
                 if ![Part::Stop, Part::Lines, Part::Wait].contains(&PARTS[i])
                     && !Phases::inside_run(PARTS[i])
+                    && !Phases::inside_other(PARTS[i])
                 {
                     // the waits are a part of `host`, the new parts of `to an exit`
                     rest += t(i);
@@ -376,6 +412,10 @@ impl Phases {
                 u(18),
                 u(19)
             ));
+        }
+        let (ro, fo) = (self.own[0].get(), self.own[1].get());
+        if ro != 0 || fo != 0 {
+            s.push_str(&format!(" | ram own-at-restore {ro} own-at-fp {fo}"));
         }
         let arrivals = self.arrivals;
         *self = Phases::new(vtime, exits, kvm);

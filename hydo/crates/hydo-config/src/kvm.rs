@@ -160,6 +160,10 @@ pub struct Options {
     /// console's strings too (Milestone 569, tentative number); None (unset): the image's epoch
     /// decides (on from epoch 12), `0` off, any other value on.
     pub console_strings: Option<bool>,
+    /// `HYDO_KVM_WRITTEN_PAGES`: `0` makes a restore map guest RAM from the snapshot's base again,
+    /// as before Milestone 576 (tentative number); unset or another value: a restore to the base
+    /// RAM is mapped from gives back only the pages written since.
+    pub written_pages: bool,
     /// `HYDO_KVM_CMDLINE_EXTRA`: words appended to the guest kernel's command line (Milestone
     /// 517, tentative number).
     pub cmdline_extra: Option<String>,
@@ -201,6 +205,7 @@ impl Options {
             loop_room: e.text(HYDO_KVM_LOOP_ROOM).map(|v| v != "0"),
             clock_page: e.text(HYDO_KVM_CLOCK_PAGE).map(|v| v != "0"),
             console_strings: e.text(HYDO_KVM_CONSOLE_STRINGS).map(|v| v != "0"),
+            written_pages: e.text(HYDO_KVM_WRITTEN_PAGES).is_none_or(|v| v != "0"),
             cmdline_extra: t(HYDO_KVM_CMDLINE_EXTRA).filter(|v| !v.trim().is_empty()),
         }
     }
