@@ -92,16 +92,17 @@ Each contrast ends in one of these outcomes:
 A template turns the outcomes into at most two sentences of the account's likely cause. A third
 sentence says where the failure happens: the moved fault, the shorter pause, or the smaller clock
 steps. The words "loses nothing" and "loses them too" replace "passes" and "fails the same way"
-when the broken promise names lost items.
+when the broken promise names lost items. A moved fault, a shorter pause, and a kill in place of
+a pause lose other items than the failing run, so their words are "loses confirmed data too".
 
 | Type | Outcome | The sentence |
 |---|---|---|
 | power cut | the kill passes | A kill of every service at the same step loses nothing, so what the power cut took was still in memory and not yet on the disk. Zipline does not sync them (fsync) before it answers. |
 | power cut | the kill fails the same way | A kill of every service at the same step loses them too, so it is not the disk. Zipline loses them when its processes stop. |
-| kill | the graceful stop passes | A graceful stop of `redis` (SIGTERM) at the same step loses nothing, so `redis` keeps them in memory and writes them to the disk only when it stops: a crash loses them. |
+| kill | the graceful stop passes | A graceful stop of `redis` (SIGTERM) at the same step loses nothing, so `redis` keeps them in memory and writes them to the disk only when it stops: a crash loses them. OpnForm confirmed them before they were kept for good. |
 | kill | the graceful stop fails the same way | A graceful stop of `redis` (SIGTERM) at the same step loses them too, so `redis` does not keep them even when it has time to stop. |
 | pause | the kill passes | With `redis` killed at the same step instead of paused, it loses nothing. Svix copes with `redis` refusing connections, but not with `redis` that hangs. |
-| pause | the kill fails the same way | With `redis` killed at the same step instead of paused, it loses them too. Svix also loses the work when `redis` is down. |
+| pause | the kill fails the same way | With `redis` killed at the same step instead of paused, it loses confirmed data too. Svix also loses the work when `redis` is down. |
 | clock step | the other way passes | A step forward of 30 s passes your check, so it is the clock going back that breaks it. |
 | race | one at a time passes | The same commands run one at a time pass your check, so this is a race. |
 | race | one at a time fails the same way | The same commands run one at a time fail the same way, so this is not a race. |
@@ -111,14 +112,18 @@ of a power cut, a kill or a race that passes or fails the same way measures that
 sentence then takes the place of the guess. The other contrasts add their sentences after the
 guess.
 
-The account lists every contrast after its replay command, with its outcome and its `hydo run`
-command:
+The account lists every contrast after its replay command: what it changed, its outcome, and
+its `hydo run` command. A fresh reader of Milestone 570 asked for the words of each change, so the
+list does not show the bare commands only:
 
 ```text
 What hydo changed to find the cause:
-   passes: hydo run --backend kvm "disk=cut | run K=zipline,postgres@9+1"
-   passes: hydo run --backend kvm "disk=cut | run C=7"
-   fails the same way: hydo run --backend kvm "disk=cut | run C=11"
+   A kill of every service in place of the power cut: passes.
+     hydo run --backend kvm "disk=cut | run K=postgresql,zipline@9+1"
+   The power cut 2 workload steps earlier: fails the same way.
+     hydo run --backend kvm "disk=cut | run C=7"
+   The power cut 2 workload steps later: fails the same way.
+     hydo run --backend kvm "disk=cut | run C=11"
 ```
 
 ## When the contrasts disagree

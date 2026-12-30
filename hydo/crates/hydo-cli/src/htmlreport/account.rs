@@ -1856,7 +1856,8 @@ pub fn parts(a: &Account, indent: &str) -> String {
     if !a.contrasts.is_empty() {
         o.push_str(&format!("\n{indent}{}:\n", CONTRASTS));
         for (w, cmd) in &a.contrasts {
-            o.push_str(&format!("{body}{w}: {cmd}\n"));
+            o.push_str(&wrap(w));
+            o.push_str(&format!("{body}  {cmd}\n"));
         }
     }
     o.push_str(&format!("\n{indent}{}:\n", LABELS[5]));
@@ -1924,7 +1925,7 @@ pub fn html(a: &Account) -> String {
             esc(CONTRASTS)
         ));
         for (w, cmd) in &a.contrasts {
-            s.push_str(&format!("<li>{}: {}</li>\n", esc(w), code(cmd)));
+            s.push_str(&format!("<li>{}<br>{}</li>\n", md(w), code(cmd)));
         }
         s.push_str("</ul>\n");
     }

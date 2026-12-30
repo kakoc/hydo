@@ -287,7 +287,7 @@ fn contrast_runs_take_the_place_of_the_guess_and_are_listed() {
     );
     assert_eq!(
         a.cause[1],
-        "A power cut 6 s earlier loses nothing, and one 5 s later loses them too."
+        "A power cut 6 s earlier loses nothing, and one 5 s later loses confirmed data too."
     );
     // the guess about the disk is gone: the contrast measured it
     assert!(
@@ -300,9 +300,15 @@ fn contrast_runs_take_the_place_of_the_guess_and_are_listed() {
     assert_eq!(
         a.contrasts[0],
         (
-            "passes".to_string(),
+            "A kill of every service in place of the power cut: passes.".to_string(),
             "hydo run \"disk=cut | run K=zipline,postgres@9+1\"".to_string()
         )
     );
-    assert!(text(&a).contains(&format!("{CONTRASTS}:\n   passes: hydo run")));
+    assert!(
+        text(&a).contains(&format!(
+            "{CONTRASTS}:\n   A kill of every service in place of the power cut: passes.\n     hydo run"
+        )),
+        "{}",
+        text(&a)
+    );
 }

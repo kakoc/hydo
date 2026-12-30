@@ -865,6 +865,16 @@ fn same(say: &Say) -> String {
     }
 }
 
+/// The outcome of a contrast that lost other items than the failing run (a moved fault, a kill in
+/// place of a pause): "loses confirmed data too", not "loses them too" (a reader of Milestone
+/// 570: an earlier power cut cannot lose writes confirmed after it).
+fn moved_words_of(say: &Say, o: Outcome) -> Option<String> {
+    match o {
+        Outcome::Same if say.lost > 0 && !say.no_restart => Some("loses confirmed data too".into()),
+        _ => outcome_words(say, o),
+    }
+}
+
 fn outcome_words(say: &Say, o: Outcome) -> Option<String> {
     match o {
         Outcome::Passed => Some(passes(say)),
@@ -970,8 +980,9 @@ pub fn words(c: &Contrasts, say: &Say) -> Words {
                     Outcome::Passed => w.cause.push(format!(
                         "A graceful stop of {who} (SIGTERM) at the same step {}, so {who} keeps \
                          {it} in memory and writes {it} to the disk only when it stops: a crash \
-                         loses {it}.",
-                        passes(say)
+                         loses {it}. {sys} confirmed {it} before {} kept for good.",
+                        passes(say),
+                        if it == "them" { "they were" } else { "it was" }
                     )),
                     Outcome::Same => w.cause.push(format!(
                         "A graceful stop of {who} (SIGTERM) at the same step {}, so {who} does \
@@ -996,17 +1007,17 @@ pub fn words(c: &Contrasts, say: &Say) -> Words {
                     Outcome::Same => w.cause.push(format!(
                         "With {who} killed at the same step instead of paused, it {}. {sys} \
                          also loses the work when {who} is down.",
-                        same(say)
+                        moved_words_of(say, Outcome::Same).unwrap_or_default()
                     )),
                     _ => {}
                 }
             }
             let mut parts: Vec<String> = Vec::new();
-            if let Some(o) = get(Role::Shorter).and_then(|x| outcome_words(say, x.outcome)) {
+            if let Some(o) = get(Role::Shorter).and_then(|x| moved_words_of(say, x.outcome)) {
                 parts.push(format!("a pause of one step {o}"));
             }
             if let Some(l) = get(Role::Later) {
-                if let Some(o) = outcome_words(say, l.outcome) {
+                if let Some(o) = moved_words_of(say, l.outcome) {
                     let noun = "the same pause";
                     parts.push(format!("{} {o}", moved_words(noun, l, c.value)));
                 }
@@ -1230,7 +1241,7 @@ fn window(c: &Contrasts, say: &Say, noun: &str, again: &str) -> Option<String> {
     let get = |r: Role| c.items.iter().find(|x| x.role == r);
     if let (Some(e), Some(l)) = (get(Role::Earlier), get(Role::Later)) {
         if let (Some(o), None, None) = (
-            outcome_words(say, e.outcome).filter(|_| e.outcome == l.outcome),
+            moved_words_of(say, e.outcome).filter(|_| e.outcome == l.outcome),
             e.shift_s,
             l.shift_s,
         ) {
@@ -1249,7 +1260,7 @@ fn window(c: &Contrasts, say: &Say, noun: &str, again: &str) -> Option<String> {
         let Some(x) = c.items.iter().find(|x| x.role == r) else {
             continue;
         };
-        let Some(o) = outcome_words(say, x.outcome) else {
+        let Some(o) = moved_words_of(say, x.outcome) else {
             continue;
         };
         let n = if parts.is_empty() {
@@ -1262,20 +1273,65 @@ fn window(c: &Contrasts, say: &Say, noun: &str, again: &str) -> Option<String> {
     (!parts.is_empty()).then(|| format!("{}.", join_semi(&parts)))
 }
 
-/// The contrasts as lines for the account: each outcome in words and the command that runs it.
+/// What a contrast changed, in words (`a kill of every service in place of the power cut`).
+fn change_words(c: &Contrasts, x: &Contrast) -> String {
+    let svc = c.service.as_deref().map(svc_words);
+    let who = svc.clone().unwrap_or_else(|| "the service".into());
+    let fault = match c.kind {
+        Kind::Cut => "the power cut".to_string(),
+        Kind::Kill => format!("the kill of {who}"),
+        Kind::Pause => format!("the pause of {who}"),
+        Kind::Clock => "the clock step".to_string(),
+        Kind::Network | Kind::Race => "the network fault".to_string(),
+    };
+    let steps = |v: Option<i64>| {
+        let n = match (v, c.value) {
+            (Some(v), Some(a)) => (v - a).abs(),
+            _ => MOVE as i64,
+        };
+        format!("{n} workload {}", if n == 1 { "step" } else { "steps" })
+    };
+    match x.role {
+        Role::KillAtCut => format!(
+            "a kill of {} in place of the power cut",
+            svc.unwrap_or_else(|| "every service".into())
+        ),
+        Role::Graceful => format!("a graceful stop (SIGTERM) in place of {fault}"),
+        Role::KillAtPause => format!("a kill of {who} in place of the pause"),
+        Role::Earlier => format!("{fault} {} earlier", steps(x.value)),
+        Role::Later => format!("{fault} {} later", steps(x.value)),
+        Role::Shorter => format!("{fault} for one workload step"),
+        Role::SmallerStep | Role::SmallestStep | Role::OtherWay => {
+            clock_words(x.value.unwrap_or(0))
+        }
+        Role::OneWayReq | Role::OneWayResp => format!(
+            "the fault on {} only",
+            direction_words(c.service.as_deref().unwrap_or(""), x.role)
+        ),
+        Role::Serial => "the same commands one at a time".into(),
+        Role::WithoutFault => "the same run without the network fault".into(),
+    }
+}
+
+/// The contrasts as lines for the account: what each changed and how it ended
+/// (`A graceful stop (SIGTERM) in place of the kill of redis: passes`), and the command that
+/// runs it.
 pub fn listed(c: &Contrasts, command: &dyn Fn(&str) -> String) -> Vec<(String, String)> {
     c.items
         .iter()
         .map(|x| {
             let o = match x.outcome {
-                Outcome::Passed => "passes".into(),
-                Outcome::Same => "fails the same way".into(),
-                Outcome::Other => "fails another way".into(),
-                Outcome::Error => "ended without a verdict".into(),
-                Outcome::NotSerial => "its requests still ran at once".into(),
-                Outcome::NotRun => "not run (time budget)".into(),
+                Outcome::Passed => "passes",
+                Outcome::Same => "fails the same way",
+                Outcome::Other => "fails another way",
+                Outcome::Error => "ended without a verdict",
+                Outcome::NotSerial => "its requests still ran at once",
+                Outcome::NotRun => "not run (time budget)",
             };
-            (o, command(&x.schedule))
+            (
+                format!("{}: {o}.", sentence_start(&change_words(c, x))),
+                command(&x.schedule),
+            )
         })
         .collect()
 }

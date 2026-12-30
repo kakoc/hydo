@@ -249,7 +249,7 @@ fn a_cut_whose_kill_loses_nothing_says_the_data_was_not_synced() {
     );
     assert_eq!(
         w.window.as_deref(),
-        Some("A power cut 6 s earlier loses nothing, and one 5 s later loses them too.")
+        Some("A power cut 6 s earlier loses nothing, and one 5 s later loses confirmed data too.")
     );
     // the round trip of the file
     assert_eq!(Contrasts::of_json(&c.to_json()), Some(c));
@@ -272,7 +272,8 @@ fn a_kill_whose_graceful_stop_loses_nothing_says_the_service_keeps_it_in_memory(
         words(&c, &say).cause,
         vec![
             "A graceful stop of `redis` (SIGTERM) at the same step loses nothing, so `redis` \
-              keeps them in memory and writes them to the disk only when it stops: a crash loses them."
+              keeps them in memory and writes them to the disk only when it stops: a crash loses them. \
+              OpnForm confirmed them before they were kept for good."
         ]
     );
 }
@@ -360,7 +361,7 @@ fn a_pause_and_a_network_fault_say_what_their_contrasts_show() {
     assert_eq!(
         w.cause,
         vec![
-            "With `redis` killed at the same step instead of paused, it loses them too. Svix \
+            "With `redis` killed at the same step instead of paused, it loses confirmed data too. Svix \
               also loses the work when `redis` is down."
         ]
     );
@@ -424,7 +425,7 @@ fn moves_that_end_alike_without_times_are_one_phrase() {
     };
     assert_eq!(
         words(&c, &say).window.as_deref(),
-        Some("A power cut 2 workload steps earlier or later loses them too.")
+        Some("A power cut 2 workload steps earlier or later loses confirmed data too.")
     );
 }
 
