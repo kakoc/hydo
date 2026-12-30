@@ -50954,3 +50954,180 @@ nothing to it, so no fingerprint and no control transcript changes. No golden te
 `result.json` now have accounts for the reruns and the shrink candidates. The guide topic `hydo
 guide workflow` now names the resource accounts among what is the same with and without the
 option; the golden test of the command line passed with it.
+
+## Milestone 561 (tentative number): fork at a fault is measured and not built
+
+Status: done on 2026-12-29 on the branch `m561-fork-at-fault`, made from `origin/main` at
+`f6f78836b`. The measurements ran on the bare-metal machine and on GitHub's KVM runners (runs
+52580351127 and 52584062446, from the one-off branches `tmp-m561-kvm` and `tmp-m561-kvm400`,
+deleted after the runs). The saving is under 1 % of an exploration's engine time on hvx, and on
+KVM with seeds 1-40, so the feature is not built. The branch changes no code. Nothing recorded
+moves at the fingerprint epoch 11.
+
+**The idea.** Each first run of an exploration starts from S1, the snapshot at the end of the
+boot, and runs the workload up to its first fault. Fork at a fault would run such a shared part
+once. One first run takes a snapshot where its faults begin. A later first run that would send
+the same commands up to there continues from that snapshot. Milestone 337 measured the shared
+beginnings of 13 hvx explorations at the fingerprint epoch 4 by their control transcripts: 0.07 %
+of 12,590 s of first runs (`hydo/explore/RESEARCH-shared-prefix.md`). This milestone measured
+again at the epoch 11, in host seconds, on hvx and KVM, and with a prototype that forks.
+
+**1. Where two first runs part.** The host controller runs the workload in step ranges, split at
+every fault's step. Each range's command names its end step (`HYDO_TO`). So two first runs share
+a part only when they have the same host part and the same first fault step. The host part is
+the schedule's text before `|`, for example `disk=none dseed=0`. The snapshots of Milestone 340
+are taken where a step range starts, which is after the faults of the step before it. A fork
+needs a snapshot before the faults, at the stop where the first range ended. The prototype adds
+that point:
+
+- The controller counts its fault points (`Controller::points_started`). A fault point is a step
+  where the controller applies faults; the first one is the workload's start.
+- The runner calls `Link::at_point` at the stop where a point is reached, before any of the stop's
+  commands goes to the engine. A first run takes its snapshots there (`SnapPolicy::points`).
+- A later first run on the same worker continues from the deepest such snapshot that its
+  controller reaches with the snapshot run's commands (`agent::check_branch`, as in Milestone 340).
+- The recording keeps `QUIET` (Milestone 467) and records it as its own command
+  (`Call::ContQuiet`), so a run that would say `CONT` there does not continue. A first run keeps
+  its resource account (Milestone 406). A snapshot is taken only while the account has read
+  nothing (`Taker::untouched`), so a continued run's account is its run from S1's.
+- The pool sends the first runs of one group, the host part and the first fault step, to the
+  worker that took the group's first run (`Queue::pop_fork`). A worker without other work takes
+  any run.
+
+`hydo explore --fork-at-faults` turned it on, and `--check-continued` compared every forked
+first run with its run from S1. A measurement print, `HYDO_POINT_TIMES=1`, wrote the host's
+seconds since each run's start at each range start and at each fault point. The prototype is the
+local branch `m561-fork-prototype` (last commit `fd2c822a7`, without the print); it is not merged.
+
+**2. The setup.** The bare-metal machine has 8 hardware threads and 31,780 MiB, with the loaded
+module `379B6AA694B6CA42FAE5DFB`. `hydo-bench rebaseline --build-only` built the three images with
+this branch's programs over the 0.16.0 release's guest files. Each has its recorded sha256, which
+begins with `aeb88fc5` (`hvx/release-redis`), `eb5a5d78` (`hvx/stack-fix`) or `a5e60461`
+(`hvx/voting`). The KVM jobs built the same three images on GitHub's AMD runners, with the same
+bytes. Each exploration ran the seeds 1-40 (`hydo explore --seeds 1-40`). Other sessions' builds and
+VMs ran on the bare-metal machine during most explorations, with the 1-minute load at 4 to 24.
+
+**3. Where a first run's time goes.** "Before the workload" is the time from a run's start to its
+first step range. It is about 1 s for each worker's first run, which makes its VM, and 0.01 s for
+every later run. "To the first fault" is the time from the workload's start to the second fault
+point, where a fork takes its snapshot. Its share is of the first runs' engine time, the sum of
+their RESULT seconds. The hvx rows are the first explorations of each example, with the pool's
+own workers (7, 4 and 2), and the KVM rows are the first exploration of each job.
+
+| engine | example | first runs | before the workload | to the first fault | share | all runs |
+|---|---|---|---|---|---|---|
+| hvx | Redis | 31.5 s | 9.4 s | 1.9 s | 5.9 % | 53.4 s |
+| hvx | the stack | 188.0 s | 9.1 s | 11.2 s | 6.0 % | 387.5 s |
+| hvx | the voting app | 145.9 s | 4.7 s | 3.5 s | 2.4 % | 419.5 s |
+| KVM | Redis | 21.6 s | 1.1 s | 6.0 s | 27.7 % | 38.7 s |
+| KVM | the stack | 682.2 s | 4.3 s | 118.0 s | 17.3 % | 1,382.1 s |
+| KVM | the voting app | 797.9 s | 7.1 s | 79.0 s | 9.9 % | 2,259.7 s |
+
+On hvx the workload's steps are quick. Most of a run is its end: the final checks, the
+fingerprints, and after a power cut the recovery boot. The KVM guest runs the steps slower, so the
+part before the first fault is larger there.
+
+**4. How many first runs share a part.** The groups are the same on both engines, because the
+schedules are the same. In every group the second fault point had the same stop number and guest
+clock value in each run, so the runs were the same up to it.
+
+| example | first runs | distinct schedules | groups of 2 or more | runs that could continue | their part on hvx | on KVM |
+|---|---|---|---|---|---|---|
+| Redis | 40 | 36 | 2 (3 and 2 runs) | 3 | 0.04 s, 0.1 % | 0.33 s, 0.9 % |
+| the stack | 40 | 39 | 1 (4 runs) | 3 | 0.56 s, 0.1 % | 7.65 s, 0.6 % |
+| the voting app | 40 | 38 | 4 (5, 3, 2 and 2 runs) | 8 | 0.52 s, 0.1 % | 12.08 s, 0.5 % |
+
+The share is of all runs' engine time. Most schedules have their own host part, because
+`disk=ioerr` and `disk=lying` draw their own `dseed=`. A setting token such as `R=no` acts before
+step 0. The first fault falls early, at one of about 20 steps. Redis's seeds 1-400 on KVM give 350
+distinct first schedules, and 143 first runs could continue from another's part. That part is
+9.0 % of all runs' engine time on KVM, and 1.6 % (8.6 s) on hvx.
+
+**5. What a snapshot costs.** hvx copies every page of guest RAM that is not zero into host memory
+for a snapshot (Milestone 340). KVM keeps only the pages written since S1.
+
+| engine | example | snapshots of one exploration | their seconds | each |
+|---|---|---|---|---|
+| hvx | Redis | 43 | 5.8 s to 18.7 s | 0.13 s to 0.43 s |
+| hvx | the stack | 75 | 8.6 s to 18.9 s | 0.11 s to 0.25 s |
+| hvx | the voting app | 47 | 21.8 s to 38.3 s | 0.46 s to 0.82 s |
+| KVM | Redis | 47 | 0.1 s | about 2 ms |
+| KVM | the stack | 126 | 1.6 s to 2.4 s | about 18 ms |
+| KVM | the voting app | 47 | 4.5 s to 4.8 s | about 0.1 s |
+
+On hvx one snapshot costs more than the whole part before the first fault of a Redis run. The
+voting app's guest has 2,048 MiB of RAM and a data partition of 1,280 MiB, so its snapshots cost
+the most.
+
+**6. Before and after.** "Exploration" is `total_wall_s` of `exploration.json`. On hvx the workers
+were fixed (`--workers`), so that both sides had the same pool. The other sessions' load (up to 24
+on 8 threads) made the hvx times vary by up to 63 % between two explorations of one way. On KVM each
+job ran its five explorations one after another on one runner, alternating the two ways.
+
+| engine | example | workers | every first run from S1 | forked | first runs that continued |
+|---|---|---|---|---|---|
+| hvx | Redis | 6 | 13.5 s, 24.4 s | 16.9 s, 28.6 s | 3 of 36 |
+| hvx | the stack | 4 | 200.9 s, 210.0 s | 216.2 s, 237.6 s | 3 of 39 |
+| hvx | the voting app | 3 | 248.8 s, 405.1 s | 407.6 s, 348.8 s | 8 of 38 |
+| hvx | Redis, seeds 1-400 | 6 | 85.0 s, 51.4 s, 57.1 s | 80.5 s, 71.2 s, 106.3 s | 131 of 350 |
+| KVM | Redis | 4 | 13.3 s, 12.8 s | 12.8 s, 12.9 s | 3 of 36 |
+| KVM | the stack | the pool's | 553.6 s, 563.6 s | 568.3 s, 561.7 s | 3 of 39 |
+| KVM | the voting app | the pool's | 723.6 s, 752.8 s | 748.2 s, 749.4 s | 8 of 38 |
+| KVM | Redis, seeds 1-400 | 4 | 60.9 s, 61.1 s | 56.3 s, 56.7 s | 132 of 350 |
+
+The hvx Redis explorations' first runs took 28.2 s and 49.5 s of engine time from S1, and 40.8 s and
+74.5 s forked. With Redis's seeds 1-400 on hvx, each forked exploration took 308 snapshots. They
+cost 91.5 s to 131.3 s of engine time, ten times the 8.6 s that the continued runs skipped. On KVM
+the seeds 1-40 of each example took as long forked as from S1, within the runners' spread. Redis's
+seeds 1-400 took 7.5 % less time. Fewer than 40 first runs ran where a schedule repeated an earlier
+one, which Milestone 339 answers without a VM.
+
+The explorations of this section ran the prototype's first commit. Its offline check refused every
+snapshot of a shrink. So on KVM no shrink candidate continued from a snapshot, with both ways alike:
+0 of 38 to 81 in each exploration. A later commit of the prototype fixes that check. The first runs
+are not affected.
+
+**7. The same runs.** Every forked exploration gave the runs of the explorations from S1:
+
+- On hvx, for every tag, the first runs had the same verdict, `fp`, `wfp`, `ctl` and resource
+  account, and the other runs the same verdict, `fp`, `wfp` and `ctl`. With
+  `--check-continued`, Redis compared 32 first runs with their runs from S1, the stack 39, and the
+  voting app 35; none differed.
+- On KVM, each exploration listed every run's tag, schedule, role, verdict, `fp`, `wfp`, `ctl`,
+  and resource account. The list was the same in all four explorations of each example, and in
+  the four of Redis's seeds 1-400. The sha256 of every first run's file under `consoles/` was the
+  same too, but for the engine's own console and diagnostics. With `--check-continued`, Redis
+  compared 32 first runs, the stack 39, and the voting app 34; none differed.
+- The prototype's fault points and links change nothing when no run forks. The 0.16.0 release's
+  `hydo` explored Redis's seeds 1-40 on hvx with 6 workers and gave the prototype's 76 runs: the
+  same verdict, `fp`, `wfp`, `ctl` and resource account for every tag.
+
+**8. The decision.** The bar for building it was a saving of more than 20 %. On hvx fork at a fault
+costs time, because a snapshot costs more than the part it saves. On KVM the part before the first
+fault is 10 % to 28 % of the first runs' engine time. But with seeds 1-40 only 3 to 8 first runs of
+40 share it. If every first run shared its whole part, the saving would still be at most that share.
+With Redis's seeds 1-400 it was 7.5 %. So the prototype is not merged, and every first run still
+starts from S1.
+
+**9. Found on the way.** On KVM the reruns of a failure and the shrink candidates run through the
+shrinks' snapshots by default (Milestone 340). That path takes no resource account, so those runs'
+`resources` are empty. With `--check-continued` they ran again from S1 and had accounts. That was
+the only difference between the KVM explorations with the check and the others. The first runs
+are not affected. Open item 291 has it.
+
+**Checks.** The branch changes only documents. Vale found nothing in the new text, and
+`cargo test -p hydo-agents --test it` passed on the bare-metal machine. The prototype's last commit
+passed these on the bare-metal machine:
+
+- `cargo fmt --all --check`, and `cargo clippy -p hydo-control -p hydo-explore -p hydo-engine -p
+  hydo-config --all-targets -- -D warnings`;
+- `cargo test -p hydo-control`: 67 unit tests and 179 integration tests, among them the identity
+  corpus of the controllers' transcripts and the new scripted test
+  `a_first_run_continues_from_another_first_runs_fault_point`;
+- `cargo test -p hydo-explore` (222 tests), `-p hydo-engine` (33), `-p hydo-config` (8, with
+  `INVENTORY.md` written again) and `-p hydo-agents --test it` (16).
+
+The golden test of the command line (`equivalence::cli_matches_golden`) did not run on the
+prototype; its `hydo explore` usage names the two new options.
+
+**Recorded values.** Nothing moves at the fingerprint epoch 11.

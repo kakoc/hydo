@@ -2451,3 +2451,7 @@ build machine, before 2026-10-13.
   `resources` on KVM by default and on hvx with `--shrink-from-snapshots`. A run that continues
   from a snapshot starts its account from what the snapshot's run had read, and its account file
   is the same bytes as its run from S1. Nothing recorded moves at the epoch 11.
+- Milestone 561 (tentative number): fork at a fault is measured and not built. A first run could
+  continue from a snapshot of an earlier first run taken before their common first fault. Only 3
+  to 8 of 40 first runs share such a part, on hvx a snapshot costs more than the part, and on KVM
+  the seeds 1-40 gain nothing. Nothing recorded moves at the epoch 11.
