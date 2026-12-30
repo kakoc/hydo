@@ -6178,6 +6178,13 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
     }
     let settle = if async_http { 120 } else { 60 };
     plan.push_str(&format!("settle {settle}\n"));
+    // Milestone 566 (tentative number): the retry tester, opt-in (`hydo onboard --auto
+    // --retries`) until its epoch
+    if retries_on() {
+        let (b, said) = with_retries(&body, top);
+        body = b;
+        g.said.extend(said);
+    }
     plan.push_str(&body);
     g.plan = plan;
     let drive = res > 0 || !sql;
@@ -6210,6 +6217,9 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
         !ops.documented.is_empty(),
         ops.keeps,
     );
+    if ops.retries {
+        g.manifest = with_effects_claim(&g.manifest);
+    }
     for s in &svcs {
         let is_mastodon = webapp_of(s).is_some_and(|w| w.3.starts_with("Mastodon"));
         if let (true, Some(a)) = (is_mastodon, &s.addr) {
@@ -6325,6 +6335,9 @@ pub struct PlanOps {
     pub job_ends: Option<u64>,
     /// The resources with a `documented` line, with its reason.
     pub documented: Vec<(String, String)>,
+    /// Milestone 566 (tentative number): a resource has a `retry` line, so the read-back counts
+    /// each item's effects and the check claims `effects: at-most-one`.
+    pub retries: bool,
 }
 
 impl PlanOps {
@@ -6352,6 +6365,7 @@ impl PlanOps {
                     rid.clone(),
                     rest.split_once(' ').map(|x| x.1).unwrap_or("").to_string(),
                 )),
+                "retry" => o.retries = true,
                 _ => {}
             }
         }
@@ -6632,9 +6646,8 @@ pub fn rewrite(
         s.push_str("errors: true   # the services' ERROR lines and panics become findings (hydo/known-errors.yaml)\n");
     }
     if !has("checks") && drive {
-        s.push_str(
-            "checks:\n  - id: writes\n    type: messages\n    history: drive                 # hydo-drive records every write here\n    msg: every write that the system acknowledged is still there\n    final: hydo-drive readback     # the read-back of every acknowledged write\n    claims:\n      acked_outcome:\n        effect: recorded\n",
-        );
+        s.push_str("checks:\n");
+        s.push_str(DRIVE_CHECK_ITEM);
     }
     // Milestone 545 (tentative number): every service with a port answers on it, also where
     // the plan and the readiness probes never ask that port (the import's own invariants are
@@ -6696,6 +6709,205 @@ fn drive_files(ops: &PlanOps, replicas: bool) -> Vec<(String, String)> {
     files
 }
 
+/// Milestone 566 (tentative number): the claim that each request id has at most one effect,
+/// which the read-back's counts (`f=<count>`) of a plan with `retry` lines judge.
+const EFFECTS_CLAIM: &str = "      effects: at-most-one         # a retry with the same key makes no second effect (hydo-drive counts each item's effects)\n";
+
+/// The messages check over what hydo-drive wrote, as an item of `checks:`; with the claim
+/// `effects: at-most-one` when the plan retries (Milestone 566, tentative number).
+pub fn drive_check_item(retries: bool) -> String {
+    if retries {
+        format!("{DRIVE_CHECK_ITEM}{EFFECTS_CLAIM}")
+    } else {
+        DRIVE_CHECK_ITEM.to_string()
+    }
+}
+
+/// A manifest whose drive check gets the claim `effects: at-most-one` (Milestone 566,
+/// tentative number); one that has it, or has no drive check, stays as it is.
+pub fn with_effects_claim(manifest: &str) -> String {
+    if manifest.contains("effects: at-most-one") || !manifest.contains(DRIVE_CHECK_ITEM) {
+        return manifest.to_string();
+    }
+    manifest.replacen(DRIVE_CHECK_ITEM, &drive_check_item(true), 1)
+}
+
+/// Milestone 566 (tentative number): whether `hydo onboard --auto` writes the retry tester's
+/// lines: from the epoch that makes it the default
+/// ([`hydo_image::EpochDefaults::drive_retries`]), and before it with `hydo onboard --auto
+/// --retries`, which sets this.
+pub static RETRIES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn retries_on() -> bool {
+    RETRIES.load(std::sync::atomic::Ordering::Relaxed)
+        || hydo_image::defaults(hydo_image::EPOCH, "x86_64").drive_retries
+}
+
+/// The fields of a write's body that carry a client's key of the request when the plan puts the
+/// item's id there (`"eventId":"{id}"`): an event id, an idempotency key, an external reference,
+/// or the record's own id that the client chooses.
+const KEY_FIELDS: &[&str] = &[
+    "id",
+    "uid",
+    "uuid",
+    "eventid",
+    "event_id",
+    "idempotencykey",
+    "idempotency_key",
+    "externalid",
+    "external_id",
+    "transactionid",
+    "transaction_id",
+    "reference",
+    "requestid",
+    "request_id",
+    "dedupid",
+    "dedup_id",
+    "deduplicationid",
+    "deduplication_id",
+];
+
+/// The body field of a write line that carries the item's id as the request's key, if any.
+pub fn body_key(write: &str) -> Option<String> {
+    let re = regex::Regex::new(r#""([A-Za-z_]+)"\s*:\s*"\{id\}""#).ok()?;
+    let found = re
+        .captures_iter(write)
+        .map(|c| c[1].to_string())
+        .find(|f| KEY_FIELDS.contains(&f.to_ascii_lowercase().as_str()));
+    found
+}
+
+/// The idempotency header that the app's API reads: in its OpenAPI description (a header
+/// parameter), else in its code (a string `Idempotency-Key`, `X-Idempotency-Key`, or Django's
+/// `HTTP_X_IDEMPOTENCY_KEY`). The spelling that occurs most often, the first on a tie.
+pub fn idempotency_header(top: &Path) -> Option<String> {
+    let lit =
+        regex::Regex::new(r#"["'`]((?i:(?:x-)?idempotency-key)|HTTP_(?:X_)?IDEMPOTENCY_KEY)["'`]"#)
+            .ok()?;
+    let mut seen: Vec<(String, usize)> = Vec::new();
+    let mut note = |h: String| match seen.iter_mut().find(|x| x.0.eq_ignore_ascii_case(&h)) {
+        Some(x) => x.1 += 1,
+        None => seen.push((h, 1)),
+    };
+    let header_of = |w: &str| -> String {
+        match w.strip_prefix("HTTP_") {
+            // Django's request.META name of the header
+            Some(m) => m
+                .split('_')
+                .map(|p| {
+                    let p = p.to_ascii_lowercase();
+                    let mut c = p.chars();
+                    c.next()
+                        .map(|f| f.to_ascii_uppercase().to_string() + c.as_str())
+                        .unwrap_or_default()
+                })
+                .collect::<Vec<_>>()
+                .join("-"),
+            None => w.to_string(),
+        }
+    };
+    for f in openapi_files(top) {
+        if let Ok(t) = std::fs::read_to_string(&f) {
+            for c in lit.captures_iter(&t) {
+                note(header_of(&c[1]));
+            }
+        }
+    }
+    each_source(top, 20_000, &mut |_, t| {
+        for c in lit.captures_iter(t) {
+            note(header_of(&c[1]));
+        }
+    });
+    let best = seen.iter().map(|x| x.1).max()?;
+    seen.into_iter().find(|x| x.1 == best).map(|x| x.0)
+}
+
+/// The window of the retries that `--auto` writes, in seconds, and how often an acknowledged
+/// write is sent once more (every 4th).
+const RETRY_LINE: &str = "  retry 60 4";
+
+/// Milestone 566 (tentative number): the plan's resources with the retry tester's lines. An HTTP
+/// resource whose write creates (`POST`) and carries a key gets them: the app's idempotency
+/// header (each write sends its item's id there), else a field of the body that holds the item's
+/// id (`"eventId":"{id}"`). A write without a key gets none, because a client that sends it again
+/// makes a second record by design. Returns the plan's resource lines and one line per resource
+/// for the report.
+pub fn with_retries(body: &str, top: &Path) -> (String, Vec<String>) {
+    let mut header: Option<Option<String>> = None;
+    let mut out: Vec<String> = Vec::new();
+    let mut said = Vec::new();
+    // the lines of one resource, written when the next starts
+    let mut block: Vec<String> = Vec::new();
+    let mut flush = |block: &mut Vec<String>, out: &mut Vec<String>, said: &mut Vec<String>| {
+        let Some(head) = block.first().cloned() else {
+            return;
+        };
+        let rid = head.split_whitespace().nth(1).unwrap_or("").to_string();
+        let write = block
+            .iter()
+            .find(|l| l.trim_start().starts_with("write "))
+            .cloned();
+        let http = head.split_whitespace().nth(2) == Some("http");
+        let has_retry = block.iter().any(|l| l.trim_start().starts_with("retry "));
+        if let (true, false, Some(w)) = (http, has_retry, write) {
+            let posts = w.trim_start().starts_with("write POST ");
+            let key = if posts {
+                match header
+                    .get_or_insert_with(|| idempotency_header(top))
+                    .clone()
+                {
+                    Some(h) => Some((
+                        format!("  idempotency header {h}"),
+                        format!("the header {h}, which the app reads"),
+                    )),
+                    None => body_key(&w).map(|f| {
+                        (
+                            String::new(),
+                            format!("the field {f} of the write's body, which holds the item's id"),
+                        )
+                    }),
+                }
+            } else {
+                None
+            };
+            match key {
+                Some((line, why)) => {
+                    block.push("  # hydo onboard --auto: the retry tester (docs/design/retry-tester.md): after the faults the".into());
+                    block.push("  # read-back sends each write without a clear answer again with the same key and body".into());
+                    if !line.is_empty() {
+                        block.push(line);
+                    }
+                    block.push(RETRY_LINE.into());
+                    said.push(format!(
+                        "{rid}: retried with the same key after the faults (the key: {why})"
+                    ));
+                }
+                None if posts => said.push(format!(
+                    "{rid}: not retried: its write carries no key (no idempotency header in the code or the API description, and no key field such as eventId with the item's id in its body), so a retry would make a second record by design"
+                )),
+                None => {}
+            }
+        }
+        out.append(block);
+    };
+    for l in body.lines() {
+        if l.starts_with("resource ") || (!l.starts_with(' ') && !block.is_empty()) {
+            flush(&mut block, &mut out, &mut said);
+        }
+        if l.starts_with("resource ") || !block.is_empty() {
+            block.push(l.to_string());
+        } else {
+            out.push(l.to_string());
+        }
+    }
+    flush(&mut block, &mut out, &mut said);
+    let mut t = out.join("\n");
+    if body.ends_with('\n') {
+        t.push('\n');
+    }
+    (t, said)
+}
+
 /// The messages check over what hydo-drive wrote, as an item of `checks:`.
 const DRIVE_CHECK_ITEM: &str = "  - id: writes\n    type: messages\n    history: drive                 # hydo-drive records every write here\n    msg: every write that the system acknowledged is still there\n    final: hydo-drive readback     # the read-back of every acknowledged write\n    claims:\n      acked_outcome:\n        effect: recorded\n";
 
@@ -6730,12 +6942,12 @@ pub fn complete_drive(plan: &str, yaml: &str, have: &[(String, String)]) -> Vec<
                 if lines[i]["checks:".len()..].trim().is_empty()
                     || lines[i]["checks:".len()..].trim_start().starts_with('#') =>
             {
-                lines.insert(i + 1, DRIVE_CHECK_ITEM.trim_end().to_string());
+                lines.insert(i + 1, drive_check_item(ops.retries).trim_end().to_string());
             }
             Some(_) => return out, // `checks: []` or a flow list: a person's own form, left alone
             None => {
                 lines.push("checks:".to_string());
-                lines.push(DRIVE_CHECK_ITEM.trim_end().to_string());
+                lines.push(drive_check_item(ops.retries).trim_end().to_string());
             }
         }
         let mut t = lines.join("\n");
@@ -13270,5 +13482,82 @@ mod tests {
         );
         let six: Vec<String> = (0..6).map(|i| i.to_string()).collect();
         assert_eq!(bounded_hints(six.clone()), six);
+    }
+
+    /// Milestone 566 (tentative number): the retry tester's lines, the key that each comes from,
+    /// and the check's claim.
+    #[test]
+    fn retry_lines_follow_the_key() {
+        let top = std::env::temp_dir().join(format!("hydo-retries-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        std::fs::create_dir_all(top.join("src/api")).unwrap();
+        let body = "resource r0 http 10.89.0.11:8071\n  service backend\n  write POST /api/v1/app/hydo/msg/ {\"eventType\":\"t\",\"eventId\":\"{id}\",\"payload\":{\"v\":\"{v}\"}}\n  sid client\n  read /api/v1/app/hydo/msg/{id}/\n# a comment between\nresource r1 http 10.89.0.12:80\n  write POST /items {\"name\":\"{v}\"}\n  sid json id\n  read /items/{sid}\nresource r2 http 10.89.0.13:80\n  write PUT /{id}.txt {\"v\":\"{v}\"}\n  read /{id}.txt\nresource r3 redis 10.89.0.14:6379\n  ack save\n";
+        // no header in the code: the body's eventId is r0's key, r1 has none, r2 puts
+        let (t, said) = with_retries(body, &top);
+        assert!(
+            t.contains(
+                "  read /api/v1/app/hydo/msg/{id}/\n  # hydo onboard --auto: the retry tester"
+            ),
+            "{t}"
+        );
+        assert_eq!(t.matches("\n  retry 60 4").count(), 1, "{t}");
+        assert!(!t.contains("idempotency header"), "{t}");
+        assert!(t.contains("\n# a comment between\nresource r1"), "{t}");
+        assert!(t.ends_with("  ack save\n"), "{t}");
+        assert!(
+            said[0].starts_with(
+                "r0: retried with the same key after the faults (the key: the field eventId"
+            ),
+            "{said:?}"
+        );
+        assert!(
+            said[1].starts_with("r1: not retried: its write carries no key"),
+            "{said:?}"
+        );
+        assert_eq!(said.len(), 2, "{said:?}");
+        // the plan parses with the lines (hydo-drive's parser reads them; here: the ops)
+        assert!(PlanOps::of(&t).retries);
+        assert!(!PlanOps::of(body).retries);
+        // a header that the code reads (Django's META name) is every POST resource's key
+        std::fs::write(
+            top.join("src/api/middleware.py"),
+            "if not request.headers.get('X-Idempotency-Key'):\n    pass\nkey = request.META.get('HTTP_X_IDEMPOTENCY_KEY')\n",
+        )
+        .unwrap();
+        assert_eq!(
+            idempotency_header(&top).as_deref(),
+            Some("X-Idempotency-Key")
+        );
+        let (t, said) = with_retries(body, &top);
+        assert_eq!(
+            t.matches("\n  idempotency header X-Idempotency-Key\n  retry 60 4")
+                .count(),
+            2,
+            "{t}"
+        );
+        assert!(said[1].starts_with("r1: retried with the same key after the faults (the key: the header X-Idempotency-Key"), "{said:?}");
+        // a plan that has its retry lines keeps them as they are
+        assert_eq!(with_retries(&t, &top).0, t);
+        let _ = std::fs::remove_dir_all(&top);
+        assert_eq!(
+            body_key(r#"  write POST /x {"id":"{id}","v":"{v}"}"#).as_deref(),
+            Some("id")
+        );
+        assert_eq!(body_key(r#"  write POST /x {"name":"{id}"}"#), None);
+        // the check claims one effect per key, once
+        let m = format!("x: 1\nchecks:\n{DRIVE_CHECK_ITEM}");
+        let with = with_effects_claim(&m);
+        assert!(with.ends_with("        effect: recorded\n      effects: at-most-one         # a retry with the same key makes no second effect (hydo-drive counts each item's effects)\n"), "{with}");
+        assert_eq!(with_effects_claim(&with), with);
+        assert_eq!(drive_check_item(false), DRIVE_CHECK_ITEM);
+        // a kept folder that gets the drive's check gets the claim with a plan that retries
+        let files = complete_drive(&t, "name: x\n", &[]);
+        let yaml = &files.iter().find(|f| f.0 == "hydo.yaml").unwrap().1;
+        assert!(yaml.contains("effects: at-most-one"), "{yaml}");
+        // the default waits for the epoch 12
+        assert_eq!(
+            hydo_image::defaults(hydo_image::EPOCH, "x86_64").drive_retries,
+            hydo_image::EPOCH >= 12
+        );
     }
 }

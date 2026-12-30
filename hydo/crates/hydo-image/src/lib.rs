@@ -562,6 +562,14 @@ pub struct EpochDefaults {
     /// the guest after the verdict, so the values (`fp=`, `ctl=`) of such runs move: from epoch
     /// 12.
     pub log_head: bool,
+    /// `hydo onboard --auto` writes the retry tester's lines into the plan of hydo-drive
+    /// (Milestone 566, tentative number): an HTTP resource whose write creates and carries a key
+    /// (the app's idempotency header, or a key field of its body) gets `retry 60 4`, and the
+    /// messages check claims `effects: at-most-one`. The read-back then sends each write without
+    /// a clear answer again with the same key, which adds requests to a run, so the values of
+    /// such a folder's runs move: from epoch 12. `hydo onboard --auto --retries` (or
+    /// `HYDO_AUTO_RETRIES=1`) turns it on before.
+    pub drive_retries: bool,
 }
 
 /// How long the host controller lets a service of a run of `start_after: started` start before
@@ -666,6 +674,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         start_settle: epoch >= 12,
         kvm_loop_room: epoch >= 12,
         log_head: epoch >= 12,
+        drive_retries: epoch >= 12,
     }
 }
 
@@ -1382,6 +1391,7 @@ mod tests {
                 assert!(!defaults(e, arch).start_settle, "epoch {e} {arch}");
                 assert!(!defaults(e, arch).kvm_loop_room, "epoch {e} {arch}");
                 assert!(!defaults(e, arch).log_head, "epoch {e} {arch}");
+                assert!(!defaults(e, arch).drive_retries, "epoch {e} {arch}");
             }
             assert_eq!(
                 defaults(12, arch),
@@ -1390,6 +1400,7 @@ mod tests {
                     start_settle: true,
                     kvm_loop_room: true,
                     log_head: true,
+                    drive_retries: true,
                     ..defaults(11, arch)
                 },
                 "{arch}"
