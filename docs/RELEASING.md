@@ -156,6 +156,15 @@ filled once from the machine with the Nix store paths).
     `Image-explore-io-sc.btf`, `Image-explore-netns-io-sc.System.map`,
     `Image-explore-netns-io-sc.btf`, `Image-explore-containers-io-sc.System.map` and
     `Image-explore-containers-io-sc.btf`.
+- From the first release with Milestone 574 (tentative number), the Mac tarball also ships the
+  kernels with the clock page for the fingerprint epoch 12: `Image-explore-io-sc-pv`,
+  `Image-explore-netns-io-sc-pv` and `Image-explore-containers-io-sc-pv` (`HYDO_KERNEL_IO_SC_PV`,
+  `HYDO_KERNEL_NETNS_IO_SC_PV` and `HYDO_KERNEL_CONTAINERS_IO_SC_PV`). They are made by `PROCIO=1
+  SYNCOOKIES=1 CLOCKPAGE=1` with the same scripts (docs/BUILD-PINS.md, "The Mac kernels with the
+  clock page"). Each has its symbol files beside it in `hv/hvm/explore/out/`, from
+  `HYDO_KERNEL_SYMBOLS`: `Image-explore-io-sc-pv.System.map`, `Image-explore-io-sc-pv.btf`,
+  `Image-explore-netns-io-sc-pv.System.map`, `Image-explore-netns-io-sc-pv.btf`,
+  `Image-explore-containers-io-sc-pv.System.map` and `Image-explore-containers-io-sc-pv.btf`.
 - From the first release with Milestone 419, both tarballs also ship the kernels' symbol files
   beside the kernels. `hydo inspect stacks` and the resource account read them. Each file is a
   pinned asset, so `hydo setup` checks it and restores it like a kernel:

@@ -266,7 +266,7 @@ waiting for it (docs/REBASELINE.md section 50):
   undecided, so such a run ends as `ERROR` (M550);
 - a nameserver, `127.0.0.11`, in hydo's `/etc/resolv.conf` (M552).
 
-Four defaults wait for the epoch 12 (M556, M557 and M558, tentative numbers):
+Five defaults wait for the epoch 12 (M556, M557, M558 and M574, tentative numbers):
 
 - the client partition sized from the file system's room (`client_fit`). It moves the bytes of
   each image with `client.partition: true` whose size changes;
@@ -277,6 +277,8 @@ Four defaults wait for the epoch 12 (M556, M557 and M558, tentative numbers):
 - the start of each long service log, and its lines that name an error, read after a verdict that
   is not OK (`log_head`, M558). It moves the values of every failed run with a service log longer
   than 16 KiB.
+- the Mac engine's clock page and console strings, with the Mac guest kernels that have them
+  (`hvm_clock_page`, M574). It moves every Mac value.
 
 The pass of M553 re-recorded the list at epoch 11 on hvx, KVM, and the Mac. Every image and run
 moved. One verdict changed: on hvx `stack-errors-fix`'s
@@ -775,6 +777,18 @@ own copy of guest RAM is written and read back on several threads at every epoch
 took 21 %, 19 % and 18 % less time at the epoch 12 than with `main`. The values of the epoch 11
 did not move, and each example gave one set of values at the epoch 12. The next cut is a clock
 page in the guest kernel, as on KVM (open item 291).
+
+**The clock page on the Mac (M574, tentative number).** The Mac guest kernels of the fingerprint
+epoch 12 are `Image-explore-io-sc-pv` and its two twins. They read the clock from a page that the
+engine keeps, and count their system calls there (`EpochDefaults::hvm_clock_page`,
+docs/design/mac-clock-page.md). The n-th read since an exit gives the value of a trapped read. The
+room for reads in memory ends before the timer's deadline, a device's completion, a preemption
+point and the exit budget, so every interrupt comes at the same read. The 8250 driver moves the
+console's strings and up to 256 bytes of typed input through the same page, one exit each.
+Lock-step stops and typed input come at the next real exit after their exit count. Explorations of
+Redis, redis-bridge and the voting app took 25 %, 39 % and 48 % less time than with Milestone
+572's epoch 12. `HYDO_HVM_CLOCK_PAGE=0` and `HYDO_HVM_CONSOLE_STRINGS=0` turn the parts off. The
+values of the epoch 11 did not move.
 
 **Loops in user code without system calls (M514, tentative number).** A thread that spins in user
 code while it waits for another thread of the same vCPU makes neither an exit nor a system call,

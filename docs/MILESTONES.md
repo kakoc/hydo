@@ -2479,3 +2479,9 @@ build machine, before 2026-10-13.
   fingerprint epoch 12 the breakpoint is at the kernel's call of `el0_svc`, and snapshot copies
   run on several threads at every epoch. Explorations of Redis, redis-bridge and the voting app
   took 18 % to 21 % less time. Nothing recorded moves at the epoch 11.
+- Milestone 574 (tentative number): the clock page and the console's strings on the Mac engine.
+  From the fingerprint epoch 12 the Mac guest kernels read the clock and count their system calls
+  in a page that the engine keeps, with the values of trapped reads. They move the console's
+  strings and typed input through it too. Three new Mac kernels are pinned. Explorations of Redis, redis-bridge
+  and the voting app took 25 % to 48 % less time than at Milestone 572's epoch 12. Nothing recorded
+  moves at the epoch 11.

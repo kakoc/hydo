@@ -4525,6 +4525,15 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
         the others.
       - The single steps to an unmask instruction took 7.5 % of both examples' engine time. Fewer
         steps move the values.
+    - Milestone 574 (tentative number) built the clock page and the console's strings on the Mac
+      from the epoch 12, the first two parts of this list. Left, measured in the voting app's exploration:
+      - 5,064,000 reads of the counter were still trapped (10.6 s, 13 % of its engine time): reads
+        with an interrupt pending, or past the room. Which of them dominates was not traced.
+      - 7,243,000 single steps to an unmask instruction (8.7 s, 11 %).
+      - `clock_gettime` is still a system call, because the vDSO's counter is off. A vDSO that
+        reads the page would save the call's entry too.
+      - The host tries the resource account's read at every stop when the kernel has no `.btf`
+        beside it, at 0.46 ms each. It could remember that the read failed.
 
 292. What Milestone 498 (tentative number) left of loops through system calls. It also has what
     it left of RabbitMQ on the Mac and KVM engines.

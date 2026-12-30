@@ -320,6 +320,12 @@ guest's state at each later exit was the same. The voting app's 57 runs all move
 the vCPU at another address, and a lock-step stop or a single step to an unmask instruction at
 such an exit sees that. So the default waits for the epoch.
 
+**The clock page (Milestone 574, tentative number, the fingerprint epoch 12).** With the guest
+kernels of the epoch 12 the guest counts its system calls in a page of its memory. The `sys_k`-th
+call since an exit is an HVC that makes the event. The engine puts no breakpoint into
+the vCPU then. The call that makes the event counts as the first call of the next stretch, as the
+breakpoint's second stop did. docs/design/mac-clock-page.md describes the page.
+
 ## The loop clock (Milestone 514, tentative number)
 
 **The problem.** A thread that spins in user code makes no VM exit and no system call. When it

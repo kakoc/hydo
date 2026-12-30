@@ -51681,3 +51681,176 @@ call of `el0_svc` found from the symbols, and the copies on threads against the 
   one. A list of the pages that the run wrote would let a restore and a fingerprint skip the rest.
 - The single steps to an unmask instruction took 7.5 % of both examples' time. Fewer steps move
   the values.
+
+## Milestone 574 (tentative number): the clock page and the console's strings on the Mac engine
+
+Status: done on 2026-12-30, on the branch `m574-hvm-clock-page` (from Milestone 572's branch
+`m572-hvm-time` at `9ece027db`, the fingerprint epoch 11). The number may change at the merge.
+Every VM ran on the Mac, an M2 Pro with macOS 27.2.1, one at a time under the Mac VM lock. The
+guest files were the 0.16.0 Mac release's and this branch's kernels. Nothing recorded moves at the
+epoch 11. At the epoch 12 every Mac value moves: the kernels are new builds, and the guest makes
+other exits.
+
+The Mac engine's clock counts VM exits, and a VM exit is a trip from the guest to the engine and
+back. After Milestone 572's cuts, two kinds of trip remained: the guest's reads of its counter
+and the system-call clock's stops. They were about 40 million trips in an exploration of the voting
+app and 1.07 million in one of Redis. Typed input made most of the console's exits: 844,000 of Redis's 1,201,000. On KVM,
+Milestones 564 and 569 moved the same work into a page of the guest's memory. This milestone does
+the same on the Mac.
+
+**What was built.**
+
+- A change of the Mac guest kernels, `hv/hvm/explore/apply-clockpage.py`, with the option
+  `CONFIG_HYDO_HVM_PV` (`hv/hvm/explore/hvm-clockpage.config`). At an early initcall the kernel
+  registers one page of its memory with the engine, through the HVC function `0xC6000021`. Then:
+  - `arch_counter_get_cntpct`, the kernel's one reader of the counter, reads the clock from the
+    page while the engine's room allows. The n-th read since an exit gives `now + n × step`, the
+    value the trapped read gives when every read is an exit.
+  - `el0_svc` counts the system call in the page. Call number 64 since an exit or a read is the
+    system-call clock's event, an HVC (`0xC6000022`).
+  - The 8250 driver hands the console's whole strings to the engine (`0xC6000023`) and takes up to
+    256 typed bytes in one HVC (`0xC6000024`), as on KVM (Milestone 569).
+- Three kernels with it, `Image-explore-io-sc-pv`, `Image-explore-netns-io-sc-pv` and
+  `Image-explore-containers-io-sc-pv` (`CLOCKPAGE=1` of the kernels' scripts), pinned in
+  `hydo_image::kernels` and `hydo/dist/mac/assets.sha256` (docs/BUILD-PINS.md).
+- The engine's side, `hydo/crates/hydo-hvm/src/clockpage.rs` (docs/design/mac-clock-page.md):
+  - At every real exit the engine adds the page's reads to its exit count and its clock, one step
+    each, before it counts the exit.
+  - Before the vCPU runs it writes `now` and the room. The room ends before the timer's
+    deadline, a device's completion, a held disk request's hang limit, the next preemption point
+    and the phase's exit budget. So every interrupt comes at the exit count where it came before.
+  - With the page the system-call clock's breakpoint is out of the vCPU.
+  - At a kick, when the page's counts moved, the spin observer does not look.
+- The default from the epoch 12 (`hydo_image::EpochDefaults::hvm_clock_page`), with the page's
+  kernels named in the image's record. `HYDO_HVM_CLOCK_PAGE=0` turns the engine's offer off, and
+  `HYDO_HVM_CONSOLE_STRINGS=0` keeps the console on the UART's registers. The engine offers the
+  page only where its reads are exact: not with the seeded clock reads, the loop clock, the loop
+  search, or the rewind mode.
+
+**The first version, and two findings.** The first engine ended the room before the lock-step
+protocol's next stop too, so that every stop came at its exit count. The explorer's schedules stop
+every 64 exits (`rb=64`), reads included, and each stop is a trip to the host. That version gave
+no gain: Redis's exploration took 16.8 s against M572's 16.6 s. Now a cadence stop and a send that
+becomes due come at the first real exit at or after their exit count, as on KVM. Two more findings
+came from the measurements:
+
+- Without `<kernel>.btf` beside the kernel, the host tries the resource account's read of the
+  guest's state at every stop and fails. A stop then took 0.46 ms instead of 0.017 ms: 1.16 s of a
+  voting run's 10.6 s. The first test kernels had only their maps; every number below is with the
+  pinned files.
+- The engine's check for an exclusive load before a single step also matched the LSE instruction
+  `CASPAL`, a compare-and-swap of a pair, which a step does not break. A run with
+  `HYDO_HVM_CONSOLE_STRINGS=0` of the voting app's seed 5 stepped onto `CASPAL` in the guest
+  kernel's `__slab_free` and stopped with the message `single-step reached an exclusive load`. The check now
+  also requires the register field of an exclusive load (`vmm::is_load_exclusive`). Only a run that
+  stopped there changes.
+
+**Where the time went after it.** `HYDO_HVM_PHASES=1` on one exploration of each example at the
+epoch 12, with M572's programs and with this branch's (`summ.py`, the runs' lines summed):
+
+| part | voting, M572 | voting, this branch | Redis, M572 | Redis, this branch |
+|---|---|---|---|---|
+| the runs' engine time | 167.8 s | 79.0 s | 16.1 s (88 runs) | 12.3 s (121 runs) |
+| stops of the system-call clock | 20,812,000, 78.3 s | none | 1,176,000, 5.3 s | none |
+| the clock's events | 23,652 | 23,526 HVCs | 10,988 | 14,723 HVCs |
+| trapped reads of the counter | 19,187,000, 27.5 s | 5,064,000, 10.6 s | 356,000, 0.9 s | 30,000, 0.1 s |
+| reads in the clock page | none | 13,662,000 | none | 459,000 |
+| console exits | 5,933,000, 8.4 s | 18,313 register reads and 23,139 HVCs | 1,960,000, 2.8 s | 7,977 register reads and 10,674 HVCs |
+| single steps to an unmask instruction | 12,335,000, 14.7 s | 7,243,000, 8.7 s | 1,240,000, 1.5 s | 601,000, 0.7 s |
+
+The console's HVCs in the voting app's exploration were 11,660 strings with 2,187,000 bytes and
+11,479 batches of typed input with 1,682,000 bytes. The register reads left are the interrupt's
+cause, one or two at each interrupt of the UART. The guest's time between exits grew: the
+voting app's runs had 2,909 kicks of the watchdog instead of 105, which are no exits. Redis's
+exploration made 121 runs instead of 88, because its shrinks at the epoch 12 took 67 runs instead
+of 36.
+
+**Before and after.** `hydo explore --workers 1` of three examples, twice each, without the
+diagnostic, with Milestone 572's script of the comparison. "main, epoch 11" is
+the epoch-11 image with 0.16.0's `hydo-hvm`, whose engine is `main`'s. "M572, epoch 12" is
+Milestone 572's programs with `EPOCH = 12` and its image. "this branch, epoch 12" is this branch's
+programs with `EPOCH = 12` and its image, which names the new kernels. Each cell gives the first
+and the second exploration.
+
+| example | measure | main, epoch 11 | this branch, epoch 11 | M572, epoch 12 | this branch, epoch 12 |
+|---|---|---|---|---|---|
+| Redis (quickstart), seeds 1-40 | whole exploration (s) | 21.0 / 21.4 | 18.5 / 18.5 | 16.6 / 17.4 | 12.9 / 12.7 |
+| Redis (quickstart), seeds 1-40 | first runs in the VM (s) | 9.0 / 9.5 | 8.7 / 8.7 | 7.6 / 8.3 | 4.4 / 4.3 |
+| Redis (quickstart), seeds 1-40 | exits of the first runs | 2,146,368 | 2,146,368 | 2,146,368 | 538,071 |
+| Redis (quickstart), seeds 1-40 | reruns and shrinks | 4 and 36 | 4 and 36 | 4 and 36 | 5 and 67 |
+| redis-bridge, seeds 1-40 | whole exploration (s) | 15.3 / 16.0 | 14.3 / 14.4 | 12.5 / 12.3 | 7.6 / 7.5 |
+| redis-bridge, seeds 1-40 | first runs in the VM (s) | 13.7 / 13.9 | 13.3 / 13.4 | 11.4 / 11.2 | 6.3 / 5.8 |
+| redis-bridge, seeds 1-40 | exits of the first runs | 2,835,776 | 2,835,776 | 2,835,776 | 1,564,158 |
+| voting app, seeds 1-20 | whole exploration (s) | 180.8 / 195.4 | 175.4 / 184.5 | 164.6 / 170.3 | 88.0 / 87.8 |
+| voting app, seeds 1-20 | first runs in the VM (s) | 46.3 / 47.2 | 46.6 / 50.0 | 43.4 / 43.8 | 22.6 / 22.3 |
+| voting app, seeds 1-20 | exits of the first runs | 10,252,544 | 10,252,544 | 10,391,552 | 7,589,280 |
+
+The exits count the reads in the page, one each. Against M572's epoch 12, this branch's epoch 12
+took less time for each whole exploration:
+
+- 25 % less for Redis's;
+- 39 % less for redis-bridge's;
+- 48 % less for the voting app's, from 164.6 s and 170.3 s to 88.0 s and 87.8 s.
+ The first runs took 45 % to 49 %
+less. Against `main` at the epoch 11 the three explorations took 40 %, 52 % and 53 % less. Redis
+gained least, because its exploration made 31 more shrink runs at the epoch 12.
+
+One exploration each of the epoch-12 image with the engine's settings shows each part's share:
+
+| example | page off (`HYDO_HVM_CLOCK_PAGE=0`) | page, console on the UART (`HYDO_HVM_CONSOLE_STRINGS=0`) | page and strings |
+|---|---|---|---|
+| Redis, whole exploration (s) | 16.8 | 12.9 | 12.9 |
+| Redis, first runs (s) | 7.9 | 5.2 | 4.4 |
+| redis-bridge, whole exploration (s) | 12.7 | 9.0 | 7.6 |
+| voting app, whole exploration (s) | 173.1 | 138.1 | 88.0 |
+| voting app, first runs (s) | 47.3 | 25.9 | 22.6 |
+
+**The checks of the values** (`runs.py`: each run's verdict, `fp`, `wfp` and `ctl`):
+
+- The epoch 11: this branch gave every value of `main` in both explorations of each example (80, 40
+  and 57 runs). `main` gave the same values twice.
+- The epoch 12: both explorations of each example gave the same values (112, 40 and 57 runs), and
+  so did M572's. With `HYDO_HVM_PHASES=1` the values were those without it (112 and 57 runs).
+- The first runs of this branch's epoch 12 against M572's: every value moved, and every verdict kind
+  stayed (40, 40 and 20 first runs). The same holds for the page against `HYDO_HVM_CLOCK_PAGE=0`
+  on the same image.
+- With `HYDO_HVM_CONSOLE_STRINGS=0`, 19 of the voting app's 20 first runs kept their verdict kind
+  against the page off. Seed 5 ended `ERROR worker`: the same schedule under `hydo run` stopped at
+  that `CASPAL`. With the fix it gave OK twice, with the same fingerprint.
+- After the fix, a third exploration of each example ran with the final programs. At the epoch 11
+  it gave `main`'s values (80, 40 and 57 runs). At the epoch 12 it gave the values of the first
+  two explorations (112, 40 and 57 runs). It took 13.2 s, 8.9 s and 86.9 s at the epoch 12.
+
+**The kernels.** The bare-metal machine built each kernel three times, with the same bytes each
+time. A fourth build of `Image-explore-io-sc-pv` after the last change of the patch's comments gave
+them again (docs/BUILD-PINS.md, "The Mac kernels with the clock page"). Each `.config` differs from
+the epoch 10's in one line, `CONFIG_HYDO_HVM_PV=y`.
+
+**Tests.** `cargo fmt --all --check`, `cargo clippy --release -p hydo-hvm --all-targets -- -D
+warnings`, `cargo test --release -p hydo-hvm` (37 and 2) and `cargo test -p hydo-agents --test it`
+(16) on the Mac pass. On the bare-metal machine `cargo clippy -p hydo-image -p hydo-config -p
+hydo-release -p hydo -p hydo-hvm --all-targets -- -D warnings` passes. The tests of `hydo-image`,
+`hydo-config`, `hydo-release`, `hydo-hvm` and `hydo` (453 and 93) pass there too. The new tests
+check these:
+
+- the room's arithmetic, and the reads in memory against trapped reads, read for read;
+- the cadence's next stop;
+- `CASPAL` against the exclusive loads;
+- the line of the parts;
+- the kernels of the epoch 12.
+
+`HYDO_BLESS=1 cargo test -p hydo-config` wrote the two new settings into `INVENTORY.md`. No golden
+changed.
+
+**What stays open** (open item 291):
+
+- 5,064,000 reads of the counter in the voting app's exploration were still trapped (10.6 s, 13 %
+  of its engine time): reads where an interrupt was pending, or where the room was used up. Which
+  of them dominates was not traced.
+- The single steps to an unmask instruction: 7,243,000 in the voting app's exploration (8.7 s,
+  11 %). Fewer steps move the values.
+- `clock_gettime` is still a system call: the vDSO's counter is off. A vDSO that reads the page
+  would save the call's entry too. It was not tried.
+- The host tries the resource account's read at every stop when the kernel has no `.btf` beside
+  it, 0.46 ms each. A kernel without the file pays it at every stop.
+- The restore of a large guest (Milestone 572): 6.7 s of the voting app's 79 s.
