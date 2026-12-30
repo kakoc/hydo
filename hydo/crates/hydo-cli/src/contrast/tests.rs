@@ -26,12 +26,16 @@ fn a_power_cut_is_contrasted_with_a_kill_of_every_service_and_moved() {
             (Role::Later, "disk=cut | run C=11"),
         ]
     );
-    // the power cut after a kill (InvoiceShelf): the cut names the kind
+    // the power cut after a kill (InvoiceShelf): the cut names the kind, and a second kill is
+    // no schedule, so the cut only moves
     let p = plan("disk=cut dseed=0 | run K=webapp@3+4 C=20", &facts()).unwrap();
     assert_eq!(p.kind, Kind::Cut);
     assert_eq!(
-        p.variants[0].schedule,
-        "disk=cut dseed=0 | run K=webapp@3+4 K=zipline,postgres@20+1"
+        scheds(&p),
+        vec![
+            (Role::Earlier, "disk=cut dseed=0 | run K=webapp@3+4 C=18"),
+            (Role::Later, "disk=cut dseed=0 | run K=webapp@3+4 C=22"),
+        ]
     );
     // a cut at the first step cannot move earlier
     let p = plan("disk=cut | run C=2", &facts()).unwrap();
@@ -422,4 +426,41 @@ fn moves_that_end_alike_without_times_are_one_phrase() {
         words(&c, &say).window.as_deref(),
         Some("A power cut 2 workload steps earlier or later loses them too.")
     );
+}
+
+#[test]
+fn the_same_check_finding_another_thing_fails_another_way() {
+    assert_eq!(
+        found_key("m5 was acknowledged to process 5 at 218.535 s and never delivered"),
+        found_key("m10 was acknowledged to process 10 at 234.689 s and never delivered")
+    );
+    assert_ne!(
+        found_key("ppc: check pairs: GET album atq7s0ji5bxt2g3e <nil> 404"),
+        found_key("ppc: check pairs: 29 of 60 acknowledged edits are lost")
+    );
+}
+
+#[test]
+fn contrasts_that_all_fail_another_way_alike_say_so() {
+    let mut a = item(Role::SmallerStep, Outcome::Other, Some(-3), None);
+    a.verdict =
+        "HYDO-ORACLE: VIOLATION [pairs] ppc: check pairs: 29 of 60 acknowledged edits are lost"
+            .into();
+    let mut b = item(Role::OtherWay, Outcome::Other, Some(30), None);
+    b.verdict =
+        "HYDO-ORACLE: VIOLATION [pairs] ppc: check pairs: 26 of 60 acknowledged edits are lost"
+            .into();
+    let c = cs(Kind::Clock, None, Some(-30), vec![a, b]);
+    let say = Say {
+        sys: "PhotoPrism",
+        lost: 0,
+        no_restart: false,
+    };
+    let w = words(&c, &say);
+    assert_eq!(w.cause.len(), 1, "{w:?}");
+    assert!(
+        w.cause[0].starts_with("Each change hydo tried made your check fail another way (`"),
+        "{w:?}"
+    );
+    assert!(w.cause[0].contains("acknowledged edits are lost"), "{w:?}");
 }

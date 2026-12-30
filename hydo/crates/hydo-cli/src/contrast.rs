@@ -187,6 +187,26 @@ fn with_guest(s: &Schedule, i: usize, t: Option<GuestToken>) -> Schedule {
 /// The schedule's text when it parses back to itself (a service name that the language does not
 /// take, for example, gives none).
 fn checked(s: &Schedule) -> Option<String> {
+    // the host controller runs one token of each of these letters (hydo-control's
+    // `repeated_fault`): a kill in place of a power cut after a kill is no schedule
+    let mut seen: Vec<char> = Vec::new();
+    for t in &s.guest {
+        if matches!(
+            t,
+            GuestToken::Kill { .. }
+                | GuestToken::Member { .. }
+                | GuestToken::Pause(_)
+                | GuestToken::TimedKill { .. }
+                | GuestToken::Corrupt { .. }
+                | GuestToken::PowerLoss { .. }
+                | GuestToken::Cut(_)
+        ) {
+            if seen.contains(&t.letter()) {
+                return None;
+            }
+            seen.push(t.letter());
+        }
+    }
     let t = s.to_string();
     Schedule::parse(&t).ok().filter(|p| p == s).map(|_| t)
 }
@@ -636,15 +656,62 @@ pub fn outcome_of(
         return Outcome::Passed;
     }
     let w = hydo_explore::advice::what_of(verdict, findings);
+    // the same check, and what it found starts with the same words (PhotoPrism's check of
+    // album pairs fails after a clock step with `404 Album not found`, and without one with
+    // edits lost in a race: another failure of the same check)
+    let alike = |a: &Option<String>, b: &Option<String>| match (a, b) {
+        (Some(a), Some(b)) => found_key(a) == found_key(b),
+        _ => true,
+    };
     match (failing, &w) {
-        (What::Check { id: Some(a), .. }, What::Check { id: Some(b), .. }) if a == b => {
-            Outcome::Same
-        }
-        (What::Check { id: None, .. }, What::Check { id: None, .. }) => Outcome::Same,
+        (
+            What::Check {
+                id: Some(a),
+                found: fa,
+                ..
+            },
+            What::Check {
+                id: Some(b),
+                found: fb,
+                ..
+            },
+        ) if a == b && alike(fa, fb) => Outcome::Same,
+        (
+            What::Check {
+                id: None,
+                found: fa,
+                ..
+            },
+            What::Check {
+                id: None,
+                found: fb,
+                ..
+            },
+        ) if alike(fa, fb) => Outcome::Same,
         (What::NoRestart { service: a }, What::NoRestart { service: b }) if a == b => Outcome::Same,
         (_, What::Error { .. }) => Outcome::Error,
         _ => Outcome::Other,
     }
+}
+
+/// The first words of what a check found, with each run of digits as `#`: two findings of
+/// the same kind (`m5 was acknowledged to process 5 ...`, `m10 was acknowledged to process 10
+/// ...`) give the same key.
+pub fn found_key(found: &str) -> String {
+    let mut out = String::new();
+    let mut digit = false;
+    for c in found.chars() {
+        if c.is_ascii_digit() {
+            if !digit {
+                out.push('#');
+            }
+            digit = true;
+        } else {
+            digit = false;
+            out.push(c);
+        }
+    }
+    out.split_whitespace().take(5).collect::<Vec<_>>().join(" ")
 }
 
 /// One contrast that hydo ran (or did not run).
@@ -1068,6 +1135,30 @@ pub fn words(c: &Contrasts, say: &Say) -> Words {
                     _ => {}
                 }
             }
+        }
+    }
+    // every contrast failed another way, and alike: the check also breaks for a reason that the
+    // fault does not cause, which hides what the contrasts would show
+    let ran: Vec<&Contrast> = c
+        .items
+        .iter()
+        .filter(|x| !matches!(x.outcome, Outcome::NotRun | Outcome::Error))
+        .collect();
+    if ran.len() >= 2 && ran.iter().all(|x| x.outcome == Outcome::Other) {
+        let found: Vec<String> = ran
+            .iter()
+            .filter_map(|x| match hydo_explore::advice::what_of(&x.verdict, &[]) {
+                What::Check { found: Some(f), .. } => Some(f),
+                _ => None,
+            })
+            .collect();
+        if found.len() == ran.len() && found.iter().all(|f| found_key(f) == found_key(&found[0])) {
+            let f = found[0].trim().trim_end_matches('.');
+            let f: String = f.chars().take(160).collect();
+            w.cause.push(format!(
+                "Each change hydo tried made your check fail another way (`{f}`), so the check \
+                 also breaks for a reason that this fault does not cause."
+            ));
         }
     }
     w
