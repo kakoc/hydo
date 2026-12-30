@@ -38,6 +38,9 @@
 // the port keeps the C loops' shape (indices shared by several arrays)
 #![allow(clippy::needless_range_loop)]
 
+/// The clock page and the console's strings (Milestone 574, tentative number).
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub mod clockpage;
 pub mod disk;
 /// The stop's state for `hydo inspect stacks` (`DUMP`, Milestone 418).
 pub mod dump;

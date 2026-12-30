@@ -161,6 +161,12 @@ pub struct Options {
     /// (Milestone 572, tentative number): `0` at the vector, another value at the call; unset:
     /// the image's epoch.
     pub svc_call: Option<String>,
+    /// `HYDO_HVM_CLOCK_PAGE`: the clock page (Milestone 574, tentative number): `0` off, another
+    /// value on; unset: the image's epoch.
+    pub clock_page: Option<String>,
+    /// `HYDO_HVM_CONSOLE_STRINGS`: `0` keeps the console on the UART's registers when the
+    /// engine offers the clock page (Milestone 574, tentative number).
+    pub console_strings: Option<String>,
 }
 
 impl Options {
@@ -226,6 +232,8 @@ impl Options {
             phases: e.set_not_0(HYDO_HVM_PHASES),
             copy_threads: t(HVM_COPY_THREADS),
             svc_call: t(HYDO_HVM_SVC_CALL),
+            clock_page: t(HYDO_HVM_CLOCK_PAGE),
+            console_strings: t(HYDO_HVM_CONSOLE_STRINGS),
         }
     }
 }

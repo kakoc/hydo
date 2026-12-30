@@ -882,11 +882,21 @@ impl Host {
         if x == self.c.last_x {
             return false; // a kick or an observer exit: not a new exit
         }
+        let prev = self.c.last_x;
         self.c.last_x = x;
         self.c.at = x;
+        // Milestone 574 (tentative number): with the clock page an exit can count the guest's
+        // reads in memory too, and pass a cadence stop's exit count: the stop comes at the first
+        // real exit at or after it. Without a page each exit counts one, and the rule is the
+        // multiple's, as before
+        let cadence = if vm.m.pv != 0 && x > prev {
+            next_cadence(prev, self.c.k.cad0, self.c.rb) <= x
+        } else {
+            x.wrapping_sub(self.c.k.cad0).is_multiple_of(self.c.rb)
+        };
         let why = if self.ctl_due(vm) {
             Some(StopWhy::Send)
-        } else if x.wrapping_sub(self.c.k.cad0).is_multiple_of(self.c.rb) {
+        } else if cadence {
             Some(StopWhy::Cadence)
         } else {
             None
@@ -912,6 +922,15 @@ impl Host {
         }
         false
     }
+}
+
+/// Milestone 574 (tentative number): the first exit count after `x` where the cadence stops
+/// (`ctl_hook`: the exit counts whose distance from `cad0` is a multiple of `rb`). With the clock
+/// page the cadence stops at the first real exit at or after it.
+fn next_cadence(x: u64, cad0: u64, rb: u64) -> u64 {
+    let rb = rb.max(1);
+    let d = x.wrapping_sub(cad0) % rb;
+    x.saturating_add(rb - d)
 }
 
 fn last_verdict(vm: &Vmm, from: usize) -> String {
@@ -1357,7 +1376,7 @@ impl Engine {
         let _ = writeln!(
             t,
             "{phase} mach {:016x} exits {} vtime {}",
-            fnv(&vm.m.without_stats().bytes(), OFFSET),
+            vm.m.hash_pv(fnv(&vm.m.without_stats().bytes(), OFFSET)),
             vm.m.exits,
             vm.m.vtime
         );
@@ -2089,6 +2108,8 @@ pub fn opts_from(o: &HvmOptions, hvmx: bool) -> VmOpts {
             .unwrap_or_else(crate::ramtree::threads),
         // set by the image's epoch or HYDO_HVM_SVC_CALL in the engine's start (Milestone 572)
         svc_call: None,
+        // set by the image's epoch or HYDO_HVM_CLOCK_PAGE in the engine's start (Milestone 574)
+        pv_offer: 0,
     }
 }
 
@@ -2303,6 +2324,31 @@ fn engine_main(
             );
         }
     }
+    // Milestone 574 (tentative number): the clock page and the console's strings
+    // (crate::clockpage): HYDO_HVM_CLOCK_PAGE when it is set, else the image's epoch (from 12);
+    // HYDO_HVM_CONSOLE_STRINGS=0 keeps the console on the UART's registers. Offered only where its
+    // reads are exact: not with the seeded clock reads (each read moves the clock by its own
+    // amount), the loop clock or the loop search (which count at the kernel's vector), or the
+    // rewind mode (which replays to a loop from a checkpoint)
+    let pv_on = match o.clock_page.as_deref().map(str::trim) {
+        Some("0") => false,
+        Some(v) if !v.is_empty() => true,
+        _ => d.hvm_clock_page,
+    };
+    let pv_exact = !vo.clock_jitter && vo.loops.is_empty() && !vo.loop_search && !vo.rw_on;
+    if pv_on && pv_exact {
+        let cons = !matches!(o.console_strings.as_deref().map(str::trim), Some("0"));
+        vo.pv_offer = if cons {
+            crate::clockpage::VER_CONS
+        } else {
+            crate::clockpage::VER_PAGE
+        };
+    } else if pv_on {
+        say(
+            &diag,
+            "hvm: no clock page: the seeded clock reads, the loop clock, the loop search or the rewind mode need every read of the clock to be an exit",
+        );
+    }
     if !vo.loops.is_empty() && vo.syscall_clock.is_none() {
         // the loop clock chooses its addresses at every entry from user mode too (a process that
         // `exec` replaced spins before any exit): the system-call breakpoint without its events
@@ -2513,6 +2559,26 @@ mod host_time_tests {
 #[cfg(test)]
 mod snap_copy_tests {
     use super::*;
+
+    /// Milestone 574 (tentative number): with the clock page, an exit that counts reads in memory
+    /// stops when it reaches or passes the next cadence stop, the exit whose distance from the
+    /// phase's start is a multiple of the cadence.
+    #[test]
+    fn the_next_cadence_stop_is_the_next_multiple() {
+        assert_eq!(next_cadence(1000, 1000, 65536), 1000 + 65536);
+        assert_eq!(next_cadence(1001, 1000, 65536), 1000 + 65536);
+        assert_eq!(next_cadence(1000 + 65535, 1000, 65536), 1000 + 65536);
+        assert_eq!(next_cadence(1000 + 65536, 1000, 65536), 1000 + 2 * 65536);
+        assert_eq!(next_cadence(7, 5, 1), 8);
+        // every exit count from cad0 on: the next stop is never skipped
+        for x in 1000..1100u64 {
+            let n = next_cadence(x, 1000, 7);
+            assert!(
+                n > x && (n - 1000).is_multiple_of(7) && n - x <= 7,
+                "{x} {n}"
+            );
+        }
+    }
 
     /// Milestone 487 (tentative number): a snapshot's own copy of RAM holds the same bytes as a
     /// plain copy, writes only the pages that are not zero, and a restore gives back the bytes and

@@ -569,6 +569,15 @@ pub struct EpochDefaults {
     /// leaves the guest a few instructions later in the kernel's entry, so the values of a run
     /// with an event move: from epoch 12. `HYDO_HVM_SVC_CALL` turns it on or off for any image.
     pub hvm_svc_call: bool,
+    /// The Mac engine's clock page and console strings (Milestone 574, tentative number): an
+    /// arm64 image names the guest kernels with the clock page (`Image-explore-io-sc-pv` and its
+    /// two twins, [`crate::kernels`]), and the engine offers the page to them. The guest then
+    /// reads the clock and counts its system calls in a page of its memory, with the values of
+    /// reads that exit, and its 8250 driver moves the console's strings and typed input through
+    /// the same page, one exit for each. The kernel is another build and the guest makes other
+    /// exits, so every Mac value moves: from epoch 12. `HYDO_HVM_CLOCK_PAGE=0` turns the engine's
+    /// offer off.
+    pub hvm_clock_page: bool,
 }
 
 /// How long the host controller lets a service of a run of `start_after: started` start before
@@ -674,6 +683,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         kvm_loop_room: epoch >= 12,
         log_head: epoch >= 12,
         hvm_svc_call: epoch >= 12,
+        hvm_clock_page: epoch >= 12,
     }
 }
 
@@ -1392,6 +1402,8 @@ mod tests {
                 assert!(!defaults(e, arch).log_head, "epoch {e} {arch}");
                 // Milestone 572 (tentative number): the Mac engine's breakpoint at el0_svc's call
                 assert!(!defaults(e, arch).hvm_svc_call, "epoch {e} {arch}");
+                // Milestone 574 (tentative number): the Mac engine's clock page
+                assert!(!defaults(e, arch).hvm_clock_page, "epoch {e} {arch}");
             }
             assert_eq!(
                 defaults(12, arch),
@@ -1401,6 +1413,7 @@ mod tests {
                     kvm_loop_room: true,
                     log_head: true,
                     hvm_svc_call: true,
+                    hvm_clock_page: true,
                     ..defaults(11, arch)
                 },
                 "{arch}"

@@ -7,7 +7,8 @@
 //! `Image-explore-netns-cg`, the variant `Image-explore-containers`, and since the fingerprint
 //! epoch 7 `Image-explore-io`, `Image-explore-netns-io` and `Image-explore-containers-io`, and
 //! for the fingerprint epoch 10 `Image-explore-io-sc`, `Image-explore-netns-io-sc` and
-//! `Image-explore-containers-io-sc`; docs/BUILD-PINS.md). `tests/kernels.rs` checks this table against those pin files and the
+//! `Image-explore-containers-io-sc`, and for the fingerprint epoch 12 `Image-explore-io-sc-pv`,
+//! `Image-explore-netns-io-sc-pv` and `Image-explore-containers-io-sc-pv`; docs/BUILD-PINS.md). `tests/kernels.rs` checks this table against those pin files and the
 //! command lines against the engines'.
 //!
 //! An image records the kernel it was built for, so an image built at epoch 2 or before keeps
@@ -18,7 +19,10 @@
 //! epoch 6 ([`record_opts`]). From the fingerprint epoch 10 the kernels have SYN cookies too
 //! (Milestone 510, tentative number, [`crate::EpochDefaults::syn_cookies`]), and on arm64 48 bits
 //! of virtual address (Milestone 519, tentative number, [`crate::EpochDefaults::arm64_va48`]), so
-//! an image built at the epochs 7 to 9 keeps naming the kernels without them.
+//! an image built at the epochs 7 to 9 keeps naming the kernels without them. From the epoch 12
+//! the arm64 kernels have the Mac engine's clock page (Milestone 574, tentative number,
+//! [`crate::EpochDefaults::hvm_clock_page`]), so an image of the epochs 10 and 11 keeps naming the
+//! kernels without it.
 //!
 //! A manifest may ask for a kernel variant with `guest.kernel` (Milestone 256,
 //! docs/design/k3s-in-guest.md): [`CONTAINERS`], a kernel with what containers and Kubernetes
@@ -192,8 +196,42 @@ pub const ARM64_KERNEL_CONTAINERS_IO_SC: Known = Known {
     version: "6.6.35",
 };
 
+/// The default arm64 guest kernel of images built at the fingerprint epoch 12 and later
+/// (Milestone 574, tentative number): [`ARM64_KERNEL_IO_SC`]'s list with the line of
+/// `hv/hvm/explore/hvm-clockpage.config` and the patch `hv/hvm/explore/apply-clockpage.py`
+/// (`build-guest-cg.sh` `NETNS=0 PROCIO=1 SYNCOOKIES=1 CLOCKPAGE=1`): the guest reads the clock and
+/// counts its system calls in a page the Mac engine keeps, and moves its console's strings and
+/// typed input through the same page.
+pub const ARM64_KERNEL_IO_SC_PV: Known = Known {
+    arch: "arm64",
+    role: Role::Kernel,
+    file: "Image-explore-io-sc-pv",
+    sha256: "3238282db42a192fad1d007239c80408a43b9f12b8ff3eb4ac39b13bbedb4f3d",
+    version: "6.6.35",
+};
+
+/// The second arm64 guest kernel with the clock page, from the fingerprint epoch 12 on
+/// (`build-guest-cg.sh` `NETNS=1 PROCIO=1 SYNCOOKIES=1 CLOCKPAGE=1`).
+pub const ARM64_NETNS_KERNEL_IO_SC_PV: Known = Known {
+    arch: "arm64",
+    role: Role::Kernel,
+    file: "Image-explore-netns-io-sc-pv",
+    sha256: "2783bd8bdd7693d7f230ea25d5e0cd651cffa08ef1bebbaf6940cd6479f78ab0",
+    version: "6.6.35",
+};
+
+/// The arm64 guest kernel of the variant [`CONTAINERS`] with the clock page, from the fingerprint
+/// epoch 12 on (`build-guest-containers.sh` `PROCIO=1 SYNCOOKIES=1 CLOCKPAGE=1`).
+pub const ARM64_KERNEL_CONTAINERS_IO_SC_PV: Known = Known {
+    arch: "arm64",
+    role: Role::Kernel,
+    file: "Image-explore-containers-io-sc-pv",
+    sha256: "06877f21abce9307e2c309afaf6474ca6bf4f514e430ad20bf2e263793ca48c4",
+    version: "6.6.35",
+};
+
 /// Every file of the table.
-pub const KNOWN: [Known; 13] = [
+pub const KNOWN: [Known; 16] = [
     X86_KERNEL,
     X86_INITRD,
     ARM64_KERNEL,
@@ -207,12 +245,16 @@ pub const KNOWN: [Known; 13] = [
     ARM64_KERNEL_IO_SC,
     ARM64_NETNS_KERNEL_IO_SC,
     ARM64_KERNEL_CONTAINERS_IO_SC,
+    ARM64_KERNEL_IO_SC_PV,
+    ARM64_NETNS_KERNEL_IO_SC_PV,
+    ARM64_KERNEL_CONTAINERS_IO_SC_PV,
 ];
 
 /// The guest kernel variant for containers (`guest.kernel: containers`, Milestone 256): the
 /// namespaces, seccomp, the memory, pids and BPF device controllers of cgroup v2, overlayfs,
 /// connection tracking, NAT, iptables and nftables, and ipsets, all built in. The Mac engine boots
-/// [`ARM64_KERNEL_CONTAINERS_IO_SC`] (an image built at the fingerprint epochs 7 to 9:
+/// [`ARM64_KERNEL_CONTAINERS_IO_SC_PV`] (an image built at the fingerprint epochs 10 and 11:
+/// [`ARM64_KERNEL_CONTAINERS_IO_SC`]; at the epochs 7 to 9:
 /// [`ARM64_KERNEL_CONTAINERS_IO`]; before the epoch 7, or with `guest.proc_io: false`:
 /// [`ARM64_KERNEL_CONTAINERS`]), the KVM engine its own builds
 /// (`hydo_kvm::kernel`). hvx boots its
@@ -257,10 +299,19 @@ pub fn arm64_kernel_of(netns: bool, proc_io: bool) -> &'static Known {
 }
 
 /// [`arm64_kernel_of`] for an image of the fingerprint epoch `epoch` (7 or later): with
-/// `proc_io`, the kernels with SYN cookies from the epoch 10
-/// ([`crate::EpochDefaults::syn_cookies`]), else the kernels of the epochs 7 to 9.
+/// `proc_io`, the kernels with the clock page from the epoch 12
+/// ([`crate::EpochDefaults::hvm_clock_page`]), the kernels with SYN cookies at the epochs 10 and
+/// 11 ([`crate::EpochDefaults::syn_cookies`]), else the kernels of the epochs 7 to 9.
 pub fn arm64_kernel_at(epoch: u64, netns: bool, proc_io: bool) -> &'static Known {
-    let sc = defaults(epoch, "arm64").syn_cookies;
+    let d = defaults(epoch, "arm64");
+    let sc = d.syn_cookies;
+    if proc_io && d.hvm_clock_page {
+        return if netns {
+            &ARM64_NETNS_KERNEL_IO_SC_PV
+        } else {
+            &ARM64_KERNEL_IO_SC_PV
+        };
+    }
     match (netns, proc_io, sc) {
         (true, true, true) => &ARM64_NETNS_KERNEL_IO_SC,
         (false, true, true) => &ARM64_KERNEL_IO_SC,
@@ -276,6 +327,8 @@ pub fn arm64_kernel_at(epoch: u64, netns: bool, proc_io: bool) -> &'static Known
 pub fn arm64_containers_kernel_at(epoch: u64, proc_io: bool) -> &'static Known {
     if !proc_io {
         &ARM64_KERNEL_CONTAINERS
+    } else if defaults(epoch, "arm64").hvm_clock_page {
+        &ARM64_KERNEL_CONTAINERS_IO_SC_PV
     } else if defaults(epoch, "arm64").syn_cookies {
         &ARM64_KERNEL_CONTAINERS_IO_SC
     } else {

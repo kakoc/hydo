@@ -36,8 +36,10 @@
 //! Each part's time is its own: no part holds another, so `other` is the wall time less all of
 //! them.
 //!
-//! At the line's end come the console's exits by register (`| uart`) and the system-call clock's
-//! stops, the system calls among them, and its events (`| sysclock`).
+//! At the line's end come the console's exits by register (`| uart`), the system-call clock's
+//! stops, the system calls among them, and its events (`| sysclock`), and with a clock page
+//! (Milestone 574, tentative number) its reads in memory, its system-call clock events, and the
+//! console's strings and typed-input batches with their bytes (`| page`).
 
 use std::cell::Cell;
 use std::time::Instant;
@@ -155,6 +157,9 @@ pub struct Phases {
     uart: [Cell<u64>; 16],
     /// the system-call clock's stops, system calls and events at the last line
     sc_last: (u64, u64, u64),
+    /// the clock page's counts at the last line (Milestone 574, tentative number): reads in
+    /// memory, events, strings out and their bytes, typed-input batches and their bytes
+    pv_last: [u64; 6],
 }
 
 impl Default for Phases {
@@ -177,6 +182,7 @@ impl Phases {
             jump_ticks: 0,
             uart: std::array::from_fn(|_| Cell::new(0)),
             sc_last: (0, 0, 0),
+            pv_last: [0; 6],
         }
     }
 
@@ -219,8 +225,10 @@ impl Phases {
     }
 
     /// The line of the parts since the last one (then counted again from zero); `sc`: the
-    /// system-call clock's stops, system calls and events so far.
-    pub fn line(&mut self, tag: &str, sc: Option<(u64, u64, u64)>) -> String {
+    /// system-call clock's stops, system calls and events so far; `pv`: the clock page's counts
+    /// so far (reads in memory, events, strings out and their bytes, typed-input batches and
+    /// their bytes).
+    pub fn line(&mut self, tag: &str, sc: Option<(u64, u64, u64)>, pv: Option<[u64; 6]>) -> String {
         let wall = self.since.elapsed().as_secs_f64();
         let secs = |ticks: u64| ticks as f64 / crate::layout::CNTFRQ as f64;
         let mut s = format!(
@@ -290,9 +298,20 @@ impl Phases {
                 e.saturating_sub(e0)
             ));
         }
+        if let Some(p) = pv {
+            let d: Vec<u64> = (0..6)
+                .map(|i| p[i].saturating_sub(self.pv_last[i]))
+                .collect();
+            s.push_str(&format!(
+                " | page reads {} events {} out {} out-bytes {} in {} in-bytes {}",
+                d[0], d[1], d[2], d[3], d[4], d[5]
+            ));
+        }
         let last = sc.unwrap_or((0, 0, 0));
+        let pv_last = pv.unwrap_or(self.pv_last);
         *self = Phases::new();
         self.sc_last = last;
+        self.pv_last = pv_last;
         s
     }
 }
@@ -333,7 +352,7 @@ mod tests {
         p.uart(false, 0);
         p.uart(true, 5);
         p.guest(CNTFRQ, 7);
-        let l = p.line("r1", Some((10, 8, 1)));
+        let l = p.line("r1", Some((10, 8, 1)), Some([100, 2, 3, 40, 1, 5]));
         assert!(l.starts_with("hydo-hvm: PHASES r1 wall "), "{l}");
         assert!(l.contains("guest 1.00 s"), "{l}");
         assert!(l.contains("exits 7"), "{l}");
@@ -348,9 +367,14 @@ mod tests {
         assert!(l.contains("| fp 0.0625 s n 1"), "{l}");
         assert!(l.contains("| uart out-thr 1 in-rbr 0 in-lsr 1"), "{l}");
         assert!(l.contains("| sysclock stops 10 svc 8 events 1"), "{l}");
-        let l2 = p.line("r2", Some((15, 9, 1)));
+        assert!(
+            l.contains("| page reads 100 events 2 out 3 out-bytes 40 in 1 in-bytes 5"),
+            "{l}"
+        );
+        let l2 = p.line("r2", Some((15, 9, 1)), Some([150, 2, 3, 40, 1, 5]));
         assert!(l2.contains("exits 0"), "{l2}");
         assert!(!l2.contains("to-counter"), "{l2}");
         assert!(l2.contains("| sysclock stops 5 svc 1 events 0"), "{l2}");
+        assert!(l2.contains("| page reads 50 events 0 out 0"), "{l2}");
     }
 }

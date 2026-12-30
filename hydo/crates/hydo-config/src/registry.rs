@@ -391,6 +391,17 @@ variables! {
     /// reach too. Unset: the image's fingerprint epoch decides (the call from 12). With the loop
     /// clock it is the vector.
     HYDO_HVM_SVC_CALL: Hvm, Developer, "`0` the vector, other values the call", "the image's epoch", "hydo-hvm";
+    /// The Mac engine's clock page (Milestone 574, tentative number): the guest kernels of the
+    /// epoch 12 read the clock and count their system calls in a page the engine keeps, with the
+    /// values of reads that exit. `0`: the engine offers no page, and every read is an exit as
+    /// before; another value: it offers one to every kernel that asks. Unset: the image's
+    /// fingerprint epoch decides (from 12). Never with the seeded clock reads, the loop clock or
+    /// the rewind mode.
+    HYDO_HVM_CLOCK_PAGE: Hvm, Developer, "`0` off, other values on", "the image's epoch", "hydo-hvm";
+    /// `0`: with the clock page, the console stays on the UART's registers; else the guest's
+    /// console strings and typed input go through the page, one exit for each (Milestone 574,
+    /// tentative number).
+    HYDO_HVM_CONSOLE_STRINGS: Hvm, Developer, "`0` off, other values on", "on with the clock page", "hydo-hvm";
     /// `0`: no spin observer (the bare watchdog).
     HVM_SPIN_OBSERVE: Hvm, Developer, "flag: not `0`", "on", "hydo-hvm";
     /// The spin observer's log file.

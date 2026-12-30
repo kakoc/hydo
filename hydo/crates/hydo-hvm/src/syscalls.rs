@@ -250,6 +250,10 @@ impl Vmm {
         let Some((at, _)) = self.sc.as_ref().and_then(|s| s.vec) else {
             return;
         };
+        // Milestone 574 (tentative number): the guest counts its system calls in the clock page
+        if self.pv_serves() {
+            return;
+        }
         let m = self.v().sys(sr::MDSCR_EL1, 0);
         let had = self.sc.as_ref().is_some_and(|s| s.armed);
         if let Some(sc) = self.sc.as_mut() {

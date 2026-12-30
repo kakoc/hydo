@@ -74,6 +74,12 @@ pub struct Mach {
     pub n_irq_line: u64,
     pub n_steps: u64,
     pub n_step_runs: u64,
+    /// Milestone 574 (tentative number): the guest's clock page ([`crate::clockpage`]), its
+    /// guest-physical address (0: none) and the version the engine offered at its registration.
+    /// Not in [`Mach::bytes`], the C layout: the fingerprints mix them only when a page is
+    /// registered ([`Mach::hash_pv`]), so a guest without one keeps every value.
+    pub pv: u64,
+    pub pv_ver: u64,
 }
 
 /// sizeof(struct mach) on arm64 macOS.
@@ -135,6 +141,15 @@ impl Mach {
         }
         debug_assert_eq!(o, MACH_SIZE);
         b
+    }
+
+    /// The clock page's registration mixed into the hash `h`, when the guest registered one
+    /// (Milestone 574, tentative number); else `h` itself.
+    pub fn hash_pv(&self, h: u64) -> u64 {
+        if self.pv == 0 {
+            return h;
+        }
+        crate::fnv::fnv_u64(self.pv_ver, crate::fnv::fnv_u64(self.pv, h))
     }
 
     /// The machine state minus the pure statistics counters (what the fingerprints hash).
@@ -424,6 +439,12 @@ impl Pct {
     /// registers only then).
     pub fn due(&self, exits: u64) -> bool {
         self.on && self.next < self.n && self.pt[self.next as usize] <= exits
+    }
+
+    /// The exit count of the next point, if one is left (Milestone 574, tentative number: the
+    /// clock page's room ends before it, so the point comes at a real exit).
+    pub fn next_at(&self) -> Option<u64> {
+        (self.on && self.next < self.n).then(|| self.pt[self.next as usize])
     }
 
     /// Fire every point due at exit count `exits` (called once per counted exit, when

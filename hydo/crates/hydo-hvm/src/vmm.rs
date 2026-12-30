@@ -237,6 +237,18 @@ pub struct VmOpts {
     /// of `el0_svc` ([`crate::syscalls`]): its `el0t_64_sync_handler` and `el0_svc`; None: at
     /// the vector, as every recorded value was taken
     pub svc_call: Option<(u64, u64)>,
+    /// Milestone 574 (tentative number): the clock page this engine offers ([`crate::clockpage`]):
+    /// 0 none, as every recorded value was taken; 2 the page; 3 the page and the console's strings
+    pub pv_offer: u64,
+}
+
+/// Whether `insn` is an exclusive load (`LDXR`, `LDAXR`, `LDXP`, `LDAXP`), which a single step
+/// breaks: the step clears the exclusive monitor, so the guest's loop never completes. The LSE
+/// pair compare-and-swap (`CASP` and its forms) shares the class's bits but names its compare
+/// register in `Rs` (an exclusive load has 31 there), and a step does not break it: Milestone 574
+/// (tentative number) found a step stopped at `CASPAL` in the guest kernel's `__slab_free`.
+pub fn is_load_exclusive(insn: u32) -> bool {
+    (insn & 0x3fc0_0000) == 0x0840_0000 && (insn >> 16) & 0x1f == 0x1f
 }
 
 /// One VM held by this process (Hypervisor.framework allows one VM per process).
@@ -316,6 +328,12 @@ pub struct Vmm {
     pub ph: Option<Box<crate::phases::Phases>>,
     /// [`VmOpts::copy_threads`]
     pub copy_threads: usize,
+    /// [`VmOpts::pv_offer`]
+    pub pv_offer: u64,
+    /// the clock page's `reads` and `sys` at the last kick or exit ([`Vmm::pv_moved`])
+    pub(crate) pv_seen: (u64, u64),
+    /// the clock page's counts, for `HYDO_HVM_PHASES`: in no snapshot and no fingerprint
+    pub(crate) pv_stats: crate::clockpage::PvStats,
 }
 
 /// The guest RAM view the devices use.
@@ -427,6 +445,9 @@ impl Vmm {
             sc_by_search: false,
             ph: o.phases.then(|| Box::new(crate::phases::Phases::new())),
             copy_threads: o.copy_threads,
+            pv_offer: o.pv_offer,
+            pv_seen: (0, 0),
+            pv_stats: crate::clockpage::PvStats::default(),
         };
         if VM_HELD.swap(true, Ordering::SeqCst) {
             fatal(
@@ -948,6 +969,30 @@ impl Vmm {
         self.rxq[self.rx_tail as usize % RXQ] = c;
         self.rx_tail = self.rx_tail.wrapping_add(1);
     }
+    /// One byte from the receive queue (Milestone 574, tentative number: the clock page's typed
+    /// input takes them as the receive register's reads did).
+    pub(crate) fn rx_pop(&mut self) -> Option<u8> {
+        if !self.rx_ready() {
+            return None;
+        }
+        let c = self.rxq[self.rx_head as usize % RXQ];
+        self.rx_head = self.rx_head.wrapping_add(1);
+        Some(c)
+    }
+    /// One byte of the guest's console output: a write of the transmit register, or a byte of a
+    /// string through the clock page.
+    pub(crate) fn con_put(&mut self, v: u8) {
+        if (self.m.console_len as usize) < CONSOLE_MAX {
+            self.console[self.m.console_len as usize] = v;
+            self.m.console_len += 1;
+        }
+        if let Some(e) = &mut self.echo {
+            let _ = e.write_all(&[v]);
+            if v == b'\n' {
+                let _ = e.flush();
+            }
+        }
+    }
     fn uart_level(&self) -> bool {
         (self.m.uart.ier & 0x02) != 0 || ((self.m.uart.ier & 0x01) != 0 && self.rx_ready())
     }
@@ -1004,16 +1049,7 @@ impl Vmm {
                     self.m.uart.dll = v;
                     return;
                 }
-                if (self.m.console_len as usize) < CONSOLE_MAX {
-                    self.console[self.m.console_len as usize] = v;
-                    self.m.console_len += 1;
-                }
-                if let Some(e) = &mut self.echo {
-                    let _ = e.write_all(&[v]);
-                    if v == b'\n' {
-                        let _ = e.flush();
-                    }
-                }
+                self.con_put(v);
             }
             1 => {
                 if dlab {
@@ -1184,6 +1220,25 @@ impl Vmm {
             // hydo idle (CONFIG_ARM64_HVM_IDLE_HVC): a WFI that always exits
             self.wr(HV_REG_X0, 0);
             return self.idle_wait();
+        }
+        // Milestone 574 (tentative number): the clock page and the console's strings
+        let pv = match f as u32 {
+            crate::clockpage::HVC_PV => Some(self.pv_register(self.rd(HV_REG_X0 + 1))),
+            crate::clockpage::HVC_SYSCLOCK if self.m.pv != 0 => {
+                self.pv_stats.events += 1;
+                if let Some(sc) = self.sc.as_mut() {
+                    sc.events += 1;
+                    sc.counted += 1;
+                }
+                Some(0)
+            }
+            crate::clockpage::HVC_CONS_OUT => Some(self.pv_cons_out(self.rd(HV_REG_X0 + 1))),
+            crate::clockpage::HVC_CONS_IN => Some(self.pv_cons_in()),
+            _ => None,
+        };
+        if let Some(r) = pv {
+            self.wr(HV_REG_X0, r);
+            return false;
         }
         let ret: u64 = match f as u32 {
             0x8400_0000 => 0x0000_0002,
@@ -1462,7 +1517,8 @@ impl Vmm {
     /// `HYDO_HVM_PHASES`: the line of the parts since the last one ([`crate::phases`]).
     pub fn phases_line(&mut self, tag: &str) -> Option<String> {
         let sc = self.sc.as_ref().map(|s| (s.hits, s.counted, s.events));
-        Some(self.ph.as_mut()?.line(tag, sc))
+        let pv = self.pv_stats_now();
+        Some(self.ph.as_mut()?.line(tag, sc, pv))
     }
 
     /// `HYDO_HVM_PHASES`: the host time since `t0` to the part `p` ([`crate::phases`]).
@@ -1626,6 +1682,9 @@ impl Vmm {
                 if self.sp.rw_on && !self.sp.ob_on && !self.sp.rp_on && !self.sp.ob_stepover {
                     self.ck_take();
                 }
+                // Milestone 574 (tentative number): the clock page's now and room, after an exit
+                // or a jump of the clock, never after a kick alone
+                self.pv_write(up);
             }
             resume = false;
             self.ct_unpark();
@@ -1738,6 +1797,12 @@ impl Vmm {
                             return STOP_SPIN;
                         }
                     }
+                }
+                // Milestone 574 (tentative number): the guest reads the clock or makes system calls
+                // in the clock page, so its next exit is near: no look
+                if self.pv_moved() {
+                    self.watch.set_backoff(1.0);
+                    continue;
                 }
                 let obs = self.watch.observe;
                 // a contract's step in progress, or the guest at a contract's breakpoint: the
@@ -1947,9 +2012,17 @@ impl Vmm {
                     self.ob_disarm(); // a real exit: the guest is not spinning; handle it
                 }
             }
+            // Milestone 574 (tentative number): the clock page's system-call clock event (an HVC
+            // of the guest's), and its reads in memory, which become exits before this one
+            let pv_event = e.reason == hv::HV_EXIT_REASON_EXCEPTION
+                && e2 == 0x16
+                && self.m.pv != 0
+                && self.rd(HV_REG_X0) as u32 == crate::clockpage::HVC_SYSCLOCK;
+            self.pv_fold();
+            self.pv_exit(pv_event);
             self.m.exits += 1;
             if let Some(ph) = self.ph.as_deref() {
-                let k = if sc_event || lc_event {
+                let k = if sc_event || lc_event || pv_event {
                     crate::phases::Kind::ClockEv
                 } else {
                     crate::phases::kind(e2, e.pa, e.syndrome, (RAM_BASE, RAM_BASE + self.ram_size))
@@ -1959,7 +2032,7 @@ impl Vmm {
                 handled = t_end.map(|t| (k, t));
             }
             // the system-call clock's event moves the clock by its steps
-            let steps = match (&self.sc, sc_event, &self.lc, lc_event) {
+            let steps = match (&self.sc, sc_event || pv_event, &self.lc, lc_event) {
                 (Some(sc), true, _, _) => sc.steps,
                 (_, _, Some(lc), true) => lc.c.steps,
                 _ => 1,
@@ -2030,7 +2103,7 @@ impl Vmm {
                             );
                         }
                     }
-                    if (insn & 0x3fc0_0000) == 0x0840_0000 {
+                    if is_load_exclusive(insn) {
                         fatal(3, &format!("hvm: single-step reached an exclusive load at pc 0x{pc:x} (build the guest with LSE atomics)"));
                     }
                     if self.rd(HV_REG_CPSR) & 0x80 == 0 {
@@ -2159,7 +2232,7 @@ impl Vmm {
         let s = self.vtake();
         let console = fnv(&self.console[..self.m.console_len as usize], OFFSET);
         let regs = s.hash_regs(OFFSET);
-        let mut mach = fnv(&self.m.without_stats().bytes(), OFFSET);
+        let mut mach = self.m.hash_pv(fnv(&self.m.without_stats().bytes(), OFFSET));
         if self.vio.attached() {
             mach = self.vio.hash(mach);
         }
@@ -2187,6 +2260,8 @@ impl Vmm {
         h = fnv(&self.console[..self.m.console_len as usize], h);
         h = s.hash_regs(h);
         h = fnv(&self.m.without_stats().bytes(), h);
+        // Milestone 574 (tentative number): the clock page's registration, only when there is one
+        h = self.m.hash_pv(h);
         h = fnv_u64(self.ram_size, h);
         if self.vio.attached() {
             h = self.vio.hash(h);
@@ -2215,5 +2290,22 @@ impl Drop for Vmm {
         if let Some(j) = self.wd.take() {
             let _ = j.join();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_lse_pair_compare_and_swap_is_no_exclusive_load() {
+        assert!(is_load_exclusive(0xc85f_7c20)); // ldxr x0, [x1]
+        assert!(is_load_exclusive(0xc85f_fc20)); // ldaxr x0, [x1]
+        assert!(is_load_exclusive(0x885f_7c20)); // ldxr w0, [x1]
+        assert!(is_load_exclusive(0xc87f_0820)); // ldxp x0, x2, [x1]
+        assert!(!is_load_exclusive(0x4860_fc82)); // caspal x0, x1, x2, x3, [x4] (__slab_free)
+        assert!(!is_load_exclusive(0x4820_7c82)); // casp x0, x1, x2, x3, [x4]
+        assert!(!is_load_exclusive(0xc800_7c20)); // stxr w0, x0, [x1]
+        assert!(!is_load_exclusive(0xf940_0020)); // ldr x0, [x1]
     }
 }

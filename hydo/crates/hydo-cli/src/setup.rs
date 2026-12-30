@@ -138,9 +138,9 @@ pub fn asset_release_path(p: Platform, asset: &str) -> Option<String> {
             if let Some(f) = a.strip_prefix("tc/").or_else(|| a.strip_prefix("netns/")) {
                 return Some(format!("guest/tc/{f}"));
             }
-            // the symbols and layouts of the kernels of the fingerprint epochs 7 and 10 lie beside
-            // them, where `hydo inspect stacks` and the resource account look (Milestones 419 and
-            // 510)
+            // the symbols and layouts of the kernels of the fingerprint epochs 7, 10 and 12 lie
+            // beside them, where `hydo inspect stacks` and the resource account look (Milestones
+            // 419, 510 and 574)
             let kernel = a
                 .strip_suffix(".System.map")
                 .or_else(|| a.strip_suffix(".btf"))
@@ -153,6 +153,9 @@ pub fn asset_release_path(p: Platform, asset: &str) -> Option<String> {
                             | "Image-explore-io-sc"
                             | "Image-explore-netns-io-sc"
                             | "Image-explore-containers-io-sc"
+                            | "Image-explore-io-sc-pv"
+                            | "Image-explore-netns-io-sc-pv"
+                            | "Image-explore-containers-io-sc-pv"
                     )
                 })
                 .unwrap_or(a);
@@ -167,7 +170,10 @@ pub fn asset_release_path(p: Platform, asset: &str) -> Option<String> {
                 | "Image-explore-containers-io"
                 | "Image-explore-io-sc"
                 | "Image-explore-netns-io-sc"
-                | "Image-explore-containers-io-sc" => Some(format!("hv/hvm/explore/out/{a}")),
+                | "Image-explore-containers-io-sc"
+                | "Image-explore-io-sc-pv"
+                | "Image-explore-netns-io-sc-pv"
+                | "Image-explore-containers-io-sc-pv" => Some(format!("hv/hvm/explore/out/{a}")),
                 "busybox"
                 | "mke2fs"
                 | "hydo_fc"
@@ -1584,7 +1590,7 @@ mod tests {
     fn the_built_in_lists_parse_and_map_into_the_release() {
         for (p, assets, guest, n_assets, n_guest) in [
             (Platform::Linux, LINUX_ASSETS, LINUX_GUEST, 70, 7),
-            (Platform::Mac, MAC_ASSETS, MAC_GUEST, 83, 6),
+            (Platform::Mac, MAC_ASSETS, MAC_GUEST, 92, 6),
         ] {
             let a = parse_sums(assets).unwrap();
             assert_eq!(a.len(), n_assets, "{p:?} assets");
@@ -1598,8 +1604,8 @@ mod tests {
             }
             // Milestone 419: each kernel of the fingerprint epoch 7 has its symbols beside it,
             // where `hydo inspect stacks` and the resource account look, and so has each kernel
-            // of the epoch 10 (Milestone 510); the hvx kernel keeps its layouts in its image, so
-            // it has only the map
+            // of the epoch 10 (Milestone 510) and each Mac kernel of the epoch 12 (Milestone 574);
+            // the hvx kernel keeps its layouts in its image, so it has only the map
             let kernels: &[&str] = match p {
                 Platform::Linux => &[
                     "guest/bzImage-kvm-io",
@@ -1618,6 +1624,9 @@ mod tests {
                     "hv/hvm/explore/out/Image-explore-io-sc",
                     "hv/hvm/explore/out/Image-explore-netns-io-sc",
                     "hv/hvm/explore/out/Image-explore-containers-io-sc",
+                    "hv/hvm/explore/out/Image-explore-io-sc-pv",
+                    "hv/hvm/explore/out/Image-explore-netns-io-sc-pv",
+                    "hv/hvm/explore/out/Image-explore-containers-io-sc-pv",
                 ],
             };
             for k in kernels {
