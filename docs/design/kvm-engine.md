@@ -275,6 +275,62 @@ observer never proves it a cycle. So at a watchdog's kick the engine first compa
 without a look (`Vmm::pv_moved`). A look changes nothing in a run that it does not resolve, so
 this moves no value; in Redis's exploration the looks fell from 686 to 71.
 
+## The console's strings (Milestone 569, tentative number, the fingerprint epoch 12)
+
+The console is the guest's 16550 serial port on the ports `0x3f8` to `0x3ff`. It carries the
+kernel's log, the agent's records with the services' output, and the host's typed input to the
+agent. On KVM each access to one of its registers is a VM exit:
+
+- A line of the kernel's log costs one exit for each byte, a status register (LSR) read for
+  each 16 bytes, and three exits for the interrupt-enable register (IER).
+- A write of the agent to its tty costs one exit for each byte. Its transmitter interrupt costs
+  exits for the IIR, LSR, and IER registers and for the PIC.
+- A typed byte costs a read of the receive register (RBR) and a read of LSR. Its interrupt costs
+  two IIR reads, an LSR read, an MSR read, and the PIC's exits.
+
+A string `OUT` (`rep outsb`) does not help: stock KVM emulates it with one exit to the engine
+for each byte.
+
+**The protocol.** The interface version (an IN of `0x5ec`) is 3 when the engine offers the
+clock page and the console's strings. The kernel reads it once, at the page's registration, so
+the console's strings exist only where the page does: one vCPU, the epoch 12's kernels, and the
+engine's offer. The clock page's first 64 bytes are its fields, the next 3,776 bytes are the
+output area, and the last 256 bytes are the input area. The port `0x5fc` works in both
+directions:
+
+- An OUT of a count `n` hands the engine the output area's first `n` bytes. At that exit the
+  engine appends them to the console, in order.
+- An IN makes the engine move up to 256 bytes of typed input from its receive queue into the
+  input area, and gives their count. The bytes leave the queue as the RBR reads took them.
+
+**The kernel's side.** `hv/kvm/linux/hydo-kvm-console.patch` comes after the clock page's patch
+in the same four kernels (`bzImage-kvm-io-sc-pv` and the three others). It changes the 8250
+driver in four places:
+
+- `serial8250_console_write`, the kernel's log: the whole string with `\r` before each `\n`,
+  as the driver writes a line, without the IER and LSR accesses.
+- `serial8250_tx_chars`, a write to the tty: every pending byte of the transmit buffer, then the
+  wake-up of the writer and the end of the transmission.
+- `__start_tx`: the bytes go out at once, from the write itself, instead of from the
+  transmitter's interrupt. The driver's `UART_BUG_TXEN` path calls `serial8250_tx_chars` there
+  too.
+- `serial8250_handle_irq`: one IN takes the typed bytes into the tty's buffer, without LSR and
+  MSR. While more bytes wait, the line stays up, and the 8250 core's next pass takes them.
+
+The early console (`earlyprintk`) and the real console's first lines keep their byte writes:
+they come before the clock page's registration, an early initcall.
+
+**What a guest sees.** The console and the agent receive the same bytes in the same order. The
+guest makes fewer exits, and its clock counts exits, so its clock moves less while it writes or
+reads, and every KVM value of the epoch 12 moves. `HYDO_KVM_CONSOLE_STRINGS=0` makes the engine
+answer 2, and a kernel of the epoch 12 uses the 16550's registers as before. An epoch-11 image
+boots a kernel without the patch and the engine answers 1, so its values stay. The engine serves
+the port whenever the page is registered. So a snapshot of a guest that chose the strings at its
+boot runs on in an engine that does not offer them. The tests
+`the_console_strings_give_the_same_bytes_in_one_exit_each` and
+`typed_input_comes_through_the_clock_page_in_one_exit` check the bytes, the exits, and the
+repeat.
+
 ## Images and the kernel an image names
 
 An x86_64 image records the kernel its root and initramfs were made for (M155,
@@ -394,6 +450,7 @@ hvx's kernel did not change: nixpkgs's configuration of `linux_6_6` has `CONFIG_
 | 8259 PIC pair | ports `0x20/0x21`, `0xa0/0xa1`; every line level-triggered, fixed priorities |
 | hydo clock, wall clock, timer, power | ports `0x5e0`, `0x5e4`, `0x5e8` (IRQ 0), `0x5ec` |
 | the clock page's registration, the system-call clock's event (epoch 12) | ports `0x5f4`, `0x5f8` ("The clock page") |
+| the console's strings (epoch 12) | port `0x5fc` ("The console's strings") |
 | 16550 UART (the console, the agent's channel) | ports `0x3f8..0x3ff`, IRQ 4 |
 | virtio-mmio block (the image's disk) | `0xd0000000`, IRQ 5 |
 | virtio-mmio network (when asked) | `0xd0000200`, IRQ 6 |

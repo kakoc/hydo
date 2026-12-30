@@ -206,35 +206,37 @@ diff -ruN a/drivers/tty/serial/8250/8250_port.c b/drivers/tty/serial/8250/8250_p
  
  	if (serial8250_set_THRI(up)) {
  		if (up->bugs & UART_BUG_TXEN) {
-@@ -1805,7 +1831,20 @@
- 		__stop_tx(up);
+@@ -1802,6 +1828,19 @@
  		return;
  	}
+ 	if (uart_circ_empty(xmit)) {
++		__stop_tx(up);
++		return;
++	}
 +
 +	if (hydo_cons_port(port)) {
 +		unsigned int n = uart_circ_chars_pending(xmit);
 +		unsigned int n1 = CIRC_CNT_TO_END(xmit->head, xmit->tail,
 +						  UART_XMIT_SIZE);
- 
++
 +		hydo_cons_write(xmit->buf + xmit->tail, n1, xmit->buf, n - n1,
 +				false);
 +		uart_xmit_advance(port, n);
 +		uart_write_wakeup(port);
-+		__stop_tx(up);
-+		return;
-+	}
-+
- 	count = up->tx_loadsz;
- 	do {
- 		serial_out(up, UART_TX, xmit->buf[xmit->tail]);
-@@ -1914,6 +1953,26 @@
+ 		__stop_tx(up);
+ 		return;
+ 	}
+@@ -1913,6 +1952,29 @@
+ 		return 0;
  
  	spin_lock_irqsave(&port->lock, flags);
- 
++
 +	if (hydo_cons_port(port)) {
 +		/*
 +		 * up to HYDO_PV_RX typed bytes in one exit, without LSR and MSR;
-+		 * the line stays up while more wait, and the next pass takes them
++		 * the line stays up while more wait, and the next pass takes them.
++		 * Each byte has the status of a received one (UART_LSR_DR), so a
++		 * tty without CREAD drops it, as serial8250_read_char's caller does.
 +		 */
 +		const char *b;
 +		unsigned int i, n = hydo_cons_read(&b);
@@ -243,18 +245,18 @@ diff -ruN a/drivers/tty/serial/8250/8250_port.c b/drivers/tty/serial/8250/8250_p
 +			port->icount.rx++;
 +			if (uart_prepare_sysrq_char(port, b[i]))
 +				continue;
-+			uart_insert_char(port, 0, UART_LSR_OE, b[i], TTY_NORMAL);
++			uart_insert_char(port, UART_LSR_DR, UART_LSR_OE, b[i],
++					 TTY_NORMAL);
 +		}
 +		if (n)
 +			tty_flip_buffer_push(&port->state->port);
 +		uart_unlock_and_check_sysrq_irqrestore(port, flags);
 +		return 1;
 +	}
-+
+ 
  	status = serial_lsr_in(up);
  
- 	/*
-@@ -3404,6 +3463,14 @@
+@@ -3404,6 +3466,14 @@
  	else
  		spin_lock_irqsave(&port->lock, flags);
  
