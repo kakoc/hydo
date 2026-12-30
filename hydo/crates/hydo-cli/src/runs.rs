@@ -1409,11 +1409,15 @@ pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
     if argv.iter().any(|a| a == "-h" || a == "--help") {
         println!(
             "usage: hydo run [IMG] \"<schedule>\" [--image IMG] [--set KEY=VALUE] [--out DIR] [--known-errors FILE] \
-             [--no-diagnose] [--memory] [--json] [--record-findings] [--exit-zero] [--vcpus N] [--turn-margin N] [--run-limit SECS]{}\n{RUN_OPTS_HELP}\n{RUN_LIMIT_HELP}\n  \
+             [--no-diagnose] [--memory] [--json] [--contrast] [--record-findings] [--exit-zero] [--vcpus N] [--turn-margin N] [--run-limit SECS]{}\n{RUN_OPTS_HELP}\n{RUN_LIMIT_HELP}\n  \
              --set KEY=VALUE  run the image built with that build parameter (`hydo build --set`; repeat\n                   \
              it for more)\n  \
              --memory         after the run, print each service's peak memory (one more replay\n                   \
              to the run's end; the run itself is unchanged)\n  \
+             --contrast       after a failure, run a few variations of the schedule picked by the\n                   \
+             kind of failure (a kill in place of a power cut, a graceful stop, the same\n                   \
+             commands one at a time ...) and say in the failure's account what they show\n                   \
+             (`hydo guide contrast`); --contrast-budget SECS: start none after SECS (1800)\n  \
              --record-findings  record the run's finding in the findings store at its end\n                   \
              ($HYDO_FINDINGS_STORE or ~/.hydo/findings; `hydo findings --help`)\n  \
              --json           a refusal is also one JSON line on stdout, {{\"refused\": \"<reason>\", \"status\": 5}}\n  \
@@ -1483,6 +1487,8 @@ pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
         }
         None => false,
     };
+    // Milestone 570 (tentative number): `--contrast [--contrast-budget SECS]`
+    let contrast = crate::contrast::take_flags(&mut args).unwrap_or_else(|e| die(&e));
     let opts = RunOpts::take(ctx, &mut args);
     let image = find_image(ctx, &mut args);
     if args.len() != 1 {
@@ -1558,6 +1564,9 @@ pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
     } else {
         None
     };
+    if let (Some(budget), false) = (contrast, run.verdict.kind == "ok") {
+        crate::contrast::for_run(ctx, &image, &opts, &outdir, &run, budget);
+    }
     let shown = outdir.display().to_string();
     if let Some(a) = crate::htmlreport::account::of_run(&outdir, &run, &shown) {
         println!();

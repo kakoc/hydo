@@ -46,6 +46,9 @@ pub struct Account {
     pub again: String,
     /// The command that opens the moment it failed.
     pub look: Option<String>,
+    /// The contrast runs (Milestone 570, tentative number): each outcome in words and the
+    /// command that runs it.
+    pub contrasts: Vec<(String, String)>,
     /// How sure hydo is.
     pub sure: String,
 }
@@ -716,6 +719,56 @@ fn concurrent(recs: &[Rec], pr: &Project) -> bool {
                 w.contains("at once") || w.contains("concurrent") || w.contains("same moment")
             })
         })
+}
+
+/// What a run says about itself for its contrast runs (Milestone 570, tentative number).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RunFacts {
+    /// Its requests ran at the same moment ([`concurrent`]).
+    pub concurrent: bool,
+    /// A test command says that it sends its requests at once by itself.
+    pub sends_at_once: bool,
+    /// The guest's time of its first fault, in seconds.
+    pub fault_s: Option<f64>,
+    /// The default composition's `p`, `q` and `r` (`HYDO-COMPOSE plan W=- ...`).
+    pub compose: Option<(u64, Option<u64>, u64)>,
+}
+
+/// [`RunFacts`] of a run whose files `files` names, with the project when it is known.
+pub fn run_facts_with(dir: &Path, run: &Run, files: &RunFiles, pr: Option<&Project>) -> RunFacts {
+    let own;
+    let pr = match pr {
+        Some(p) => p,
+        None => {
+            let image = run.image.as_ref().map(|i| i.path.as_str());
+            own = story::project(dir, image, &[]);
+            &own
+        }
+    };
+    let recs = console_records(dir, run, files);
+    let sends_at_once = commands_run(&recs).iter().any(|(c, _)| {
+        command_words(pr, c).is_some_and(|w| {
+            let w = w.to_lowercase();
+            w.contains("at once") || w.contains("concurrent") || w.contains("same moment")
+        })
+    });
+    let console = std::fs::read(dir.join(files.console(Conv::Run)))
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .unwrap_or_default();
+    RunFacts {
+        concurrent: at_once(&recs) > 1 || sends_at_once,
+        sends_at_once,
+        fault_s: recs.iter().find_map(|r| match r {
+            Rec::Fault { kind, secs, .. } if kind.starts() => *secs,
+            _ => None,
+        }),
+        compose: crate::contrast::compose_of(&console),
+    }
+}
+
+/// [`RunFacts`] of a run directory.
+pub fn run_facts(dir: &Path, run: &Run) -> RunFacts {
+    run_facts_with(dir, run, &RunFiles::default(), None)
 }
 
 /// The sentences of what hydo did: the disk's fault first, each fault with the app's last
@@ -1593,6 +1646,8 @@ pub struct Context<'a> {
     pub again: Option<String>,
     /// The command that opens the moment it failed; an exploration keeps no run directory.
     pub look: Option<Option<String>>,
+    /// The failure's contrast runs; a run directory's own `contrasts.json` when None.
+    pub contrasts: Option<crate::contrast::Contrasts>,
 }
 
 /// The account of a failed run (`dir` holds its files as `c.files` names them).
@@ -1650,6 +1705,61 @@ pub fn build(dir: &Path, run: &Run, shown: &str, c: Context) -> Option<Account> 
         }
     }
     let (mut cause, cause_quotes, code) = cause(dir, run, &recs, &ids, &what, pr);
+    // Milestone 570 (tentative number): what the contrast runs measured, first; a measured
+    // cause takes the place of the guess from the fault and the promise
+    let again = c
+        .again
+        .clone()
+        .unwrap_or_else(|| story::replay_command(pr, image, run.engine.as_ref(), &run.schedule));
+    let mut contrast_lines: Vec<(String, String)> = Vec::new();
+    if let Some(cs) = c
+        .contrasts
+        .clone()
+        .or_else(|| crate::contrast::Contrasts::read(dir))
+        .filter(|cs| cs.schedule == run.schedule)
+    {
+        let shown_ids = instead.join(" ").to_lowercase();
+        let lost = if ["never", "lost", "not there", "missing", "none of them"]
+            .iter()
+            .any(|w| shown_ids.contains(w))
+        {
+            ids.len().max(1)
+        } else {
+            0
+        };
+        let sys = sys_name(pr);
+        let say = crate::contrast::Say {
+            sys: &sys,
+            lost,
+            no_restart: matches!(what, What::NoRestart { .. }),
+        };
+        let w = crate::contrast::words(&cs, &say);
+        let guess = fault_cause(&recs, &ids, &what, pr, run);
+        let mut at = 0;
+        if w.replaces_guess {
+            if let Some(g) = &guess {
+                if let Some(i) = cause.iter().position(|x| x == g) {
+                    cause.remove(i);
+                    at = i;
+                }
+            }
+        } else if let Some(g) = &guess {
+            at = cause.iter().position(|x| x == g).map_or(0, |i| i + 1);
+        }
+        let mut add: Vec<String> = w.cause.clone();
+        add.extend(w.window.clone());
+        for (k, x) in add.into_iter().enumerate() {
+            cause.insert((at + k).min(cause.len()), x);
+        }
+        let quoted = format!("\"{}\"", run.schedule);
+        contrast_lines = crate::contrast::listed(&cs, &|sched| {
+            if again.contains(&quoted) {
+                again.replace(&quoted, &format!("\"{sched}\""))
+            } else {
+                story::replay_command(pr, image, run.engine.as_ref(), sched)
+            }
+        });
+    }
     if cause.is_empty() || problem.attention != Attention::Look {
         cause.insert(0, problem.why.clone());
     }
@@ -1663,15 +1773,17 @@ pub fn build(dir: &Path, run: &Run, shown: &str, c: Context) -> Option<Account> 
         cause,
         cause_quotes,
         code,
-        again: c.again.unwrap_or_else(|| {
-            story::replay_command(pr, image, run.engine.as_ref(), &run.schedule)
-        }),
+        again,
         look: c
             .look
             .unwrap_or_else(|| Some(format!("hydo inspect start {} --at end", quote(&folder)))),
+        contrasts: contrast_lines,
         sure: c.sure.unwrap_or_else(|| sure(dir, run, shown)),
     })
 }
+
+/// The label of the contrast runs' commands (Milestone 570, tentative number), after the replay.
+pub const CONTRASTS: &str = "What hydo changed to find the cause";
 
 /// The labels of the account's parts, in order.
 pub const LABELS: [&str; 6] = [
@@ -1732,6 +1844,12 @@ pub fn parts(a: &Account, indent: &str) -> String {
             "{indent}Your system as it was when it failed: {l}\n"
         ));
     }
+    if !a.contrasts.is_empty() {
+        o.push_str(&format!("\n{indent}{}:\n", CONTRASTS));
+        for (w, cmd) in &a.contrasts {
+            o.push_str(&format!("{body}{w}: {cmd}\n"));
+        }
+    }
     o.push_str(&format!("\n{indent}{}:\n", LABELS[5]));
     o.push_str(&wrap(&a.sure));
     o
@@ -1790,6 +1908,16 @@ pub fn html(a: &Account) -> String {
             "<p class=\"muted\">Opens your system as it was when it failed: {}</p>\n",
             code(l)
         ));
+    }
+    if !a.contrasts.is_empty() {
+        s.push_str(&format!(
+            "<h3>{}</h3>\n<ul class=\"contrasts\">\n",
+            esc(CONTRASTS)
+        ));
+        for (w, cmd) in &a.contrasts {
+            s.push_str(&format!("<li>{}: {}</li>\n", esc(w), code(cmd)));
+        }
+        s.push_str("</ul>\n");
     }
     s.push_str(&format!(
         "<h3>{}</h3>\n<p>{}</p>\n</div>\n",

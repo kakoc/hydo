@@ -21,7 +21,7 @@ pub mod history;
 pub mod merged;
 mod page;
 mod statspage;
-mod story;
+pub mod story;
 #[cfg(test)]
 mod tests;
 pub mod text;
@@ -3025,6 +3025,10 @@ pub fn exploration_story<'a>(
                     sure: Some(sure_words.clone()),
                     again: Some(command.clone()),
                     look: Some(None),
+                    // Milestone 570 (tentative number): `hydo explore --contrast`'s runs
+                    contrasts: crate::contrast::Contrasts::read(
+                        &dir.join(crate::contrast::EXPLORE_DIR).join(t),
+                    ),
                 },
             )
         });

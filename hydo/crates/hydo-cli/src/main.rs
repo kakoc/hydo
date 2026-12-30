@@ -25,6 +25,7 @@ mod clockmap;
 mod clockscan;
 mod compare;
 mod configs;
+mod contrast;
 mod ctx;
 mod delegated;
 mod diff;

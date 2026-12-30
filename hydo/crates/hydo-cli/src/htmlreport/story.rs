@@ -82,6 +82,23 @@ fn manifest_text(results: &Path, image: Option<&str>) -> Option<String> {
     None
 }
 
+/// The names of the manifest's services, in its order (Milestone 570, tentative number: a power
+/// cut's contrast kills each of them). Empty when no manifest is found.
+pub fn services(results: &Path, image: Option<&str>) -> Vec<String> {
+    let Some(t) = manifest_text(results, image) else {
+        return Vec::new();
+    };
+    let Ok(m) = hydo_manifest::parse_text(&t, "hydo.yaml", true) else {
+        return Vec::new();
+    };
+    m.get("services")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|s| s.get("name").and_then(Value::as_str).map(str::to_string))
+        .collect()
+}
+
 fn s_of(v: &Value) -> Option<String> {
     match v {
         Value::String(s) => Some(s.clone()),
