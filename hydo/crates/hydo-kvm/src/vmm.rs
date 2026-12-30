@@ -373,6 +373,9 @@ pub struct Vmm {
     pv_due: bool,
     /// the system-call clock's breakpoint goes out of the vCPUs before the next run
     pv_bps: bool,
+    /// the page's counts at the last kick, and the kicks that ran on without a look
+    pv_kick_seen: (u64, u64),
+    pub pv_kicks_run_on: u64,
     /// the clock and exits the page was last written at
     pv_at: (u64, u64),
     /// statistics: reads counted from the page, the system-call clock's events from it
@@ -630,6 +633,8 @@ impl Vmm {
             pv_sc_saved: None,
             pv_due: false,
             pv_bps: false,
+            pv_kick_seen: (0, 0),
+            pv_kicks_run_on: 0,
             pv_at: (0, 0),
             pv_reads: 0,
             pv_events: 0,
@@ -1726,6 +1731,13 @@ impl Vmm {
                         }
                     }
                 }
+                // Milestone 564 (tentative number): a guest that counted clock reads or system
+                // calls in the clock page since the last kick runs on. Every pass of a loop that
+                // reads the clock stores into the page, so no look can prove a cycle of it, and
+                // the read at the end of its room is an exit.
+                if !synth && self.pv_moved() {
+                    continue;
+                }
                 // the spin observer (crate::spin): is this a provable cycle?
                 let t_obs = Instant::now();
                 let bt0 = self.bt_count();
@@ -2187,6 +2199,7 @@ impl Vmm {
             return;
         }
         self.pv_due = true;
+        self.pv_kick_seen = (0, 0);
         let reads = self.pv_get(PV_READS);
         if reads != 0 {
             self.pv_put(PV_READS, 0);
@@ -2199,6 +2212,21 @@ impl Vmm {
         if self.pv_get(PV_SYS) != 0 {
             self.pv_put(PV_SYS, 0);
         }
+    }
+
+    /// At a kick: whether the guest's counts in the clock page moved since the last kick or exit
+    /// (the observer's choice only: a look changes nothing in a run that it does not resolve).
+    fn pv_moved(&mut self) -> bool {
+        if self.m.pv == 0 {
+            return false;
+        }
+        let now = (self.pv_get(PV_READS), self.pv_get(PV_SYS));
+        let moved = now != self.pv_kick_seen;
+        self.pv_kick_seen = now;
+        if moved {
+            self.pv_kicks_run_on += 1;
+        }
+        moved
     }
 
     /// Before the guest runs: the clock, and the reads that may stay in memory before the
@@ -4156,6 +4184,12 @@ impl Vmm {
             t.push_str(&format!(
                 " system calls {} (clock events {}, every {}th)",
                 sc.hits, sc.events, sc.k
+            ));
+        }
+        if self.m.pv != 0 {
+            t.push_str(&format!(
+                " clock page: reads {}, system-call clock events {}, kicks without a look {}",
+                self.pv_reads, self.pv_events, self.pv_kicks_run_on
             ));
         }
         if let Some(ns) = self.wc_ns {
