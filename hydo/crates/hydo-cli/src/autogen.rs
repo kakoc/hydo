@@ -6878,8 +6878,16 @@ pub fn with_retries(body: &str, top: &Path) -> (String, Vec<String>) {
                         block.push(line);
                     }
                     block.push(RETRY_LINE.into());
+                    // a unique id in the body: a second create of it conflicts, and HTTP's answer
+                    // for that is 409 (Svix's eventId), which says the effect is there already
+                    let dup = body_key(&w);
+                    if let Some(f) = &dup {
+                        block.push(format!("  dup 409                         # a second create of the same {f} answers 409"));
+                    }
                     said.push(format!(
-                        "{rid}: retried with the same key after the faults (the key: {why})"
+                        "{rid}: retried with the same key after the faults (the key: {why}{})",
+                        dup.map(|f| format!("; a 409 to a retry says that the {f} exists"))
+                            .unwrap_or_default()
                     ));
                 }
                 None if posts => said.push(format!(
@@ -13509,6 +13517,14 @@ mod tests {
                 "r0: retried with the same key after the faults (the key: the field eventId"
             ),
             "{said:?}"
+        );
+        assert!(
+            said[0].ends_with("; a 409 to a retry says that the eventId exists)"),
+            "{said:?}"
+        );
+        assert!(
+            t.contains("\n  retry 60 4\n  dup 409                         # a second create of the same eventId answers 409\n"),
+            "{t}"
         );
         assert!(
             said[1].starts_with("r1: not retried: its write carries no key"),
