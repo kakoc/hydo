@@ -1337,15 +1337,17 @@ pinned build's own. The sha256 values are in
 In a tree, put the KVM kernels in `hv/kvm/linux/out/` or `build/` and the Mac kernels in
 `hv/hvm/explore/out/`.
 
-## The KVM kernels with the clock page (Milestone 564, tentative number, the fingerprint epoch 12)
+## The KVM kernels with the clock page (Milestones 564 and 569, tentative numbers, the fingerprint epoch 12)
 
 An image built at the fingerprint epoch 12 or later boots a KVM guest kernel with the clock page
 (`hydo_image::EpochDefaults::kvm_clock_page`). The kernel reads the engine's clock from that page
-and counts its system calls there (docs/design/kvm-engine.md, "The clock page"). Each new kernel
-is a kernel of the epoch 10 in the preceding section with `hv/kvm/linux/hydo-kvm-clockpage.patch`
-applied after the other patches. The patch adds no option, so each `.config` is byte for byte the
-one of its predecessor. The kernels of the epoch 10 stay pinned for the images built at the
-epochs 10 and 11. `kernel-procio.nix` with `clockpage = false` gives the derivations of before:
+and counts its system calls there (docs/design/kvm-engine.md, "The clock page"). Its 8250
+driver also hands the console's whole strings and the host's typed input to the engine through
+that page (Milestone 569, "The console's strings"). Each new kernel is a kernel of the epoch 10
+in the preceding section with `hv/kvm/linux/hydo-kvm-clockpage.patch` and then
+`hv/kvm/linux/hydo-kvm-console.patch` applied after the other patches. The patches add no
+option, so each `.config` is byte for byte the one of its predecessor. The kernels of the epoch
+10 stay pinned for the images built at the epochs 10 and 11. `kernel-procio.nix` with `clockpage = false` gives the derivations of before:
 `nix-instantiate` printed the same `.drv` paths with this recipe and with origin/main's for the
 eight kernels of the epochs 7 and 10.
 
@@ -1355,30 +1357,31 @@ PROCIO=1 SYNCOOKIES=1 CLOCKPAGE=1 [CONTAINERS=1] [SMP=1] [CHECK=1] [SYMBOLS=1] s
 
 | file | bytes | sha256 |
 |---|---|---|
-| `bzImage-kvm-io-sc-pv` | 3,167,232 | `ea7289141dc60a4526869f6141ee09a332c7cd6bd498857068caeaecea79fc50` |
-| `bzImage-kvm-smp-io-sc-pv` | 3,421,184 | `36c17d65c063bd4b0743a50335120f9f55e12546efcddb5ac5c815a08dec1276` |
-| `bzImage-kvm-containers-io-sc-pv` | 3,920,896 | `b6d68babbcc2df93cc3142678f6517b137bd9911e17e0a948094539f5b09e5a2` |
-| `bzImage-kvm-smp-containers-io-sc-pv` | 4,211,712 | `19edd3d02d7bfe16bbb815aa84afe987b9b93a4b27f5758626ec798a99c4d66c` |
+| `bzImage-kvm-io-sc-pv` | 3,171,328 | `2763e471333c6c4c1c06f0400f514203b71033de586a02fa74e1d91f6891e8cf` |
+| `bzImage-kvm-smp-io-sc-pv` | 3,421,184 | `af8408dd4ea5853580a19fe79b9e40dff0393196c1b24409fbc8da04ee28ec6f` |
+| `bzImage-kvm-containers-io-sc-pv` | 3,924,992 | `87fb74f3dc9aed8b7ad0afd387ad6b88a7d4cf7679157c794ba16986b357f50d` |
+| `bzImage-kvm-smp-containers-io-sc-pv` | 4,211,712 | `264951c4e61817c4f42d08c9b3edfea92710f6bf84694066a693c421d733a158` |
 
 | file | bytes | sha256 |
 |---|---|---|
-| `bzImage-kvm-io-sc-pv.System.map` | 985,386 | `b37a8b52516b17c67159230b6420ca5bc153255b5861d5479264c643e96fb707` |
-| `bzImage-kvm-io-sc-pv.btf` | 1,835,020 | `048c4ef59c4b6673644b8ef183365df699d4cf0219f83a437d069767e88aaf0b` |
-| `bzImage-kvm-smp-io-sc-pv.System.map` | 1,045,916 | `12830e15f372dc7c03cdee2b51192a460812f7c59a40114055386017fe01f504` |
-| `bzImage-kvm-smp-io-sc-pv.btf` | 1,905,812 | `fec6e689e2a8884823c491ee447eda17f4a8b20539110a5215db9217d0565a99` |
-| `bzImage-kvm-containers-io-sc-pv.System.map` | 1,187,487 | `dc9e944b4822d91dd649a3b601dabf8696ecfdc7b38ec0c590d674a86b72e95b` |
-| `bzImage-kvm-containers-io-sc-pv.btf` | 2,174,882 | `dd86f6e67d6c677aa345f90ee35c0989993fda84367d29b4302e6b044cdf7477` |
-| `bzImage-kvm-smp-containers-io-sc-pv.System.map` | 1,251,828 | `79df7ee000422ed175be8ffb06ce07d670a463316cf91972afc9b5c72566b4a9` |
-| `bzImage-kvm-smp-containers-io-sc-pv.btf` | 2,250,565 | `8098c696d4afdfc83830919a7a1a9a677dce3b63bf895b8909fd19dae7206e9e` |
+| `bzImage-kvm-io-sc-pv.System.map` | 985,487 | `701f08f081f090ba601e0a0438de69f271ccab72ba5fb4ff09a02642dc7cdbd7` |
+| `bzImage-kvm-io-sc-pv.btf` | 1,835,212 | `659690d1ab4acbcaf9e6d9775783cbad82906c9b958c7c3a498d3db24c278be7` |
+| `bzImage-kvm-smp-io-sc-pv.System.map` | 1,046,017 | `ec9cb3f9140b8bb51ad81d55ed4e147b37029e37dd893a242850968b959f42fe` |
+| `bzImage-kvm-smp-io-sc-pv.btf` | 1,906,004 | `c6bf0d549cb6026424db618f928f83c9c83c7efbb105cb99dd4dd68afbc1510b` |
+| `bzImage-kvm-containers-io-sc-pv.System.map` | 1,187,588 | `e09755b94eaeb099479185b09e131038c5021733018853831a81adeb191668e7` |
+| `bzImage-kvm-containers-io-sc-pv.btf` | 2,175,074 | `adc3bcf5b89d36e5c7ac310f818ac873a4031b435509dd352ca47927572450df` |
+| `bzImage-kvm-smp-containers-io-sc-pv.System.map` | 1,251,929 | `399ab35a65da925b2afcce8056bd639a7a626bb98eb6fc911dafd04e820c2e58` |
+| `bzImage-kvm-smp-containers-io-sc-pv.btf` | 2,250,757 | `c8270af36387a56bae23c5be193f5c82d03f1e56052d437336133124dd7345d0` |
 
 Proof: one GitHub runner for each kernel, with a multi-user Nix 2.18.9 that builds in a sandbox,
 ran `nix-build` and then `nix-build --check`. All four reported "the second build has the same
-bytes" (run 52692722933). The bare-metal machine's single-user Nix built `bzImage-kvm-io-sc-pv`
-and `bzImage-kvm-containers-io-sc-pv` to the same bytes. The RDTSC audit of each `vmlinux` lists
-the same 10 sites as `bzImage-kvm-cg`'s. The second build's symbols match the pinned build's for
-three kernels, and differ in one line for `bzImage-kvm-smp-io-sc-pv`, as for kernels of the
-epochs 7 and 10. The sha256 values are in `hydo/crates/hydo-kvm/src/kernel.rs` and in
-`hydo/dist/linux/assets.sha256`.
+bytes" (run 52741200406, Milestone 569). The bare-metal machine's single-user Nix built
+`bzImage-kvm-io-sc-pv` to the same bytes. The RDTSC audit of each `vmlinux` lists the same 10
+sites as `bzImage-kvm-cg`'s. The second build's symbols match the pinned build's for three
+kernels, and differ in one line for `bzImage-kvm-smp-io-sc-pv`, as for kernels of the epochs 7
+and 10. The sha256 values are in `hydo/crates/hydo-kvm/src/kernel.rs` and in
+`hydo/dist/linux/assets.sha256`. Milestone 564's first pins of these four names, without the
+console's patch, were never released.
 
 ## Headless Chromium and the GUI driver (Milestone 166, an experiment)
 

@@ -36,7 +36,9 @@
 //! a whole string (a line of the kernel's log, a write of the agent to its tty) to the rest of
 //! the clock page and writes the count to [`crate::layout::PORT_CONS`]: one exit, where the
 //! 16550 took one exit for each byte and more for its status and interrupt registers. The
-//! engine appends the bytes to the console at that exit, in the order the guest wrote them.
+//! engine appends the bytes to the console at that exit, in the order the guest wrote them. An
+//! IN of the same port takes up to [`crate::layout::PV_RX_LEN`] bytes of the host's typed input
+//! into the page in one exit, where each byte took a read of the receive and status registers.
 //!
 //! # The interrupt delivery rule
 //!

@@ -157,7 +157,8 @@ filled once from the machine with the Nix store paths).
     `Image-explore-netns-io-sc.btf`, `Image-explore-containers-io-sc.System.map` and
     `Image-explore-containers-io-sc.btf`.
 - From the first release with Milestone 564 (tentative number), the Linux tarball also ships the
-  KVM kernels with the clock page for the fingerprint epoch 12. They are
+  KVM kernels with the clock page for the fingerprint epoch 12. With Milestone 569 (tentative
+  number) the same files also have the console's strings, and their pins changed. They are
   `guest/bzImage-kvm-io-sc-pv`, `guest/bzImage-kvm-smp-io-sc-pv`,
   `guest/bzImage-kvm-containers-io-sc-pv` and `guest/bzImage-kvm-smp-containers-io-sc-pv`, each
   with its `.System.map` and `.btf`. Put them in `~/hydo/build`, made with a sandboxed Nix by
