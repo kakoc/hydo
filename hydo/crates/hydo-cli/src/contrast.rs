@@ -1047,7 +1047,27 @@ pub fn words(c: &Contrasts, say: &Say) -> Words {
         }
         Kind::Network => {
             let mut parts: Vec<String> = Vec::new();
+            let both = |o: Outcome| {
+                get(Role::OneWayReq).is_some_and(|x| x.outcome == o)
+                    && get(Role::OneWayResp).is_some_and(|x| x.outcome == o)
+            };
+            if both(Outcome::Same) {
+                parts.push(format!(
+                    "with the fault on either direction alone it {}",
+                    same(say)
+                ));
+            } else if both(Outcome::Passed) {
+                parts.push(format!(
+                    "with the fault on either direction alone it {}, so it needs both lost \
+                     requests and lost answers",
+                    passes(say)
+                ));
+            }
+            let merged = !parts.is_empty();
             for r in [Role::OneWayReq, Role::OneWayResp] {
+                if merged {
+                    break;
+                }
                 if let Some(x) = get(r) {
                     if let Some(o) = outcome_words(say, x.outcome) {
                         parts.push(format!(

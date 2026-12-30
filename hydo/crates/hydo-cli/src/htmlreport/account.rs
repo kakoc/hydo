@@ -1726,7 +1726,8 @@ pub fn build(dir: &Path, run: &Run, shown: &str, c: Context) -> Option<Account> 
         .or_else(|| crate::contrast::Contrasts::read(dir))
         .filter(|cs| cs.schedule == run.schedule)
     {
-        let shown_ids = instead.join(" ").to_lowercase();
+        // `0 lost` in a check's counts names no loss
+        let shown_ids = instead.join(" ").to_lowercase().replace(" 0 lost", "");
         let lost = if ["never", "lost", "not there", "missing", "none of them"]
             .iter()
             .any(|w| shown_ids.contains(w))

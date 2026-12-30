@@ -464,3 +464,31 @@ fn contrasts_that_all_fail_another_way_alike_say_so() {
     );
     assert!(w.cause[0].contains("acknowledged edits are lost"), "{w:?}");
 }
+
+#[test]
+fn a_network_fault_that_fails_on_either_direction_says_it_once() {
+    let c = cs(
+        Kind::Network,
+        Some("pretix-*"),
+        Some(17),
+        vec![
+            item(Role::OneWayReq, Outcome::Same, None, None),
+            item(Role::OneWayResp, Outcome::Same, None, None),
+            item(Role::Shorter, Outcome::Passed, Some(1), None),
+        ],
+    );
+    let say = Say {
+        sys: "Pretix",
+        lost: 0,
+        no_restart: false,
+    };
+    let w = words(&c, &say);
+    assert_eq!(
+        w.cause,
+        vec!["With the fault on either direction alone it fails the same way."]
+    );
+    assert_eq!(
+        w.window.as_deref(),
+        Some("The same network fault for one step passes your check.")
+    );
+}

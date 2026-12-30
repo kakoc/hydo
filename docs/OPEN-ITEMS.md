@@ -5133,3 +5133,28 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The goldens `hydo/crates/hydo-cli/tests/golden/report/run.html`, `run.txt`,
       `exploration.html` and `exploration.txt` hold the pages and texts before the account. They
       need `HYDO_BLESS=1` at the merge.
+
+325. What Milestone 570 (tentative number), the contrast runs, leaves open.
+    The number may change at the merge, because other branches add items too.
+    - A test command that sends its requests at once by itself gets no serial contrast. hydo
+      changes only how many commands run at once, so EverShop's race (four checkouts in one
+      command) has no contrast. A workload setting that tells a command to send one at a time
+      would close it.
+    - A check that also fails for a second reason hides the contrasts. PhotoPrism's check of
+      album pairs fails after a clock step with `404 Album not found`. Without a step, and with
+      every smaller step, it fails with edits lost in a race (the example's finding 1), so each
+      clock contrast fails another way. The account then says only that the check also breaks
+      for another reason.
+    - A power cut after a kill (InvoiceShelf's `K=webapp@3+4 C=20`) gets no kill contrast,
+      because a schedule has one `K=` token. A list of both kills in one token would need its
+      own restart step for each service.
+    - The kill in place of a pause also loses what the paused service held in memory. For Svix,
+      the kill of Redis that loses the messages too does not tell an unreachable Redis from a
+      Redis that lost its queue.
+    - On a link (`N=a-b`, `N=a-*`) each direction carries requests and answers. The account
+      names the packets of each direction, and it says that only the answers were lost for a
+      service's port only.
+    - Each contrast is one run. hydo tries the moved fault at two steps from it, and does not
+      search for the edges of the window.
+    - `hydo explore --contrast` runs the contrasts after the exploration, outside its pool of
+      workers. `hydo ci run` has no `--contrast`.
