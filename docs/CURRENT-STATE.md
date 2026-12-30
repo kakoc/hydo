@@ -764,6 +764,18 @@ engine's clock. On AMD hosts a full-state look at a kick where the vCPU had RF s
 of no length. The look now gives up there, and 4,800 runs of the schedule on AMD and Intel hosts
 gave one value.
 
+**Speed on the Mac (M572, tentative number).** `HYDO_HVM_PHASES=1` writes a line per result into
+the Mac engine's log with where the host time went, by the type of exit. In explorations at the
+epoch 11 the system-call clock's stops took 36 % of Redis's engine time and 46 % of the voting
+app's. Most of Redis's stops were page faults at the kernel's vector. From the fingerprint
+epoch 12 the breakpoint is at the kernel's call of `el0_svc`, which only system calls reach
+(`EpochDefaults::hvm_svc_call`, `HYDO_HVM_SVC_CALL`, docs/design/exit-free-loops.md). A snapshot's
+own copy of guest RAM is written and read back on several threads at every epoch
+(`HVM_COPY_THREADS`), with the same bytes. Explorations of Redis, redis-bridge and the voting app
+took 21 %, 19 % and 18 % less time at the epoch 12 than with `main`. The values of the epoch 11
+did not move, and each example gave one set of values at the epoch 12. The next cut is a clock
+page in the guest kernel, as on KVM (open item 291).
+
 **Loops in user code without system calls (M514, tentative number).** A thread that spins in user
 code while it waits for another thread of the same vCPU makes neither an exit nor a system call,
 so no timer tick comes. The schedule's host token `loop=<hex>[,<hex>...]` names up to 32

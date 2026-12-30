@@ -4511,6 +4511,20 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       563 (tentative number): these runs and the state search's runs take the account. A run that
       continues from a snapshot gives the account file of its run from S1. On hvx the
       shrinks continue from snapshots with `--shrink-from-snapshots`, which stays off by default.
+    - Milestone 572 (tentative number) measured where the Mac engine's time goes
+      (`HYDO_HVM_PHASES`). It moved the system-call clock's breakpoint to the kernel's call of
+      `el0_svc` from the epoch 12 and copies snapshots on threads. Left on the Mac:
+      - A clock page in the Mac guest kernel, as KVM's of Milestone 564. The guest would read the
+        clock and count its system calls in memory. After this milestone the voting app's
+        exploration still made 40 million such trips and Redis's 1.07 million. At 1.2 µs per trip
+        that is about 26 % and 11 % of their engine time. It needs three new Mac kernels with pins.
+      - Typed input through the same page, as KVM's of Milestone 569. Typed input made most of the
+        console's exits: 844,000 of 1,201,000 in Redis's exploration.
+      - The restore of a large guest. The voting app's copy took 295 ms on six threads and about the
+        same on one. A list of the pages that a run wrote would let a restore and a fingerprint skip
+        the others.
+      - The single steps to an unmask instruction took 7.5 % of both examples' engine time. Fewer
+        steps move the values.
 
 292. What Milestone 498 (tentative number) left of loops through system calls. It also has what
     it left of RabbitMQ on the Mac and KVM engines.

@@ -187,5 +187,5 @@ threads, each on its own run of pages (`HVM_COPY_THREADS`, half of the cores by 
 bytes and the list of the pages written are the same as on one thread, so no fingerprint moves.
 In an exploration of the Mac quickstart's Redis example (1,024 MiB) the copy of a restore took
 11 ms instead of 31 ms. In the voting app's exploration (3,072 MiB) a whole restore took
-336 ms instead of 345 ms, and its copy 295 ms: the threads did not make that copy faster (open
-item 291).
+336 ms instead of 345 ms, and its copy took 295 ms. The threads did not make that copy faster
+(open item 291).

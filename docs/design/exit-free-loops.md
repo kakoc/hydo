@@ -302,7 +302,7 @@ system call reaches: the call of `el0_svc` in the kernel's `el0t_64_sync_handler
 - The engine reads both symbols from the kernel's `System.map` beside the kernel, as the loop
   clock reads `__switch_to`. It finds the call among the handler's instructions in guest RAM, at
   the first exit after the kernel sets `VBAR_EL1`. In the kernels of 0.16.0 the call is the
-  handler's 70th instruction.
+  handler's instruction number 70.
 - The call is a `BL`, so the engine does it itself: it sets `x30` to the next instruction and the
   PC to `el0_svc`. A stop is still one trip.
 - The rule does not change. An event leaves the vCPU at the call, a few instructions of the
@@ -316,7 +316,7 @@ The default is on for an image built at the fingerprint epoch 12
 (`hydo_image::EpochDefaults::hvm_svc_call`). `HYDO_HVM_SVC_CALL` turns it on, or off with `0`, for
 any image. With the variable set on the images of the epoch 11, the Redis example's 60 runs gave
 the values of the vector. No exit and no interrupt comes between the vector and the call, so the
-guest's state at each later exit was the same. The voting app's 57 runs all moved: an event leaves
+guest's state at each later exit was the same. The voting app's 57 runs all moved. An event leaves
 the vCPU at another address, and a lock-step stop or a single step to an unmask instruction at
 such an exit sees that. So the default waits for the epoch.
 

@@ -51536,3 +51536,148 @@ writes.
 - `sh ci/vale.sh` on the changed documents.
 
 **Recorded values.** Nothing moves at any epoch. Open item 323 has what stays open.
+
+## Milestone 572 (tentative number): where the Mac engine's time goes, and two cuts
+
+Status: done on 2026-12-30, on the branch `m572-hvm-time` (from `main` at `8c862f98f`, the
+fingerprint epoch 11). The number may change at the merge. Every VM ran on the Mac, an M2 Pro with
+macOS 27.2.1. The VMs ran one at a time under the Mac VM lock, with the guest files of the 0.16.0
+Mac release. Nothing recorded moves at the epoch 11. At the epoch 12 the Mac values of a run move
+where an event of the system-call clock meets a lock-step stop or a single step (below).
+
+The Mac is where a user tries hydo first. On KVM, Milestones 564 and 569 found that the clock's
+reads, the system-call clock's stops and the console's bytes took most of the engine's time. The
+Mac engine has the same shape: its clock counts VM exits and, from the epoch 10, the system calls
+of a stretch without an exit (Milestone 507). This milestone measured where its time goes and cut
+the two largest parts that need no change of the guest kernel.
+
+**The measurement.** `HYDO_HVM_PHASES=1` makes the engine write one `PHASES` line into its log at
+each result (`hydo/crates/hydo-hvm/src/phases.rs`, `worker-<n>.err` of an exploration). The line
+splits the host time since the last line into parts:
+
+- The time inside `hv_vcpu_run` before each type of exit, such as a read of the counter
+  (`to-counter`), the console (`to-uart`), the disks (`to-virtio`), or a single step (`to-step`).
+- The engine's own work at each exit, by the same types.
+- The runs that ended at a stop of the system-call clock (`bp-run`), which is no exit of the
+  guest. The part `bp` is the engine's work at those stops.
+- The lock-step stops, the snapshots, the restores, and the fingerprints.
+- The console's exits by register.
+- The count of the system-call clock's stops and of the system calls among them.
+
+The guest sees nothing of it. Each of the two tables sums the lines of the runs of one
+exploration with 20 seeds on one worker. The explorations ran at the epoch 11 with `main`'s
+engine and the diagnostic.
+
+The quickstart's Redis example, 14.6 s of the engine's time in its runs:
+
+| part | share | count | per stop or exit |
+|---|---|---|---|
+| runs that ended at a stop of the system-call clock | 36 % | 1,864,000 | 2.8 µs |
+| restores of S1 | 21 % | 93 | 33 ms, of which the copy is 31 ms |
+| runs before a console exit | 11 % | 1,201,000 | 1.4 µs |
+| fingerprints | 8 % | 114 | 11 ms |
+| runs before a single step | 7.5 % | 949,000 | 1.2 µs |
+| runs before a read of the counter | 4.6 % | 238,000 | 2.8 µs |
+
+The voting app (3,072 MiB of guest RAM), 190 s of the engine's time in its runs:
+
+| part | share | count | per stop or exit |
+|---|---|---|---|
+| runs that ended at a stop of the system-call clock | 46 % | 27,584,000 | 3.1 µs |
+| runs before a read of the counter | 14.6 % | 19,029,000 | 1.5 µs |
+| restores of S1 | 13.5 % | 74 | 345 ms |
+| runs before a single step | 7.6 % | 12,188,000 | 1.2 µs |
+| runs before a console exit | 4.3 % | 5,887,000 | 1.4 µs |
+| fingerprints | 2.2 % | 102 | 41 ms |
+
+A single step runs one instruction, so its 1.2 µs is the cost of one trip from the guest to the
+engine and back. The time of a run before another type of exit holds the guest's own work too.
+
+Two findings came from the counts:
+
+- Most of the system-call clock's stops were no system calls. Its breakpoint is at the kernel's
+  vector for synchronous exceptions from user mode, which page faults reach too. In Redis's
+  exploration only 841,000 of the 1,864,000 stops were system calls. In the voting app's, 20.6
+  million of 27.6 million were.
+- The console's exits are mostly typed input: in Redis's exploration 411,000 reads of the receive
+  register and 433,000 of the status register, against 306,000 bytes written.
+
+**What was built.**
+
+- The system-call clock's breakpoint at the kernel's call of `el0_svc`
+  (`hydo/crates/hydo-hvm/src/syscalls.rs`, docs/design/exit-free-loops.md). Only a system call
+  reaches that `BL` in `el0t_64_sync_handler`. The engine reads both symbols from the kernel's
+  `System.map`, finds the call in guest RAM, and does the call itself, so a stop is one trip as
+  before. With the loop clock the breakpoint stays at the vector, because the loop clock chooses
+  its addresses at every entry from user mode. It is the default from the fingerprint epoch 12
+  (`hydo_image::EpochDefaults::hvm_svc_call`). `HYDO_HVM_SVC_CALL` turns it on, or off with `0`,
+  for any image.
+- Snapshot copies on several threads (`HVM_COPY_THREADS`, half of the cores by default). On macOS
+  27 a snapshot keeps its own copy of guest RAM (Milestone 395), and a restore copies it back
+  page by page. Each thread now takes its own run of pages. The bytes and the list of the pages
+  written are the same, so it is on at every epoch (docs/design/mac-cow.md).
+- The diagnostic of the preceding paragraphs, and the settings in hydo-config's inventory.
+
+**Each cut alone, at the epoch 11.** With `HYDO_HVM_PHASES=1`, on the same images:
+
+- The copies on threads: Redis's restore took 14 ms instead of 33 ms, and its runs 13.3 s instead
+  of 14.7 s. The voting app's restore took 336 ms instead of 345 ms: the copy of its 3,072 MiB did
+  not get faster. Both explorations gave every value of the first (60 and 57 runs).
+- The call of `el0_svc` (`HYDO_HVM_SVC_CALL=1`): Redis's stops fell from 1,864,000 to 833,000, and
+  its runs took 11.5 s instead of 13.3 s. Its 60 runs gave the values of the vector. The voting
+  app's stops fell from 27,584,000 to 20,803,000, and its runs took 183 s instead of 194 s. All of
+  its 57 runs moved, with the same verdict kinds. An event of the clock leaves the vCPU a few
+  instructions later in the kernel's entry, and a lock-step stop or a single step at that exit
+  sees the difference. So the default waits for the epoch 12.
+
+**Before and after.** `hydo explore --workers 1` of three examples, twice each, without the
+diagnostic. `main` is the epoch-11 image with 0.16.0's `hydo-hvm` (`HYDO_HVM_ENGINE`), whose engine is
+`main`'s; the branch at the epoch 11 runs the same image. The epoch-12 image was built by this branch's programs
+with `EPOCH = 12`. Each cell gives the first and the second exploration.
+
+| example | measure | main, epoch 11 | branch, epoch 11 | branch, epoch 12 |
+|---|---|---|---|---|
+| Redis (quickstart), seeds 1-40 | whole exploration (s) | 21.3 / 21.2 | 18.8 / 18.5 | 16.9 / 16.7 |
+| Redis (quickstart), seeds 1-40 | first runs in the VM (s) | 9.0 / 9.0 | 8.8 / 8.9 | 7.5 / 7.8 |
+| Redis (quickstart), seeds 1-40 | exits of the first runs | 2,146,368 / 2,146,368 | 2,146,368 / 2,146,368 | 2,146,368 / 2,146,368 |
+| redis-bridge, seeds 1-40 | whole exploration (s) | 15.9 / 15.7 | 14.7 / 14.7 | 13.0 / 12.7 |
+| redis-bridge, seeds 1-40 | first runs in the VM (s) | 14.1 / 13.8 | 13.6 / 13.7 | 11.9 / 11.4 |
+| redis-bridge, seeds 1-40 | exits of the first runs | 2,835,776 / 2,835,776 | 2,835,776 / 2,835,776 | 2,835,776 / 2,835,776 |
+| voting app, seeds 1-20 | whole exploration (s) | 219.8 / 209.5 | 199.4 / 183.9 | 178.8 / 171.8 |
+| voting app, seeds 1-20 | first runs in the VM (s) | 57.6 / 53.8 | 53.6 / 49.6 | 46.8 / 45.7 |
+| voting app, seeds 1-20 | exits of the first runs | 10,252,544 / 10,252,544 | 10,252,544 / 10,252,544 | 10,391,552 / 10,391,552 |
+
+The redis-bridge example has three Redis services on a service network (`network: bridge`).
+Against `main` the epoch 12 took 21 % less time for Redis's whole exploration: 16.9 s and 16.7 s
+instead of 21.3 s and 21.2 s. It took 19 % less for redis-bridge's. It took 18 % less for the
+voting app's: 178.8 s and 171.8 s instead of 219.8 s and 209.5 s. The first runs alone took 15 %
+to 17 % less. Two explorations of one program on the voting app differ by up to 15 s. So its
+column at the epoch 11 holds noise as well as the copies' gain.
+
+The checks of the values (`runs.py`, which compares each run's verdict, `fp`, `wfp` and `ctl`):
+
+- The epoch 11: this branch gave every value of `main` in both explorations of each example
+  (80, 40 and 57 runs each). `main` itself gave the same values twice.
+- The epoch 12: both explorations of each example gave the same values (80, 40 and 57 runs).
+- The first runs at the epoch 12 against the epoch 11: every value moved, because the image
+  records its epoch. Every verdict kind stayed (40, 40 and 20 first runs). Redis's and
+  redis-bridge's first runs made the same number of exits at both epochs. The voting app's made
+  10,391,552 instead of 10,252,544.
+
+**Tests.** `cargo fmt --all --check`, `cargo clippy --release -p hydo-hvm -p hydo-config -p
+hydo-image --all-targets -- -D warnings`, and `cargo test --release -p hydo-hvm -p hydo-image -p
+hydo-config` on the Mac pass. The new tests check the line of the parts, the kinds of exits, the
+call of `el0_svc` found from the symbols, and the copies on threads against the copies on one.
+`HYDO_BLESS=1 cargo test -p hydo-config` wrote the two new settings into `INVENTORY.md`.
+
+**What stays open** (open item 291):
+
+- The next cut needs the guest kernel: a clock page like KVM's (Milestone 564), where the guest
+  reads the clock and counts its system calls in memory. Its stops and reads that remain after
+  this milestone's cuts are 40 million trips in the voting app's exploration and 1.07 million in
+  Redis's. At 1.2 µs per trip that is about 26 % and 11 % of their engine time. Typed input through the same page
+  (Milestone 569) would save most of the console's exits. It needs three new Mac kernels with pins.
+- The restore of a large guest. The voting app's copy took 295 ms on six threads and the same on
+  one. A list of the pages that the run wrote would let a restore and a fingerprint skip the rest.
+- The single steps to an unmask instruction took 7.5 % of both examples' time. Fewer steps move
+  the values.

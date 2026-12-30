@@ -2473,3 +2473,9 @@ build machine, before 2026-10-13.
   read CodeIgniter, Rails, Knex, Kysely, Sequelize, TypeORM, Doctrine, Prisma, Drizzle, GORM,
   xorm, and Ecto. A SQLite file is read through the app's own image, and every rule has a planted
   change. The scan proposes 13 of 14 hand-written checks. Nothing recorded moves.
+- Milestone 572 (tentative number): where the Mac engine's time goes, and two cuts.
+  `HYDO_HVM_PHASES=1` splits a run's host time by the type of exit. The system-call clock's
+  stops were most of it, and most of them were page faults at the kernel's vector. From the
+  fingerprint epoch 12 the breakpoint is at the kernel's call of `el0_svc`, and snapshot copies
+  run on several threads at every epoch. Explorations of Redis, redis-bridge and the voting app
+  took 18 % to 21 % less time. Nothing recorded moves at the epoch 11.
