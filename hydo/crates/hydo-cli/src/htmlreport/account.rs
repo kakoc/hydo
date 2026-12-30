@@ -625,7 +625,7 @@ fn promised(run: &Run, pr: &Project, what: &What) -> Vec<String> {
                 ""
             }
         )),
-        What::Error { .. } | What::ErrorLine { .. } => {}
+        What::Check { id: None, .. } | What::Error { .. } | What::ErrorLine { .. } => {}
     }
     out
 }
@@ -1132,7 +1132,12 @@ fn instead(
     }
     let readback =
         matches!(what, What::Check { id: Some(id), .. } if id.ends_with(".acked-outcome"));
-    let ids = witnesses(&words_for_ids, recs, readback);
+    let mut ids = witnesses(&words_for_ids, recs, readback);
+    // in the order the app confirmed them, when the history has each (a read-back lists them
+    // sorted as text: `r0-0`, `r0-1`, `r0-10`)
+    if ids.iter().all(|id| confirmed_at(recs, id).is_some()) {
+        ids.sort_by_key(|id| confirmed_at(recs, id).map_or(0, |c| c.0));
+    }
     // a claim of loss or of a lost effect: its ids in one sentence, in place of the claim's
     // technical words (a reader of Milestone 567: "judged operations", "process 5 at 218.535 s")
     let mut listed = false;
