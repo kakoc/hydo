@@ -13720,8 +13720,8 @@ paths:
         assert!(api_files(&b).is_empty());
         // routes of the code: an update by PATCH, no delete, a field inside a nested object
         let rs = crate::writescan::scan_texts(&[(
-            "app.js",
-            "app.post('/items', create)\napp.patch('/items/:id', update)\n",
+            "server/app.js",
+            "const express = require('express');\nconst app = express();\napp.post('/items', items.create);\napp.patch('/items/:id', items.update);\n",
         )])
         .routes;
         let o = route_item_ops(&rs, "/items/{sid}");
