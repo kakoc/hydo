@@ -749,6 +749,18 @@ gave the same x86_64 bytes. The milestone's proof runs used that x86_64 build (`
 | x86_64 | x86_64-unknown-linux-gnu (the bare-metal machine, twice) | 1,129,808 | `1070ef5f577656f8f31e09aab6827f2f45b4512bcac194321d4cd176da283561` |
 | aarch64 | x86_64-unknown-linux-gnu (the bare-metal machine) | 929,744 | `b1c7b7e9b234ff452ab9ae077e7894bdf3302421cae21d6ccd8f4810677d2f56` |
 
+Merge batch 22 put the changes of Milestones 566, 571 and 575 (tentative numbers) into one tree,
+the tree of commit `3f6a4cafe`. The bare-metal machine built both programs of that tree twice, in
+two copies of the tree at two paths (`build.sh all`), and both builds gave the same bytes. These
+values are the candidate for the re-pin at the epoch 12. Until that pass, `guest-programs.sha256`
+of both releases keeps the epoch 11's values (`d2172da5…` and `c851dd35…`), so no recorded image
+moves:
+
+| target | built on | size | sha256 |
+|---|---|---|---|
+| x86_64 | x86_64-unknown-linux-gnu (the bare-metal machine, twice): the same bytes | 1,227,184 | `f72e324a5eb16f744f3328e7a22d575ae6c3be27f65b939935910b27d6401107` |
+| aarch64 | x86_64-unknown-linux-gnu (the bare-metal machine, twice): the same bytes | 1,002,248 | `036161df86074845b8aaea0e90ea5b377001e03e0ef7624318aec5ba56ca283c` |
+
 ## hydo-sql: the ready-made SQL workloads and checks (Milestone 182)
 
 `hydo/crates/hydo-sql` (the program `hydo sql-gen`'s commands call; docs/design/workloads.md) is
