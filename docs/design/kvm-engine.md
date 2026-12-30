@@ -843,6 +843,12 @@ instruction, costs 5.5 µs to 10.6 µs for an `in` of a dword. The clock's `rep 
 that, and a breakpoint's stop 6.6 µs to 14.3 µs. The clock page of the epoch 12 removes
 both ("The clock page").
 
+Milestone 569 (tentative number) counts the console's exits by register at the end of the
+`PHASES` line (`| uart`). A Redis exploration with the clock page made 1.1 million console
+exits. 300,000 wrote the transmit register, and 733,000 read the receive and status registers
+for the host's typed input. The console's strings of the epoch 12 leave about 7,000 console exits
+("The console's strings").
+
 ## Nondeterminism under KVM, and how each source is closed
 
 | source | how it is closed | test |
@@ -867,6 +873,7 @@ both ("The clock page").
 | accessed bits cleared without a flush (reclaim decides by them; the CPU sets them again only on a TLB miss) | the guest kernel flushes the page in `ptep_clear_flush_young` (M159) | the patch (found in the review; it needs memory pressure in the guest) |
 | a thread that yields while it waits for a timeout | every `sched_yield` reads the clock (an exit) | the patch |
 | the clock page (epoch 12): reads and system calls counted in guest memory | the engine writes the page at exits only; a read counts as an exit; the next event ends the room | `the_clock_page_gives_the_clock_and_ticks_of_reads_that_exit`; one value per schedule on AMD and Intel runners (Milestone 564) |
+| the console's strings (epoch 12) | Bytes move only at an OUT or IN of `0x5fc`, in order. Typed bytes leave the receive queue as the RBR reads took them. | `the_console_strings_give_the_same_bytes_in_one_exit_each`, `typed_input_comes_through_the_clock_page_in_one_exit`; one value per schedule on AMD and Intel runners (Milestone 569) |
 | a thread that spins without exits on a flag another thread sets | the spin observer: proven exact cycles become idle, deterministically | `an_exit_free_spin_is_resolved...`; the stack boots |
 | the observer's own steps (a fault while stepping pushed the trap flag into guest RAM, until M159) | steps run to hardware instruction breakpoints, so a fault is delivered as in free running; no stepping when the guest uses TF or DR7 | `spin::tests::lengths_and_ends`; the stack's spins resolved, runs twice identical |
 | the FPU state in a snapshot (`KVM_SET_FPU` does not set the XSAVE header's component bits, so a fresh vCPU could load the x87/SSE initial state instead; `KVM_GET_FPU` reads the raw buffer) | `KVM_GET_XSAVE`/`KVM_SET_XSAVE`; the fingerprint hashes the canonical legacy area without MXCSR_MASK (M159) | S1 run equals fresh boot |

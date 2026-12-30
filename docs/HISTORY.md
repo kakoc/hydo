@@ -51008,3 +51008,164 @@ The single-exit program (`kvmbench.c`) and the workflows lived on the temporary 
 - The voting app's `fp` differs between AMD and Intel hosts in a few runs, at the epoch 11 too.
 - The release needs the four new kernels in `~/hydo/build`, and the epoch 12's pass re-records
   every KVM value.
+
+## Milestone 569 (tentative number): the console's strings on KVM
+
+Milestone 564 (tentative number) left the console as the largest part of a KVM exploration's
+host time that the engine can remove. The console is the guest's 16550 serial port. It carries
+the kernel's log, the agent's records with the services' output, and the host's typed input to
+the agent. On KVM each access to one of its registers is a VM exit. This milestone measured
+where those exits come from and built, for the fingerprint epoch 12, a way to move whole strings
+in one exit each. It goes into the same four kernels as Milestone 564's clock page, so the epoch
+12 ships one generation of KVM kernels.
+
+**The measurement.** A temporary workflow (run 52738608077) built Milestone 564's branch
+(474b11fbc) with `EPOCH = 12` and Milestone 564's four kernels. It ran `hydo explore --backend
+kvm --seeds 1-40` with `HYDO_KVM_PHASES=1` once for each example, on AMD EPYC 9V74 runners. The
+runs' parts, without the boots to S1:
+
+| part | Redis | voting | stack |
+|---|---|---|---|
+| exploration's wall | 10.1 s | 275 s | 328 s |
+| exits of the runs | 1.44 million | 49.9 million | 32.7 million |
+| console exits | 1.05 million (73 %) | 14.2 million (28 %) | 5.8 million (18 %) |
+| runs that end at a console exit (`to-uart`), of the runs' engine time | 41 % | 16 % | 6 % |
+
+Each exit also costs its completion and the host's stop hook, about 5 µs on these runners. With
+them, the console took about 57 % of Redis's engine time, 23 % of the voting app's and 9 % of the
+stack's. A Redis run made about 13,000 console exits. Its console transcript holds only 1.3 KB of
+the guest's lines and 2 KB of the agent's records. The second workflow's counters by register
+(below) split the exits. In Redis's explorations with the clock page alone, 300,000 of the 1.1
+million console exits wrote the transmit register (THR), one for each byte of output. 356,000 read
+the receive register (RBR) and 377,000 the status register (LSR): two for each byte of the host's
+typed input. The rest were the interrupts' IIR reads, IER writes, and others. In the voting app's,
+5.4 million wrote THR and 7.5 million read RBR and LSR. So the typed input, the agent's commands,
+was the larger part, and a faster output alone would have removed less than half.
+
+**Why not a string OUT.** Milestone 564 suggested `rep outsb` of the transmit buffer. Stock KVM
+does not batch a string OUT. Its instruction emulator hands each element to user space as an
+exit of its own: `em_out` passes a count of 1, and only a string IN reads ahead. So the guest needs
+another way to give the engine many bytes in one exit.
+
+**What was built.** The interface version (an IN of `0x5ec`) is 3 when the engine offers the
+clock page and the console's strings. The clock page's first 64 bytes are its fields, the next
+3,776 bytes are an output area, and the last 256 bytes are an input area. The port `0x5fc` works
+in both directions:
+
+- An OUT of a count `n` hands the engine the output area's first `n` bytes, which the engine
+  appends to the console at that exit, in order.
+- An IN moves up to 256 bytes of typed input from the engine's receive queue into the input
+  area and gives their count.
+
+The kernel patch `hv/kvm/linux/hydo-kvm-console.patch` changes the 8250 driver in four places:
+
+- `serial8250_console_write`, the kernel's log, writes the whole string with `\r` before each
+  `\n`. It makes no IER or LSR access.
+- `serial8250_tx_chars` writes every pending byte of the tty's transmit buffer, wakes the writer
+  and ends the transmission.
+- `__start_tx` calls it from the write itself instead of from the transmitter's interrupt, as
+  the driver's `UART_BUG_TXEN` path does.
+- `serial8250_handle_irq` takes the typed bytes with one IN. It reads neither LSR nor MSR.
+
+The engine side is in `hydo-kvm`'s `vmm.rs` (`cons_write`, `cons_read`). The engine serves the port
+whenever the page is registered. So a snapshot of a guest that chose the strings runs on in an
+engine that does not offer them. The epoch's default `kvm_clock_page` turns the offer on from the
+epoch 12. The switch `HYDO_KVM_CONSOLE_STRINGS=0` turns it off, and the engine then answers 2. The
+kernel then uses the 16550's registers as before. `EPOCH` stays 11. The line of
+`HYDO_KVM_PHASES` now ends with the console's exits by register and the strings' counts
+(`| uart`).
+
+**The kernels.** The patch comes after the clock page's patch in `kernel-procio.nix` with
+`clockpage = true`, so the four kernels keep their names (`bzImage-kvm-io-sc-pv` and the three
+others) and get new pins. One GitHub runner for each kernel ran `nix-build` and `nix-build
+--check`, and all four reported the same bytes: run 52741200406 for the first patch, and run
+52745138391 for the final one. The bare-metal machine built `bzImage-kvm-io-sc-pv` of each patch
+to the same bytes. Each `.config` is Milestone 564's, and each `vmlinux`
+has the same 10 RDTSC sites. The new sha256 values are in `kernel.rs`, `assets.sha256` and
+`docs/BUILD-PINS.md`. Milestone 564's pins were never released.
+
+**Tests.** Two new engine tests use a scripted guest:
+
+- `the_console_strings_give_the_same_bytes_in_one_exit_each`: 20 lines of 30 bytes give the same
+  console with the strings, with the page alone, and with neither. The clock read after them is
+  20 × 29 steps earlier with the strings, and a second run gives the same values.
+- `typed_input_comes_through_the_clock_page_in_one_exit`: a line typed by the host comes back
+  through the input and output areas.
+
+On the bare-metal machine `cargo fmt --check` and `cargo clippy -D warnings` (hydo-kvm,
+hydo-config, hydo-image, hydo-engine) pass. So do the tests of those four crates, of
+hydo-release, and `cargo test -p hydo setup` (23). `HYDO_KVM_CONSOLE_STRINGS` is in hydo-config's
+registry and `INVENTORY.md`.
+
+**Before and after.** Four temporary workflow runs built this branch's programs over the 0.16.0
+Linux release and used this branch's four kernels:
+
+- Run 52741200406 built the kernels before the last change to the patch (the status of a typed
+  byte, below) and measured the speed. Each job built one example's image at the epochs 11 and
+  12 and ran `hydo explore --backend kvm --seeds 1-40` six times. `e11` and `main11` are this
+  branch and `main` (8c862f98) on the epoch-11 image. `before`
+  (`HYDO_KVM_CONSOLE_STRINGS=0`, the clock page alone, as Milestone 564) and `after` (the
+  strings) alternate on the epoch-12 image.
+- Run 52745138391 built the final kernels and ran `before` once and `after` twice for Redis
+  and the voting app, and `after` twice for the stack.
+- Runs 52751577327 and 52755422585 used the final kernels for more runners.
+
+The walls of the explorations, two on each side:
+
+| example | host | run | before | after |
+|---|---|---|---|---|
+| the quickstart's Redis example | AMD EPYC 7763 | 52755422585 | 13.9 s, 13.5 s | 7.7 s, 8.1 s |
+| the quickstart's Redis example | AMD EPYC 9V45 | 52755422585 | 10.3 s, 10.0 s | 6.1 s, 6.2 s |
+| the quickstart's Redis example | Intel Xeon 6975P-C | 52741200406 | 11.8 s, 11.4 s | 6.3 s, 6.1 s |
+| the quickstart's Redis example | Intel Xeon 6975P-C | 52755422585 | 12.4 s, 11.9 s | 6.3 s, 6.6 s |
+| the quickstart's Redis example | Intel Xeon 8573C | 52741200406 | 11.4 s, 11.4 s | 7.0 s, 6.9 s |
+| the quickstart's Redis example | Intel Xeon 8573C | 52745138391 | 11.6 s | 7.1 s, 7.0 s |
+| the voting app | AMD EPYC 7763 | 52741200406 | 369 s, 382 s | 296 s, 311 s |
+| the voting app | AMD EPYC 9V74 | 52741200406 | 331 s, 319 s | 262 s, 248 s |
+| the voting app | AMD EPYC 9V74 | 52745138391 | 279 s | 227 s, 227 s |
+| the voting app | Intel Xeon 8573C | 52745138391 | 285 s | 237 s, 231 s |
+| the four-service stack | AMD EPYC 7763 | 52741200406 | 364 s, 366 s | 344 s, 334 s |
+| the four-service stack | AMD EPYC 9V45 | 52741200406 | 254 s, 270 s | 240 s, 246 s |
+| the four-service stack | AMD EPYC 9V45 | 52741200406 | 243 s, 243 s | 230 s, 220 s |
+| the four-service stack | Intel Xeon 6975P-C | 52755422585 | 213 s, 211 s | 202 s, 200 s |
+
+Redis took 39 % to 48 % less time, the voting app 18 % to 22 %, and the stack 5 % to 8 %. The
+first run's walls and the final kernels' walls are within each other's spread.
+
+The engine's time is summed over its four workers. It fell from 38.8 s to 22.8 s for Redis
+(Intel 8573C). It fell from 1,250 s to 991 s for the voting app (AMD 9V74), and from 1,366 s to
+1,271 s for the stack (AMD 7763). The console's share of it (`to-uart`) fell from 42 % to 12 %, from
+15 % to 2 %, and from 6 % to 1 %. After, a Redis exploration made about 7,000 console exits.
+They were 3,000 IIR reads, 2,100 strings and 2,100 reads of typed input. The strings carried
+318,000 bytes out, and the reads 389,000 bytes in. The engine's count of exits also counts the
+clock page's reads. So the stack's count rose, while its I/O exits fell from 4.75 million to 2.1
+to 2.5 million.
+
+**Identity.**
+
+- Each schedule gave the same values (verdict, `fp`, `wfp`, `ctl`) in both explorations of a side on
+  every runner. This held before and after.
+- After, with the final kernels, each schedule gave the same values on AMD and Intel runners. For
+  Redis these were 82 schedules on AMD EPYC 9V45 and 7763 and Intel Xeon 6975P-C and 8573C. For the
+  stack they were 88 schedules on AMD EPYC 9V45 and 7763 and Intel Xeon 6973P-C and 6975P-C. The
+  voting app's verdicts and `ctl` values were the same on AMD EPYC 9V74 and Intel Xeon 8573C. Its
+  `fp` differed in 10 of 95 schedules (3 of the 40 first runs), and in 5 of 108 before. Milestone
+  564 found 2 of 95 with the clock page and 4 of 111 at the epoch 11. The portable form misses a
+  byte that one vendor writes otherwise (open item 291).
+- At the epoch 11 nothing moves. `e11` and `main11` gave the same values for every schedule: Redis's
+  79 on AMD and Intel runners, and the voting app's 111 on two AMD models.
+- Of the 40 first runs of each example, 38 to 40 had the verdict kind and property they had before.
+  Redis's seed 8 passed where it had ended with `ERROR restart after the faults (redis)`, and the
+  voting app's seed 1 passed where it had ended with an `ERROR`. The stack's seed 24 passed where it
+  had broken `stack.exactly_once`, and its seed 7 broke it where its data disk had not mounted. The
+  faults come at other instructions when the exits differ.
+
+**The status of a typed byte.** The first kernels passed 0 as the status of a typed byte to
+`uart_insert_char`. The driver passes the received status (`UART_LSR_DR`), so a tty without
+`CREAD` drops the byte. The final patch does the same. The agent's tty has `CREAD`, so the first
+measurement's speed holds for the final kernels: run 52745138391 gave walls within the first
+run's spread.
+
+**Recorded values.** Every KVM value of the epoch 12 moves with the new kernels, so the epoch
+12's pass re-records them (open item 105). Nothing recorded at the epoch 11 moves, and `EPOCH`
+stays 11.
