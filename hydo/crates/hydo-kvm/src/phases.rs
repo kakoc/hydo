@@ -26,6 +26,16 @@
 //!   stop's state for the host's resource account;
 //! - `kvm`: KVM's own counters over the same time (`KVM_GET_STATS_FD`), among them the exits
 //!   that KVM handled in the kernel and the page faults of guest RAM.
+//!
+//! Milestone 564 (tentative number) splits the time `to an exit` further. These parts are inside
+//! it, so the line's `other` does not count them again:
+//!
+//! - `bp-run` and `bp`: the `KVM_RUN`s that ended at a breakpoint's stop of the system-call clock,
+//!   the loop clock or the function contracts, and the engine's work at each such stop (the
+//!   registers read and written, the breakpoints set). A stop is no exit of the guest.
+//! - `to-clock`, `to-uart`, `to-timer`, `to-pic`, `to-io`, `to-mmio`, `to-msr`, `to-hlt`,
+//!   `to-window`, `to-clockev` and `to-debug`: the last `KVM_RUN` before each exit, by the
+//!   exit's kind (`to-clockev`: the clock events of the system-call clock and the loop clock).
 
 use std::cell::Cell;
 use std::time::Instant;
@@ -56,9 +66,22 @@ pub enum Part {
     Restore,
     Fp,
     Dump,
+    BpRun,
+    Bp,
+    ToClock,
+    ToUart,
+    ToTimer,
+    ToPic,
+    ToIo,
+    ToMmio,
+    ToMsr,
+    ToHlt,
+    ToWindow,
+    ToClockEv,
+    ToDebug,
 }
 
-const N: usize = 23;
+const N: usize = 36;
 
 /// The parts in their order (the index of a part is its number).
 const PARTS: [Part; N] = [
@@ -85,6 +108,19 @@ const PARTS: [Part; N] = [
     Part::Restore,
     Part::Fp,
     Part::Dump,
+    Part::BpRun,
+    Part::Bp,
+    Part::ToClock,
+    Part::ToUart,
+    Part::ToTimer,
+    Part::ToPic,
+    Part::ToIo,
+    Part::ToMmio,
+    Part::ToMsr,
+    Part::ToHlt,
+    Part::ToWindow,
+    Part::ToClockEv,
+    Part::ToDebug,
 ];
 
 const NAMES: [&str; N] = [
@@ -111,6 +147,19 @@ const NAMES: [&str; N] = [
     "restore",
     "fp",
     "dump",
+    "bp-run",
+    "bp",
+    "to-clock",
+    "to-uart",
+    "to-timer",
+    "to-pic",
+    "to-io",
+    "to-mmio",
+    "to-msr",
+    "to-hlt",
+    "to-window",
+    "to-clockev",
+    "to-debug",
 ];
 
 /// KVM's counters a line shows (when they moved).
@@ -145,6 +194,8 @@ pub struct Phases {
     done: (u64, u64),
     /// the full-state looks' arrivals counted at the last line (the engine's own count)
     pub arrivals: u64,
+    /// the host time of the last `KVM_RUN` that ended at an exit of the guest (Milestone 564)
+    pub last_run: Cell<f64>,
     kvm: Vec<(String, u64)>,
 }
 
@@ -159,6 +210,7 @@ impl Phases {
             jump_ns: 0,
             done: (0, 0),
             arrivals: 0,
+            last_run: Cell::new(0.0),
             kvm,
         }
     }
@@ -177,6 +229,32 @@ impl Phases {
         self.done.1 += old.1.wrapping_sub(self.exits);
         self.vtime = new.0;
         self.exits = new.1;
+    }
+
+    /// Whether `p` is a part of the time `to an exit` (Milestone 564, tentative number).
+    pub fn inside_run(p: Part) -> bool {
+        (p as usize) >= Part::BpRun as usize
+    }
+
+    /// The part of the last `KVM_RUN` before the exit `e` (Milestone 564, tentative number).
+    pub fn to_part(e: &crate::cpu::Exit) -> Option<Part> {
+        use crate::cpu::Exit;
+        Some(match e {
+            Exit::Io { port, .. } => match Phases::port_part(*port) {
+                Part::IoClock => Part::ToClock,
+                Part::IoUart => Part::ToUart,
+                Part::IoTimer => Part::ToTimer,
+                Part::IoPic => Part::ToPic,
+                _ => Part::ToIo,
+            },
+            Exit::Mmio { .. } => Part::ToMmio,
+            Exit::RdMsr { .. } | Exit::WrMsr { .. } => Part::ToMsr,
+            Exit::Hlt => Part::ToHlt,
+            Exit::IrqWindow => Part::ToWindow,
+            Exit::SysClock | Exit::LoopClock => Part::ToClockEv,
+            Exit::Debug => Part::ToDebug,
+            _ => return None,
+        })
     }
 
     /// The part of a port's exit.
@@ -214,8 +292,10 @@ impl Phases {
             let n = self.n[i].get();
             if n != 0 {
                 s.push_str(&format!(" | {} {:.2} s n {n}", NAMES[i], t(i)));
-                if ![Part::Stop, Part::Lines, Part::Wait].contains(&PARTS[i]) {
-                    // the waits are a part of `host`
+                if ![Part::Stop, Part::Lines, Part::Wait].contains(&PARTS[i])
+                    && !Phases::inside_run(PARTS[i])
+                {
+                    // the waits are a part of `host`, the new parts of `to an exit`
                     rest += t(i);
                 }
             }
@@ -294,6 +374,30 @@ mod tests {
         );
         assert!(!l2.contains("io-clock"), "{l2}");
         assert!(!l2.contains("| kvm"), "{l2}");
+    }
+
+    #[test]
+    fn the_parts_inside_the_run_are_not_counted_twice() {
+        let mut p = Phases::new(0, 0, vec![]);
+        p.add(Part::RunExit, 2.0);
+        p.add(Part::ToClock, 1.0);
+        p.add(Part::BpRun, 0.5);
+        p.add(Part::Bp, 0.25);
+        let l = p.line("t", 0, 0, vec![]);
+        assert!(l.contains("| to-clock 1.00 s n 1"), "{l}");
+        assert!(l.contains("| bp-run 0.50 s n 1 | bp 0.25 s n 1"), "{l}");
+        let other: f64 = l
+            .split("other ")
+            .nth(1)
+            .unwrap()
+            .split(' ')
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!(other < 0.0 && other > -2.1, "{l}");
+        assert_eq!(Phases::to_part(&crate::cpu::Exit::Hlt), Some(Part::ToHlt));
+        assert_eq!(Phases::to_part(&crate::cpu::Exit::Kick), None);
     }
 
     #[test]

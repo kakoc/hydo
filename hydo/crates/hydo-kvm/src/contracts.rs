@@ -596,7 +596,13 @@ impl Vmm {
     /// the observer's work falls, and the records are the same in every run of a schedule.
     pub(crate) fn run_ct(&mut self) -> crate::cpu::Exit {
         use crate::cpu::Exit;
+        // Milestone 564 (tentative number): with HYDO_KVM_PHASES, the time of the runs that end
+        // at a breakpoint's stop and of the work at each stop
+        let mut stop_at: Option<std::time::Instant> = None;
         loop {
+            if let (Some(ph), Some(t)) = (self.ph.as_ref(), stop_at.take()) {
+                ph.add(crate::phases::Part::Bp, t.elapsed().as_secs_f64());
+            }
             if self.ct.is_some() {
                 self.ct_arm();
             } else {
@@ -607,7 +613,17 @@ impl Vmm {
                     self.cpu_mut().set_contract_bps(&b);
                 }
             }
+            let t_r = self.ph.is_some().then(std::time::Instant::now);
             let e = self.cpu_mut().run();
+            if let (Some(ph), Some(t)) = (self.ph.as_ref(), t_r) {
+                let dt = t.elapsed().as_secs_f64();
+                if matches!(e, Exit::Contract(_)) {
+                    ph.add(crate::phases::Part::BpRun, dt);
+                    stop_at = Some(std::time::Instant::now());
+                } else {
+                    ph.last_run.set(dt);
+                }
+            }
             match e {
                 Exit::Contract(pc) if self.sc.as_ref().is_some_and(|s| s.entry == Some(pc)) => {
                     if self.sc.as_mut().is_some_and(|s| s.hit()) {

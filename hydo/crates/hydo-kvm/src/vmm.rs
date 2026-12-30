@@ -1481,9 +1481,10 @@ impl Vmm {
                     sm.ran(cur);
                 }
             }
+            let plain = self.ct.is_none() && self.sc.is_none() && self.lc.is_none();
             let e = if synth {
                 Exit::Kick
-            } else if self.ct.is_none() && self.sc.is_none() && self.lc.is_none() {
+            } else if plain {
                 self.cpu_mut().run()
             } else {
                 // the function contracts (Milestone 255): a breakpoint's stop is no exit of
@@ -1500,6 +1501,11 @@ impl Vmm {
                         crate::phases::Part::RunExit
                     };
                     ph.add(p, dt);
+                    // Milestone 564 (tentative number): the last KVM_RUN, by the exit's kind
+                    if let Some(k) = crate::phases::Phases::to_part(&e) {
+                        let last = if plain { dt } else { ph.last_run.get() };
+                        ph.add(k, last);
+                    }
                 }
             }
             self.watch.armed.store(false, Ordering::Relaxed);
