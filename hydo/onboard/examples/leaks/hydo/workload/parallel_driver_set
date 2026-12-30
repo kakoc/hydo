@@ -1,0 +1,5 @@
+#!/bin/sh
+# SET k<id> v<id> through the front, and record the outcome; id = this command's entry number
+id=$HYDO_CMD_ID
+if /bin/leaky set 8080 k$id v$id 2>/dev/null; then echo $id >> $HYDO_ACKED; echo "$id ack" >> $HYDO_OUTCOMES
+else echo "$id unknown" >> $HYDO_OUTCOMES; exit 1; fi

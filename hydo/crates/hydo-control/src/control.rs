@@ -383,6 +383,14 @@ pub trait Controller {
         0
     }
 
+    /// Milestone 568 (tentative number): how many of the workload's commands (the composer's
+    /// drivers and anytime commands) have ended so far, as the controller saw them. The runner
+    /// compares it before and after a step and tells the link ([`crate::Link::at_ops`]), where
+    /// the leak finder reads. A controller without the composer says 0.
+    fn ops_ended(&self) -> u64 {
+        0
+    }
+
     /// Milestone 428: each service's output log with the service's name, so that the runner
     /// keeps the reads of a service's log (`logs/<service>.log`) also when the service was
     /// started in an earlier conversation. A controller without services names none.

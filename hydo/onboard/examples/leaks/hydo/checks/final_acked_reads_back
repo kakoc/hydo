@@ -1,0 +1,10 @@
+#!/bin/sh
+# hydo-msg: every SET the client saw acknowledged reads back with its value, while the store runs
+n=0
+for i in $(cat $HYDO_ACKED); do
+  v=$(/bin/leaky get 8080 k$i 2>/dev/null)
+  # a kill of the store loses its memory: a value read back is the one written, or none
+  [ "$v" = "v$i" ] || [ "$v" = "NONE" ] || { echo "k$i reads $v"; exit 1; }
+  n=$((n + 1))
+done
+echo "acked=$n read back"

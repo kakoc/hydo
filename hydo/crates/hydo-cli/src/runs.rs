@@ -1300,6 +1300,10 @@ fn print_resources(run: &hydo_results::Run) {
     for n in &r.notes {
         println!("hydo: resources: {n}");
     }
+    // Milestone 568 (tentative number): the leak finder's readings and what grew
+    for l in hydo_control::leaks::lines(r) {
+        println!("hydo: {l}");
+    }
 }
 
 fn write_run_document(outdir: &Path, run: &hydo_results::Run) {
@@ -1409,11 +1413,14 @@ pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
     if argv.iter().any(|a| a == "-h" || a == "--help") {
         println!(
             "usage: hydo run [IMG] \"<schedule>\" [--image IMG] [--set KEY=VALUE] [--out DIR] [--known-errors FILE] \
-             [--no-diagnose] [--memory] [--json] [--record-findings] [--exit-zero] [--vcpus N] [--turn-margin N] [--run-limit SECS]{}\n{RUN_OPTS_HELP}\n{RUN_LIMIT_HELP}\n  \
+             [--no-diagnose] [--memory] [--leaks[=N]] [--json] [--record-findings] [--exit-zero] [--vcpus N] [--turn-margin N] [--run-limit SECS]{}\n{RUN_OPTS_HELP}\n{RUN_LIMIT_HELP}\n  \
              --set KEY=VALUE  run the image built with that build parameter (`hydo build --set`; repeat\n                   \
              it for more)\n  \
              --memory         after the run, print each service's peak memory (one more replay\n                   \
              to the run's end; the run itself is unchanged)\n  \
+             --leaks[=N]      read each service's threads, sockets, open files and memory after every\n                   \
+             N commands of the workload (default 1), and fail an OK run whose counts grow with\n                   \
+             the commands after the warm-up (HYDO_LEAKS=N does the same; hydo guide leaks)\n  \
              --record-findings  record the run's finding in the findings store at its end\n                   \
              ($HYDO_FINDINGS_STORE or ~/.hydo/findings; `hydo findings --help`)\n  \
              --json           a refusal is also one JSON line on stdout, {{\"refused\": \"<reason>\", \"status\": 5}}\n  \

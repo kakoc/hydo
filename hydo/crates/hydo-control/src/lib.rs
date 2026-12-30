@@ -30,6 +30,7 @@ pub mod busybox;
 pub mod control;
 pub mod drive;
 mod flow;
+pub mod leaks;
 pub mod lockstep_link;
 pub mod names;
 pub mod outputs;

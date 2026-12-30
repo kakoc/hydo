@@ -247,6 +247,12 @@ impl Link for RecLink<'_> {
     fn account_progress(&self) -> Option<crate::resources::Progress> {
         self.inner.account_progress()
     }
+    fn at_ops(&mut self, stop: &StopInfo, ops: u64) -> Result<(), LinkError> {
+        self.inner.at_ops(stop, ops)
+    }
+    fn amend_verdict(&mut self, v: &str) -> Option<String> {
+        self.inner.amend_verdict(v)
+    }
     fn engine_ended(&mut self, stop: &StopInfo, paths: &[String]) -> Vec<(String, u64, Vec<u8>)> {
         self.inner.engine_ended(stop, paths)
     }
@@ -529,6 +535,20 @@ impl Link for BranchLink<'_> {
         }
         Vec::new()
     }
+    fn at_ops(&mut self, stop: &StopInfo, ops: u64) -> Result<(), LinkError> {
+        // before the snapshot the parent read these stops; the live link's account resumed
+        // from what it read there
+        if self.is_live {
+            return self.live().at_ops(stop, ops);
+        }
+        Ok(())
+    }
+    fn amend_verdict(&mut self, v: &str) -> Option<String> {
+        if self.is_live {
+            return self.live().amend_verdict(v);
+        }
+        None
+    }
     fn end(&mut self, e: &Ending) -> Result<String, LinkError> {
         if self.is_live {
             return self.live().end(e);
@@ -651,6 +671,12 @@ impl Link for SwitchLink<'_> {
     }
     fn account_progress(&self) -> Option<crate::resources::Progress> {
         self.inner.account_progress()
+    }
+    fn at_ops(&mut self, stop: &StopInfo, ops: u64) -> Result<(), LinkError> {
+        self.inner.at_ops(stop, ops)
+    }
+    fn amend_verdict(&mut self, v: &str) -> Option<String> {
+        self.inner.amend_verdict(v)
     }
     fn engine_ended(&mut self, stop: &StopInfo, paths: &[String]) -> Vec<(String, u64, Vec<u8>)> {
         self.inner.engine_ended(stop, paths)

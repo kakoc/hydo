@@ -95,6 +95,10 @@ pub struct Control {
     /// use from guest memory at each service's exit and at the verdict (Milestone 406,
     /// docs/design/resource-account.md). Default on.
     pub resources: bool,
+    /// `HYDO_LEAKS`: the leak finder's readings, one after every this many commands of the
+    /// workload (Milestone 568, tentative number, docs/design/leak-finder.md); `on` is 1. None
+    /// (unset, empty, `0` or not a number): off.
+    pub leaks: Option<u64>,
     /// Not `HYDO_QUIET_STOPS=0`: the host lets the engine go on without asking at the stops where
     /// it would only continue (`QUIET`, Milestone 467). Default on.
     pub quiet_stops: bool,
@@ -125,6 +129,7 @@ impl Control {
                 Some(_) => 1,
             },
             resources: !e.is(HYDO_RESOURCES, "0"),
+            leaks: leaks_every(e.text(HYDO_LEAKS).as_deref()),
             quiet_stops: !e.is(HYDO_QUIET_STOPS, "0"),
             loop_clock: e
                 .text(HYDO_LOOP_CLOCK)
@@ -134,6 +139,17 @@ impl Control {
                 .text(HYDO_CHAN_SPIN_US)
                 .and_then(|v| v.trim().parse().ok()),
         }
+    }
+}
+
+/// Milestone 568 (tentative number): the commands between two readings of the leak finder that
+/// `HYDO_LEAKS` (or `--leaks=`) names: a whole number from 1, or `on` for 1; None for anything
+/// else.
+pub fn leaks_every(v: Option<&str>) -> Option<u64> {
+    match v.map(str::trim) {
+        Some("on") => Some(1),
+        Some(n) => n.parse().ok().filter(|&n: &u64| n > 0),
+        None => None,
     }
 }
 

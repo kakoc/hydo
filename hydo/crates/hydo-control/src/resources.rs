@@ -98,8 +98,11 @@ pub struct Setup {
     kernel_map: String,
     kernel_btf: Option<Vec<u8>>,
     /// Each service and its log.
-    services: Vec<(String, String)>,
-    fs: Vec<FsPlace>,
+    pub(crate) services: Vec<(String, String)>,
+    pub(crate) fs: Vec<FsPlace>,
+    /// Milestone 568 (tentative number): the run directory (`$H`, `/tmp/hydo`), where the
+    /// workload's commands write their output (`compose/log.<entry>`).
+    pub(crate) run_dir: String,
     /// Milestone 466: the image's root tree on the host (`<name>-root`, which `hydo build`
     /// keeps), whose programs name the frames of the stacks at the engine's end.
     root: Option<PathBuf>,
@@ -154,6 +157,7 @@ impl Setup {
             kernel_btf,
             services,
             fs,
+            run_dir: l.dir.clone(),
             root: None,
         })
     }
@@ -171,31 +175,92 @@ impl Setup {
             kernel_btf: None,
             services,
             fs,
+            run_dir: "/tmp/hydo".into(),
             root: None,
         }
     }
 }
 
-/// The service whose log process `p` writes: its standard output is the service's log, or,
-/// when its output is no hydo log, its environment's `HYDO_SVC` names the service.
-fn service_of<'a>(services: &'a [(String, String)], p: &res::Proc) -> Option<&'a str> {
-    if let Some(out) = &p.stdout {
-        // the path within its file system: a log under a mount point reads without it
-        if let Some((s, _)) = services
-            .iter()
-            .find(|(s, log)| out.ends_with(&format!("/{s}.log")) && log.ends_with(out.as_str()))
-        {
-            return Some(s);
+/// Milestone 568 (tentative number): whether `out`, a path within its file system, is in the run
+/// directory `dir` (`/tmp/hydo` reads `/hydo/...` when `/tmp` is a mount of its own).
+fn in_run_dir(dir: &str, out: &str) -> bool {
+    let dir = dir.trim_end_matches('/');
+    dir.char_indices()
+        .filter(|(_, c)| *c == '/')
+        .any(|(i, _)| out.starts_with(&format!("{}/", &dir[i..])))
+}
+
+/// What a process's standard output says about it.
+enum Out<'a> {
+    /// It is the service's log.
+    Service(&'a str),
+    /// It is another log or another file of the run directory: hydo's own process, such as a
+    /// command of the workload (`compose/log.<entry>`).
+    Hydo,
+    /// A pipe, `/dev/null`, or a file elsewhere: its parent may tell.
+    Unknown,
+}
+
+fn by_output<'a>(services: &'a [(String, String)], run_dir: &str, p: &res::Proc) -> Out<'a> {
+    let Some(out) = &p.stdout else {
+        return Out::Unknown;
+    };
+    // the path within its file system: a log under a mount point reads without it
+    if let Some((s, _)) = services
+        .iter()
+        .find(|(s, log)| out.ends_with(&format!("/{s}.log")) && log.ends_with(out.as_str()))
+    {
+        return Out::Service(s);
+    }
+    if out.ends_with(".log") || in_run_dir(run_dir, out) {
+        return Out::Hydo;
+    }
+    Out::Unknown
+}
+
+/// The service of process `p` among `procs` (the processes of one stop, by process id): the
+/// service whose log it writes, or, when its output says nothing (a pipe, `/dev/null`), the
+/// nearest ancestor's whose output does (Milestone 568, tentative number). A process whose
+/// output, or whose nearest such ancestor's output, is another file of the run directory
+/// `run_dir` is hydo's own: a command of the workload writes `compose/log.<entry>` there. When
+/// no ancestor tells, its environment's `HYDO_SVC` names the service, as for a daemon that
+/// closed its output (Milestone 406). Every process hydo starts inherits `HYDO_SVC` of the last
+/// service started, so a process of busybox, hydo's own shell and tools, is named by its output
+/// only.
+pub(crate) fn service_of<'a>(
+    services: &'a [(String, String)],
+    run_dir: &str,
+    procs: &std::collections::BTreeMap<u64, &res::Proc>,
+    p: &res::Proc,
+) -> Option<&'a str> {
+    let mut at = p;
+    for _ in 0..64 {
+        match by_output(services, run_dir, at) {
+            Out::Service(s) => return Some(s),
+            Out::Hydo => return None,
+            Out::Unknown => {}
         }
-        if out.ends_with(".log") {
-            return None;
+        match at.ppid.filter(|&pp| pp > 1).and_then(|pp| procs.get(&pp)) {
+            Some(parent) => at = parent,
+            None => break,
         }
+    }
+    if p.program
+        .as_deref()
+        .is_some_and(|x| x.ends_with("/busybox"))
+    {
+        return None;
     }
     let env = p.service_env.as_deref()?;
     services
         .iter()
         .find(|(s, _)| s == env)
         .map(|(s, _)| s.as_str())
+}
+
+/// The processes of an account by process id, for [`service_of`].
+pub(crate) fn by_pid(a: &res::Account) -> std::collections::BTreeMap<u64, &res::Proc> {
+    a.procs.iter().map(|p| (p.pid, p)).collect()
 }
 
 /// The account of one stop from what the dump gave: every service of the setup, in its order,
@@ -210,8 +275,9 @@ pub fn account(setup: &Setup, a: &res::Account) -> (Vec<ServiceResources>, Vec<F
         })
         .collect();
     let mut most: std::collections::BTreeMap<String, u64> = std::collections::BTreeMap::new();
+    let pids = by_pid(a);
     for p in &a.procs {
-        let Some(s) = service_of(&setup.services, p) else {
+        let Some(s) = service_of(&setup.services, &setup.run_dir, &pids, p) else {
             continue;
         };
         if let Some(x) = svcs.iter_mut().find(|x| x.service == s) {
@@ -285,6 +351,9 @@ pub struct Taker {
     /// Milestone 511 (tentative number): the engine reads the account itself (`RESOURCES`)
     /// instead of writing the guest's RAM to a file ([`Taker::in_engine`]).
     in_engine: bool,
+    /// Milestone 568 (tentative number): the leak finder reads the counts after every this many
+    /// of the workload's commands ([`Taker::with_leaks`]); None: off.
+    leak_every: Option<u64>,
 }
 
 /// Milestone 563 (tentative number): what a [`Taker`] read up to a stop of its run, kept with a
@@ -301,6 +370,88 @@ pub struct Progress {
 }
 
 impl Taker {
+    /// Milestone 568 (tentative number): the leak finder's readings, one after every `every`
+    /// commands of the workload ([`Taker::ops`]); 0 or None: off.
+    pub fn with_leaks(mut self, every: Option<u64>) -> Taker {
+        self.leak_every = every.filter(|&e| e > 0);
+        self.out.leak_every = self.leak_every;
+        self
+    }
+
+    /// Milestone 568 (tentative number): the leak finder's reading at the stop where the verdict
+    /// is given (`settled`), after the faults healed and the commands ended. Read once.
+    pub fn settle(
+        &mut self,
+        ls: &mut Lockstep<'_>,
+        conv: &str,
+        n: u64,
+        at: u64,
+    ) -> Result<(), EngineError> {
+        if self.leak_every.is_none() || self.out.settled.is_some() {
+            return Ok(());
+        }
+        let ops = self.out.samples.last().map(|s| s.ops).unwrap_or(0);
+        if let Some(a) = self.read(ls)? {
+            self.out.settled = Some(crate::leaks::sample(
+                &self.setup,
+                &a,
+                format!("{conv}:{n}"),
+                at,
+                ops,
+            ));
+        }
+        Ok(())
+    }
+
+    /// Milestone 568: whether the leak finder reads at the workload's commands.
+    pub fn leaks_on(&self) -> bool {
+        self.leak_every.is_some()
+    }
+
+    /// Milestone 568 (tentative number): the verdict in place of `v` when `v` is OK and a count
+    /// leaked ([`crate::leaks::verdict`]); None otherwise.
+    pub fn leak_verdict(&self, v: &str) -> Option<String> {
+        self.leak_every?;
+        if !v.contains("HYDO-ORACLE: OK") {
+            return None;
+        }
+        crate::leaks::verdict(&crate::leaks::judge(&self.out.samples, self.out.settled.as_ref()).0)
+    }
+
+    /// Milestone 568 (tentative number): the host saw the `ops`-th command of the workload end at
+    /// this stop of conversation `conv`: read the counts when `ops` reached the next multiple of
+    /// the leak finder's `every`. Only the run's conversation is read: a recovery boot runs no
+    /// workload command. The readings are not among the [`MAX_ACCOUNTS`] accounts.
+    pub fn ops(
+        &mut self,
+        ls: &mut Lockstep<'_>,
+        conv: &str,
+        n: u64,
+        at: u64,
+        ops: u64,
+    ) -> Result<(), EngineError> {
+        let Some(every) = self.leak_every else {
+            return Ok(());
+        };
+        if conv != "run" || self.off || !self.accounts {
+            return Ok(());
+        }
+        let last = self.out.samples.last().map(|s| s.ops).unwrap_or(0);
+        if ops / every <= last / every {
+            return Ok(());
+        }
+        if let Some(a) = self.read(ls)? {
+            self.out.samples.push(crate::leaks::sample(
+                &self.setup,
+                &a,
+                format!("{conv}:{n}"),
+                at,
+                ops,
+            ));
+        }
+        Ok(())
+    }
+
     /// Milestone 563 (tentative number): what this taker read so far ([`Progress`]).
     pub fn progress(&self) -> Progress {
         Progress {
@@ -335,6 +486,7 @@ impl Taker {
             stacks: None,
             engine_log: None,
             in_engine: false,
+            leak_every: None,
         }
     }
 
@@ -376,6 +528,15 @@ impl Taker {
 
     /// The accounts and notes of the run, with a note of the exits that were not read.
     pub fn finish(mut self) -> RunResources {
+        if self.leak_every.is_some() {
+            let (found, notes) = crate::leaks::judge(&self.out.samples, self.out.settled.as_ref());
+            self.out.leaks = found;
+            for n in notes {
+                if !self.out.notes.contains(&n) {
+                    self.out.notes.push(n);
+                }
+            }
+        }
         if self.more > 0 {
             self.out.notes.push(format!(
                 "{} more stops were not read (at most {MAX_ACCOUNTS} a run)",
@@ -696,6 +857,25 @@ impl Taker {
             self.more += 1;
             return Ok(false);
         }
+        let Some(a) = self.read(ls)? else {
+            return Ok(false);
+        };
+        let (s, f) = account(&self.setup, &a);
+        acc.services = s;
+        acc.filesystems = f;
+        acc.memory = a.mem.map(|m| hydo_results::GuestMemoryUse {
+            total_kib: m.total_kib,
+            available_kib: m.available_kib,
+        });
+        Ok(true)
+    }
+
+    /// The guest's account at this stop, in the engine or from its dump; None when it was not
+    /// read (the reason is a note, and a failure turns the account off).
+    fn read(&mut self, ls: &mut Lockstep<'_>) -> Result<Option<res::Account>, EngineError> {
+        if self.off || !self.accounts {
+            return Ok(None);
+        }
         let r = match self.in_engine_read(ls)? {
             Some(r) => r,
             None => {
@@ -705,7 +885,7 @@ impl Taker {
                     self.out
                         .notes
                         .push(format!("the engine wrote no state of a stop: {why}"));
-                    return Ok(false);
+                    return Ok(None);
                 }
                 let r = res::read(
                     &self.dump,
@@ -717,20 +897,13 @@ impl Taker {
             }
         };
         match r {
-            Ok(a) => {
-                let (s, f) = account(&self.setup, &a);
-                acc.services = s;
-                acc.filesystems = f;
-                acc.memory = a.mem.map(|m| hydo_results::GuestMemoryUse {
-                    total_kib: m.total_kib,
-                    available_kib: m.available_kib,
-                });
-                for n in a.notes {
+            Ok(mut a) => {
+                for n in std::mem::take(&mut a.notes) {
                     if !self.out.notes.contains(&n) {
                         self.out.notes.push(n);
                     }
                 }
-                Ok(true)
+                Ok(Some(a))
             }
             Err(why) => {
                 // a kernel the reading does not fit fails the same way at every stop
@@ -738,7 +911,7 @@ impl Taker {
                 self.out
                     .notes
                     .push(format!("the stop's state could not be read: {why}"));
-                Ok(false)
+                Ok(None)
             }
         }
     }
@@ -1017,6 +1190,29 @@ mod tests {
                 p("/hydo/g4.log", None, 80),
                 // the workload: another log, though its environment names the last service
                 p("/hydo/workload.log", Some("g4"), 3),
+                // a command of the composer, its output in the run directory (Milestone 568)
+                p("/hydo/compose/log.12", Some("g4"), 1),
+                res::Proc {
+                    pid: 6,
+                    ..p("/tmp/hydo/compose/log.13", Some("g4"), 1)
+                },
+                // its child with its output in a pipe, and a timer of hydo's shell
+                res::Proc {
+                    pid: 7,
+                    ppid: Some(6),
+                    stdout: Some("pipe:[123]".into()),
+                    service_env: Some("g4".into()),
+                    threads: 1,
+                    ..res::Proc::default()
+                },
+                res::Proc {
+                    pid: 8,
+                    program: Some("/bin/busybox".into()),
+                    stdout: Some("/dev/null".into()),
+                    service_env: Some("g4".into()),
+                    threads: 1,
+                    ..res::Proc::default()
+                },
             ],
             fs: vec![
                 res::Fs {
@@ -1052,7 +1248,7 @@ mod tests {
                 filesystems: f,
                 ..ResourceAccount::default()
             }],
-            notes: vec![],
+            ..RunResources::default()
         };
         let found = findings(&r);
         assert_eq!(found.len(), 2, "{found:?}");
@@ -1118,7 +1314,7 @@ mod tests {
                 filesystems: vec![fs],
                 ..ResourceAccount::default()
             }],
-            notes: vec![],
+            ..RunResources::default()
         };
         let mut d = serde_json::Map::new();
         d.insert("service".into(), "prometheus".into());

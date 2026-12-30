@@ -533,6 +533,112 @@ pub struct RunResources {
     /// What was not read, and why, one sentence each.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
+    /// The leak finder's readings (added in Milestone 568, tentative number,
+    /// docs/design/leak-finder.md): with `--leaks`, the counts after every `leak_every`
+    /// commands of the workload had ended, in the order of the run.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub samples: Vec<ResourceSample>,
+    /// The commands between two readings of the leak finder (added in Milestone 568); absent
+    /// when it was off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leak_every: Option<u64>,
+    /// The leak finder's reading at the stop where the verdict was given, after the faults
+    /// healed and the commands ended (added in Milestone 568): a growth fails the run only when
+    /// it is still there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settled: Option<ResourceSample>,
+    /// The counts that grew with the commands after the warm-up (added in Milestone 568), the
+    /// first one first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub leaks: Vec<LeakFinding>,
+}
+
+/// One reading of the leak finder (added in Milestone 568, tentative number): each service's
+/// counts at the stop where the host saw the `ops`-th command of the workload end.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ResourceSample {
+    /// The stop, in the form `hydo inspect start --at` takes (`run:2210`).
+    pub point: String,
+    /// The guest clock of the stop, in nanoseconds.
+    pub at: u64,
+    /// The workload's commands that had ended by this stop.
+    pub ops: u64,
+    /// Each service of the manifest, in its order.
+    #[serde(default)]
+    pub services: Vec<ServiceCounts>,
+    /// The data disk's file system and each service's own file system.
+    #[serde(default)]
+    pub filesystems: Vec<DiskCounts>,
+}
+
+/// One service's counts at a reading of the leak finder (added in Milestone 568).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ServiceCounts {
+    pub service: String,
+    pub processes: u64,
+    pub threads: u64,
+    pub open_files: u64,
+    /// The open files that are sockets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sockets: Option<u64>,
+    /// Resident memory in KiB.
+    pub rss_kib: u64,
+    /// Anonymous memory in KiB: the resident memory without shared memory and mapped files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anon_kib: Option<u64>,
+    /// The lowest process id among its processes: a new one means that the service started
+    /// again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid: Option<u64>,
+}
+
+/// One file system's use at a reading of the leak finder (added in Milestone 568).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct DiskCounts {
+    /// Its mount point in the guest.
+    pub dir: String,
+    pub dev: String,
+    pub used_kib: u64,
+    #[serde(default)]
+    pub inodes_used: u64,
+}
+
+/// A count that grew with the workload's commands after the warm-up (added in Milestone 568,
+/// tentative number, docs/design/leak-finder.md).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct LeakFinding {
+    /// The service, or the mount point of a file system.
+    pub what: String,
+    /// `open files`, `sockets`, `threads`, `processes`, `anonymous memory` or `disk use`.
+    pub count: String,
+    /// The unit of `from` and `to`: `files`, `sockets`, `threads`, `processes` or `KiB`.
+    pub unit: String,
+    /// The lowest value from the first judged reading on, and the value at the last reading.
+    pub from: u64,
+    pub to: u64,
+    /// The commands ended at the first judged reading and at the last one.
+    pub ops_from: u64,
+    pub ops_to: u64,
+    /// The stops of the first judged reading and of the last one.
+    pub point_from: String,
+    pub point_to: String,
+    /// The judged readings, and in how many of their windows the count's lowest value rose.
+    pub readings: u64,
+    pub windows: u64,
+    pub windows_up: u64,
+    /// `<what>.<count>` (`front.sockets`): the id of the verdict `leak.<key>`.
+    pub key: String,
+    /// Whether the growth fails the run.
+    pub fails: bool,
+    /// The count at the reading at the verdict (`settled`), when it read the same processes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settled: Option<u64>,
+    /// Why the growth does not fail the run: a file system's data, a memory growth below the
+    /// limit, or a count that was back down at the verdict.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reported_only: Option<String>,
+    /// The sentence that `hydo run` prints, and the verdict's text after `VIOLATION [leak.<what>]`.
+    pub message: String,
 }
 
 /// The resources at one stop of a run (added in Milestone 406).

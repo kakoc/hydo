@@ -25,6 +25,8 @@ pub struct LockstepLink<'a, 'b> {
     pub account: Option<crate::resources::Taker>,
     /// The number of the last stop.
     last_n: u64,
+    /// Milestone 568: the guest clock of the last stop.
+    last_at: u64,
     /// Milestone 467: [`Link::cont_quiet`] says `QUIET` to the engine before `CONT`
     /// (`hydo_config::run::Control::quiet_stops`); off by default, and off for the rest of the
     /// run once the engine refused it (it reports every stop, or it is an older program).
@@ -41,6 +43,7 @@ impl<'a, 'b> LockstepLink<'a, 'b> {
             result: None,
             account: None,
             last_n: 0,
+            last_at: 0,
             quiet: false,
         }
     }
@@ -105,6 +108,7 @@ impl Link for LockstepLink<'_, '_> {
                 self.phase = Some(rep.stop.phase);
                 self.dark = rep.stop.dark;
                 self.last_n = rep.stop.n;
+                self.last_at = rep.stop.at;
                 Ok(LinkNext::Stop {
                     stop: StopInfo {
                         n: rep.stop.n,
@@ -204,6 +208,24 @@ impl Link for LockstepLink<'_, '_> {
             }
         }
         Ok(())
+    }
+
+    fn at_ops(&mut self, stop: &StopInfo, ops: u64) -> Result<(), LinkError> {
+        let conv = self.conv();
+        match self.account.as_mut() {
+            Some(t) => t.ops(self.ls, conv, stop.n, stop.at, ops).map_err(err),
+            None => Ok(()),
+        }
+    }
+
+    fn amend_verdict(&mut self, v: &str) -> Option<String> {
+        let conv = self.conv();
+        let (n, at) = (self.last_n, self.last_at);
+        let t = self.account.as_mut()?;
+        // the reading after the faults healed and the commands ended, which confirms a growth;
+        // a failed reading leaves it out, and the growth is then reported only
+        let _ = t.settle(self.ls, conv, n, at);
+        t.leak_verdict(v)
     }
 
     fn engine_ended(&mut self, stop: &StopInfo, paths: &[String]) -> Vec<(String, u64, Vec<u8>)> {

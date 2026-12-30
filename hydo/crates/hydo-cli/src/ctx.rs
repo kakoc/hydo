@@ -381,6 +381,75 @@ pub fn take_device(argv: &mut Vec<String>) -> Option<String> {
     Some(d)
 }
 
+/// Milestone 568 (tentative number): `--leaks` or `--leaks=N` of `hydo run`, `hydo explore`,
+/// `hydo repro` and `hydo shrink`: the leak finder's readings, one after every N commands of the
+/// workload (1 without `=N`), as the value of `HYDO_LEAKS` that the command and every program
+/// it starts read (docs/design/leak-finder.md). Dies on a value that is not a whole number from
+/// 1.
+pub fn take_leaks(argv: &mut Vec<String>) -> Option<String> {
+    if !matches!(
+        argv.get(1).map(String::as_str),
+        Some("run" | "explore" | "repro" | "shrink")
+    ) {
+        return None;
+    }
+    let mut found = None;
+    let mut i = 2;
+    while i < argv.len() {
+        let a = &argv[i];
+        let v = if a == "--leaks" {
+            Some("1".to_string())
+        } else {
+            a.strip_prefix("--leaks=").map(str::to_string)
+        };
+        match v {
+            Some(v) => {
+                if hydo_config::run::leaks_every(Some(&v)).is_none() {
+                    die(&format!(
+                        "--leaks={v}: expected the commands between two readings, a whole \
+                         number from 1"
+                    ));
+                }
+                found = Some(v);
+                argv.remove(i);
+            }
+            None => i += 1,
+        }
+    }
+    found
+}
+
+/// Milestone 568 (tentative number): the leak finder's step of the run recorded in `dir`
+/// (`resources.leak_every` of its `result.json`), which `hydo repro <dir>` follows unless
+/// `--leaks` or `HYDO_LEAKS` names one: the leak finder's verdict replaces an OK one, so the
+/// run repeats only with it.
+pub fn recorded_leaks(dir: &Path) -> Option<u64> {
+    let r = hydo_results::reader::read_run(&dir.join(hydo_results::RUN_DOC)).ok()?;
+    r.resources?.leak_every
+}
+
+#[cfg(test)]
+mod leaks_tests {
+    use super::take_leaks;
+
+    fn words(s: &str) -> Vec<String> {
+        s.split(' ').map(String::from).collect()
+    }
+
+    #[test]
+    fn run_explore_repro_and_shrink_take_leaks() {
+        let mut a = words("hydo run img disk=none --leaks=5");
+        assert_eq!(take_leaks(&mut a).as_deref(), Some("5"));
+        assert_eq!(a, words("hydo run img disk=none"));
+        let mut a = words("hydo explore --leaks --seeds 1-4");
+        assert_eq!(take_leaks(&mut a).as_deref(), Some("1"));
+        assert_eq!(a, words("hydo explore --seeds 1-4"));
+        let mut a = words("hydo build --leaks");
+        assert_eq!(take_leaks(&mut a), None);
+        assert_eq!(a.len(), 3);
+    }
+}
+
 #[cfg(test)]
 mod device_tests {
     use super::take_device;

@@ -243,6 +243,22 @@ fn main() {
     if let Some(d) = &device {
         std::env::set_var(hydo_config::registry::HVX_DEV, d);
     }
+    // Milestone 568 (tentative number): `--leaks[=N]` sets HYDO_LEAKS before the configuration
+    // is read, so the engines of the command and its explorer's workers read the same value
+    match ctx::take_leaks(&mut argv) {
+        Some(n) => std::env::set_var(hydo_config::registry::HYDO_LEAKS, n),
+        None if argv.get(1).map(String::as_str) == Some("repro")
+            && std::env::var_os(hydo_config::registry::HYDO_LEAKS).is_none() =>
+        {
+            if let Some(n) = argv
+                .get(2)
+                .and_then(|d| ctx::recorded_leaks(std::path::Path::new(d)))
+            {
+                std::env::set_var(hydo_config::registry::HYDO_LEAKS, n.to_string());
+            }
+        }
+        None => {}
+    }
     let mut ctx = Ctx::new(hydo_config::Config::process());
     // Milestone 520: the status of a stop, 2 (or 1 with HYDO_STOP_STATUS=1, as before 0.15.0)
     ctx::set_stop_status(ctx.config.cli.stop_status);

@@ -29,6 +29,9 @@ use std::path::Path;
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Proc {
     pub pid: u64,
+    /// Milestone 568 (tentative number): its parent's process id (`real_parent->tgid`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ppid: Option<u64>,
     pub comm: String,
     /// The path of its program (`mm->exe_file`), within its file system.
     pub program: Option<String>,
@@ -37,6 +40,15 @@ pub struct Proc {
     pub rss_kib: Option<u64>,
     /// Open file descriptors.
     pub open_files: Option<u64>,
+    /// Milestone 568 (tentative number): its anonymous memory in KiB (`MM_ANONPAGES` of
+    /// `rss_stat`), the part of the resident memory that a leaked buffer grows: the shared memory
+    /// of a database's buffer pool and the mapped files are left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anon_kib: Option<u64>,
+    /// Milestone 568 (tentative number): the open file descriptors that are sockets (the mode of
+    /// each descriptor's inode is `S_IFSOCK`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sockets: Option<u64>,
     /// The path of its file descriptor 1, within its file system.
     pub stdout: Option<String>,
     /// `HYDO_SVC` of its environment.
@@ -244,6 +256,10 @@ fn procs(d: &Dump<'_>, kn: &Kernel, cpus: &[u64], notes: &mut Vec<String>) -> Ve
     let max_fds = b.off("fdtable", "max_fds");
     let fd = b.off("fdtable", "fd");
     let open_fds = b.off("fdtable", "open_fds");
+    // Milestone 568 (tentative number): each descriptor's inode's mode tells a socket
+    let f_inode = b.off("file", "f_inode");
+    let real_parent = b.off("task_struct", "real_parent");
+    let i_mode = b.off("inode", "i_mode");
     if rss.is_none() {
         notes.push("the kernel's BTF has no mm_struct.rss_stat: no resident memory".into());
     }
@@ -274,19 +290,23 @@ fn procs(d: &Dump<'_>, kn: &Kernel, cpus: &[u64], notes: &mut Vec<String>) -> Ve
             comm: lead.comm.clone(),
             program: linux::exe_path(k, l, mm),
             threads: ts.len() as u64,
+            ppid: real_parent
+                .and_then(|o| k.u64(lead.addr + o))
+                .filter(|&a| a != 0)
+                .and_then(|a| k.u32(a + l.tgid))
+                .map(u64::from),
             ..Proc::default()
         };
         if let Some(r) = &rss {
             // MM_FILEPAGES, MM_ANONPAGES and MM_SHMEMPAGES (get_mm_rss); MM_SWAPENTS is 2
             let base = mm + r.off;
-            let pages: Option<i64> = [0u64, 1, 3]
-                .iter()
-                .map(|&i| match (&pc, rss_pc) {
-                    (Some(pc), true) => pc.sum(k, cpus, base + i * pc.size).map(|v| v.max(0)),
-                    _ => k.u64(base + i * 8).map(|v| (v as i64).max(0)),
-                })
-                .sum();
+            let counter = |i: u64| match (&pc, rss_pc) {
+                (Some(pc), true) => pc.sum(k, cpus, base + i * pc.size).map(|v| v.max(0)),
+                _ => k.u64(base + i * 8).map(|v| (v as i64).max(0)),
+            };
+            let pages: Option<i64> = [0u64, 1, 3].iter().map(|&i| counter(i)).sum();
             p.rss_kib = pages.map(|n| n as u64 * 4);
+            p.anon_kib = counter(1).map(|n| n as u64 * 4);
         }
         if let (Some(f), Some(fdt), Some(open_fds)) = (files, fdt, open_fds) {
             let table = k
@@ -298,17 +318,23 @@ fn procs(d: &Dump<'_>, kn: &Kernel, cpus: &[u64], notes: &mut Vec<String>) -> Ve
                 let n = max_fds.and_then(|o| k.u32(t + o)).unwrap_or(0) as u64;
                 // at most 2^20 descriptors are counted
                 let words = n.div_ceil(64).min(1 << 14) as usize;
-                p.open_files = k
+                let bits: Option<Vec<u64>> = k
                     .u64(t + open_fds)
                     .and_then(|bits| k.bytes(bits, words * 8))
                     .map(|v| {
                         v.chunks_exact(8)
-                            .map(|c| {
-                                u64::from_le_bytes(c.try_into().unwrap_or([0; 8])).count_ones()
-                                    as u64
-                            })
-                            .sum()
+                            .map(|c| u64::from_le_bytes(c.try_into().unwrap_or([0; 8])))
+                            .collect()
                     });
+                p.open_files = bits
+                    .as_ref()
+                    .map(|b| b.iter().map(|w| w.count_ones() as u64).sum());
+                if let (Some(bits), Some(fd), Some(fi), Some(im)) = (&bits, fd, f_inode, i_mode) {
+                    p.sockets = k
+                        .u64(t + fd)
+                        .filter(|&a| a != 0)
+                        .map(|arr| sockets(k, arr, bits, fi, im));
+                }
                 if n > 1 {
                     p.stdout = fd
                         .and_then(|o| k.u64(t + o))
@@ -329,6 +355,35 @@ fn procs(d: &Dump<'_>, kn: &Kernel, cpus: &[u64], notes: &mut Vec<String>) -> Ve
         out.push(p);
     }
     out
+}
+
+/// The `S_IFMT` bits of an inode's mode.
+const S_IFMT: u32 = 0o170000;
+/// A socket's `S_IFMT` bits.
+const S_IFSOCK: u32 = 0o140000;
+
+/// Milestone 568 (tentative number): how many of the open descriptors `bits` (the words of
+/// `open_fds`) of the descriptor array `arr` are sockets. A descriptor whose file or inode cannot
+/// be read is not counted.
+fn sockets(k: &dyn Space, arr: u64, bits: &[u64], f_inode: u64, i_mode: u64) -> u64 {
+    let mut n = 0;
+    for (w, word) in bits.iter().enumerate() {
+        let mut b = *word;
+        while b != 0 {
+            let i = w as u64 * 64 + b.trailing_zeros() as u64;
+            b &= b - 1;
+            let mode = k
+                .u64(arr + i * 8)
+                .filter(|&f| f != 0)
+                .and_then(|f| k.u64(f + f_inode))
+                .filter(|&ino| ino != 0)
+                .and_then(|ino| k.u32(ino + i_mode));
+            if mode.is_some_and(|m| (m & 0xffff) & S_IFMT == S_IFSOCK) {
+                n += 1;
+            }
+        }
+    }
+    n
 }
 
 /// ext4's layouts: the kernel's own BTF when ext4 is built in, else the ext4 module's BTF that
@@ -507,7 +562,12 @@ mod tests {
                     ],
                 ),
                 ("mm_rss_stat", 32, &[("count", 0, "long")]),
-                ("file", 0x40, &[("f_path", 0x10, "path")]),
+                (
+                    "file",
+                    0x40,
+                    &[("f_path", 0x10, "path"), ("f_inode", 0x30, "long")],
+                ),
+                ("inode", 0x40, &[("i_mode", 0, "long")]),
                 ("path", 16, &[("dentry", 8, "long")]),
                 (
                     "dentry",
@@ -623,6 +683,12 @@ mod tests {
         put(&mut m, 0x5e98, KM + 0x5e80);
         put(&mut m, 0x5ea8, KM + 0x5f00);
         text(&mut m, 0x5f00, "/");
+        // fd 1's inode is a regular file's, fd 3 (file 0x5f40) is a socket
+        put(&mut m, 0x5c30, KM + 0x5fc0);
+        put(&mut m, 0x5fc0, 0o100644);
+        put(&mut m, 0x5a18, KM + 0x5f40);
+        put(&mut m, 0x5f70, KM + 0x5f80);
+        put(&mut m, 0x5f80, 0o140777);
         // per-CPU areas at +0 and +0x100
         put(&mut m, 0x6800, 0);
         put(&mut m, 0x6808, 0x100);
@@ -696,11 +762,14 @@ mod tests {
             a.procs,
             vec![Proc {
                 pid: 100,
+                ppid: None,
                 comm: "server".into(),
                 program: None,
                 threads: 2,
                 rss_kib: Some(35 * 4),
                 open_files: Some(3),
+                anon_kib: Some(20 * 4),
+                sockets: Some(1),
                 stdout: Some("/hydo/one.log".into()),
                 service_env: None,
             }]

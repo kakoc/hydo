@@ -47,6 +47,8 @@ pub fn of(cmd: &str, linux: bool) -> Option<String> {
   (workload.kind: test) on one vCPU gets --preempt --timing when no option varies its timing.
   --strategy races draws no fault: it makes concurrent requests meet (lockstep slots on the
   services' ports, `hydo guide races`), to find races between requests that come at once.
+  --leaks[=N] reads each service's threads, sockets, open files and memory after every N
+  commands, and fails a run whose counts grow with the commands (`hydo guide leaks`).
   An image built at the fingerprint epoch 10 or later draws pauses, clock jumps and one-way
   network faults with every strategy; --no-new-faults leaves them out of random and swarm.
   --run-limit SECS ends a run phase after that much host time (hvx: default 900; KVM and the

@@ -556,6 +556,12 @@ variables! {
     /// docs/design/resource-account.md). Reading them writes the guest's RAM to a file once per
     /// stop read; no fingerprint depends on it.
     HYDO_RESOURCES: Control, User, "flag: exactly `0` turns it off", "on", "hydo-control";
+    /// The leak finder (Milestone 568, tentative number, docs/design/leak-finder.md): the host
+    /// reads each service's counts from guest memory after every N commands of the workload and
+    /// fails an OK run whose threads, processes, sockets, open files or anonymous memory grew with
+    /// the commands after the warm-up. `--leaks[=N]` of `hydo run`, `hydo explore` and `hydo
+    /// repro` sets it. A run without a leak keeps its fingerprint.
+    HYDO_LEAKS: Control, User, "number N (`on`: 1), or `0`", "off", "hydo-control, hydo-cli";
     /// Microseconds a receive on the channels between an engine in this process and its host
     /// looks for the next value before its thread sleeps; a wake-up in a virtual machine costs
     /// more (Milestone 472, tentative number). `0`: it sleeps at once.

@@ -1124,6 +1124,10 @@ impl Controller for ScheduleController {
         self.flow.shared.ranges
     }
 
+    fn ops_ended(&self) -> u64 {
+        self.flow.shared.compose.ops_ended()
+    }
+
     fn service_logs(&self) -> Vec<(String, String)> {
         let plan = &self.flow.shared.ctx.plan;
         plan.services

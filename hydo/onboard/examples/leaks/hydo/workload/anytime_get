@@ -1,0 +1,5 @@
+#!/bin/sh
+# read one key that was acknowledged before, through the front
+k=$(tail -n 1 $HYDO_ACKED 2>/dev/null)
+[ -n "$k" ] || exit 0
+/bin/leaky get 8080 k$k > /dev/null 2>&1 || exit 1

@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: within=30
+# hydo-msg: the front answers again after the faults
+/bin/leaky ping 8080
