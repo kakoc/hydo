@@ -50819,3 +50819,45 @@ as a Compose service. Neither change touches what the runs proved.
 diagnosis change text on the host, and the epoch 11's reads after a verdict are the same. At the
 epoch 12, `log_head` moves the values of every failed run with a service log longer than 16 KiB.
 Open item 105 gets the line. Open item 320 has what stays open.
+
+## Milestone 567 (tentative number): the account of a failure in plain words
+
+Status: done on 2026-12-30, on the branch `m567-explain-failure` (from `main` at `e54647f9d`, the
+fingerprint epoch 11), with tests on the bare-metal machine and runs on GitHub's KVM runners. The
+number may change at the merge. No VM ran on the Mac. Nothing recorded moves.
+
+**The problem.** A failed `hydo run` printed the verdict and a `hydo: diagnosis:` line written for
+a reader who knows hydo. For Svix's lost message it was `VIOLATION [hooks.no-loss] m5 was
+acknowledged to process 5 at 218.535 s and never delivered in channel hooks, which was drained`,
+and the diagnosis said `No service exited and every readiness check passed; look at the state
+behind it with hydo inspect`. The upstream reports that the project posted answered six questions
+by hand. They are what the app promised, what hydo did and when, and what happened instead with
+the ids. Then come the likely cause in the app, how to see it again, and how sure hydo is.
+
+**The design** is `docs/design/explain-failure.md`. hydo makes the *account* of a failure from the
+run's own files, with rules and no language model:
+
+- the check's own words (`msg:`, `# hydo-msg:`, an assertion's message);
+- the consoles' history records (`HYDO-HIST`, with the guest's time), the controller's fault notes
+  and their `HYDO-FAULT` times, the test commands (`HYDO-CMD`), and the error scan's records
+  (`HYDO-ERRLOG`, with the step of each line);
+- the verdict, the claims and their lost lists, the check's output, and a read-back's items with
+  `f=0`;
+- the services' kept logs, the diagnosis, and the stacks;
+- the `hydo repro` runs under `repro-*` of the run directory, and an exploration's shrink.
+
+**What was built** (`hydo/crates/hydo-cli/src/htmlreport/account.rs`, with `account/lines.rs` for
+the code places and the error lines):
+
+- `hydo run` prints the account after the verdict, then `Details:` and the lines it printed
+  before: the resources, `hydo: diagnosis:`, `hydo: likely:`, and the run directory. A run that
+  stopped before its checks (a service that did not start, a failed setup) keeps the old lines
+  only, because it has no promise to tell.
+- `hydo report <run dir>` prints the account and the commands of the web page and of `hydo report
+  --details`. The page (`--html`) shows the account as its first card, in place of the lead.
+- `hydo report <explore dir>` gives each problem its account, from the run of its minimal schedule
+  (`consoles/<tag>.log`). How sure hydo is comes from the exploration: how many runs failed this
+  way, the shrink's tries, and its confirmations. `hydo explore` in a terminal ends with the
+  account of its first problem with a working disk.
+- `story::Project` keeps the project's folder (`dir`), where the account reads the workload's
+  commands and their first comment line.

@@ -1204,11 +1204,20 @@ fn instead(
     }
     // the check's own lines that name one of the ids (a line of counts says what the verdict
     // says)
-    for l in failed_out
-        .iter()
-        .filter(|l| !found.contains(l.trim()) && ids.iter().any(|id| has_word(l, id)))
-    {
-        if quotes.len() >= 3 {
+    for l in failed_out.iter().filter(|l| {
+        !found.contains(l.trim())
+            && if ids.is_empty() {
+                // no known id: a line that names one of its own (`key k30`, `t42`)
+                l.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                    .any(|w| {
+                        w.chars().any(|c| c.is_ascii_alphabetic())
+                            && w.chars().any(|c| c.is_ascii_digit())
+                    })
+            } else {
+                ids.iter().any(|id| has_word(l, id))
+            }
+    }) {
+        if quotes.len() >= 2 {
             break;
         }
         let c = cut(l, QUOTE);
