@@ -416,13 +416,27 @@ fn netem_words(l: &[Netem]) -> String {
             Netem::Duplicate(p) => format!("sends {p}% of the packets twice"),
             Netem::Reorder(p) => format!("delivers {p}% of the packets out of order"),
             Netem::Corrupt(p) => format!("damages {p}% of the packets"),
+            Netem::Slot(d) => format!(
+                "lets the packets through in batches: a packet that comes to the idle link waits \
+                 {}, and every packet that comes while it waits goes with it, so requests that \
+                 are under way at the same time arrive together",
+                ms(*d)
+            ),
         })
         .collect();
     and_list(&parts)
 }
 
+/// Milestone 559 (tentative number): a network token whose every netem argument is a slot
+/// (`slot,<ms>ms`): no fault, only the moments the packets arrive (docs/design/race-finder.md).
+pub fn slots_only(l: &[Netem]) -> bool {
+    !l.is_empty() && l.iter().all(|n| matches!(n, Netem::Slot(_)))
+}
+
 fn net_kind(l: &[Netem]) -> &'static str {
-    if l.iter().any(|n| matches!(n, Netem::Loss(100))) {
+    if slots_only(l) {
+        "lockstep slots"
+    } else if l.iter().any(|n| matches!(n, Netem::Loss(100))) {
         "network cuts"
     } else {
         "network faults"
@@ -1013,6 +1027,9 @@ fn guest_noun(t: &GuestToken, knobs: &[KnobInfo]) -> Option<String> {
             ms(*off_ms),
             nth_step(*at)
         ),
+        GuestToken::Net {
+            from, to, netem, ..
+        } if slots_only(netem) => format!("lockstep slots {}", during(*from, *to)),
         GuestToken::Net { from, to, .. } => {
             format!("a network fault {}", during(*from, *to))
         }
@@ -1024,6 +1041,9 @@ fn guest_noun(t: &GuestToken, knobs: &[KnobInfo]) -> Option<String> {
             ms(*off_ms),
             nth_step(*at)
         ),
+        GuestToken::OneWay {
+            from, to, netem, ..
+        } if slots_only(netem) => format!("lockstep slots {}", during(*from, *to)),
         GuestToken::OneWay { from, to, .. } => {
             format!("a one-way network fault {}", during(*from, *to))
         }
@@ -1252,9 +1272,14 @@ fn guest_said(t: &GuestToken, knobs: &[KnobInfo]) -> Said {
                     netem_words(netem)
                 )
             };
-            fault(sentence, format!("a network fault {}", during(*from, *to)))
+            let (short, when) = if slots_only(netem) {
+                ("lockstep slots", "while requests arrived in lockstep")
+            } else {
+                ("a network fault", "during a network fault")
+            };
+            fault(sentence, format!("{short} {}", during(*from, *to)))
                 .at(*from)
-                .fault(net_kind(netem), "during a network fault".into())
+                .fault(net_kind(netem), when.into())
         }
         GuestToken::LinkCut {
             svc,
@@ -1296,10 +1321,22 @@ fn guest_said(t: &GuestToken, knobs: &[KnobInfo]) -> Said {
                     cap(&during(*from, *to)),
                     netem_words(netem)
                 ),
-                format!("a one-way network fault {}", during(*from, *to)),
+                if slots_only(netem) {
+                    format!("lockstep slots {}", during(*from, *to))
+                } else {
+                    format!("a one-way network fault {}", during(*from, *to))
+                },
             )
             .at(*from)
-            .fault(net_kind(netem), "during a network fault".into())
+            .fault(
+                net_kind(netem),
+                if slots_only(netem) {
+                    "while requests arrived in lockstep"
+                } else {
+                    "during a network fault"
+                }
+                .into(),
+            )
         }
         GuestToken::Cut(at) => {
             // "after N steps" only: the description does not know how many steps the workload

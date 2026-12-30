@@ -160,6 +160,8 @@ fn every_token_has_plain_words() {
         "N=nodes.primary@3-9:loss,100%",
         "O=kafka@28-30:resp:loss,67%",
         "O=kafka@24-25:req:delay,335ms",
+        "N=web@0-20:slot,20ms",
+        "O=db@0-20:req:slot,5ms",
         "C=0",
         "C=1",
         "C=12",

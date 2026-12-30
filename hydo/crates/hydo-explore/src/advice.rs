@@ -322,6 +322,12 @@ pub fn defaults_class(s: &Schedule) -> String {
             | GuestToken::Pause(_)
             | GuestToken::TimedKill { .. }
             | GuestToken::Freeze(_) => had[0] = true,
+            // Milestone 559 (tentative number): lockstep slots alone are timing, not a fault
+            GuestToken::Net { netem, .. } | GuestToken::OneWay { netem, .. }
+                if hydo_schedule::describe::slots_only(netem) =>
+            {
+                had[4] = true
+            }
             GuestToken::Net { .. } | GuestToken::OneWay { .. } | GuestToken::LinkCut { .. } => {
                 had[1] = true
             }
@@ -338,7 +344,7 @@ pub fn defaults_class(s: &Schedule) -> String {
             _ => {}
         }
     }
-    had[4] = s.main_host().iter().any(|t| TIMING_KEYS.contains(&t.key()));
+    had[4] = had[4] || s.main_host().iter().any(|t| TIMING_KEYS.contains(&t.key()));
     families_class(&had)
 }
 

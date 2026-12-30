@@ -2455,3 +2455,9 @@ build machine, before 2026-10-13.
   continue from a snapshot of an earlier first run taken before their common first fault. Only 3
   to 8 of 40 first runs share such a part, on hvx a snapshot costs more than the part, and on KVM
   the seeds 1-40 gain nothing. Nothing recorded moves at the epoch 11.
+- Milestone 559 (tentative number): the race finder. `hydo explore --strategy races` draws no
+  fault. It starts as many commands together as the plan allows. It holds the packets to a
+  front's and a store's port in lockstep slots, the new netem argument `slot,<ms>ms` of `N=` and
+  `O=`. On plain workloads of Kimai, QloApps, Indico and EverShop on KVM it hit the race in 14 to
+  20 of 20 runs. The default strategy hit it in 2 to 8 of 20. Every failure replayed, and nothing
+  recorded moves at the epoch 11.

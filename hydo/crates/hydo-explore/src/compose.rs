@@ -547,6 +547,25 @@ pub fn draw(next: &mut dyn FnMut() -> u64, meta: &Value) -> String {
     })
 }
 
+/// Milestone 559 (tentative number): the composition of `--strategy races`
+/// (docs/design/race-finder.md). As many commands start together as the plan allows: at most
+/// the plan's `parallel` run at once, and each round starts 1 to the plan's `per_round` (the seed
+/// form's `p` and `q` at their largest; [`draw`] draws them from 1 up). The rounds keep the plan's
+/// pace. A plan of `parallel: 1` stays one command at a time.
+pub fn race_draw(next: &mut dyn FnMut() -> u64, meta: &Value) -> String {
+    let seed = (next() & 0xFFFF_FFFF) as i64;
+    render_w(&WSeed {
+        seed,
+        p: pint(meta, "parallel").max(1),
+        q: pint(meta, "per_round").max(1),
+        r: pint(meta, "round_ms").max(10),
+        n: pint(meta, "max_commands"),
+        t: pint(meta, "budget_ms"),
+        x: BTreeSet::new(),
+        o: BTreeSet::new(),
+    })
+}
+
 /// hydo_composer.candidates: simpler compositions than W, most aggressive first.
 pub fn candidates(w: &str, meta: &Value) -> Vec<String> {
     if w.starts_with(':') {

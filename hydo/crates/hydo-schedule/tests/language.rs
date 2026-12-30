@@ -202,6 +202,40 @@ fn types() {
     );
 }
 
+/// Milestone 559 (tentative number): lockstep slots, `slot,<ms>ms`, in `N=` and `O=`
+/// (docs/design/race-finder.md). They print back byte for byte, a slot of 0 ms or without its
+/// unit is refused, and the plain words say what they do without calling them a fault.
+#[test]
+fn lockstep_slots() {
+    let t = "disk=none | run N=kimai@0-20:slot,20ms O=sqldb@0-20:req:slot,5ms";
+    let s = Schedule::parse(t).unwrap();
+    assert_eq!(s.to_string(), t);
+    assert_eq!(
+        s.guest[0],
+        GuestToken::Net {
+            target: NetTarget::Service("kimai".into()),
+            from: 0,
+            to: 20,
+            netem: vec![Netem::Slot(20)]
+        }
+    );
+    for bad in [
+        "disk=none | run N=a@0-2:slot,0ms",
+        "disk=none | run N=a@0-2:slot,20",
+        "disk=none | run N=a@0-2:slot,20%",
+    ] {
+        assert!(Schedule::parse(bad).is_err(), "{bad}");
+    }
+    let both = Schedule::parse("disk=none | run N=a@1-3:slot,10ms,delay,5ms").unwrap();
+    assert_eq!(both.guest[0].to_string(), "N=a@1-3:slot,10ms,delay,5ms");
+    assert!(hydo_schedule::describe::slots_only(&[Netem::Slot(5)]));
+    assert!(!hydo_schedule::describe::slots_only(&[
+        Netem::Slot(5),
+        Netem::Delay(5)
+    ]));
+    assert!(!hydo_schedule::describe::slots_only(&[]));
+}
+
 /// The host part never reaches the guest, so a loose spelling is accepted and printed canonically
 /// (the run is the same: the engines read the same numbers).
 #[test]

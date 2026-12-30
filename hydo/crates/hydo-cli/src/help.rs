@@ -38,13 +38,15 @@ pub fn of(cmd: &str, linux: bool) -> Option<String> {
     };
     let text = match cmd {
         "explore" => format!(
-            "usage: hydo explore [IMG] [--image IMG] [--seeds 1-20] [--strategy random|swarm|swarm-pos|process]
+            "usage: hydo explore [IMG] [--image IMG] [--seeds 1-20] [--strategy random|swarm|swarm-pos|process|races]
                     [--workers N] [--out DIR] [--json]{backend} [any other explorer option]{device}
   generates schedules from seeds, runs each from a fresh boot, runs every failure again to check
   that it reproduces, and shrinks it to the fewest faults that still cause it.
   IMG defaults to {img} that `hydo build` wrote in ./hydo-out (or ./.hydo); --set KEY=VALUE
   takes the image built with that build parameter (`hydo build --set`). A test program
   (workload.kind: test) on one vCPU gets --preempt --timing when no option varies its timing.
+  --strategy races draws no fault: it makes concurrent requests meet (lockstep slots on the
+  services' ports, `hydo guide races`), to find races between requests that come at once.
   An image built at the fingerprint epoch 10 or later draws pauses, clock jumps and one-way
   network faults with every strategy; --no-new-faults leaves them out of random and swarm.
   --run-limit SECS ends a run phase after that much host time (hvx: default 900; KVM and the

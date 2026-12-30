@@ -22,6 +22,7 @@ mod netns_links;
 mod new_faults;
 mod param_faults;
 mod protocol_cover;
+mod races;
 mod reactive;
 mod refusals;
 mod route_errors;

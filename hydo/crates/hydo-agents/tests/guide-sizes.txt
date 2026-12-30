@@ -6,7 +6,7 @@ ci 26104
 composer 10211
 error-logs 4220
 error-paths 11859
-faults 59452
+faults 59795
 flaky-tests 26760
 fuzz 34671
 hazards 16914
@@ -18,12 +18,13 @@ messages 22368
 minimum-path 4254
 numbered-steps 2031
 outside-services 14264
+races 4275
 rules 14931
 schema 163617
 sdks 5438
 services 15392
 skill 16657
-strategies 116743
+strategies 117071
 update 8997
 values 8665
 web-apps 41427
