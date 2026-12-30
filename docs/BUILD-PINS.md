@@ -725,6 +725,19 @@ bytes:
 | x86_64 | x86_64-unknown-linux-gnu (the bare-metal machine twice and a GitHub runner): the same bytes | 992,400 | `d2172da51cd5f8c12f005ec345a2e14683f6a579d0452f2169ca756224f94f25` |
 | aarch64 | x86_64-unknown-linux-gnu (the bare-metal machine twice and a GitHub runner): the same bytes | 825,048 | `c851dd350741be533c8d87a934d91b50c035600abd30be5452b8648e96e56e3c` |
 
+Milestone 575 (tentative number) added the request steps of a recorded session
+(`src/steps.rs`). They are a `firstuser` request that answers with a redirect, `token json <path>
+as <Header> <Scheme>`, and a header with a kept name. They also are the `csrf` line with
+`{csrf}`, and multipart bodies on `login`, `firstuser` and `setup` lines. Both programs changed. The change waits for the re-pin at the
+epoch 12, so `guest-programs.sha256` keeps the epoch 11's values. The bare-metal machine built
+both programs of the branch's code commit (`build.sh all`), and an earlier `build.sh x86_64`
+gave the same x86_64 bytes. The milestone's proof runs used that x86_64 build (`HYDO_DRIVE_BIN`):
+
+| target | built on | size | sha256 |
+|---|---|---|---|
+| x86_64 | x86_64-unknown-linux-gnu (the bare-metal machine, twice) | 1,129,808 | `1070ef5f577656f8f31e09aab6827f2f45b4512bcac194321d4cd176da283561` |
+| aarch64 | x86_64-unknown-linux-gnu (the bare-metal machine) | 929,744 | `b1c7b7e9b234ff452ab9ae077e7894bdf3302421cae21d6ccd8f4810677d2f56` |
+
 ## hydo-sql: the ready-made SQL workloads and checks (Milestone 182)
 
 `hydo/crates/hydo-sql` (the program `hydo sql-gen`'s commands call; docs/design/workloads.md) is

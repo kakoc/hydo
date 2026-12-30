@@ -2493,3 +2493,9 @@ build machine, before 2026-10-13.
   onboarded web apps, Gotify, Mealie and ntfy ran with no hand edit. Gotify found its known
   power-cut loss, and ntfy a candidate loss. Navidrome and Trilium need plan lines that
   hydo-drive cannot say yet. Nothing recorded moves.
+- Milestone 575 (tentative number): hydo-drive's request steps for recorded sessions. The plan
+  says a `firstuser` form that answers with a redirect, and a token after a scheme word in a
+  header of its own. It also says a header with a kept name, the session's CSRF token (`csrf`,
+  `{csrf}`), and multipart sign-ins. `--from-har` writes them, and a recorded `Idempotency-Key`
+  becomes the retry lines. Navidrome and Trilium now run from their recordings with no hand edit
+  and find their known losses. hydo-drive's bytes change; the epoch 12's re-pin carries them.

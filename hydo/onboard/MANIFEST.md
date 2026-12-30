@@ -5141,8 +5141,8 @@ of the app, in the lines of the sections before:
 - `firstuser`, `login` and `token` for the session's sign-in;
 - `setup` and `keep` for the requests whose answers the write needs;
 - `write`, `sid` and `read` for each write route that a later read of the session shows.
- No line is new, so the plan runs
-on the pinned hydo-drive. A plan from Gotify's web page, signed in by its cookie:
+
+A plan from Gotify's web page, signed in by its cookie:
 
 ```text
 resource r2 http 10.89.0.11:80
@@ -5162,6 +5162,40 @@ resource r2 http 10.89.0.11:80
 The command also writes `checks/eventually_traffic_pages`. It checks that each page that the
 session read without a sign-in answers `2xx` again after the faults end. The method is in
 `docs/design/traffic-workloads.md`. The steps are in `hydo guide workflow`.
+
+### The steps of a recorded session (Milestone 575, tentative number)
+
+Since Milestone 575 (tentative number), a plan can repeat these steps of a recorded session, and
+`--from-har` writes them:
+
+```text
+resource r0 http app:8080
+  header X-CSRF-Token: {csrf}       the session's CSRF token (the `csrf` line below)
+  header X-App-Key: {appkey}        a kept name; left out until `keep appkey` has a value
+  firstuser POST /set-password form password1=pw&password2=pw
+                                    an answer that redirects (302) ends a first-start request
+  csrf GET /login html _token       before `login`: read before each sign-in, which sends it
+  login POST /login multipart _token={csrf} username=admin password=pw
+                                    a multipart body on a login, firstuser or setup line
+  token cookie sid
+  csrf GET /bootstrap json csrfToken
+                                    after `login`: read with the session after each sign-in;
+                                    `json <path>`, `cookie <name>` or `html <name>` (an <input>'s
+                                    value or a <meta>'s content); the page's cookies join the
+                                    session
+  setup POST /api/app {"name":"hydo"}
+  keep appkey key
+  write POST /api/notes form _csrf={csrf}&title={v}
+                                    `{csrf}` in a write, patch or job body (URL-encoded in a form)
+```
+
+A session token in a header of its own after a scheme word is `token json token as
+x-nd-authorization Bearer` (Navidrome). The CSRF token is kept with the session in hydo-drive's
+state folder, so each sign-in gets its own.
+These lines need hydo-drive's build of Milestone 575; until the re-pin of the fingerprint epoch
+12, run a plan that has them with `HYDO_DRIVE_BIN` set to that build. A recorded `Idempotency-Key`
+header becomes the lines of "Retries with the same key" (`idempotency header Idempotency-Key`,
+`retry 60 4`).
 
 ## gRPC services: generated drivers (`hydo-grpc-gen`)
 

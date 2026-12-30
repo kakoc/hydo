@@ -51919,3 +51919,122 @@ is fixed and tested:
 
 **Recorded values.** Nothing moves at any epoch: hydo-drive does not change, and nothing runs
 without the new options. Open items 327 and 328 have what stays open.
+
+
+## Milestone 575 (tentative number): hydo-drive's request steps for recorded sessions
+
+**Why.** Milestone 573's proof turned five recorded web sessions into hydo-drive's plan. Two of
+the five stopped at `hydo-drive init`, because the plan could not say a step of their sessions
+(open item 327):
+
+- Navidrome takes its session only as `x-nd-authorization: Bearer <token>`, and answers
+  `Authorization: Bearer` with `401`.
+- Trilium's first-start form `POST /set-password` answers `302`, and a `firstuser` request
+  waited for a `2xx` or a `4xx`.
+
+The item named three more steps that other apps take: a header whose value an earlier answer
+gave, a CSRF token, and a multipart sign-in. A CSRF token is a value that a page gives the
+browser, which the app checks on each write.
+
+**What it does.** hydo-drive's new module `src/steps.rs` adds these steps to the plan, and
+`--from-har` writes them (`hydo/crates/hydo-cli/src/traffic.rs`):
+
+| the session | the plan line | what hydo-drive does |
+|---|---|---|
+| a first-start form that answers with a redirect | `firstuser POST /set-password form ...` | a `3xx` answer ends the request; the redirect is not followed. One to an install page is named |
+| a token after a scheme word in a header of its own | `token json token as x-nd-authorization Bearer` | sends `x-nd-authorization: Bearer <token>` |
+| a header whose value an earlier answer gave | `header X-App-Key: {appkey}` | fills the kept name; leaves the header out until the name has a value |
+| a CSRF token from a page | `csrf GET /bootstrap json csrfToken` (or `cookie <name>`, `html <name>`) and `{csrf}` | reads the page before or after each sign-in, keeps the token with the session, and puts it into headers, the sign-in, and `write`, `patch` and `job` bodies (URL-encoded in a form) |
+| a multipart sign-in or setup | `login POST /api/auth/token multipart username=... password=...` | sends a multipart form on `login`, `firstuser` and `setup` lines, as a `write` did |
+| an `Idempotency-Key` on a `POST` | `idempotency header Idempotency-Key` and `retry 60 4` | the retry tester of Milestone 566 |
+
+A `csrf` line before the `login` line reads its page before each sign-in, which sends the token;
+the page's cookies go with the sign-in and join the session. A `csrf` line after it reads its
+page with the session. The session file of hydo-drive's state folder keeps the token as a line
+`{csrf}<TAB><token>`, so a sign-in after a `401` gets its own token.
+
+The converter finds a CSRF token's page in the recording. A token that a JSON answer gave and
+that the converter made a variable names its page and field. Another token of eight or more
+characters is looked for in the cookies, the JSON, and the `<input>` and `<meta>` tags of the
+pages read before it was sent. A sign-in's multipart form stays multipart unless a value has a
+space or is empty. A session header after a scheme word becomes `as <Header> <Scheme>`.
+
+To keep the merge with branch `m571-api-consistency` small, the change adds one field to
+hydo-drive's `Resource` (`csrf`), one variant to `Token` (`JsonAsScheme`), and the module
+`steps.rs`. Its names do not overlap with Milestone 571's (`api`, `Api`, `Version`).
+
+**The proof.** hydo-drive's x86_64 build of the code commit (`1070ef5f…`, docs/BUILD-PINS.md) ran
+through `HYDO_DRIVE_BIN`, with the published 0.16.0 Linux release on hvx (main module
+`379B6AA694B6CA42FAE5DFB`), through `~/bin/hvx-run`, one job at a time. Each folder came from
+the example's `hydo/` folder without its hand-written client (Milestone 573's `prep.py`), and
+`hydo onboard <folder> --from-har <file>` of this branch wrote the workload from Milestone 573's
+recordings, with no hand edit. Each folder ran `hydo run "disk=none | run"`, the known
+finding's schedule, and `hydo explore --seeds 1-20 --strategy process --no-shrink --workers 2`.
+
+Navidrome's plan:
+
+```text
+resource r0 http 10.89.0.11:4533
+  service navidrome
+  header Content-Type: application/json
+  header accept: application/json
+  header x-nd-client-unique-id: 722c8c05-e73b-4318-8036-960beba105a6
+  firstuser POST /auth/createAdmin {"username":"admin","password":"admin-pass-1"}
+  login POST /auth/login {"username":"admin","password":"admin-pass-1"}
+  token json token as x-nd-authorization Bearer
+  write POST /api/playlist {"public":true,"name":"{v}","comment":"{v}"}
+  sid json id
+  read /api/playlist?id={sid}
+```
+
+Trilium's plan is Milestone 573's: two `firstuser` lines (`POST
+/api/setup/new-document?skipDemoDb`, then `POST /set-password form ...`), `login POST
+/etapi/auth/login`, and `token json authToken as Authorization`. The converter found Trilium's
+CSRF token's page (`GET /bootstrap`, the field `csrfToken`). The ETAPI write sends no token, so
+the plan has no `csrf` line, and the note about the CSRF token is gone. Mealie's sign-in is now
+`login POST /api/auth/token multipart username=changeme@example.com password=MyPassword
+remember_me=true`, as its browser sent it, instead of a URL-encoded form. The plans of Gotify and
+ntfy did not change.
+
+| app | first run without faults | the known finding's schedule | 20 seeds | Milestone 573 |
+|---|---|---|---|---|
+| Navidrome | OK, 58 writes, `f847bfa53f3b045b` | `disk=none \| run C=20`: 38 of 38 playlists lost (`7e82cb7096d26bbd`) | 7 failed, each a lost playlist (seeds 1, 5, 6, 8, 12, 17, 20); `drive_serves` held in 20 | stopped at `init` (`401`); the hand variant: 38 of 38 lost, 16 failed, 3 of them `drive_serves` after a clock step |
+| Trilium | OK, 46 writes, `a29d617b1d6f9de0` | `disk=none \| run C=20`: 5 of 33 notes lost (`3aee61ad89713f07`) | 6 failed, each a lost note (seeds 1, 5, 6, 12, 17, 20) | stopped at `init` (`302`); the hand variant: 5 of 33 lost, 6 failed |
+| Gotify | OK, 46 writes, `82d5b0e4c1350cc1` | `disk=cut \| run C=20`: user `r1-32` lost (`c31111e3478b1fb1`); `C=12`: app `r0-19` lost (`6451e0223191a709`) | 6 failed, each a lost write (seeds 1, 5, 6, 12, 17, 20) | the same users, apps, and seeds |
+| Mealie | OK, 46 writes, `75928e33228521f7` | `disk=none \| run C=20`: passed, 33 writes (`a3ce2aa83911883b`) | 0 failed | the same, with the sign-in as a URL-encoded form |
+| ntfy | OK, 46 writes, `1774019f5acad140` | `disk=none \| run C=20`: message `r0-32` lost (`846dd174d4d90bf2`) | 5 failed, each a lost message (seeds 1, 6, 12, 17, 20) | `r0-32` lost; 4 failed (seeds 1, 6, 17, 20) |
+
+The fingerprints differ from Milestone 573's because hydo-drive's bytes differ. The verdicts and
+the lost items of the known findings' schedules are the same. The failing seeds are the same,
+except that ntfy's seed 12 now loses its last message too (`r0-29` of 30, `742848481d799686`).
+That is ntfy's candidate loss of open item 328 in one more seed. ntfy's plan did not change, and
+the new bytes of hydo-drive change each run's timing.
+
+The checks `drive_serves` and `traffic_pages` held in every exploration run of the five apps. Milestone 573's hand variant of
+Navidrome failed `drive_serves` three times. That variant kept a token of 48 hours as a kept name,
+which a clock step expired. The plan now signs in again after a `401`, and those failures are gone.
+
+**Tests.** These ran on the bare-metal machine, in the tree `~/hydo-m575`:
+
+- `cargo test` of hydo-drive: every test passed, among them the new
+  `recorded_steps::the_steps_of_a_recorded_session`. It runs three small stand-in apps:
+  a note app with a redirecting first-start form, and a music server with `x-nd-authorization`
+  and an app key in a header. The third is a web app with a multipart sign-in, and CSRF tokens
+  from an `<input>`, a JSON page, and a cookie;
+- `cargo test -p hydo --bin hydo`: 468 passed, among them 14 of `traffic::` (3 new);
+- `cargo test -p hydo --test it`: 93 passed, 1 ignored, 1 failed. The failure is
+  `equivalence::cli_matches_golden`: `hydo guide manifest` prints MANIFEST.md, which has
+  Milestone 573's section and this milestone's (linux `c007 s3` and mac `c033 s3`). The goldens
+  were not blessed;
+- `cargo test -p hydo-config`: 8 passed;
+- `cargo test -p hydo-agents --test it`: 16 passed;
+- `cargo fmt --all --check` and hydo-drive's `cargo fmt --check`;
+- `cargo clippy -p hydo --all-targets -- -D warnings` and hydo-drive's `cargo clippy
+  --all-targets -- -D warnings`;
+- `sh ci/vale.sh` on the changed documents.
+
+**Recorded values.** Nothing recorded moves at the epoch 11: no recorded plan has the new lines,
+and the images pin hydo-drive's epoch 11 bytes. hydo-drive's bytes changed, so the epoch 12's
+re-pin of `guest/hydo-drive` moves the values of every image that holds it. The new lines need
+that build: the pinned build refuses them, so a plan with them runs with `HYDO_DRIVE_BIN` until
+the re-pin. Open item 327 has what stays open.

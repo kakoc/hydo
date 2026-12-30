@@ -154,6 +154,15 @@ whose answers the write needs become `setup` lines that `hydo-drive init` sends 
 the session read without a sign-in must answer `2xx` again after the faults end
 (`checks/eventually_traffic_pages`).
 
+The plan repeats these steps of the session too:
+
+- a first-start form that answers with a redirect, such as a first password;
+- a session token in a header of its own, such as `x-nd-authorization: Bearer <token>`;
+- a header whose value an earlier answer gave, such as an app's key;
+- a CSRF token that a page gives and each write sends back (the plan's `csrf` line);
+- a multipart sign-in form;
+- an `Idempotency-Key` header, which becomes the retry tester's lines (`--retries`).
+
 On a new folder, `--from-har` implies `--auto`, and the recording takes the place of its
 guesses for that service. On a folder with `hydo/hydo.yaml`, it writes the plan, the commands
 and the checks, and stops. `--service NAME` names the service when the recording's address

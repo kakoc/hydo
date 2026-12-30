@@ -5259,21 +5259,22 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       for the lead's pass.
 
 327. What the plan language of hydo-drive cannot say for a recorded session (Milestone 573,
-    tentative number, workloads from recorded traffic). Each needs a change of hydo-drive, which
-    moves the fingerprints of every image that holds it, so each waits for a batched re-pin. The
-    number may change at the merge, because other branches add items too.
-    - A `firstuser` request that answers with a redirect. Trilium's `POST /set-password` answers
-      `302`, and hydo-drive waits for a `2xx` or a `4xx` until its time runs out. A command of
-      the folder that sends the two first-start requests with `busybox wget` passes.
-    - A session sent as `Bearer <token>` in a header other than `Authorization`. Navidrome takes
-      `x-nd-authorization: Bearer <token>` and refuses `Authorization: Bearer` with `401`. The
-      plan's `token json <path> as <Header>` sends the value without `Bearer `. Navidrome also
-      takes the token as the query parameter `jwt`, which a person can write as `setup` and
-      `keep jwt token`.
-    - A header whose value is a kept name, such as the token of a Gotify app in `X-Gotify-Key`.
-    - A CSRF token that a page gives and each write sends, as Trilium's own web API does.
-    - A sign-in or a setup whose body is a multipart form: the plan sends it as a URL-encoded
-      form, which Mealie's `POST /api/auth/token` takes.
+    tentative number, workloads from recorded traffic). Milestone 575 (tentative number) built
+    the five steps that this item named first: a `firstuser` request that answers with a
+    redirect, `token json <path> as <Header> <Scheme>`, a header whose value is a kept name, the
+    `csrf` line with `{csrf}`, and multipart bodies on `login`, `firstuser` and `setup` lines.
+    The number may change at the merge, because other branches add items too. What stays:
+    - The lines of Milestone 575 need its build of hydo-drive. The pinned build of the
+      fingerprint epoch 11 refuses them, so a plan with them runs with `HYDO_DRIVE_BIN` until the
+      epoch 12's re-pin. The converter writes them already.
+    - One account per client: all clients share the recording's account.
+    - `{csrf}` is put into headers, the sign-in's request, and the bodies of `write`, `patch` and
+      `job`. A `setup` body or a read's body sends it as the text `{csrf}`.
+    - A kept name in a `form` body is sent as it is, not URL-encoded. Only `{csrf}` is encoded.
+    - A write whose body holds `{csrf}` reads the session file twice: once for its headers, and
+      once for the token in its body. When another command signs in between the two reads, the
+      write sends one session's cookie with the other session's token. The app then refuses
+      the write, and it counts as failed, not lost.
 
 328. What Milestone 573 (tentative number, workloads from recorded traffic) left open.
     - The access log is designed (`docs/design/traffic-workloads.md`) and not built.
@@ -5286,10 +5287,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - A list read keeps the recording's page size unless its query names `limit`, `per_page`,
       `size` or a similar parameter. A run that writes more items than one page holds reads
       some back as lost. The proof's runs wrote fewer.
-    - A recorded `Idempotency-Key` header does not yet become the retry lines of Milestone 566.
+    - A recorded `Idempotency-Key` header becomes the retry lines of Milestone 566 since
+      Milestone 575 (tentative number). No recorded app sent one, so only unit tests cover it.
     - `--from-postman` has unit tests and no proof on a real collection.
     - ntfy 2.38.4 lost its last acknowledged message after a power cut in the recorded workload
-      (`disk=none | run C=20`, and 4 of 20 seeds), also with `pragma synchronous = full`. The
-      message is not in the cache file after the cut. The hand-written client lost none in 51
+      (`disk=none | run C=20`, and 4 of 20 seeds; 5 of 20 with Milestone 575's hydo-drive), also
+      with `pragma synchronous = full`. The message is not in the cache file after the cut. The hand-written client lost none in 51
       power cuts. The cause is not known, and no native reproduction ran: a candidate, not
       posted.

@@ -2141,6 +2141,24 @@ session header and Trilium's first-start redirect need plan lines that hydo-driv
 (open item 327); hand variants of both found their known power-cut losses. The access log is
 designed and not built (open item 328).
 
+**The steps of a recorded session (M575, tentative number).** hydo-drive's plan says the steps that
+Navidrome and Trilium needed, and `--from-har` writes them (`src/steps.rs` of hydo-drive;
+MANIFEST.md, "The steps of a recorded session"):
+
+- a `firstuser` request that answers with a redirect is done;
+- `token json <path> as <Header> <Scheme>` sends `x-nd-authorization: Bearer <token>`;
+- a `header` whose value is a kept name, left out until the name has a value;
+- the `csrf` line reads the page of the session's CSRF token after each sign-in, or before it,
+  and `{csrf}` sends the token;
+- a `multipart` body on `login`, `firstuser` and `setup` lines.
+
+A recorded `Idempotency-Key` becomes the retry lines of M566. With hydo-drive's new build
+(`HYDO_DRIVE_BIN`), Navidrome and Trilium ran from their recordings with no hand edit. Each run
+without faults passed, `disk=none | run C=20` lost acknowledged writes as before, and 7 and 6 of
+20 seeds found the same losses. The pinned hydo-drive of the epoch 11 refuses the new lines, so
+they wait for the epoch 12's re-pin. The details are in `docs/HISTORY.md` Milestone 575; open item
+327 has what stays.
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in

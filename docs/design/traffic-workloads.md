@@ -2,7 +2,8 @@
 
 Status: first version (Milestone 573, tentative number). `hydo onboard --from-har FILE` is
 built, and so is `--from-postman FILE`. The access log is designed below and not built. The proof on
-five onboarded web apps is in the section of Milestone 573 of `docs/HISTORY.md`.
+five onboarded web apps is in the section of Milestone 573 of `docs/HISTORY.md`. Milestone 575
+(tentative number) added the request steps that the proof lacked, in the last section.
 
 ## The problem
 
@@ -36,9 +37,9 @@ curl sessions. hydo does not ship one yet (open item 328).
 ## The method
 
 `hydo/crates/hydo-cli/src/traffic.rs` turns the recording into resources of hydo-drive's plan
-(`hydo/workload/helper_drive.conf`, `docs/design/auto-onboard.md`). It writes no new plan
-language. Every line it writes is a line that hydo-drive's pinned program reads already, so no
-image and no recorded fingerprint changes.
+(`hydo/workload/helper_drive.conf`, `docs/design/auto-onboard.md`). Milestone 573 wrote only
+lines that the pinned hydo-drive reads. The lines of Milestone 575 need its build of hydo-drive
+(the last section).
 
 ### 1. Read the recording
 
@@ -83,6 +84,7 @@ each run and after a `401`. The plan's `token` line says where the session is:
 |---|---|
 | a field of the answer, sent as `Authorization: Bearer <value>` | `token json <path>` |
 | a field of the answer, sent as it is in a header | `token json <path> as <Header>` |
+| a field of the answer, after a scheme word in a header of its own | `token json <path> as <Header> <Scheme>` |
 | a cookie that the answer sets and later requests send | `token cookie <name>` |
 | a sign-in that sets cookies that the recording does not show | `token auto` |
 | basic authentication on the requests | `header Authorization: Basic ...` |
@@ -92,8 +94,9 @@ the account is the test's own. The requests before the sign-in that send the sam
 the account. Each becomes a `firstuser` line, which hydo-drive sends once, before the first
 sign-in. So do the requests of the app's first start before it, such as Trilium's new document.
 
-A CSRF token (a value that a page gives the browser, which the app checks on each write) cannot
-be fetched again by the plan. hydo leaves it out and says so.
+A CSRF token is a value that a page gives the browser, which the app checks on each write. Since
+Milestone 575, the plan's `csrf` line reads that page again after each sign-in (the last
+section). A token whose page the recording does not show is left out, and the converter says so.
 
 ### 4. One resource per write route
 
@@ -160,20 +163,38 @@ already. On a new folder it implies `--auto`, and the recording's service gets t
 resources instead of the generator's guesses. `--service NAME` names the service when the
 recording's address names none, as with a session recorded through a published port.
 
-## What the plan language cannot say
+## The request steps of Milestone 575
 
-These gaps showed in the proof. Each needs a change of hydo-drive, which moves the fingerprints
-of every image that holds it, so each waits for a batched re-pin:
+The proof of Milestone 573 found five steps of a recorded session that hydo-drive's plan could not
+say. Milestone 575 (tentative number) added each to hydo-drive (`src/steps.rs`), and the converter
+writes them:
 
-- A `firstuser` request that answers with a redirect (Trilium's `POST /set-password`, `302`):
-  hydo-drive waits for a `2xx` or a `4xx`, and gives up after its time.
-- A session sent as `<Header>: Bearer <token>` in a header other than `Authorization`
-  (Navidrome's `x-nd-authorization`): the plan sends `Authorization: Bearer`, which Navidrome
-  takes too.
-- A CSRF token.
-- A header whose value is a kept name (the token of a Gotify app sent as `X-Gotify-Key`). A query
-  parameter works (`?token={applicationtoken}`).
-- A sign-in or a setup whose body is a multipart form: the plan sends a URL-encoded form.
-- One account per client.
+| the recording | the plan |
+|---|---|
+| a first-start form that answers with a redirect (Trilium's `POST /set-password`, `302`) | `firstuser POST /set-password form ...`: a redirect ends the request, and it is not followed |
+| a session as `<Header>: <Scheme> <token>` (Navidrome's `x-nd-authorization: Bearer <token>`) | `token json token as x-nd-authorization Bearer` |
+| a header whose value an earlier answer gave (an app's key) | `header X-App-Key: {appkey}` after `setup` and `keep appkey key`; the header is left out until the name has a value |
+| a CSRF token that a page gives and a request sends back | `csrf GET /bootstrap json csrfToken` (also `cookie <name>` and `html <name>`) and `header x-csrf-token: {csrf}`, or `{csrf}` in a body field |
+| a sign-in or a setup whose body is a multipart form | `login POST /api/auth/token multipart username=... password=...` |
+| an `Idempotency-Key` header on a `POST` | `idempotency header Idempotency-Key` and `retry 60 4` (Milestone 566) |
+
+A `csrf` line before the `login` line reads its page before each sign-in, and the sign-in sends
+the token. A `csrf` line after it reads its page with the session after each sign-in. The token
+is kept with the session in hydo-drive's state folder, so a new sign-in after a `401` gets a new
+token. The page's cookies join the session, for an app that compares the token with a cookie.
+
+The converter finds a token's page in the recording. A token that a JSON answer gave names its
+page and its field. Another token is looked for in the cookies, the JSON, and the `<input>` and
+`<meta>` tags of the pages that the session read before it sent the token.
+
+These lines need hydo-drive's build of Milestone 575. The pinned build of the fingerprint epoch 11
+refuses them, so a plan with them runs with `HYDO_DRIVE_BIN` until the epoch 12's re-pin.
+
+What the plan still cannot say:
+
+- One account per client: all clients share the recording's account.
+- `{csrf}` in the body of a `setup` line or of a read: only headers, the sign-in, and the bodies
+  of `write`, `patch` and `job` take it.
+- A kept name in a `form` body other than `{csrf}` is sent as it is, not URL-encoded.
 
 Open item 327 holds these gaps, and open item 328 the parts of the method that are not built.
