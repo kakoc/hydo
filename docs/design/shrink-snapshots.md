@@ -92,10 +92,17 @@ The worker runs the schedule again from S1 without snapshots and compares:
 - the RESULT line without its wall seconds: the fingerprints `fp` and `wfp`, the control
   transcript's hash `ctl`, the engine's counts, and the verdict;
 - every file of the run under its tag: the console report `<tag>.log`, the control transcripts,
-  and a recovery boot's files.
+  a recovery boot's files, and the resource account `<tag>.resources.json`.
 
 The engine's own console (`<tag>.agent.log`) is left out, because a continued run has only the part
-after its snapshot. The result is the run from S1's. Each difference is printed and listed in
+after its snapshot.
+
+**The resource account.** A run's resource account (Milestone 406) is read at each service's exit
+and at the verdict. A continued run does not run the stops before its snapshot again, so it cannot
+read them. Each snapshot keeps what its run's account had read up to it
+(`resources::Progress`). A run that continues from the snapshot starts its account from there, so
+its `<tag>.resources.json` is the file of its run from S1 (Milestone 563, tentative number). The
+state search's branches keep it the same way. Before Milestone 563 these runs took no account. The result is the run from S1's. Each difference is printed and listed in
 `shrink-snapshots.json`.
 
 ## The Mac engine's snapshot

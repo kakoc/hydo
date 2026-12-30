@@ -4498,6 +4498,12 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
         unchanged.
       - The hvx numbers were measured against `main` without Milestone 525 (tentative number),
         which reuses hvx VMs in place. They may change when both are merged.
+    - Milestone 561 (tentative number) found that the reruns of a failure and the shrink
+      candidates took no resource account when they ran through the shrinks' snapshots (Milestone
+      340). That is the default on KVM, so their `resources` were empty there. Done in Milestone
+      563 (tentative number): these runs and the state search's runs take the account. A run that
+      continues from a snapshot gives the account file of its run from S1. On hvx the
+      shrinks continue from snapshots with `--shrink-from-snapshots`, which stays off by default.
 
 292. What Milestone 498 (tentative number) left of loops through system calls. It also has what
     it left of RabbitMQ on the Mac and KVM engines.

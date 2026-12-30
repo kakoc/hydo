@@ -715,8 +715,8 @@ the re-runs of a failure and the shrink candidates take a snapshot where each of
 starts. A later candidate on the same worker continues from the deepest of them that it reaches,
 instead of running that part again. It reaches a snapshot when it has the snapshot's host part,
 `dseed=` and timing tokens included, and sends the same commands up to it. Every other candidate
-runs from S1, as before. The verdicts, fingerprints, consoles and minimal schedules are the same
-with the option and without it.
+runs from S1, as before. The verdicts, fingerprints, consoles, resource accounts, and minimal
+schedules are the same with the option and without it.
 
 - `shrink-snapshots.json` in the exploration's folder counts the runs that continued, the
   snapshots taken and their seconds, and the share of those runs' guest time that was not run

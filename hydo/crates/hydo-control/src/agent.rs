@@ -1472,8 +1472,15 @@ pub struct AgentWorker {
     /// Milestone 467: [`AgentEngine::quiet`].
     quiet: bool,
     /// The state search's recordings: each snapshot's parent stops up to the snapshot
-    /// (docs/design/state-search.md).
-    recs: std::collections::HashMap<String, Arc<Vec<crate::search::RecStop>>>,
+    /// (docs/design/state-search.md), and what the parent's resource account read up to it
+    /// (Milestone 563, tentative number).
+    recs: std::collections::HashMap<
+        String,
+        (
+            Arc<Vec<crate::search::RecStop>>,
+            Option<crate::resources::Progress>,
+        ),
+    >,
     /// The snapshots of shrinks' runs (Milestone 340, [`crate::prefix`]).
     prefix: crate::prefix::Store,
     /// Milestone 484 (tentative number): the worker engine's diagnostics, where it writes the
@@ -1523,13 +1530,16 @@ struct SearchDriver<'b> {
     features: Vec<String>,
     taken: Vec<crate::search::Taken>,
     snap_secs: f64,
+    /// Milestone 563 (tentative number): the run's resource account, as a [`RunDriver`]'s. A
+    /// branch's starts from what its parent's had read at the snapshot.
+    account: Option<crate::resources::Taker>,
 }
 
 impl Driver for SearchDriver<'_> {
     fn drive(&mut self, ls: &mut Lockstep<'_>) -> Result<RunResult, EngineError> {
         use crate::search::{BranchLink, RecLink};
         let r = {
-            let mut link = LockstepLink::new(ls);
+            let mut link = LockstepLink::new(ls).with_account(self.account.take());
             let r = {
                 let mut br;
                 let inner: &mut dyn crate::runner::Link = match self.parent {
@@ -1553,6 +1563,7 @@ impl Driver for SearchDriver<'_> {
                 self.snap_secs = rec.snap_secs;
                 r
             };
+            self.account = link.account.take();
             r.map(|ran| (ran, link.result.take()))
         };
         match r {
@@ -1566,6 +1577,19 @@ impl Driver for SearchDriver<'_> {
             Err(DriveError::Run(RunError::Link(e))) => Err(EngineError::Protocol(e.0)),
             Err(e) => end_broken(ls, &e),
         }
+    }
+}
+
+/// Milestone 563 (tentative number): the resource account of a run that continues from a
+/// snapshot whose run's account had read `from` up to it: `taker` goes on from there, so the
+/// run's account is its run from S1's. A run from S1 (`from` None) keeps `taker` as it is.
+fn branch_account(
+    taker: Option<crate::resources::Taker>,
+    from: Option<&Option<crate::resources::Progress>>,
+) -> Option<crate::resources::Taker> {
+    match (taker, from) {
+        (Some(t), Some(Some(p))) => Some(t.resume(p)),
+        (t, _) => t,
     }
 }
 
@@ -1892,33 +1916,17 @@ impl AgentWorker {
             return Ok(refused(tag, &unsupported_verdict(&u.to_string())));
         }
         let prefix = format!("{tag}.");
-        let _ = std::fs::remove_file(self.outdir.join(crate::resources::file_name(&prefix)));
-        let stacks_file = self
-            .outdir
-            .join(crate::resources::stacks_file_name(&prefix));
-        let _ = std::fs::remove_file(&stacks_file);
-        let _ = std::fs::remove_file(
-            self.outdir
-                .join(format!("{prefix}{}", crate::resources::BUDGET_AT_END)),
-        );
         let mut d = RunDriver {
             booted: &self.booted,
             schedule: &full,
             policy,
             from: RunFrom::Restored,
             ran: None,
-            account: self.resources.clone().map(|s| {
-                crate::resources::Taker::new(s, self.outdir.join(format!("{tag}.resources.dump")))
-                    .in_engine(crate::resources::reads_in_engine(self.kind))
-                    .with_stacks(stacks_file)
-                    .with_engine_log(self.errlog.clone())
-            }),
+            account: self.taker(tag),
             quiet: self.quiet,
         };
         let r = live(&mut self.inner)?.run_controlled(tag, &eng, &mut d, None)?;
-        if let Some(t) = d.account.take() {
-            crate::resources::write(&self.outdir, &prefix, &t.finish());
-        }
+        self.write_account(tag, d.account.take());
         Ok(match d.ran {
             Some(ran) => {
                 write_run_files(&self.outdir, tag, &prefix, &ran, None);
@@ -1930,6 +1938,34 @@ impl AgentWorker {
 
     pub fn booted(&self) -> &Booted {
         &self.booted
+    }
+
+    /// The resource account of run `tag` (Milestone 406; None: not taken), after the files of
+    /// an earlier run under the tag are gone.
+    fn taker(&self, tag: &str) -> Option<crate::resources::Taker> {
+        let prefix = format!("{tag}.");
+        let _ = std::fs::remove_file(self.outdir.join(crate::resources::file_name(&prefix)));
+        let stacks_file = self
+            .outdir
+            .join(crate::resources::stacks_file_name(&prefix));
+        let _ = std::fs::remove_file(&stacks_file);
+        let _ = std::fs::remove_file(
+            self.outdir
+                .join(format!("{prefix}{}", crate::resources::BUDGET_AT_END)),
+        );
+        self.resources.clone().map(|s| {
+            crate::resources::Taker::new(s, self.outdir.join(format!("{tag}.resources.dump")))
+                .in_engine(crate::resources::reads_in_engine(self.kind))
+                .with_stacks(stacks_file)
+                .with_engine_log(self.errlog.clone())
+        })
+    }
+
+    /// Write run `tag`'s resource account beside its other files.
+    fn write_account(&self, tag: &str, t: Option<crate::resources::Taker>) {
+        if let Some(t) = t {
+            crate::resources::write(&self.outdir, &format!("{tag}."), &t.finish());
+        }
     }
 
     /// [`Worker::run_search`]: see docs/design/state-search.md.
@@ -1968,7 +2004,7 @@ impl AgentWorker {
                 }
             },
         };
-        if let Some(p) = &parent {
+        if let Some((p, _)) = &parent {
             if let Err(why) = check_branch(&self.booted, &full, p) {
                 return Ok((
                     refused(tag, &format!("state search: {why}")),
@@ -1979,11 +2015,12 @@ impl AgentWorker {
                 ));
             }
         }
-        let skip = parent.as_ref().map(|p| p.len() - 1).unwrap_or(0);
+        let skip = parent.as_ref().map(|(p, _)| p.len() - 1).unwrap_or(0);
         // the names this run may take are free again: their old recordings go
         for n in &req.snap_names {
             self.recs.remove(n);
         }
+        let account = branch_account(self.taker(tag), parent.as_ref().map(|(_, a)| a));
         let mut d = SearchDriver {
             booted: &self.booted,
             schedule: &full,
@@ -1997,17 +2034,19 @@ impl AgentWorker {
                 ranges: false,
                 spacing: 0,
             },
-            parent: parent.as_deref().map(|v| v.as_slice()),
+            parent: parent.as_ref().map(|(v, _)| v.as_slice()),
             ran: None,
             stops: Vec::new(),
             features: Vec::new(),
             taken: Vec::new(),
             snap_secs: 0.0,
+            account,
         };
         let r = match &req.branch_from {
             Some(name) => live(&mut self.inner)?.resume(tag, name, &mut d, None)?,
             None => live(&mut self.inner)?.run_controlled(tag, &eng, &mut d, None)?,
         };
+        self.write_account(tag, d.account.take());
         let (stops, features, taken, ran) = (d.stops, d.features, d.taken, d.ran);
         let (clock, clock0) = crate::search::clock(&stops, skip);
         let mut out = SearchRun {
@@ -2017,8 +2056,10 @@ impl AgentWorker {
             ..SearchRun::default()
         };
         for t in &taken {
-            self.recs
-                .insert(t.name.clone(), Arc::new(stops[..=t.index].to_vec()));
+            self.recs.insert(
+                t.name.clone(),
+                (Arc::new(stops[..=t.index].to_vec()), t.account.clone()),
+            );
             out.snaps.push(SearchSnap {
                 name: t.name.clone(),
                 stop: t.stop.n,
@@ -2046,15 +2087,10 @@ fn tag_files(dir: &Path, tag: &str) -> std::collections::BTreeMap<String, Vec<u8
     if let Ok(rd) = std::fs::read_dir(dir) {
         for e in rd.flatten() {
             let n = e.file_name().to_string_lossy().into_owned();
-            // the resource account (Milestone 406) reads the exits it saw, so a continued run's
-            // has only the part after its snapshot, as its console has
-            if n.starts_with(&pre)
-                && !n.ends_with(".agent.log")
-                && !n.ends_with(".err")
-                && !n.ends_with(".resources.json")
-                && !n.ends_with(crate::resources::STACKS_AT_END)
-                && !n.ends_with(crate::resources::BUDGET_AT_END)
-            {
+            // Milestone 563 (tentative number): the resource account (Milestone 406) and the
+            // files read where the engine ended the run are compared too, since a continued
+            // run's account goes on from what its parent's had read at the snapshot
+            if n.starts_with(&pre) && !n.ends_with(".agent.log") && !n.ends_with(".err") {
                 if let Ok(b) = std::fs::read(e.path()) {
                     out.insert(n, b);
                 }
@@ -2136,6 +2172,11 @@ impl AgentWorker {
         } else {
             None
         };
+        // Milestone 563 (tentative number): a run with a resource account continues only from a
+        // snapshot that kept its run's account up to there
+        let parent = parent.filter(|i| {
+            self.resources.is_none() || self.prefix.entry(*i).is_some_and(|e| e.account.is_some())
+        });
         let slots = if req.take {
             self.prefix.slots_for_run(parent, per_run)
         } else {
@@ -2143,6 +2184,8 @@ impl AgentWorker {
         };
         let rec = parent.and_then(|i| self.prefix.entry(i).map(|e| (e.rec.clone(), e.clock)));
         let skip = rec.as_ref().map(|(p, _)| p.len() - 1).unwrap_or(0);
+        let from = parent.and_then(|i| self.prefix.entry(i).map(|e| e.account.clone()));
+        let account = branch_account(self.taker(tag), from.as_ref());
         let mut d = SearchDriver {
             booted: &self.booted,
             schedule: &full,
@@ -2164,6 +2207,7 @@ impl AgentWorker {
             features: Vec::new(),
             taken: Vec::new(),
             snap_secs: 0.0,
+            account,
         };
         let r = match parent {
             Some(i) => live(&mut self.inner)?.resume(tag, &Store::name(i), &mut d, None),
@@ -2185,6 +2229,7 @@ impl AgentWorker {
             }
             (Err(e), _) => return Err(e),
         };
+        self.write_account(tag, d.account.take());
         let (stops, taken, ran, snap_secs) = (d.stops, d.taken, d.ran, d.snap_secs);
         if let Some(i) = parent {
             self.prefix.touch(i);
@@ -2195,8 +2240,13 @@ impl AgentWorker {
             };
             let upto = &stops[..=t.index];
             let clock = crate::search::clock(upto, 0).0;
-            self.prefix
-                .put(i, &eng_text, Arc::new(upto.to_vec()), clock);
+            self.prefix.put(
+                i,
+                &eng_text,
+                Arc::new(upto.to_vec()),
+                clock,
+                t.account.clone(),
+            );
         }
         let mut out = PrefixRun {
             from: parent.map(Store::name),

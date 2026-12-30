@@ -50819,3 +50819,138 @@ as a Compose service. Neither change touches what the runs proved.
 diagnosis change text on the host, and the epoch 11's reads after a verdict are the same. At the
 epoch 12, `log_head` moves the values of every failed run with a service log longer than 16 KiB.
 Open item 105 gets the line. Open item 320 has what stays open.
+
+## Milestone 563 (tentative number): the resource accounts of runs through the shrinks' snapshots
+
+Status: done on 2026-12-30 on the branch `m563-rerun-accounts`, made from `origin/main` at
+`f6f78836b` (the fingerprint epoch 11). The number may change at the merge. The proofs ran on the
+bare-metal machine and on GitHub's KVM runners (run 52621188379, from the one-off branch
+`tmp-m563-kvm`, deleted after the run). No VM ran on the Mac. Nothing recorded moves at the epoch
+11.
+
+**The gap.** Each run of an exploration has a resource account (Milestone 406). At each service's
+exit and at the verdict, the host reads each service's processes, memory, and open files from the
+guest. Milestone 561 (tentative number) found that the reruns of a failure and the shrink
+candidates have empty `resources` on KVM. These runs go through the shrinks' snapshots there by
+default (Milestone 340, `docs/design/shrink-snapshots.md`). That path (`AgentWorker::prefix_once`)
+drove the run with a link that had no account. The state search's runs (`search_once`) had the same
+gap. A run from S1 (`run_once`) has the account.
+
+**1. The gap on `main`.** The 0.16.0 release's `hydo build` made the Redis quickstart's image on
+the bare-metal machine (sha256 `aeb88fc5…`, the recorded one). A KVM job made the same bytes on an
+AMD EPYC 9V45 runner with 4 threads. A second job built the four-service stack's image
+(`kvm/stack-fix`, sha256 `eb5a5d78…`) with `hydo-bench rebaseline --build-only` on an AMD EPYC
+9V74 runner. `main`'s `hydo explore --seeds 1-40` gave 76 runs of Redis on hvx, 79 of Redis on
+KVM, and 83 of the stack on KVM. "Without an account"
+counts the runs whose `resources` in `events.jsonl` has no account:
+
+| engine | how the shrinks ran | runs that continued | reruns without an account | shrink runs without an account |
+|---|---|---|---|---|
+| hvx | from S1 (hvx's default) | none | 0 of 4 | 0 of 24 |
+| hvx | `--shrink-from-snapshots` | 5 of 38 | 4 of 4 | 20 of 24 |
+| hvx | `--shrink-from-snapshots --check-continued` | 5 of 37 | 1 of 4 | 10 of 24 |
+| KVM | from snapshots (KVM's default) | 9 of 38 | 4 of 4 | 21 of 27 |
+| KVM, the stack | from snapshots (KVM's default) | 18 of 62 | 5 of 5 | 24 of 28 |
+
+A rerun or a candidate took no account even when it ran from S1 through that path, because the
+path never took one. The option `--check-continued` runs each run that took or used a snapshot
+again from S1 through `run_once`. That run's account counts. So only the runs that took no
+snapshot stayed without one. The first runs and the confirmations of a minimal schedule (`min-`)
+had their accounts in every exploration.
+
+**2. The fix.** The driver of that path (`SearchDriver`) now gives its link the run's account, as a
+run from S1 does (`AgentWorker::taker`). A continued run does not run the stops before its
+snapshot again, so its account cannot read the exits there. So each snapshot keeps what its run's
+account had read up to it:
+
+- `resources::Progress` holds a taker's accounts, notes, and the exits it read.
+- `Link::account_progress` returns it. The lock-step link has the account, and the recording,
+  branch and timing links pass the call on.
+- The recording link (`RecLink`) stores the progress with each snapshot it takes
+  (`search::Taken::account`). The book of shrink snapshots keeps it in `prefix::Entry::account`,
+  and the state search's recordings keep it beside the parent's stops.
+- A run that continues from a snapshot starts its taker from that progress (`Taker::resume`).
+
+A shrink snapshot is taken at a stop after that stop's exits were read, and a branch goes live at
+that stop without reading it again. So the continued run reads each exit once, as its run from S1
+does. A run with an account continues only from a snapshot that kept one. `--check-continued` now
+compares the files of the account (`<tag>.resources.json`) and of the engine's end
+(`stacks-at-end.json`, `budget-at-end.json`) too. Before, it left them out because a continued run's
+account held only the part after the snapshot.
+
+**3. The same accounts, run by run.** Each exploration below listed the same runs as `main`'s from
+S1: the same tags, schedules, verdicts, `fp`, `wfp` and `ctl`. The table
+compares the sha256 of each `consoles/<tag>.resources.json` with the same tag's file from `main`'s
+exploration from S1 (hvx's default, and `--shrink-from-s1` on KVM):
+
+| engine | program and option | runs that continued | runs without an account | account files, the same bytes |
+|---|---|---|---|---|
+| hvx | the fix, from S1 | none | 0 | 76 of 76 |
+| hvx | the fix, `--shrink-from-snapshots` | 0 of 27 | 0 | 76 of 76 |
+| hvx | the fix, `--check-continued` | 2 of 30 | 0 | 76 of 76 |
+| hvx | the fix, `--shrink-from-snapshots --workers 2`, twice | 2 of 29, 1 of 30 | 0 | 76 of 76, twice |
+| KVM | the fix, from snapshots | 6 of 36 | 0 | 92 of 92 |
+| KVM | the fix, `--shrink-from-s1` | none | 0 | 95 of 95 |
+| KVM | the fix, `--check-continued` | 7 of 37 | 0 | 94 of 94 |
+| KVM, the stack | the fix, from snapshots | 15 of 60 | 0 | 108 of 108 |
+| KVM, the stack | the fix, `--shrink-from-s1` | none | 0 | 108 of 108 |
+| KVM, the stack | the fix, `--check-continued` | 14 of 54 | 0 | 105 of 105 |
+
+On KVM there are more account files than runs. A shrink round runs several candidates at once and
+reports the first one that fails, so the other candidates' files stay in `consoles/`. Which ones
+ran depends on the runner's timing. Redis left 92 to 95 files, and 79 of them belong to listed
+runs. The stack left 110 to 116, and 83 of them do. Every file of a tag that both explorations ran is the
+same bytes, and so is the file of every listed run. With `--check-continued`, hvx compared 19 runs
+of Redis, KVM 25 of Redis and 38 of the stack with their runs from S1, the account files included.
+None differed.
+
+The explorations took as long with the accounts as without them. The stack's took 582.8 s on
+`main` and 592.6 s with the fix from snapshots, and 584.8 s and 584.1 s from S1. Redis's took 12.7 s
+and 11.9 s from snapshots, and 12.4 s and 12.3 s from S1 (`total_wall_s`).
+
+**4. Shrinks from snapshots on hvx.** Milestone 561 saw no shrink continue from a snapshot on hvx.
+On `main` the option is off on hvx by default (`run::shrink_snapshots_default`), so the shrinks run
+from S1 there. Milestone 561's prototype also refused every shrink snapshot in its first commit.
+With `--shrink-from-snapshots`, `main` and the fix continue on hvx:
+
+| program | workers | runs that continued | snapshots and their seconds | guest clock skipped | exploration |
+|---|---|---|---|---|---|
+| `main` | the pool's (7) | 5 of 38 | 38 in 8.9 s | 2.8 % | 15.1 s |
+| `main` | 2 | 2 of 30, 1 of 30 | 28 in 3.4 s, 30 in 4.5 s | 1.4 %, 0.6 % | 16.0 s, 20.2 s |
+| the fix | 2 | 2 of 29, 1 of 30 | 28 in 3.8 s, 30 in 4.1 s | 1.4 %, 0.6 % | 17.8 s, 19.6 s |
+| `main`, from S1 | 2 | none | none | none | 16.8 s, 15.4 s |
+| the fix, from S1 | 2 | none | none | none | 17.7 s, 16.1 s |
+
+A candidate continues only on the worker that took the snapshot, and hvx keeps 2 shrink snapshots a
+worker. So the count depends on which worker takes which candidate. With 2 workers both programs
+continued the same runs. The fix's exploration with the pool's workers ran while this branch's
+tests built on the machine. Its pool gave every rerun and candidate to worker 0, and none of them
+continued. Few Redis candidates share a step range after the first with an earlier run, and hvx
+copies every page of guest RAM that is not zero into each snapshot. The explorations took no less
+time from snapshots than from S1. So this is no bug, and the option stays off on hvx. The
+explorations of this section shared the machine with other sessions' builds, so their seconds
+vary by up to 30 %.
+
+**Tests.** The new scripted test
+`a_continued_candidate_has_the_account_of_its_run_from_s1` (`hydo-control/tests/search.rs`) runs
+a shrink's parent with an account that notes each stop it reads. Each of the parent's four
+snapshots keeps the readings of every stop up to its own. A candidate continued from the second
+one ends with the account of its run from S1.
+
+**Checks.** On the bare-metal machine:
+
+- `cargo fmt --all --check`, and `cargo clippy --locked -p hydo-control -p hydo-explore
+  --all-targets -- -D warnings`;
+- `cargo test --locked -p hydo-control`: 66 unit tests and 179 integration tests passed, among
+  them the new scripted test and the identity corpus of the controllers' transcripts;
+- `cargo test --locked -p hydo-explore`: 90, 41 and 91 tests passed;
+- `cargo test --locked -p hydo-agents --test it`: 16 passed;
+- `cargo test --locked -p hydo --test it equivalence::cli_matches_golden`: passed;
+- `sh ci/vale.sh` on the new text of the documents.
+
+**Recorded values.** Nothing moves at the epoch 11. The account reads the guest only and sends
+nothing to it, so no fingerprint and no control transcript changes. No golden test and no value of
+`hydo/onboard/recorded.json` holds a resource account. The explorations' `events.jsonl` and
+`result.json` now have accounts for the reruns and the shrink candidates. The guide topic `hydo
+guide workflow` now names the resource accounts among what is the same with and without the
+option; the golden test of the command line passed with it.

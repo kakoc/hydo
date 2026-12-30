@@ -2446,3 +2446,8 @@ build machine, before 2026-10-13.
   api-worker)`. The diagnosis of a failed check shows the check's earlier lines. From the
   fingerprint epoch 12 a failed run keeps the start and the error lines of a long service log.
   Nothing recorded moves at the epoch 11.
+- Milestone 563 (tentative number): the reruns of a failure and the shrink candidates that run
+  through the shrinks' snapshots take their resource account. Before, those runs had empty
+  `resources` on KVM by default and on hvx with `--shrink-from-snapshots`. A run that continues
+  from a snapshot starts its account from what the snapshot's run had read, and its account file
+  is the same bytes as its run from S1. Nothing recorded moves at the epoch 11.
