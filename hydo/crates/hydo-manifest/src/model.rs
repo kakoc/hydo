@@ -442,6 +442,9 @@ choice!(
         Linearizable = "linearizable",
         ListAppend = "list-append",
         Messages = "messages",
+        // Milestone 571 (tentative number): an app's own HTTP API, judged per object
+        // (`hydo-drive api`; docs/design/api-consistency.md).
+        ApiConsistency = "api-consistency",
     }
 );
 choice!(

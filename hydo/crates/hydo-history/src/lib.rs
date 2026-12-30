@@ -37,6 +37,7 @@
 //! }
 //! ```
 
+pub mod api;
 pub mod cli;
 #[doc(hidden)]
 pub mod equiv;
@@ -119,6 +120,19 @@ pub fn run_check(ev: &Events, spec: &PyVal, budget: i64) -> Result<CheckResult, 
         )));
     }
     let t = spec.get("type").cloned().unwrap_or(PyVal::None);
+    // Milestone 571 (tentative number): an API consistency check as one result, its first
+    // violated property's (run_checks reports each property under `<id>.<property>`)
+    if t.eq_str(api::TYPE) {
+        let (ops, warn) = pair_ops(ev, spec.get("history"));
+        let parts = api::check(&ops, ev)?;
+        let mut r = parts
+            .iter()
+            .find(|(_, r)| r.status == Outcome::Violation)
+            .map(|(_, r)| r.clone())
+            .unwrap_or_else(|| parts[0].1.clone());
+        r.warnings = warn;
+        return Ok(r);
+    }
     let res = (|| -> Result<CheckResult, CheckErr> {
         if !CHECK_TYPES.iter().any(|c| t.eq_str(c)) {
             return Err(CheckErr::Hist(format!(
@@ -268,6 +282,8 @@ pub fn run_checks<S: AsRef<str>, T: AsRef<str>>(
             let (parts, json) = messages_parts(&ev, decl_sp, &clock)?;
             messages_out.push(json);
             parts
+        } else if is_api(decl_sp) {
+            api_parts(&ev, decl_sp)?
         } else {
             vec![(decl_sp.clone(), run_check(&ev, decl_sp, budget)?)]
         };
@@ -467,6 +483,44 @@ pub fn run_checks<S: AsRef<str>, T: AsRef<str>>(
 /// Whether a check's summary says that it judged nothing (`... (0 judged, 0 undecided)`).
 fn judged_nothing(summary: &str) -> bool {
     summary.contains("(0 judged,") || summary.contains("(0 judged)")
+}
+
+/// Whether a spec is a `type: api-consistency` check (Milestone 571, tentative number).
+fn is_api(sp: &PyVal) -> bool {
+    sp.get("type").is_some_and(|t| t.eq_str(api::TYPE))
+}
+
+/// An API consistency check as one result per property, each under the id `<id>.<property>`
+/// (Milestone 571, tentative number).
+fn api_parts(ev: &Events, sp: &PyVal) -> Result<Vec<(PyVal, CheckResult)>, Crash> {
+    let id = sp
+        .get("id")
+        .cloned()
+        .ok_or_else(|| Crash("KeyError: 'id'".into()))?;
+    let hist = sp.get("history").cloned().unwrap_or(PyVal::None);
+    let msg = sp
+        .get("msg")
+        .filter(|m| m.truthy())
+        .map(PyVal::str_of)
+        .unwrap_or_else(|| format!("the API of history {}", hist.str_of()));
+    let (ops, warn) = pair_ops(ev, sp.get("history"));
+    let mut out = Vec::new();
+    for (k, (prop, mut r)) in api::check(&ops, ev)?.into_iter().enumerate() {
+        if k == 0 {
+            r.warnings = warn.clone();
+        }
+        let view = PyVal::Dict(vec![
+            ("id".into(), PyVal::Str(format!("{}.{prop}", id.str_of()))),
+            ("type".into(), PyVal::str(api::TYPE)),
+            ("history".into(), hist.clone()),
+            (
+                "msg".into(),
+                PyVal::Str(format!("{msg}: {}", api::promise(prop))),
+            ),
+        ]);
+        out.push((view, r));
+    }
+    Ok(out)
 }
 
 fn is_messages(sp: &PyVal) -> bool {

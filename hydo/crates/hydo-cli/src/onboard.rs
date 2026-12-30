@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 
 pub const HELP: &str =
     "usage: hydo onboard [DIR] [--compose FILE] [--agent claude|codex|cursor|copilot|gemini|all ...]
-                    [--no-skill] [--no-resolve] [--auto [--seeds A-B] [--workers N] [--no-explore]]
+                    [--no-skill] [--no-resolve] [--auto [--seeds A-B] [--workers N] [--no-explore] [--consistency]]
   starts onboarding the repository at DIR (default: this directory) and prints the next step:
   1. says what it found: a Compose file and its services (and the other Compose files of DIR),
      Dockerfiles, the main language by files, and an existing hydo/ folder;
@@ -56,6 +56,10 @@ pub const HELP: &str =
      stops with one line that names what to add. No skill is installed. Run it again to go on.
   --seeds A-B: the seeds of --auto's exploration (default 1-20); --workers N: its workers
   --no-explore: --auto stops after the clean run
+  --consistency: --auto's plan also updates, reads, lists and deletes objects of the app's API from
+     several clients at once, and the check api.<resource> judges what they saw: stale reads, reads
+     that go back in time, deleted objects that come back, lost updates of a versioned API, and a
+     list that disagrees after the faults (docs/design/api-consistency.md)
   The exit status is 0 when onboarding went as far as asked (with --auto: its run without faults
   passed, whatever the exploration found), and 2 when a step stopped (1 before hydo 0.15.0).";
 
@@ -111,6 +115,9 @@ fn parse(argv: &[String]) -> Result<Args, String> {
             auto = true;
         } else if a == "--no-explore" {
             explore = false;
+        } else if a == "--consistency" {
+            // Milestone 571 (tentative number): the consistency workload of the API
+            crate::autogen::CONSISTENCY.store(true, std::sync::atomic::Ordering::Relaxed);
         } else if a == "--seeds" {
             seeds = argv
                 .get(i + 1)

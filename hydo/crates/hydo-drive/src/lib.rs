@@ -18,12 +18,16 @@
 //! - `hydo-drive init`: a `first_` command, the plan's setup requests, then one trial write and
 //!   read per resource; a plan that the system refuses stops here with one plain line.
 //! - `hydo-drive ready redis|http|nats|kafka|s3 <host:port>`: a readiness check.
+//! - `hydo-drive api` and `hydo-drive api-final` (Milestone 571, tentative number): the
+//!   consistency workload of an HTTP API, recorded in the history `api.<resource>` for the check
+//!   `type: api-consistency` (src/api.rs).
 //!
 //! The drivers: a Redis-compatible store (RESP), an HTTP API (with a sign-in, multipart uploads
 //! and chained reads), NATS JetStream, an S3-compatible store and Kafka (src/plan.rs has the
 //! plan's lines). A SQL database is driven by hydo-sql, which `hydo onboard --auto` configures
 //! beside this plan.
 
+pub mod api;
 pub mod bits;
 pub mod json;
 pub mod kafka;
@@ -49,6 +53,10 @@ pub const USAGE: &str = "hydo-drive: the ready-made client of `hydo onboard --au
   hydo-drive patch                       one partial update of the plan's `patch` line
   hydo-drive job                         one job that the API acknowledges before it is done
   hydo-drive jobs                        every acknowledged job has ended (eventually_)
+  hydo-drive api [--resource <id>]       one session of concurrent clients that create, update,
+                                         read, list and delete objects (history api.<id>)
+  hydo-drive api-final [--resource <id>] every object of the sessions and the list, after the
+                                         faults heal (the api-consistency check's final:)
   hydo-drive ready redis|http|nats|kafka|s3 <host:port> [/path]
                                          the server answers (an HTTP path: with 2xx)
   hydo-drive config                      the plan as read
@@ -1127,8 +1135,9 @@ pub fn outcomes(text: &str) -> (BTreeMap<String, String>, BTreeMap<String, Strin
         let (Some(id), Some(out)) = (f.next(), f.next()) else {
             continue;
         };
-        // Milestone 429: kept names (`@<name>~<value> var`) and jobs (`^<item>~<job id> job`)
-        if id.starts_with('@') || id.starts_with('^') {
+        // Milestone 429: kept names (`@<name>~<value> var`) and jobs (`^<item>~<job id> job`);
+        // Milestone 571 (tentative number): the objects of `api` (`&<object>~<id> api`)
+        if id.starts_with('@') || id.starts_with('^') || id.starts_with('&') {
             continue;
         }
         match id.split_once('~') {
@@ -1779,7 +1788,7 @@ pub fn main_with(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i
         }
     };
     // Milestone 521: the workload's commands carry the kept names into $HYDO_OUTCOMES
-    if matches!(first, "write" | "list" | "patch" | "job") {
+    if matches!(first, "write" | "list" | "patch" | "job" | "api") {
         ops::carry_vars();
     }
     match first {
@@ -1792,6 +1801,9 @@ pub fn main_with(args: &[String], out: &mut dyn Write, err: &mut dyn Write) -> i
         "patch" => ops::cmd_patch(&p, out),
         "job" => ops::cmd_job(&p, out),
         "jobs" => ops::cmd_jobs(&p, out),
+        // Milestone 571 (tentative number): the consistency workload of the API
+        "api" => api::cmd_api(&p, &args[1..], out),
+        "api-final" => api::cmd_api_final(&p, &args[1..], out),
         "config" => {
             let _ = writeln!(out, "{p:#?}");
             0

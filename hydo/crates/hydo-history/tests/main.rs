@@ -5,6 +5,7 @@
 
 mod gen;
 
+mod api;
 mod checkers;
 mod equiv;
 mod messages;
