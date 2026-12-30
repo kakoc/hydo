@@ -2446,3 +2446,9 @@ build machine, before 2026-10-13.
   api-worker)`. The diagnosis of a failed check shows the check's earlier lines. From the
   fingerprint epoch 12 a failed run keeps the start and the error lines of a long service log.
   Nothing recorded moves at the epoch 11.
+- Milestone 564 (tentative number): where a KVM exploration's host time goes, and the clock page.
+  On GitHub's runners the clock reads and the system-call clock's breakpoint stops were 43 % to
+  78 % of the KVM engine's time. From the fingerprint epoch 12 the guest kernels count both in a
+  page of guest memory, and the engine counts each read as an exit. Explorations on runners took
+  27 % to 37 % (Redis), 53 % to 54 % (the voting app) and 42 % to 66 % (the stack) less time.
+  Each schedule of the epoch 12 gave one value in every run. Nothing recorded moves at the epoch 11.

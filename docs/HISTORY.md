@@ -50819,3 +50819,191 @@ as a Compose service. Neither change touches what the runs proved.
 diagnosis change text on the host, and the epoch 11's reads after a verdict are the same. At the
 epoch 12, `log_head` moves the values of every failed run with a service log longer than 16 KiB.
 Open item 105 gets the line. Open item 320 has what stays open.
+
+## Milestone 564 (tentative number): the clock page, where a KVM exploration's host time goes
+
+KVM is the engine most users run, mostly on CI runners where KVM runs inside another hypervisor.
+This milestone measured where a KVM exploration's host time goes on GitHub's runners. It chose the
+largest part that the engine can remove and built it for the fingerprint epoch 12. The guest reads
+the engine's clock from a page of its own memory and counts its system calls there.
+
+**The measurement.** A temporary workflow built `main` (e54647f9d) with one diagnostic added:
+`HYDO_KVM_PHASES=1` now also splits the time to an exit by the exit's kind (`to-clock`, `to-uart`
+and others). It also gives the runs that end at a breakpoint's stop (`bp-run`), and the engine's
+work at each stop (`bp`). The diagnostic changes nothing that the guest sees. Each job built one
+example's image at the epoch 11 over the 0.16.0 release's guest files and ran `hydo explore
+--backend kvm --seeds 1-40` twice. A small C program, `kvmbench`, measured single exits on each
+runner: a real-mode guest that loops on one instruction, answered as the engine answers it.
+
+The engine's host time, summed over the workers, in per cent of that sum, is in the next table. It
+shows one exploration of each job. The second one, under `perf record`, gave shares within 2 points
+of these.
+
+| part | Redis, AMD 9V45 | Redis, AMD 7763 | voting, AMD 9V45 | voting, AMD 9V74 | stack, Intel 8573C | stack, Intel 6975P-C |
+|---|---|---|---|---|---|---|
+| exploration's wall | 15.2 s | 20.2 s | 552 s | 636 s | 683 s | 789 s |
+| engine time (4 workers) | 52.4 s | 70.7 s | 2,081 s | 2,425 s | 2,519 s | 2,869 s |
+| system-call clock's stops (`bp-run`, `bp`) | 24.0 % | 24.4 % | 39.9 % | 41.9 % | 48.1 % | 48.6 % |
+| runs that end at a clock read (`to-clock`) | 18.6 % | 18.6 % | 24.7 % | 24.1 % | 23.2 % | 29.4 % |
+| the second `KVM_RUN` of each I/O exit (`complete`) | 8.6 % | 8.5 % | 7.2 % | 6.9 % | 3.7 % | 3.4 % |
+| runs that end at a console byte (`to-uart`) | 24.6 % | 24.3 % | 6.8 % | 6.6 % | 2.4 % | 2.9 % |
+| runs that end at other exits | 3.2 % | 3.1 % | 3.2 % | 3.1 % | 3.9 % | 4.7 % |
+| kicked runs and the spin observer's looks | 4.9 % | 6.1 % | 9.5 % | 10.5 % | 13.5 % | 7.4 % |
+| the host's turn at the stops (`host`) | 5.0 % | 4.3 % | 3.2 % | 3.3 % | 1.6 % | 1.2 % |
+| restores, snapshots, fingerprints | 5.7 % | 5.7 % | 2.7 % | 2.8 % | 2.3 % | 1.7 % |
+| the boots to S1 (all their parts) | 8.2 % | 8.2 % | 2.2 % | 2.2 % | 9.9 % | 10.5 % |
+| workers idle (of 4 × the wall) | 14.0 % | 12.3 % | 5.7 % | 4.7 % | 7.8 % | 9.2 % |
+
+A run's time "to" an exit is the guest's own work since the last exit plus the cost of the exit.
+The boots' line counts each part again. So a column does not add up to 100 %. Each stack
+exploration made 41 to 43 million exits. Of them, 32 to 34 million were clock reads, and there
+were 29 to 31 million stops at the system-call clock's breakpoint. The voting app made
+46 million exits, 29 million clock reads, and 25 million stops. Redis made 1.5 million exits,
+330,000 clock reads, 410,000 stops and 1.1 million console exits.
+
+What one exit costs on these runners (`kvmbench`, µs, the lowest of the runs on each model):
+
+| exit | AMD 9V45 | AMD 7763 | AMD 9V74 | Intel 8573C | Intel 6975P-C |
+|---|---|---|---|---|---|
+| `in` of one dword | 5.5 | 6.7 | 7.0 | 6.4 | 10.6 |
+| `rep insl` of two dwords (the clock read) | 11.7 | 14.1 | 11.8 | 13.3 | 28.4 |
+| the same with the engine's completion | 13.0 | 15.8 | 13.0 | 13.8 | 29.2 |
+| `out` of one byte | 5.6 | 8.4 | 5.7 | 6.4 | 10.5 |
+| a breakpoint's stop (the registers read, then written) | 6.6 | 10.1 | 8.5 | 7.6 | 14.3 |
+
+So the two largest parts are the stops of the system-call clock (Milestone 498, tentative number;
+on by default since the epoch 10) and the clock reads. Every system call stops at a hardware
+breakpoint, an exit to the engine that the guest does not see. Every clock read is a string I/O
+exit, which KVM emulates, about twice the cost of a plain `in`. The guest's vDSO cannot read the
+engine's clock, so each `clock_gettime` of a program is a system call and a clock read: a stop
+and an exit. Together
+the two are 43 % (Redis), 64 % to 66 % (the voting app) and 71 % to 78 % (the stack) of the
+engine's time, the guest's work between them included. The console is the third part for Redis
+(24 %) and small for the others.
+
+These numbers rank the task's candidates as follows.
+
+- A clock read and a system call without an exit is the largest part by far. It is built.
+- A non-string clock read (Milestone 541's estimate): it halves a clock read's cost. That is about
+  9 % to 15 % of the engine's time, and it leaves the stops. The clock page removes both.
+- Shorter boots to S1: 2 % to 10 % of the engine's time. Most of a boot's time is the clock reads
+  and stops again.
+- Fewer timer exits while the guest idles: the timer's exits are under 1 %, and an idle guest's
+  clock already jumps at its HLT.
+- Cheaper restores: restores, snapshots and fingerprints are 2 % to 6 %.
+- The console in batches of bytes: 24 % for Redis, 3 % to 7 % for the others. Not built (open item
+  291).
+
+**The change.** The guest kernels of the epoch 12 (`bzImage-kvm-io-sc-pv` and the three others,
+`hv/kvm/linux/hydo-kvm-clockpage.patch`) read the clock from the clock page when the engine
+offers it. The section "The clock page" of `docs/design/kvm-engine.md` has the protocol. In short:
+
+- The engine answers 2 on the interface version's port when it offers the page: one vCPU, and none
+  of `guest.clock_jitter`, `guest.work_clock` and the branch tick. The kernel registers a page of
+  its memory in an early initcall.
+- The n-th read since an exit gives `now + n × step` and makes no exit. At its next real exit the
+  engine adds the reads to the exit count and the clock, one step each. So the guest reads the
+  values it read when every read was an exit, and the exit count of the protocol's `at=` is the one
+  of before.
+- At every exit the engine writes the clock and the room: the reads that may stay in memory before
+  the next must be an exit. The room ends at the timer's deadline, a device's completion, a
+  preemption point and the exit budget, so those come at the read where they came before.
+- `do_syscall_64` counts the system calls in the page. At the call number 64 since an exit it
+  writes a port, the system-call clock's event with its 8 steps. The engine then takes its
+  breakpoint at `LSTAR` out, unless the loop clock needs it.
+
+`hydo_image::EpochDefaults::kvm_clock_page` turns it on from the epoch 12, with the new kernels
+(`hydo_kvm::kernel`, four twins); `HYDO_KVM_CLOCK_PAGE=0` turns the engine's offer off, and a
+kernel of the epoch 12 then reads the port. The machine's state (`Mach`) hashes the page's address
+only when it is set. Two tests of the scripted vCPU check the rule. A program that reads the clock
+500 times while the timer ticks prints the same clock values and ticks with the page and without
+it. And 130 system calls in the page make two events of 8 steps.
+
+**The proof.** A temporary workflow built three programs over the 0.16.0 release's guest files:
+`main` (origin/main e54647f9d), this branch (`e11`), and this branch with `EPOCH = 12` (`e12`). It
+built each example's image once at the epoch 11 and once at the epoch 12, and ran `hydo explore
+--backend kvm --seeds 1-40` with `HYDO_KVM_PHASES=1` six times: `e11`, `e12on`, `e12off`, `e11`,
+`e12on`, `main11`. `e12on` is the epoch's default, the clock page. `e12off` is the same image and
+kernel with `HYDO_KVM_CLOCK_PAGE=0`, every read an exit. The kernels came from run 52692722933. A
+first run of the proof found a fault: the registration left the system-call clock's breakpoint in
+the vCPU that booted. So the rest of each boot stopped at every system call without counting it.
+The breakpoint now goes out before the next run, and a test fails without that. The wall times, in
+seconds:
+
+| example | host | before (e11) | after (e12on) | saved |
+|---|---|---|---|---|
+| Redis | AMD EPYC 7763 | 19.1, 18.8 | 14.0, 13.5 | 27 % |
+| Redis | Intel Xeon 6975P-C | 18.8, 18.6 | 12.2, 11.4 | 37 % |
+| voting | AMD EPYC 7763 | 752.6, 744.7 | 346.1, 354.7 | 53 % |
+| voting | Intel Xeon 6973P-C | 565.2, 564.2 | 260.4, 257.2 | 54 % |
+| stack | Intel Xeon 6975P-C | 752.3, 724.9 | 247.3, 248.3 | 66 % |
+| stack | Intel Xeon 8370C | 615.4, 609.5 | 361.6, 347.7 | 42 % |
+
+`e12off` took the time of `e11` (within 5 %), so the gain is the page's. An earlier run of the same
+programs had no rule for kicks (below), and gave the same values. Redis took 14.3 s and 13.8 s
+instead of 18.4 s and 19.0 s there (AMD EPYC 7763). The voting app took 233.4 s and 232.6 s instead
+of 479.4 s and 489.0 s (AMD EPYC 9V45).
+
+After the change, the clock reads that still exit (the room was 0) are 1.6 % of Redis's engine time
+on the AMD EPYC 7763. No stop of the system-call clock is left. The console is now the largest part
+(37 %). The guest's work between exits is longer, so the watchdog kicked the guest more often. The
+spin observer's full-state looks doubled (4.8 s instead of 2.0 s of 49 s). Since a loop that reads
+the clock stores into the page in every pass, no look can prove it a cycle. So a kick at which the
+guest's counts in the page moved since the last kick or exit now runs the guest on without a look
+(`Vmm::pv_moved`). The looks fell from 686 to 71 in Redis's exploration, and the values did not
+move.
+
+The identity checks, every one over the runs that both sides made:
+
+- Nothing recorded moves at the epoch 11. `main11` and `e11` gave the same verdict, `fp`, `wfp` and
+  `ctl` for every run. These were Redis's 79 runs on two runners, the voting app's 111 on two, and
+  the stack's 83 on one.
+- Each run gives one value: the two `e11` explorations agreed in every run, and so did the two
+  `e12on` explorations, on every runner.
+- One value on AMD and Intel at the epoch 12: Redis's 79 runs gave the same values on the AMD EPYC
+  7763 and the Intel Xeon 6975P-C. They gave them on an Intel Xeon 8573C in the earlier run too.
+  The voting app's 95 runs gave the same verdicts and `ctl` values on the AMD EPYC 7763 and 9V45
+  and the Intel Xeon 6973P-C. Two of them had another `fp` on Intel (seed 3, and the step
+  `shrink-2-2`). The epoch 11 has such differences in 4 of its 111 runs, so they are not the page's
+  (open item 291). The stack's 107 runs gave the same values on an Intel Xeon 6975P-C and an Intel
+  Xeon 8370C. No AMD runner came for the stack in two tries.
+- The verdicts: of the 40 first runs of Redis and of the voting app, 39 gave the verdict's type and
+  property of the epoch 11 at the epoch 12. The stack's 40 all did. Redis's seed 37 (`disk=cut
+  dseed=0 | run C=8 R=everysec P=redis@1~176:24188`) is OK at the epoch 11 and `VIOLATION
+  [redis.acked_writes_survive] key k:1 lost` at the epoch 12, a loss that Redis's `everysec` fsync
+  allows. The voting app's seed 1 is `ERROR restart after the faults (db)` at the epoch 11 and OK
+  at the epoch 12. `e12off` gave these two the verdicts of the epoch 11: the guest's exits differ
+  with the page, so the lock-step protocol's stops and typed input come at other instructions. The
+  shrinks of each failure differ with them, so fewer runs are shared.
+
+**Recorded values.** No value recorded at the epoch 11 or before moves. At the epoch 11, `main`'s
+program and this branch agreed in every run that both made. The machine's
+state hashes the page's address only when it is set. Every KVM value of the epoch 12 moves, because
+the kernels are new and the guest's exits are fewer. The epoch 12 is not raised here; the lead
+re-records the KVM values in the epoch's pass. No golden changed.
+
+**Checks.** On the bare-metal machine, in `~/hydo-m564`:
+
+- `cargo fmt --all --check`, and `cargo clippy --all-targets -- -D warnings` on `hydo-kvm`,
+  `hydo-engine`, `hydo-image` and `hydo-config`.
+- `cargo test`: `hydo-kvm` 84 and 42, with the two tests of the clock page. The system calls' test
+  fails without the fix of the left breakpoint. Also `hydo-engine` 29, 3 and 1, `hydo-image` 13 and
+  11, `hydo-config` 2 and 6 (its inventory has `HYDO_KVM_CLOCK_PAGE`), `hydo-release` 5 and 22, and
+  `cargo test -p hydo --bin hydo setup` 23 (the release's 82 pinned files).
+- `cargo test -p hydo-agents --test it`: 16 passed.
+- `nix-instantiate` of `kernel-procio.nix` and `kernel-symbols.nix`: the same `.drv` paths as
+  origin/main's recipes for the eight kernels of the epochs 7 and 10.
+- `sh ci/vale.sh` on the changed pages: no finding in the changed lines.
+
+The single-exit program (`kvmbench.c`) and the workflows lived on the temporary branches only.
+
+**What stays open** (open item 291):
+
+- The console's bytes are the largest part left for Redis (37 % of its engine time after the
+  change). The guest's 8250 driver writes one byte per exit.
+- The engine offers the page to one vCPU only.
+- A program still reads the clock with a system call, because the KVM kernels have no clock that
+  the vDSO can read. The call makes no exit now.
+- The voting app's `fp` differs between AMD and Intel hosts in a few runs, at the epoch 11 too.
+- The release needs the four new kernels in `~/hydo/build`, and the epoch 12's pass re-records
+  every KVM value.

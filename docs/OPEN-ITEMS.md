@@ -4498,6 +4498,33 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
         unchanged.
       - The hvx numbers were measured against `main` without Milestone 525 (tentative number),
         which reuses hvx VMs in place. They may change when both are merged.
+    - Milestone 564 (tentative number) measured where a KVM exploration's host time goes on
+      GitHub's runners, part by part (`HYDO_KVM_PHASES=1` gives the time to each exit by its
+      kind). The system-call clock's stops and the clock reads were 43 % (Redis) to 78 % (the
+      stack) of the engine's time. From the fingerprint epoch 12 the guest counts both in the
+      clock page. Explorations then took 27 % to 37 % (Redis), 53 % to 54 % (the voting app) and
+      42 % to 66 % (the stack) less time. Left:
+      - The console's bytes are the next part: 24 % of Redis's engine time, 3 % to 7 % of the
+        voting app's and the stack's. The guest's 8250 driver writes one byte per exit. A
+        string OUT of the transmit buffer in the guest kernel would make one exit of many bytes. It changes the guest's exits, so it
+        needs a fingerprint epoch.
+      - The engine offers the page to one vCPU only. With several vCPUs every read is an exit,
+        as before. One page would do, because the vCPUs run one at a time between exits.
+      - A program still reads the clock with a system call: the KVM kernels have no clock the
+        vDSO can read. The call makes no exit now, but it enters the guest kernel.
+      - The spin observer's looks and the kicked runs are 5 % to 13 % of the engine's time.
+      - One first run of 40 of Redis and one of the voting app gave another verdict at the epoch 12
+        than at the epoch 11. Redis's seed 37 lost an acknowledged write (`everysec`), and the
+        voting app's seed 1 passed where it had ended with `ERROR restart after the faults (db)`.
+        The guest's exits differ, so the lock-step protocol's stops and typed input come at other
+        instructions.
+      - The voting app's `fp` differed between AMD and Intel runners in 2 of 95 runs at the epoch
+        12, and in 4 of 111 at the epoch 11. The verdicts and `ctl` values were the same. The
+        portable form misses a byte that one vendor writes otherwise.
+      - No AMD runner came for the stack in Milestone 564's two tries, so its values of the epoch
+        12 were compared on two Intel models only.
+      - The release needs the four new kernels in `~/hydo/build` of the machine that builds it
+        (`docs/RELEASING.md`), and the epoch 12's pass re-records every KVM value.
 
 292. What Milestone 498 (tentative number) left of loops through system calls. It also has what
     it left of RabbitMQ on the Mac and KVM engines.
