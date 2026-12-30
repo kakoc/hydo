@@ -1,0 +1,52 @@
+#!/bin/sh
+# hydo: timeout=300
+# Pretix's REST API takes a team's API token, which its web UI makes by hand: the organizer
+# "hydo", its "web" sales channel, a team with every permission and the plan's token, inserted
+# into the database once Pretix's migrations ran. A column that the row does not name and that
+# has no default gets its type's zero value (Django keeps its defaults in Python).
+SQL=$(cat <<'SQL'
+CREATE FUNCTION pg_temp.ins(t text, vals jsonb) RETURNS int LANGUAGE plpgsql AS $f$
+DECLARE c record; cols text := ''; vs text := ''; nid int;
+BEGIN
+  FOR c IN SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns
+           WHERE table_name = t AND table_schema = 'public' ORDER BY ordinal_position LOOP
+    IF vals ? c.column_name THEN
+      cols := cols || ',' || quote_ident(c.column_name);
+      vs := vs || ',' || quote_nullable(vals->>c.column_name) || '::' || c.data_type;
+    ELSIF c.is_nullable = 'NO' AND c.column_default IS NULL AND c.column_name <> 'id' THEN
+      cols := cols || ',' || quote_ident(c.column_name);
+      vs := vs || ',' || CASE
+        WHEN c.data_type = 'boolean' THEN 'false'
+        WHEN c.data_type ~ 'int|numeric|double|real' THEN '0'
+        WHEN c.data_type ~ '^json' THEN '''{}''::' || c.data_type
+        WHEN c.data_type ~ '^timestamp|^date' THEN 'now()'
+        WHEN c.data_type = 'uuid' THEN '''00000000-0000-4000-8000-000000000001''::uuid'
+        ELSE '''''' END;
+    END IF;
+  END LOOP;
+  EXECUTE format('INSERT INTO %I (%s) VALUES (%s) RETURNING id', t, substr(cols, 2), substr(vs, 2)) INTO nid;
+  RETURN nid;
+END $f$;
+DO $d$ DECLARE o int; tm int; BEGIN
+  IF EXISTS (SELECT 1 FROM pretixbase_teamapitoken WHERE token = 'hydopretixtoken0123456789abcdefghijklmnopqrstuvwxyz0123456789ab') THEN RETURN; END IF;
+  SELECT id INTO o FROM pretixbase_organizer WHERE slug = 'hydo';
+  IF o IS NULL THEN o := pg_temp.ins('pretixbase_organizer', '{"slug":"hydo","name":"hydo"}'); END IF;
+  IF NOT EXISTS (SELECT 1 FROM pretixbase_saleschannel WHERE organizer_id = o AND identifier = 'web') THEN
+    PERFORM pg_temp.ins('pretixbase_saleschannel', jsonb_build_object('organizer_id', o, 'identifier', 'web', 'type', 'web', 'label', '{"en": "Online shop"}', 'position', 0));
+  END IF;
+  tm := pg_temp.ins('pretixbase_team', jsonb_build_object('organizer_id', o, 'name', 'api', 'all_events', true, 'all_event_permissions', true, 'all_organizer_permissions', true));
+  PERFORM pg_temp.ins('pretixbase_teamapitoken', jsonb_build_object('team_id', tm, 'name', 'hydo', 'active', true, 'token', 'hydopretixtoken0123456789abcdefghijklmnopqrstuvwxyz0123456789ab'));
+END $d$;
+SQL
+)
+i=0
+while [ $i -lt 90 ]; do
+  if hydo-oci postgres psql -U pretix -d pretix -v ON_ERROR_STOP=1 -q -c "$SQL"; then
+    echo "first_drive_0_pretix: the API token is there"
+    exit 0
+  fi
+  i=$((i + 1))
+  sleep 3
+done
+echo "first_drive_0_pretix: no API token after 270 s"
+exit 1

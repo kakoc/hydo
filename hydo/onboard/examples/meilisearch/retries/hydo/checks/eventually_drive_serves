@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: within=180 after=heal poll=2
+# hydo-msg: every resource takes a write and shows it after the faults end
+exec hydo-drive serves
