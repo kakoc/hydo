@@ -4229,7 +4229,7 @@ const NOT_MAIN: &[&str] = &[
 
 /// A collection's word in the singular, lowercase, without separators: `/api/pages` → `page`,
 /// `native-query-snippet` → `nativequerysnippet`.
-fn singular(word: &str) -> String {
+pub(crate) fn singular(word: &str) -> String {
     let w: String = word
         .to_ascii_lowercase()
         .chars()
@@ -5650,8 +5650,28 @@ const INFRA: &[&str] = &[
     "nats",
 ];
 
-/// The plan and the files for these services.
+/// Whether an image is infrastructure that an app talks to (a database, a broker, a proxy, a
+/// cache), not the app (Milestone 573, tentative number: the service of a recording).
+pub(crate) fn infra(image: &str) -> bool {
+    let n = image_name(image);
+    INFRA.iter().any(|i| n.contains(i))
+        || ["redis", "valkey", "keydb", "dragonfly"]
+            .iter()
+            .any(|i| n.contains(i))
+}
+
+/// The plan and the files for these services (with the recording of `hydo onboard --from-har`
+/// or `--from-postman`, when it was given one).
 pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
+    generate_with(manifest_text, top, crate::traffic::current().as_ref())
+}
+
+/// [`generate`] with a recorded session of the app (Milestone 573, tentative number).
+pub fn generate_with(
+    manifest_text: &str,
+    top: &Path,
+    recording: Option<&crate::traffic::Recording>,
+) -> Result<Generated, String> {
     let svcs = services(manifest_text)?;
     let mut g = Generated::default();
     let mut plan = String::from(
@@ -5811,8 +5831,71 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
     // Milestone 550 (tentative number): the code's API key file, read once
     let mut keyf: Option<Option<KeyFile>> = None;
     let mut key_said = false;
+    // Milestone 573 (tentative number): a recorded session (`--from-har`, `--from-postman`)
+    // gives the resources of the service that it went to, in place of every guess for it
+    // (docs/design/traffic-workloads.md)
+    let mut recorded: Option<String> = None;
+    if let Some(rec) = recording {
+        let found = match crate::traffic::target(rec, &svcs) {
+            Ok(Some(s)) => Some(s),
+            Ok(None) => {
+                let candidates: Vec<&Svc> = svcs
+                    .iter()
+                    .filter(|s| s.port.is_some() && !infra(&s.image) && !s.job)
+                    .collect();
+                api_server(&candidates, &repo_names(top))
+            }
+            Err(e) => return Err(e),
+        };
+        match found {
+            Some(s) => {
+                let built = crate::traffic::plan_for(rec, s, res);
+                // a service of the recording's lines is driven; without a resource the lines
+                // name the recording, so that the generator's own sources still try the service
+                let who = if built.resources > 0 {
+                    s.name.clone()
+                } else {
+                    format!("the recording ({})", rec.label)
+                };
+                for l in &built.said {
+                    g.said.push(format!("{who}: {l}"));
+                }
+                for n in &built.notes {
+                    g.said.push(format!("{who}: note: {n}"));
+                }
+                if built.resources > 0 {
+                    res += built.resources;
+                    body.push_str(&built.text);
+                    let port = s.port.unwrap_or(80);
+                    ready.push((
+                        s.name.clone(),
+                        format!("hydo-drive ready http {}:{port}", host_of(s)),
+                    ));
+                    let addr = format!("{}:{port}", host_of(s));
+                    if let Some(c) = crate::traffic::pages_check(&addr, &built.pages) {
+                        g.files
+                            .push(("checks/eventually_traffic_pages".into(), c));
+                    }
+                    recorded = Some(s.name.clone());
+                } else {
+                    g.said.push(format!(
+                        "the recording ({}) gave no resource for {}, so the generator's own sources follow",
+                        rec.label, s.name
+                    ));
+                }
+            }
+            None => g.said.push(format!(
+                "the recording ({}) goes to {}, which names no service by its port or name: name it with --service <service>",
+                rec.label,
+                crate::traffic::main_origin(&rec.steps).unwrap_or_else(|| "no origin".into())
+            )),
+        }
+    }
     // known HTTP APIs
     for s in &svcs {
+        if recorded.as_deref() == Some(s.name.as_str()) {
+            continue;
+        }
         if let Some((port, lines, probe, why)) = webapp_of(s) {
             let id = format!("r{res}");
             res += 1;
@@ -6853,7 +6936,7 @@ pub fn idempotency_header(top: &Path) -> Option<String> {
 
 /// The window of the retries that `--auto` writes, in seconds, and how often an acknowledged
 /// write is sent once more (every 4th).
-const RETRY_LINE: &str = "  retry 60 4";
+pub const RETRY_LINE: &str = "  retry 60 4";
 
 /// Milestone 566 (tentative number): the plan's resources with the retry tester's lines. An HTTP
 /// resource whose write creates (`POST`) and carries a key gets them: the app's idempotency

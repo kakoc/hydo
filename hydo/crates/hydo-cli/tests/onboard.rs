@@ -357,3 +357,116 @@ fn several_compose_files_are_named_and_compose_chooses_one() {
     assert!(out.contains("docker-compose-postgres.yml"), "{out}");
     assert!(!c.has("hydo"));
 }
+
+/// Milestone 573 (tentative number): `--from-har` on a folder that has hydo/hydo.yaml adds the
+/// recording's workload: the plan of hydo-drive, its commands and checks, the pages' check, and
+/// `test.first_records` for the plan's kept names. A second run refuses to replace the plan.
+#[test]
+fn a_har_recording_adds_the_workload_to_an_existing_folder() {
+    let c = Case::new("har");
+    c.put(
+        "hydo/hydo.yaml",
+        "format: 1\nname: shop\nservices:\n  - name: db\n    image: postgres:17\n    port: 5432\n    addr: 10.89.0.12\n  - name: web\n    image: example/shop:1\n    port: 8080\n    addr: 10.89.0.11\n    ready: \"true\"\nworkload:\n  steps: 20\ntest:\n  parallel: 2\n",
+    );
+    let e = |m: &str, url: &str, h: &str, body: &str, status: u16, resp: &str| {
+        let pd = if body.is_empty() {
+            String::new()
+        } else {
+            format!(
+                r#","postData":{{"mimeType":"application/json","text":{}}}"#,
+                serde_json::to_string(body).unwrap()
+            )
+        };
+        format!(
+            r#"{{"request":{{"method":"{m}","url":"{url}","headers":[{h}]{pd}}},"response":{{"status":{status},"headers":[],"content":{{"mimeType":"application/json","text":{}}}}}}}"#,
+            serde_json::to_string(resp).unwrap()
+        )
+    };
+    let auth = r#"{"name":"Authorization","value":"Bearer tok123456789abc"}"#;
+    let entries = [
+        e(
+            "GET",
+            "http://localhost:3000/",
+            "",
+            "",
+            200,
+            "<html></html>",
+        ),
+        e(
+            "POST",
+            "http://localhost:3000/api/login",
+            "",
+            r#"{"user":"a","password":"pw-1"}"#,
+            200,
+            r#"{"token":"tok123456789abc"}"#,
+        ),
+        e(
+            "POST",
+            "http://localhost:3000/api/carts",
+            auth,
+            r#"{"name":"weekly"}"#,
+            201,
+            r#"{"id":"cart_41a"}"#,
+        ),
+        e(
+            "POST",
+            "http://localhost:3000/api/carts/cart_41a/items",
+            auth,
+            r#"{"title":"Green tea"}"#,
+            201,
+            r#"{"id":"item_77b"}"#,
+        ),
+        e(
+            "GET",
+            "http://localhost:3000/api/items/item_77b",
+            auth,
+            "",
+            200,
+            r#"{"id":"item_77b","title":"Green tea"}"#,
+        ),
+    ];
+    c.put(
+        "session.har",
+        &format!(
+            r#"{{"log":{{"version":"1.2","entries":[{}]}}}}"#,
+            entries.join(",")
+        ),
+    );
+    let (rc, out) = c.onboard(&["--from-har", "session.har"]);
+    assert_eq!(rc, 0, "{out}");
+    assert!(
+        out.contains("recording: --from-har session.har (5 requests of 5 to the app)"),
+        "{out}"
+    );
+    assert!(out.contains("web: resource r0, from the recording: POST /api/carts/{cart}/items read back by GET /api/items/{item}"), "{out}");
+    let plan = read(&c.repo.join("hydo/workload/helper_drive.conf"));
+    for l in [
+        "resource r0 http 10.89.0.11:8080\n  service web\n",
+        "  login POST /api/login {\"user\":\"a\",\"password\":\"pw-1\"}\n  token json token\n",
+        "  setup POST /api/carts {\"name\":\"weekly\"}\n  keep cart id\n",
+        "  write POST /api/carts/{cart}/items {\"title\":\"{v}\"}\n  sid json id\n  read /api/items/{sid}\n",
+    ] {
+        assert!(plan.contains(l), "{l}\n---\n{plan}");
+    }
+    assert!(!plan.contains("tok123456789abc"), "{plan}");
+    assert!(
+        c.has("hydo/workload/first_drive_init")
+            && c.has("hydo/workload/parallel_driver_drive_write")
+    );
+    assert!(read(&c.repo.join("hydo/checks/eventually_traffic_pages"))
+        .contains("hydo-drive ready http 10.89.0.11:8080 '/'"));
+    let yaml = read(&c.repo.join("hydo/hydo.yaml"));
+    assert!(yaml.contains("history: drive"), "{yaml}");
+    assert!(yaml.contains("test:\n  first_records: true"), "{yaml}");
+    // the plan is there now: a second recording does not replace it
+    let (rc, out) = c.onboard(&["--from-har", "session.har"]);
+    assert_eq!(rc, 2, "{out}");
+    assert!(out.contains("has a plan with resources already"), "{out}");
+    // --service goes with a recording
+    let (rc, out) = c.onboard(&["--service", "web"]);
+    assert_eq!(rc, 2, "{out}");
+    assert!(
+        out.contains("--service goes with --from-har or --from-postman"),
+        "{out}"
+    );
+}

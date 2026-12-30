@@ -2533,3 +2533,16 @@ build machine, before 2026-10-13.
   versioned API, and the list after the faults. `hydo onboard --auto --consistency` writes it.
   A planted stale cache and lost update were found and shrunk. The fix, Mastodon, NocoDB, and
   Plane had no false alarm. Nothing recorded moves.
+- Milestone 573 (tentative number): workloads from an app's recorded traffic. `hydo onboard
+  --from-har FILE` and `--from-postman FILE` turn a recorded session into hydo-drive's plan. The
+  plan has the session's sign-in, the ids that one answer gives the next request, and one
+  resource per write route that a later read shows. A check reads the session's public pages. On five
+  onboarded web apps, Gotify, Mealie and ntfy ran with no hand edit. Gotify found its known
+  power-cut loss, and ntfy a candidate loss. Navidrome and Trilium need plan lines that
+  hydo-drive cannot say yet. Nothing recorded moves.
+- Milestone 575 (tentative number): hydo-drive's request steps for recorded sessions. The plan
+  says a `firstuser` form that answers with a redirect, and a token after a scheme word in a
+  header of its own. It also says a header with a kept name, the session's CSRF token (`csrf`,
+  `{csrf}`), and multipart sign-ins. `--from-har` writes them, and a recorded `Idempotency-Key`
+  becomes the retry lines. Navidrome and Trilium now run from their recordings with no hand edit
+  and find their known losses. hydo-drive's bytes change; the epoch 12's re-pin carries them.

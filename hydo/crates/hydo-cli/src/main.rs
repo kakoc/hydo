@@ -54,6 +54,7 @@ mod skillupdate;
 mod sqlgen;
 mod stats;
 mod syncscan;
+mod traffic;
 mod update;
 mod versions;
 mod video;

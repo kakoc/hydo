@@ -129,6 +129,47 @@ project, so its checks are the generic ones. They find lost acknowledged writes,
 lag their primary after the heal, a system that no longer takes writes, and error lines in the
 logs. Add the project's own workload and rules after the first exploration.
 
+### A workload from a recorded session: `--from-har`
+
+```sh
+hydo onboard --from-har session.har      # a folder with hydo/hydo.yaml: adds the workload
+hydo onboard --auto --from-har session.har
+hydo onboard --from-postman api.postman_collection.json --service web
+```
+
+A recorded session of the app gives the client what `--auto` guesses: the sign-in, the requests
+in their order, and the ids that one answer gives the next request. A HAR file is the session
+that the browser's developer tools save (Network, "Save all as HAR"). Playwright's `recordHar`
+option writes one from a team's own end-to-end tests. Record a short session on a fresh start of
+the app:
+
+1. Make the first user or sign in.
+2. Make a few things of each type: for example, a project, and a task in it.
+3. Open each new thing, or the list that shows it.
+
+Each write route that a later read of the session shows becomes a resource of the plan. The
+session's sign-in is made again, and its recorded token and cookies are left out. The text that
+the read showed becomes each item's own value, so each write is read back exactly. The requests
+whose answers the write needs become `setup` lines that `hydo-drive init` sends once. A page that
+the session read without a sign-in must answer `2xx` again after the faults end
+(`checks/eventually_traffic_pages`).
+
+The plan repeats these steps of the session too:
+
+- a first-start form that answers with a redirect, such as a first password;
+- a session token in a header of its own, such as `x-nd-authorization: Bearer <token>`;
+- a header whose value an earlier answer gave, such as an app's key;
+- a CSRF token that a page gives and each write sends back (the plan's `csrf` line);
+- a multipart sign-in form;
+- an `Idempotency-Key` header, which becomes the retry tester's lines (`--retries`).
+
+On a new folder, `--from-har` implies `--auto`, and the recording takes the place of its
+guesses for that service. On a folder with `hydo/hydo.yaml`, it writes the plan, the commands
+and the checks, and stops. `--service NAME` names the service when the recording's address
+names none, as with `localhost:8080`. Each line that it prints names a resource and its read,
+or a write that it left out and why. The design is `docs/design/traffic-workloads.md` in the
+repository.
+
 `hydo onboard` without `--auto` runs one of the commands below, and each also works alone:
 
 ```sh

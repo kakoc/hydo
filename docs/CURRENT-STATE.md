@@ -2160,6 +2160,37 @@ without a hand-written client. Formance Ledger and Meilisearch gave no false ala
 The details are in `docs/HISTORY.md` Milestone 566 and `docs/design/retry-tester.md`; open item
 325 has what stays.
 
+**Workloads from a recorded session (M573, tentative number).** `hydo onboard --from-har FILE`
+and `--from-postman FILE` turn a recorded session of the app into hydo-drive's plan
+(`docs/design/traffic-workloads.md`). The session's sign-in is made again without its recorded
+token. The ids that one answer gave a later request become `setup` and `keep` lines, and each
+write route that a later read shows becomes a resource with the item's own value. A check makes
+the pages read without a sign-in answer `2xx` again after the faults. On a folder with
+`hydo/hydo.yaml` it writes the workload; on a new folder it implies `--auto`. The plan uses only
+lines of the pinned hydo-drive. On five onboarded web apps, Gotify, Mealie, and ntfy ran with no
+hand edit, and Gotify found its known loss of users and apps after a power cut. Navidrome's
+session header and Trilium's first-start redirect need plan lines that hydo-drive cannot say
+(open item 330); hand variants of both found their known power-cut losses. The access log is
+designed and not built (open item 331).
+
+**The steps of a recorded session (M575, tentative number).** hydo-drive's plan says the steps that
+Navidrome and Trilium needed, and `--from-har` writes them (`src/steps.rs` of hydo-drive;
+MANIFEST.md, "The steps of a recorded session"):
+
+- a `firstuser` request that answers with a redirect is done;
+- `token json <path> as <Header> <Scheme>` sends `x-nd-authorization: Bearer <token>`;
+- a `header` whose value is a kept name, left out until the name has a value;
+- the `csrf` line reads the page of the session's CSRF token after each sign-in, or before it,
+  and `{csrf}` sends the token;
+- a `multipart` body on `login`, `firstuser` and `setup` lines.
+
+A recorded `Idempotency-Key` becomes the retry lines of M566. With hydo-drive's new build
+(`HYDO_DRIVE_BIN`), Navidrome and Trilium ran from their recordings with no hand edit. Each run
+without faults passed, `disk=none | run C=20` lost acknowledged writes as before, and 7 and 6 of
+20 seeds found the same losses. The pinned hydo-drive of the epoch 11 refuses the new lines, so
+they wait for the epoch 12's re-pin. The details are in `docs/HISTORY.md` Milestone 575; open item
+330 has what stays.
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in

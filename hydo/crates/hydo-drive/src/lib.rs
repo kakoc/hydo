@@ -40,6 +40,7 @@ pub mod ops;
 pub mod plan;
 pub mod retry;
 pub mod s3;
+pub mod steps;
 
 use net::{Answer, Net, Resp};
 use plan::{Ack, Kind, Plan, Resource, Sid, Token};
@@ -301,6 +302,9 @@ fn login_with(r: &Resource, q: &plan::Req) -> Result<Vec<(String, String)>, (boo
         .tokens
         .iter()
         .all(|t| matches!(t, Token::Cookie(_) | Token::Auto));
+    // Milestone 575 (tentative number): the CSRF token that the sign-in sends, from its page,
+    // and that page's cookies
+    let (pre, pre_tok) = steps::fetch_csrf(r, false, &r.headers).map_err(|e| (false, e))?;
     // Milestone 503 (tentative number): a sign-in that sends a value which a `firstuser`
     // request kept (`{accesstoken}`: the access token of an app whose sign-up answers with one
     // and whose sign-in takes it, instead of a password)
@@ -309,7 +313,14 @@ fn login_with(r: &Resource, q: &plan::Req) -> Result<Vec<(String, String)>, (boo
         plan::fill_vars(&q.path, &vars),
         plan::fill_vars(&q.body, &vars),
     );
-    let a = match net::http(&r.addr, &q.method, &path, &q.headers(&r.headers), &body) {
+    let (path, body) = match &pre_tok {
+        Some(t) => (path.replace(steps::CSRF, t), body.replace(steps::CSRF, t)),
+        None => (path, body),
+    };
+    let mut hs = steps::filled_with(&r.headers, pre_tok.as_deref());
+    steps::with_cookies(&mut hs, &pre);
+    // Milestone 575 (tentative number): a multipart body
+    let a = match steps::http_line(&r.addr, q, &hs, &path, &body) {
         Net::Answer(a) if a.status / 100 == 2 && body_refusal(&a.text()).is_some() => {
             return Err((
                 true,
@@ -375,6 +386,10 @@ fn login_with(r: &Resource, q: &plan::Req) -> Result<Vec<(String, String)>, (boo
             Token::JsonAs(p, h) => net::json_path(&a.text(), p)
                 .map(|t| (h.clone(), t))
                 .ok_or_else(|| refused(format!("login answered without the field {p}")))?,
+            // Milestone 575 (tentative number): after a scheme word
+            Token::JsonAsScheme(p, h, sc) => net::json_path(&a.text(), p)
+                .map(|t| (h.clone(), format!("{sc} {t}")))
+                .ok_or_else(|| refused(format!("login answered without the field {p}")))?,
             Token::Header(h) => a
                 .header(h)
                 .map(|t| bearer(t.trim().to_string()))
@@ -402,6 +417,15 @@ fn login_with(r: &Resource, q: &plan::Req) -> Result<Vec<(String, String)>, (boo
                 }
             }
         });
+    }
+    // Milestone 575 (tentative number): the CSRF page's cookies go with the session, and the
+    // pages after the sign-in give the session's CSRF token
+    steps::with_cookies(&mut out, &pre);
+    let (post, post_tok) =
+        steps::fetch_csrf(r, true, &with_session(&r.headers, &out)).map_err(refused)?;
+    steps::with_cookies(&mut out, &post);
+    if let Some(t) = post_tok.or(pre_tok) {
+        out.push((steps::CSRF.to_string(), t));
     }
     Ok(out)
 }
@@ -481,10 +505,23 @@ fn first_user(r: &Resource, deadline: Instant) -> Result<usize, (bool, String)> 
             let path = tpl(&s.path, "setup", "");
             let body = tpl(&s.body, "setup", "");
             loop {
-                match net::http(&r.addr, &s.method, &path, &s.headers(&r.headers), &body) {
+                match steps::http_line(&r.addr, s, &steps::filled(&r.headers), &path, &body) {
                     Net::Answer(a) if a.status / 100 == 2 => {
                         if let Err(e) = ops::keep(r, s, &a.text()) {
                             why.push(format!("firstuser {} {path}: {e}", s.method));
+                        }
+                        break;
+                    }
+                    // Milestone 575 (tentative number): a first start's form that answers with
+                    // a redirect (Trilium's `POST /set-password`: 302 to its sign-in page) is
+                    // done; the redirect is not followed. One to an install page says so.
+                    Net::Answer(a) if a.status / 100 == 3 => {
+                        if let Some(i) = installer(&a) {
+                            why.push(format!("firstuser {} {path}: {i}", s.method));
+                        } else if !s.keep.is_empty() {
+                            if let Err(e) = ops::keep(r, s, &a.text()) {
+                                why.push(format!("firstuser {} {path}: {e}", s.method));
+                            }
                         }
                         break;
                     }
@@ -567,9 +604,10 @@ pub fn with_session(plan: &[(String, String)], got: &[(String, String)]) -> Vec<
 /// The headers of a request: the plan's, and the session when the plan signs in (kept in the
 /// state folder, one `name<TAB>value` line per header; `fresh` signs in again).
 fn session(r: &Resource, fresh: bool) -> Result<Vec<(String, String)>, String> {
-    let h = r.headers.clone();
+    // Milestone 575 (tentative number): the plan's headers with their kept names, filled after
+    // a sign-in, which may keep a new `{csrf}`
     if r.login.is_none() {
-        return Ok(h);
+        return Ok(steps::filled(&r.headers));
     }
     let path = state_dir().join(format!("{}.session", r.id));
     if !fresh {
@@ -579,14 +617,23 @@ fn session(r: &Resource, fresh: bool) -> Result<Vec<(String, String)>, String> {
                 .filter_map(|l| l.split_once('\t'))
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect();
-            if kept.len() == r.tokens.len() {
-                return Ok(with_session(&h, &kept));
+            // Milestone 575 (tentative number): the session's CSRF token is a line of its own
+            if kept.len() >= r.tokens.len() && !kept.is_empty() {
+                let (kept, tok) = steps::split_session(&kept);
+                return Ok(with_session(
+                    &steps::filled_with(&r.headers, tok.as_deref()),
+                    &kept,
+                ));
             }
         }
     }
     let got = login(r)?;
     keep_session(r, &got);
-    Ok(with_session(&h, &got))
+    let (got, tok) = steps::split_session(&got);
+    Ok(with_session(
+        &steps::filled_with(&r.headers, tok.as_deref()),
+        &got,
+    ))
 }
 
 /// A request with the session; a 401 signs in again and sends it once more (a 401 had no
@@ -610,6 +657,18 @@ fn send(
             h.retain(|(k, _)| !k.eq_ignore_ascii_case("content-type"));
         }
         h.extend(extra.iter().cloned());
+        // Milestone 575 (tentative number): the session's CSRF token in the body
+        let filled_body;
+        let body = match steps::session_token(r) {
+            Some(t) if !r.csrf.is_empty() && body.windows(6).any(|w| w == b"{csrf}") => {
+                let form = h.iter().any(|(k, v)| {
+                    k.eq_ignore_ascii_case("content-type") && v.contains("x-www-form-urlencoded")
+                });
+                filled_body = steps::with_token(body, &t, form);
+                &filled_body[..]
+            }
+            _ => body,
+        };
         match net::http_bytes(&r.addr, method, path, &h, body) {
             Net::Answer(a) if a.status == 401 && r.login.is_some() && !fresh => continue,
             other => return other,
@@ -1563,11 +1622,11 @@ fn remake_vars(r: &Resource) {
         let body = tpl(&s.body, "setup", "");
         let answer = if s.signed {
             match session(r, false) {
-                Ok(h) => net::http(&r.addr, &s.method, &path, &s.headers(&h), &body),
+                Ok(h) => steps::http_line(&r.addr, s, &h, &path, &body),
                 Err(e) => Net::Fail(e),
             }
         } else {
-            net::http(&r.addr, &s.method, &path, &s.headers(&r.headers), &body)
+            steps::http_line(&r.addr, s, &steps::filled(&r.headers), &path, &body)
         };
         if let Net::Answer(a) = answer {
             if a.status / 100 == 2 {
@@ -1640,11 +1699,11 @@ fn cmd_init(p: &Plan, args: &[String], out: &mut dyn Write) -> i32 {
                 let body = tpl(&s.body, "setup", "");
                 let answer = if s.signed {
                     match session(r, false) {
-                        Ok(h) => net::http(&r.addr, &s.method, &path, &s.headers(&h), &body),
+                        Ok(h) => steps::http_line(&r.addr, s, &h, &path, &body),
                         Err(e) => Net::Fail(e),
                     }
                 } else {
-                    net::http(&r.addr, &s.method, &path, &s.headers(&r.headers), &body)
+                    steps::http_line(&r.addr, s, &steps::filled(&r.headers), &path, &body)
                 };
                 match answer {
                     Net::Answer(a)

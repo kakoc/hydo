@@ -50,6 +50,9 @@
 //!                                 lines after it (`{setup_token}` in the next `firstuser`
 //!                                 body); a `firstuser` line whose kept names all have values
 //!                                 is left out, so several reads of one value are alternatives
+//!   token json token as x-nd-authorization Bearer   (Milestone 575, tentative number) the
+//!                                 field after a scheme word; `csrf`, `{csrf}` and a kept name in
+//!                                 a header: src/steps.rs
 //!   token auto                    (Milestone 493) the answer's token in a usual field
 //!                                 (`token`, `access_token`, `accessToken`, `jwt`, at the top
 //!                                 or under `data`) as `Authorization: Bearer`, else the
@@ -273,6 +276,9 @@ pub enum Token {
     /// named header. Several such lines send several headers (Rocket.Chat's `X-User-Id` and
     /// `X-Auth-Token` from the answer of `POST /api/v1/login`).
     JsonAs(String, String),
+    /// `token json <path> as <Header> <Scheme>` (Milestone 575, tentative number): the field after
+    /// a scheme word in the named header (Navidrome's `x-nd-authorization: Bearer <token>`).
+    JsonAsScheme(String, String, String),
     /// `token auto` (Milestone 493, tentative number): a token in a usual field of the answer,
     /// else the cookies that it sets.
     Auto,
@@ -288,6 +294,37 @@ pub struct ReadStep {
     /// number), with its body.
     pub method: String,
     pub body: String,
+}
+
+/// Where a `csrf` line's page holds the token (Milestone 575, tentative number).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CsrfFrom {
+    Json(String),
+    Cookie(String),
+    Html(String),
+}
+
+impl CsrfFrom {
+    /// The line's words for it.
+    pub fn said(&self) -> String {
+        match self {
+            CsrfFrom::Json(p) => format!("json {p}"),
+            CsrfFrom::Cookie(n) => format!("cookie {n}"),
+            CsrfFrom::Html(n) => format!("html {n}"),
+        }
+    }
+}
+
+/// `csrf [<METHOD>] /<path> json <path> | cookie <name> | html <name>` (Milestone 575, tentative
+/// number): the page whose answer gives the session's CSRF token, kept as `{csrf}`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Csrf {
+    pub method: String,
+    pub path: String,
+    pub from: CsrfFrom,
+    /// The line comes after a `login` line: the page is read with the session, after each
+    /// sign-in. Before it, the page is read before each sign-in, which sends its token.
+    pub after_login: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -313,6 +350,8 @@ pub struct Resource {
     pub firstuser: Vec<(usize, Req)>,
     /// The session's `token` lines: one, or several `token json <path> as <Header>`.
     pub tokens: Vec<Token>,
+    /// `csrf` lines (Milestone 575, tentative number).
+    pub csrf: Vec<Csrf>,
     /// NATS's stream or Kafka's topic, with its replicas.
     pub stream: Option<(String, u32)>,
     pub bucket: Option<String>,
@@ -497,6 +536,7 @@ impl Plan {
                             logins: Vec::new(),
                             firstuser: Vec::new(),
                             tokens: Vec::new(),
+                            csrf: Vec::new(),
                             stream: None,
                             bucket: None,
                             keys: None,
@@ -562,7 +602,22 @@ impl Plan {
                                 && !h.is_empty()
                                 && h.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
                         });
+                    // Milestone 575 (tentative number): `as <Header> <Scheme>`
+                    let with_scheme = rest
+                        .strip_prefix("json ")
+                        .and_then(|f| f.split_once(" as "))
+                        .and_then(|(p, hs)| {
+                            let (h, sc) = hs.trim().split_once(' ')?;
+                            let (h, sc) = (h.trim(), sc.trim());
+                            let word = |w: &str, extra: u8| {
+                                !w.is_empty()
+                                    && w.bytes().all(|c| c.is_ascii_alphanumeric() || c == extra)
+                            };
+                            (!p.trim().is_empty() && word(h, b'-') && word(sc, b'_'))
+                                .then(|| Token::JsonAsScheme(p.trim().into(), h.into(), sc.into()))
+                        });
                     r.tokens.push(match rest.split_once(' ') {
+                        _ if with_scheme.is_some() => with_scheme.unwrap_or(Token::Auto),
                         _ if as_header.is_some() => {
                             let (p, h) = as_header.unwrap_or_default();
                             Token::JsonAs(p.into(), h.into())
@@ -573,10 +628,34 @@ impl Plan {
                         _ if rest == "auto" => Token::Auto,
                         _ => {
                             return Err(format!(
-                        "line {n}: token json <path> [as <Header>] | header <Name> | cookie <name> | auto, not `{rest}`"
+                        "line {n}: token json <path> [as <Header> [<Scheme>]] | header <Name> | cookie <name> | auto, not `{rest}`"
                     ))
                         }
                     })
+                }
+                // Milestone 575 (tentative number): the session's CSRF token
+                "csrf" => {
+                    let f: Vec<&str> = rest.split_whitespace().collect();
+                    let (method, f) = match f.first() {
+                        Some(m) if !m.starts_with('/') => (m.to_ascii_uppercase(), &f[1..]),
+                        _ => ("GET".to_string(), &f[..]),
+                    };
+                    let from = match f {
+                        [p, "json", x] if p.starts_with('/') => CsrfFrom::Json(x.to_string()),
+                        [p, "cookie", x] if p.starts_with('/') => CsrfFrom::Cookie(x.to_string()),
+                        [p, "html", x] if p.starts_with('/') => CsrfFrom::Html(x.to_string()),
+                        _ => {
+                            return Err(format!(
+                                "line {n}: csrf [<METHOD>] /<path> json <path> | cookie <name> | html <name>, not `{rest}`"
+                            ))
+                        }
+                    };
+                    r.csrf.push(Csrf {
+                        method,
+                        path: f[0].to_string(),
+                        from,
+                        after_login: r.login.is_some(),
+                    });
                 }
                 "stream" | "topic" => {
                     let mut f = rest.split_whitespace();
@@ -875,9 +954,19 @@ impl Plan {
                     r.id, q.method, q.path
                 ));
             }
-            if r.tokens.len() > 1 && r.tokens.iter().any(|t| !matches!(t, Token::JsonAs(..))) {
+            if r.tokens.len() > 1
+                && r.tokens
+                    .iter()
+                    .any(|t| !matches!(t, Token::JsonAs(..) | Token::JsonAsScheme(..)))
+            {
                 return Err(format!(
                     "resource {}: several `token` lines are each `token json <path> as <Header>`",
+                    r.id
+                ));
+            }
+            if !r.csrf.is_empty() && (r.kind != Kind::Http || r.login.is_none()) {
+                return Err(format!(
+                    "resource {}: a `csrf` line belongs to an HTTP resource with a `login` line",
                     r.id
                 ));
             }

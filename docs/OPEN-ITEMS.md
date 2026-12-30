@@ -5412,3 +5412,41 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Karakeep's plan signs in with an API key of a fixed name, which Karakeep refuses a second
       time. A recovery boot has no saved session, so the read-back after a power cut is an ERROR.
     - The four apps' plans claim no versions, so no lost update of a real app was judged.
+
+330. What the plan language of hydo-drive cannot say for a recorded session (Milestone 573,
+    tentative number, workloads from recorded traffic). Milestone 575 (tentative number) built
+    the five steps that this item named first: a `firstuser` request that answers with a
+    redirect, `token json <path> as <Header> <Scheme>`, a header whose value is a kept name, the
+    `csrf` line with `{csrf}`, and multipart bodies on `login`, `firstuser` and `setup` lines.
+    The number may change at the merge, because other branches add items too. What stays:
+    - The lines of Milestone 575 need its build of hydo-drive. The pinned build of the
+      fingerprint epoch 11 refuses them, so a plan with them runs with `HYDO_DRIVE_BIN` until the
+      epoch 12's re-pin. The converter writes them already.
+    - One account per client: all clients share the recording's account.
+    - `{csrf}` is put into headers, the sign-in's request, and the bodies of `write`, `patch` and
+      `job`. A `setup` body or a read's body sends it as the text `{csrf}`.
+    - A kept name in a `form` body is sent as it is, not URL-encoded. Only `{csrf}` is encoded.
+    - A write whose body holds `{csrf}` reads the session file twice: once for its headers, and
+      once for the token in its body. When another command signs in between the two reads, the
+      write sends one session's cookie with the other session's token. The app then refuses
+      the write, and it counts as failed, not lost.
+
+331. What Milestone 573 (tentative number, workloads from recorded traffic) left open.
+    - The access log is designed (`docs/design/traffic-workloads.md`) and not built.
+    - hydo ships no recording proxy. The proof recorded curl sessions with a proxy of its own,
+      outside the repository, and browser sessions with Playwright's `recordHar`.
+    - All clients share the recording's account. A session per client, or a sign-up per client,
+      is not made.
+    - A recording's updates and deletes (`PUT`, `PATCH`, `DELETE` of an item) do not become
+      `patch` lines or checks of their own. Only the creates and their reads do.
+    - A list read keeps the recording's page size unless its query names `limit`, `per_page`,
+      `size` or a similar parameter. A run that writes more items than one page holds reads
+      some back as lost. The proof's runs wrote fewer.
+    - A recorded `Idempotency-Key` header becomes the retry lines of Milestone 566 since
+      Milestone 575 (tentative number). No recorded app sent one, so only unit tests cover it.
+    - `--from-postman` has unit tests and no proof on a real collection.
+    - ntfy 2.38.4 lost its last acknowledged message after a power cut in the recorded workload
+      (`disk=none | run C=20`, and 4 of 20 seeds; 5 of 20 with Milestone 575's hydo-drive), also
+      with `pragma synchronous = full`. The message is not in the cache file after the cut. The hand-written client lost none in 51
+      power cuts. The cause is not known, and no native reproduction ran: a candidate, not
+      posted.
