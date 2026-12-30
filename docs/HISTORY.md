@@ -51450,7 +51450,7 @@ was run 52601174123, the second 52602817414:
 | Zipline | `disk=none \| run` | OK | `dd5c7b9d0af1aa4d` |
 | Papra (SQLite) | `disk=cut \| run C=8` | VIOLATION, 12 of 13 documents' files with 0 bytes; the check of acknowledged writes held | `c8f4299ba6e0e914` |
 | Papra | `disk=cut \| run C=12` and `C=14` | VIOLATION, 6 of 20 and 8 of 22 files with 0 bytes | `14bcfb91862fc448`, `f52891ad2654d59e` |
-| Papra | `disk=cut \| run C=6, 9, 10, 11, 13, 15` | OK, every file with its size | `078ee082e4cb616f` (C=10) |
+| Papra | `disk=cut \| run C=6`, `C=9`, `C=10`, `C=11`, `C=13` and `C=15` | OK, every file with its size | `078ee082e4cb616f` (C=10) |
 | Pretix | `disk=none dseed=0 \| run N=pretix-*@17-20:loss,57% W=5764a73c,p1,q2,r300` | VIOLATION, 1 key locked; the quota's check held | `c601570d2524a87e` |
 | Pretix | `disk=none dseed=1 \| run` | OK | `deaf87afbe6d3cf0` |
 | `Easy!Appointments` | `disk=none dseed=1 \| run` | VIOLATION, two overlapping appointments of one provider | `697b3afc9f31c915` |

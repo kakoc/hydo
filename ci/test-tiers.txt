@@ -136,6 +136,7 @@ hydo-explore::messages_results           fast
 hydo-explore::names                      fast
 hydo-explore::netns_links                fast
 hydo-explore::param_faults               fast
+hydo-explore::races                      fast
 hydo-explore::reactive                   fast
 hydo-explore::protocol_cover             fast
 hydo-explore::refusals                   fast
