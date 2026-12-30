@@ -93,7 +93,7 @@ A template turns the outcomes into at most two sentences of the account's likely
 sentence says where the failure happens: the moved fault, the shorter pause, or the smaller clock
 steps. The words "loses nothing" and "loses them too" replace "passes" and "fails the same way"
 when the broken promise names lost items. A moved fault, a shorter pause, and a kill in place of
-a pause lose other items than the failing run, so their words are "loses confirmed data too".
+a pause lose other items than the failing run, so they "lose confirmed data too."
 
 | Type | Outcome | The sentence |
 |---|---|---|
