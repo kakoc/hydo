@@ -4521,8 +4521,6 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       - The voting app's `fp` differed between AMD and Intel runners in 2 of 95 runs at the epoch
         12, and in 4 of 111 at the epoch 11. The verdicts and `ctl` values were the same. The
         portable form misses a byte that one vendor writes otherwise.
-      - No AMD runner came for the stack in Milestone 564's two tries, so its values of the epoch
-        12 were compared on two Intel models only.
       - The release needs the four new kernels in `~/hydo/build` of the machine that builds it
         (`docs/RELEASING.md`), and the epoch 12's pass re-records every KVM value.
 

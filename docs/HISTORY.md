@@ -50936,6 +50936,7 @@ seconds:
 | Redis | Intel Xeon 6975P-C | 18.8, 18.6 | 12.2, 11.4 | 37 % |
 | voting | AMD EPYC 7763 | 752.6, 744.7 | 346.1, 354.7 | 53 % |
 | voting | Intel Xeon 6973P-C | 565.2, 564.2 | 260.4, 257.2 | 54 % |
+| stack | AMD EPYC 9V74 | 633.3, 634.5 | 347.8, 343.5 | 45 % |
 | stack | Intel Xeon 6975P-C | 752.3, 724.9 | 247.3, 248.3 | 66 % |
 | stack | Intel Xeon 8370C | 615.4, 609.5 | 361.6, 347.7 | 42 % |
 
@@ -50965,8 +50966,8 @@ The identity checks, every one over the runs that both sides made:
   The voting app's 95 runs gave the same verdicts and `ctl` values on the AMD EPYC 7763 and 9V45
   and the Intel Xeon 6973P-C. Two of them had another `fp` on Intel (seed 3, and the step
   `shrink-2-2`). The epoch 11 has such differences in 4 of its 111 runs, so they are not the page's
-  (open item 291). The stack's 107 runs gave the same values on an Intel Xeon 6975P-C and an Intel
-  Xeon 8370C. No AMD runner came for the stack in two tries.
+  (open item 291). The stack's 107 runs gave the same values on an AMD EPYC 9V74 and on Intel Xeon
+  6975P-C and 8370C runners. A third run of the stack alone, with three jobs, got the AMD runner.
 - The verdicts: of the 40 first runs of Redis and of the voting app, 39 gave the verdict's type and
   property of the epoch 11 at the epoch 12. The stack's 40 all did. Redis's seed 37 (`disk=cut
   dseed=0 | run C=8 R=everysec P=redis@1~176:24188`) is OK at the epoch 11 and `VIOLATION
