@@ -157,6 +157,7 @@ hydo-grpc-gen::golden                    fast
 hydo-grpc-gen::units                     fast
 hydo-grpc::streams                       full
 hydo-history                             fast
+hydo-history::api                        fast
 hydo-history::checkers                   fast
 hydo-history::doctest                    full
 hydo-history::equiv                      fast
