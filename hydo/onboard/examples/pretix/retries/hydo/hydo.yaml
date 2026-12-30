@@ -121,7 +121,7 @@ services:
     depends_on: [postgres, redis]
     start_after: started   # Compose's service_started: no wait for readiness
     setup: "touch \"$HYDO_LOG\" && chmod 0666 \"$HYDO_LOG\""
-    ready: "hydo-drive ready http 10.89.0.13:80 /healthcheck/"   # Pretix answers (its migrations ran)
+    ready: "hydo-drive ready http pretix:80 /healthcheck/"   # Pretix answers (its migrations ran); its host name, which PRETIX_PRETIX_URL allows
     ready_timeout: 900
     ready_while_output: 600   # the readiness check goes on, up to 600 s more, while its output grows (a first start's migrations)
     mounts:
