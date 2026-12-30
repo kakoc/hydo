@@ -243,7 +243,7 @@ fn a_cut_whose_kill_loses_nothing_says_the_data_was_not_synced() {
         w.cause,
         vec![
             "A kill of every service at the same step loses nothing, so what the power cut took \
-              was still in memory and not yet on the disk. Zipline does not sync it (fsync) \
+              was still in memory and not yet on the disk. Zipline does not sync them (fsync) \
               before it answers."
         ]
     );
@@ -272,7 +272,7 @@ fn a_kill_whose_graceful_stop_loses_nothing_says_the_service_keeps_it_in_memory(
         words(&c, &say).cause,
         vec![
             "A graceful stop of `redis` (SIGTERM) at the same step loses nothing, so `redis` \
-              keeps it in memory and writes it to the disk only when it stops: a crash loses it."
+              keeps them in memory and writes them to the disk only when it stops: a crash loses them."
         ]
     );
 }

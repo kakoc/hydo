@@ -933,6 +933,7 @@ pub fn words(c: &Contrasts, say: &Say) -> Words {
     let get = |r: Role| c.items.iter().find(|x| x.role == r);
     let svc = c.service.as_deref().map(svc_words);
     let sys = say.sys;
+    let it = if say.lost > 1 { "them" } else { "it" };
     match c.kind {
         Kind::Cut => {
             if let Some(k) = get(Role::KillAtCut) {
@@ -944,7 +945,7 @@ pub fn words(c: &Contrasts, say: &Say) -> Words {
                 match k.outcome {
                     Outcome::Passed => w.cause.push(format!(
                         "A kill of {who} at the same step {}, so what the power cut took was \
-                         still in memory and not yet on the disk. {sys} does not sync it (fsync){}.",
+                         still in memory and not yet on the disk. {sys} does not sync {it} (fsync){}.",
                         passes(say),
                         if say.no_restart { "" } else { " before it answers" }
                     )),
@@ -952,7 +953,7 @@ pub fn words(c: &Contrasts, say: &Say) -> Words {
                         w.replaces_guess = true;
                         w.cause.push(format!(
                             "A kill of {who} at the same step {} too, so it is not the disk. {sys} \
-                             loses it when its processes stop.",
+                             loses {it} when its processes stop.",
                             same(say).trim_end_matches(" too")
                         ));
                     }
@@ -968,13 +969,13 @@ pub fn words(c: &Contrasts, say: &Say) -> Words {
                 match g.outcome {
                     Outcome::Passed => w.cause.push(format!(
                         "A graceful stop of {who} (SIGTERM) at the same step {}, so {who} keeps \
-                         it in memory and writes it to the disk only when it stops: a crash \
-                         loses it.",
+                         {it} in memory and writes {it} to the disk only when it stops: a crash \
+                         loses {it}.",
                         passes(say)
                     )),
                     Outcome::Same => w.cause.push(format!(
                         "A graceful stop of {who} (SIGTERM) at the same step {}, so {who} does \
-                         not keep it even when it has time to stop.",
+                         not keep {it} even when it has time to stop.",
                         same(say)
                     )),
                     _ => {}

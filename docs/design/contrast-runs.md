@@ -96,10 +96,10 @@ when the broken promise names lost items.
 
 | Type | Outcome | The sentence |
 |---|---|---|
-| power cut | the kill passes | A kill of every service at the same step loses nothing, so what the power cut took was still in memory and not yet on the disk. Zipline does not sync it (fsync) before it answers. |
-| power cut | the kill fails the same way | A kill of every service at the same step loses them too, so it is not the disk. Zipline loses it when its processes stop. |
-| kill | the graceful stop passes | A graceful stop of `redis` (SIGTERM) at the same step loses nothing, so `redis` keeps it in memory and writes it to the disk only when it stops: a crash loses it. |
-| kill | the graceful stop fails the same way | A graceful stop of `redis` (SIGTERM) at the same step loses them too, so `redis` does not keep it even when it has time to stop. |
+| power cut | the kill passes | A kill of every service at the same step loses nothing, so what the power cut took was still in memory and not yet on the disk. Zipline does not sync them (fsync) before it answers. |
+| power cut | the kill fails the same way | A kill of every service at the same step loses them too, so it is not the disk. Zipline loses them when its processes stop. |
+| kill | the graceful stop passes | A graceful stop of `redis` (SIGTERM) at the same step loses nothing, so `redis` keeps them in memory and writes them to the disk only when it stops: a crash loses them. |
+| kill | the graceful stop fails the same way | A graceful stop of `redis` (SIGTERM) at the same step loses them too, so `redis` does not keep them even when it has time to stop. |
 | pause | the kill passes | With `redis` killed at the same step instead of paused, it loses nothing. Svix copes with `redis` refusing connections, but not with `redis` that hangs. |
 | pause | the kill fails the same way | With `redis` killed at the same step instead of paused, it loses them too. Svix also loses the work when `redis` is down. |
 | clock step | the other way passes | A step forward of 30 s passes your check, so it is the clock going back that breaks it. |
