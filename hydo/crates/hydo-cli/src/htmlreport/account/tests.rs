@@ -220,3 +220,89 @@ fn an_error_line_is_placed_in_its_fault_window() {
     );
     assert_eq!(window_of(&recs, 12), None);
 }
+
+#[test]
+fn contrast_runs_take_the_place_of_the_guess_and_are_listed() {
+    use crate::contrast::{Contrast, Contrasts, Kind, Outcome, Role};
+    let (d, run) = fixture("cut");
+    let item = |role, schedule: &str, outcome, value, shift_s| Contrast {
+        role,
+        schedule: schedule.into(),
+        value,
+        outcome,
+        verdict: String::new(),
+        fp: None,
+        dir: None,
+        secs: 60.0,
+        shift_s,
+    };
+    let cs = Contrasts {
+        kind: Kind::Cut,
+        schedule: run.schedule.clone(),
+        service: None,
+        value: Some(9),
+        netem: None,
+        at_once: 3,
+        budget_s: 1800,
+        secs: 120.0,
+        items: vec![
+            item(
+                Role::KillAtCut,
+                "disk=cut | run K=zipline,postgres@9+1",
+                Outcome::Passed,
+                None,
+                None,
+            ),
+            item(
+                Role::Earlier,
+                "disk=cut | run C=7",
+                Outcome::Passed,
+                Some(7),
+                Some(-6.0),
+            ),
+            item(
+                Role::Later,
+                "disk=cut | run C=11",
+                Outcome::Same,
+                Some(11),
+                Some(5.0),
+            ),
+        ],
+    };
+    let a = build(
+        &d,
+        &run,
+        "hydo-out/cut",
+        Context {
+            contrasts: Some(cs),
+            again: Some("hydo run \"disk=cut | run C=9\"".into()),
+            ..Context::default()
+        },
+    )
+    .unwrap();
+    assert!(
+        a.cause[0].starts_with("A kill of every service at the same step loses nothing"),
+        "{:?}",
+        a.cause
+    );
+    assert_eq!(
+        a.cause[1],
+        "A power cut 6 s earlier loses nothing, and one 5 s later loses them too."
+    );
+    // the guess about the disk is gone: the contrast measured it
+    assert!(
+        !a.cause
+            .iter()
+            .any(|c| c.contains("before their data reached")),
+        "{:?}",
+        a.cause
+    );
+    assert_eq!(
+        a.contrasts[0],
+        (
+            "passes".to_string(),
+            "hydo run \"disk=cut | run K=zipline,postgres@9+1\"".to_string()
+        )
+    );
+    assert!(text(&a).contains(&format!("{CONTRASTS}:\n   passes: hydo run")));
+}

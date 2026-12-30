@@ -239,7 +239,7 @@ fn a_cut_whose_kill_loses_nothing_says_the_data_was_not_synced() {
         w.cause,
         vec![
             "A kill of every service at the same step loses nothing, so what the power cut took \
-              was still in memory and not yet on the disk: Zipline does not sync it (fsync) \
+              was still in memory and not yet on the disk. Zipline does not sync it (fsync) \
               before it answers."
         ]
     );
@@ -356,7 +356,7 @@ fn a_pause_and_a_network_fault_say_what_their_contrasts_show() {
     assert_eq!(
         w.cause,
         vec![
-            "With `redis` killed at the same step instead of paused, it loses them too: Svix \
+            "With `redis` killed at the same step instead of paused, it loses them too. Svix \
               loses the work whenever `redis` does not answer."
         ]
     );

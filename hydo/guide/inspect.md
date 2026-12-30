@@ -33,6 +33,28 @@ which the app answered, and a race: a rule that broke with no fault while reques
 the logs and the code places to confirm it. The technical lines, `hydo: diagnosis:` and `hydo:
 likely:`, follow under `Details:`.
 
+## Contrast runs
+
+`hydo run --contrast "<schedule>"` runs a failing schedule, then up to three contrast runs. A
+contrast run is the same schedule with one change, picked by the type of failure:
+
+| The failure | The contrasts |
+|---|---|
+| a power cut | a kill of every service at the same step; the cut two steps earlier and later |
+| a kill | a graceful stop (SIGTERM) at the same step; the kill two steps earlier and later |
+| a pause | a kill in place of the pause; a pause of one step; the pause two steps later |
+| a race | the same commands one at a time; the schedule without its network fault |
+| a clock step | a tenth of the step and one second; the same step the other way |
+| a network fault | the fault on each direction alone; the fault for one step |
+
+The contrasts run side by side when the machine has room, and none starts after 1800 s
+(`--contrast-budget SECS`). The account says what they show in its likely cause. An
+example is "A kill of every service at the same step loses nothing, so the data was in memory."
+It lists each contrast with its outcome and its `hydo
+run` command. `hydo explore --contrast` does the same for each problem after the exploration.
+Each contrast is a run directory under `contrast/` in the run's directory: `hydo repro` of it
+runs it again and compares its fingerprint. hydo has no contrast for a failing disk.
+
 ## 1. Read the diagnosis first (free)
 
 `hydo run` writes `diagnosis` into the run directory's `result.json` when a run fails, and prints

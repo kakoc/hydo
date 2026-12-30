@@ -20,6 +20,7 @@ pub const USAGE: &str = "usage: hydo explore [--seeds A-B] [--strategy random|sw
         [--steer-batch N] [--steer-corpus N] [--steer-stop]]
        [--search state [--state-mix N] [--state-corpus N] [--state-rare N] [--state-snaps N]
         [--state-stop]] [--time-limit SECONDS] [--shard I/N] [--no-diagnose]
+       [--contrast [--contrast-budget SECONDS]]
        [--first-run S --first-out DIR] ...
        hydo explore --merge DIR [DIR...] --out DIR   (one exploration from the --shard parts)";
 

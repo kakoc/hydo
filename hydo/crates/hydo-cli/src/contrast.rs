@@ -873,14 +873,14 @@ pub fn words(c: &Contrasts, say: &Say) -> Words {
                 match k.outcome {
                     Outcome::Passed => w.cause.push(format!(
                         "A kill of {who} at the same step {}, so what the power cut took was \
-                         still in memory and not yet on the disk: {sys} does not sync it (fsync){}.",
+                         still in memory and not yet on the disk. {sys} does not sync it (fsync){}.",
                         passes(say),
                         if say.no_restart { "" } else { " before it answers" }
                     )),
                     Outcome::Same => {
                         w.replaces_guess = true;
                         w.cause.push(format!(
-                            "A kill of {who} at the same step {} too, so it is not the disk: {sys} \
+                            "A kill of {who} at the same step {} too, so it is not the disk. {sys} \
                              loses it when its processes stop.",
                             same(say).trim_end_matches(" too")
                         ));
@@ -916,13 +916,13 @@ pub fn words(c: &Contrasts, say: &Say) -> Words {
             if let Some(k) = get(Role::KillAtPause) {
                 match k.outcome {
                     Outcome::Passed => w.cause.push(format!(
-                        "With {who} killed at the same step instead of paused, it {}: {sys} \
+                        "With {who} killed at the same step instead of paused, it {}. {sys} \
                          copes with {who} refusing connections, but not with {who} that \
                          hangs.",
                         passes(say)
                     )),
                     Outcome::Same => w.cause.push(format!(
-                        "With {who} killed at the same step instead of paused, it {}: {sys} \
+                        "With {who} killed at the same step instead of paused, it {}. {sys} \
                          loses the work whenever {who} does not answer.",
                         same(say)
                     )),
@@ -1035,7 +1035,7 @@ pub fn words(c: &Contrasts, say: &Say) -> Words {
                         w.replaces_guess = true;
                         w.cause.push(format!(
                             "The same commands run one at a time fail the same way, so this is \
-                             not a race: {sys} breaks the rule with one request at a time."
+                             not a race. {sys} breaks the rule with one request at a time."
                         ));
                     }
                     _ => {}
@@ -1359,7 +1359,7 @@ pub fn for_run(
     }
     let (facts, fault_s) = facts_of(dir, run, &Default::default(), &pr, &img);
     let Some(plan) = plan(&run.schedule, &facts) else {
-        println!("hydo: no contrast runs for this kind of failure (docs: hydo guide contrast)");
+        println!("hydo: no contrast runs for this kind of failure (hydo guide inspect, \"Contrast runs\")");
         return None;
     };
     let at_once = at_once_here(ctx, run, image, plan.variants.len());

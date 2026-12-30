@@ -1417,7 +1417,7 @@ pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
              --contrast       after a failure, run a few variations of the schedule picked by the\n                   \
              kind of failure (a kill in place of a power cut, a graceful stop, the same\n                   \
              commands one at a time ...) and say in the failure's account what they show\n                   \
-             (`hydo guide contrast`); --contrast-budget SECS: start none after SECS (1800)\n  \
+             (`hydo guide inspect`); --contrast-budget SECS: start none after SECS (1800)\n  \
              --record-findings  record the run's finding in the findings store at its end\n                   \
              ($HYDO_FINDINGS_STORE or ~/.hydo/findings; `hydo findings --help`)\n  \
              --json           a refusal is also one JSON line on stdout, {{\"refused\": \"<reason>\", \"status\": 5}}\n  \
