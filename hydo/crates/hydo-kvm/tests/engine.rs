@@ -9,7 +9,7 @@ use hydo_engine_proto::{
 };
 use hydo_hvx::port::ChanPort;
 use hydo_kvm::layout::*;
-use hydo_kvm::script::{Op, Program, Script};
+use hydo_kvm::script::{Op, Program, Script, ENTRY};
 use hydo_kvm::serve::{run, KvmOptions, Mode, Start};
 use hydo_schedule::Schedule;
 use std::collections::HashMap;
@@ -2995,15 +2995,24 @@ fn clock_page_program(reads: u64, syscalls: u64) -> Program {
 
 /// One run of `prog` from S1 with the clock page on or off: the console's lines and the result.
 fn clock_page_run(prog: Program, on: bool) -> (Vec<String>, RunResult) {
+    clock_page_run_at(prog, on, None)
+}
+
+/// [`clock_page_run`] with the kernel's system-call entry (`LSTAR`) at `lstar`, where the
+/// system-call clock's breakpoint goes until the guest registers the page.
+fn clock_page_run_at(prog: Program, on: bool, lstar: Option<u64>) -> (Vec<String>, RunResult) {
     let o = KvmOptions {
         clock_page: Some(on),
         ..KvmOptions::default()
     };
-    let (mut h, _out) = Host::start_with(
+    let mut hv = Script::new(prog);
+    hv.lstar = lstar;
+    let (mut h, _out) = Host::start_machine(
         Mode::Serve {
             boot: Some(sched("rb=4 | run")),
         },
-        prog,
+        hv,
+        1,
         o,
     );
     boot(&mut h);
@@ -3052,8 +3061,12 @@ fn the_clock_page_gives_the_clock_and_ticks_of_reads_that_exit() {
 #[test]
 fn system_calls_counted_in_the_clock_page_make_the_clock_events() {
     // 130 system calls without an exit between them: two events of the system-call clock (every
-    // 64th, 8 steps each), so the clock read after them is 2 x 8 + 1 steps after the one before
-    let (lines, r) = clock_page_run(clock_page_program(10, 130), true);
+    // 64th, 8 steps each), so the clock read after them is 2 x 8 + 1 steps after the one before.
+    // The kernel's system-call entry is at the loop's second operation: the breakpoint there
+    // goes out at the page's registration (a breakpoint left in would stop the loop for good).
+    let prog = clock_page_program(10, 130);
+    let at = prog.ops.iter().position(|o| matches!(o, Op::Bump)).unwrap();
+    let (lines, r) = clock_page_run_at(prog, true, Some(ENTRY + at as u64));
     let clocks: Vec<u64> = lines
         .iter()
         .filter(|l| l.len() == 16)

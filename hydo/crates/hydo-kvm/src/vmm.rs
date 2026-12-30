@@ -371,6 +371,8 @@ pub struct Vmm {
     pv_sc_saved: Option<crate::syscalls::SysClock>,
     /// the page needs its clock and room again (an exit, a restore, a jump of the clock)
     pv_due: bool,
+    /// the system-call clock's breakpoint goes out of the vCPUs before the next run
+    pv_bps: bool,
     /// the clock and exits the page was last written at
     pv_at: (u64, u64),
     /// statistics: reads counted from the page, the system-call clock's events from it
@@ -627,6 +629,7 @@ impl Vmm {
             pv_sys: o.syscall_clock,
             pv_sc_saved: None,
             pv_due: false,
+            pv_bps: false,
             pv_at: (0, 0),
             pv_reads: 0,
             pv_events: 0,
@@ -2167,6 +2170,9 @@ impl Vmm {
                         self.sc = Some(s);
                     }
                     self.pv_sc_saved = Some(sc);
+                    // the breakpoint at the system-call entry goes out of the running vCPU too,
+                    // before its next run (the registration's OUT is not completed yet)
+                    self.pv_bps = true;
                 }
             }
         } else if let Some(sc) = self.pv_sc_saved.take() {
@@ -2199,6 +2205,12 @@ impl Vmm {
     /// next must be an exit. Written only after an exit or a jump of the clock, never after a
     /// kick alone, so the values depend on the guest's state at exits only.
     fn pv_write(&mut self) {
+        if std::mem::take(&mut self.pv_bps) {
+            let b = self.clock_bps();
+            for i in 0..self.cpus.len() {
+                self.cpus[i].set_contract_bps(&b);
+            }
+        }
         let at = (self.m.vtime, self.m.exits);
         if !self.pv_due && at == self.pv_at {
             return;
