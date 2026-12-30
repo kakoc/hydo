@@ -382,6 +382,13 @@ HYDO-ORACLE: VIOLATION [writes.one-effect] 1 of 40 request ids read back have mo
 
 An id without `f=` is undecided. A read-back without any count is an ERROR.
 
+hydo's ready-made client hydo-drive sends such retries itself when its plan has a `retry` line
+(`hydo onboard --auto --retries`; MANIFEST.md, "Retries with the same key"). After the faults its
+read-back sends each write without a clear answer again. Each retry has the same idempotency key
+or event id and the same body. It writes each item's count of effects as `f=<count>`. Its assertion
+`drive.<resource>.retry_answers` breaks when a retry gets no correct answer within the plan's
+window. For example, a key that still answers 409 when the window ends stays locked.
+
 ## Clock steps and durations on the wall clock
 
 Some systems stamp leases, visibility timeouts or delays with the wall clock, the clock that

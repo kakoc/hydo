@@ -339,6 +339,15 @@ noticed each bug" counts them all.
   It noticed Garage's finding 3, RabbitMQ's finding 3, and Kvrocks's finding 2. In the last two
   every check of the data held.
 
+  For an API that takes an idempotency key or an event id, send each unknown write again after
+  the heal, with the same key and body, and judge the answer. hydo-drive does it with a `retry`
+  line (`hydo onboard --auto --retries`; MANIFEST.md, "Retries with the same key"). On KVM it
+  found Pretix's key that answers 409 for good after a worker died. It came in the minimal
+  schedule of the Pretix example and in 10 of 40 seeds. It also found Svix's keys that answer 500
+  after Redis came back.
+  The same schedules passed without the retries. Formance Ledger and Meilisearch passed 80 seeds
+  with them.
+
 - **When it fits.** A system that accepts an operation and finishes it later: a query engine, a
   job runner, a workflow engine, a batch scheduler.
 - **What it found.** The user's query engine (the entry "Production's topology"). The first

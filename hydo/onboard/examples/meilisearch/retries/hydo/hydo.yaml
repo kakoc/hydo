@@ -1,0 +1,75 @@
+# The retry tester's variant of the Meilisearch example (Milestone 566, tentative number;
+# docs/design/retry-tester.md): no hand-written client. hydo-drive adds one document per write
+# with the item's id as the document's primary key, and its read-back sends every addition
+# without a clear answer, and every 4th acknowledged one, again with the same body after the
+# faults. The primary key makes a second addition of an id replace the first, so a key has one
+# document whatever the retries. workload/helper_drive.conf is the plan that `hydo onboard --auto
+# --retries` writes for Meilisearch's image: the generator's resource, with the retry lines for a
+# body whose field `id` holds the item's id. Copy this folder over ../hydo (keep its
+# fetch-images.sh and lock file).
+format: 1
+name: meilisearch
+description: "Meilisearch v1.57.0: the task queue (every enqueued task ends, in order), documents added, updated and deleted by succeeded tasks, settings, index swaps, edits by function, dumps and snapshots under kills, pauses, power cuts, clock steps and disk faults"
+hydo_version: "0.3"
+
+params:
+  arch: amd64     # amd64 | arm64: the image's architecture
+
+guest:
+  ram_mib: 1536
+  clock_start: 1794873600   # 2026-11-17 00:00 UTC, the day of the import
+  clock_after_cut: 60       # a real machine's clock runs on across a power cut: the recovery boot starts 60 s
+                            #   after the cut, not at clock_start (the tasks' dates stay in order)
+  outcomes_after_cut: true  # the checks skip documents that an unanswered request may have changed, also after a power cut
+
+data:
+  size_mib: 768   # the data disk (the fault target); Meilisearch's directory is a file system of its own on it
+
+errors: false     # the measure here is the retry tester's own judgments
+
+services:
+  # Compose service meilisearch
+  # image getmeili/meilisearch:v1.57.0 = docker.io/getmeili/meilisearch@sha256:91bf09897482c17205c8faeca8daa8d57999fb9de20d862763cdfa92ba4ec790
+  #   linux/amd64: sha256:540676d5fdde739d8a3f276e700d8844893ddab292f694165de884f2091f4cc6
+  #   linux/arm64: sha256:ed87e30e7638d091520d0ecd0cca70e4ca62c770534a744dfb7bc6e5666b1ce1
+  - name: meilisearch
+    image: {x86_64: images/getmeili-meilisearch-v1.57.0-amd64.docker.tar, arm64: images/getmeili-meilisearch-v1.57.0-arm64-oci}
+    image_ref: "getmeili/meilisearch:v1.57.0"
+    cmd: [/bin/meilisearch, "--http-addr", "127.0.0.1:7700", "--db-path", /meili_data/data.ms, "--dump-dir", /meili_data/dumps, "--snapshot-dir", /meili_data/snapshots]
+    env:
+      MEILI_ENV: "development"
+      MEILI_NO_ANALYTICS: "true"
+      MEILI_MAX_INDEXING_MEMORY: "256Mb"
+      MEILI_MAX_INDEXING_THREADS: "2"
+    port: 7700
+    ready: "hydo-drive ready http 127.0.0.1:7700 /health"
+    ready_timeout: 120
+    restart: "on-failure"
+    storage: {dir: vol/meili, size_mib: 512}   # Meilisearch's LMDB files, update files, dumps and snapshot: the target of G= and L=
+    mounts:
+      - {src: /data/vol/meili, dst: /meili_data}
+      - {tmpfs: true, dst: /run, copy_up: true}
+      - {tmpfs: true, dst: /dev/shm, size: 64m}
+
+workload:
+  steps: 30
+  timeout: 600
+
+test:
+  parallel: 4
+  per_round: 2
+  round_ms: 300
+  command_timeout: 120
+
+checks:
+  - id: writes
+    type: messages
+    history: drive                 # hydo-drive records every write here
+    msg: every document that Meilisearch acknowledged is there once, and a retry gets a correct answer
+    final: hydo-drive readback     # the retries with the same key, then the read-back of every write
+    claims:
+      acked_outcome:
+        effect: recorded
+      effects: at-most-one         # a retry with the same key makes no second effect (hydo-drive counts each item's effects)
+
+faults: [kill, pause, cut, clock, disk]

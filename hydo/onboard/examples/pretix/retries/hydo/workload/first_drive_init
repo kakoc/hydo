@@ -1,0 +1,5 @@
+#!/bin/sh
+# hydo: timeout=150
+# The plan's setup, then one trial write and read per resource: a plan that the system
+# refuses stops the run here with one line that names the line to fix.
+exec hydo-drive init --wait 120

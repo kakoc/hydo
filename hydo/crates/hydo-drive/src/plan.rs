@@ -119,6 +119,30 @@
 //!                                 after the heal (`hydo-drive jobs`, an eventually_ check)
 //! ```
 //!
+//! Milestone 566 (tentative number) added the retry tester (docs/design/retry-tester.md) to an
+//! HTTP resource:
+//!
+//! ```text
+//! resource r0 http pretix:80
+//!   write POST /api/v1/organizers/hydo/events/e1/orders/ {"email":"{id}@hydo.test","comment":"{v}"}
+//!   idempotency header X-Idempotency-Key
+//!                                 each write sends this header with the item's id as its key
+//!   retry 60 4                    after the faults, the read-back sends each write that got no
+//!                                 answer, a 5xx, a 408, 425 or 429, or a 409 that does not say
+//!                                 "already", again with the same key and body for up to 60 s,
+//!                                 and every 4th acknowledged write once (0: none); each retry
+//!                                 must get a correct answer in that time (the assertion
+//!                                 drive.<id>.retry_answers)
+//!   dup 409                       answers that say the key's effect is already there (a 409 or
+//!                                 another 4xx whose body says "already" or "duplicate" does
+//!                                 without this line): the retry is acknowledged
+//!   effects /api/v1/organizers/hydo/events/e1/orders/?email={id}%40hydo.test count
+//!                                 the read that counts an item's effects: a number at the path,
+//!                                 or the length of a list there (else the read finds 0 or 1);
+//!                                 the read-back writes the count as f=<count>, which the
+//!                                 messages check's `effects: at-most-one` judges
+//! ```
+//!
 //! An indented line belongs to the resource above it. `{id}` is the item's id (`r1-17`), `{v}`
 //! its value (`hydo-r1-17`), both derived from the resource and the command's entry number, so
 //! the read-back recomputes them from the id alone.
@@ -201,6 +225,25 @@ pub struct Job {
     pub ends_s: u64,
 }
 
+/// Milestone 566 (tentative number): the retry tester (`retry`, `dup`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Retry {
+    /// How long the read-back sends a retry again while its answer says "later", in seconds.
+    pub window_s: u64,
+    /// Every this many acknowledged writes, one is sent once more (0: none).
+    pub acked_every: u64,
+    /// Answers that say the key's effect is already there (`dup <status>...`).
+    pub dup: Vec<u16>,
+}
+
+/// Milestone 566 (tentative number): the read that counts an item's effects (`effects /<path>
+/// <json path>`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Effects {
+    pub path: String,
+    pub field: String,
+}
+
 /// A loss that the system documents (`documented <faults> <reason>`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Documented {
@@ -268,6 +311,11 @@ pub struct Resource {
     pub aggregate: Option<Aggregate>,
     pub job: Option<Job>,
     pub documented: Option<Documented>,
+    /// `idempotency header <Name>` (Milestone 566, tentative number): each write sends the item's
+    /// id as its key in this header.
+    pub idem_header: Option<String>,
+    pub retry: Option<Retry>,
+    pub effects: Option<Effects>,
 }
 
 impl Resource {
@@ -399,6 +447,9 @@ impl Plan {
                             aggregate: None,
                             job: None,
                             documented: None,
+                            idem_header: None,
+                            retry: None,
+                            effects: None,
                         });
                     }
                     _ => return Err(format!("line {n}: unknown line `{l}`")),
@@ -622,6 +673,59 @@ impl Plan {
                         }
                     }
                 }
+                // Milestone 566 (tentative number): the retry tester
+                "idempotency" => match rest.split_once(' ') {
+                    Some(("header", h))
+                        if !h.trim().is_empty()
+                            && h.trim()
+                                .bytes()
+                                .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_') =>
+                    {
+                        r.idem_header = Some(h.trim().into())
+                    }
+                    _ => return Err(format!("line {n}: idempotency header <Name>, not `{rest}`")),
+                },
+                "retry" => {
+                    let f: Vec<&str> = rest.split_whitespace().collect();
+                    let num = |k: usize| f.get(k).map(|v| v.parse::<u64>());
+                    let (window_s, acked_every) = match (num(0), num(1), f.len()) {
+                        (Some(Ok(w)), None, 1) if w > 0 => (w, 0),
+                        (Some(Ok(w)), Some(Ok(a)), 2) if w > 0 => (w, a),
+                        _ => {
+                            return Err(format!(
+                                "line {n}: retry <seconds> [<every Nth acknowledged write>], not `{rest}`"
+                            ))
+                        }
+                    };
+                    let dup = r.retry.take().map(|x| x.dup).unwrap_or_default();
+                    r.retry = Some(Retry {
+                        window_s,
+                        acked_every,
+                        dup,
+                    });
+                }
+                "dup" => {
+                    let codes: Result<Vec<u16>, _> =
+                        rest.split_whitespace().map(str::parse::<u16>).collect();
+                    match (codes, r.retry.as_mut()) {
+                        (Ok(c), Some(x))
+                            if !c.is_empty() && c.iter().all(|k| (400..500).contains(k)) =>
+                        {
+                            x.dup = c
+                        }
+                        (_, None) => return Err(format!("line {n}: `dup` follows a `retry` line")),
+                        _ => return Err(format!("line {n}: dup <4xx status> ..., not `{rest}`")),
+                    }
+                }
+                "effects" => match rest.rsplit_once(' ') {
+                    Some((p, f)) if p.trim().starts_with('/') && !f.is_empty() => {
+                        r.effects = Some(Effects {
+                            path: p.trim().into(),
+                            field: f.into(),
+                        })
+                    }
+                    _ => return Err(format!("line {n}: effects /<path> <json path>")),
+                },
                 "documented" => {
                     let (f, why) = rest.split_once(' ').unwrap_or((rest, ""));
                     let faults: Vec<String> = f.split(',').map(str::to_string).collect();
@@ -695,6 +799,20 @@ impl Plan {
             {
                 return Err(format!(
                     "resource {}: `list`, `patch`, `aggregate` and `job` are lines of an HTTP resource",
+                    r.id
+                ));
+            }
+            if r.kind != Kind::Http
+                && (r.retry.is_some() || r.idem_header.is_some() || r.effects.is_some())
+            {
+                return Err(format!(
+                    "resource {}: `idempotency`, `retry` and `effects` are lines of an HTTP resource",
+                    r.id
+                ));
+            }
+            if r.retry.is_none() && (r.idem_header.is_some() || r.effects.is_some()) {
+                return Err(format!(
+                    "resource {}: `idempotency` and `effects` belong to the retry tester: add a `retry` line",
                     r.id
                 ));
             }

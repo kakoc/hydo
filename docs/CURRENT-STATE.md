@@ -266,7 +266,7 @@ waiting for it (docs/REBASELINE.md section 50):
   undecided, so such a run ends as `ERROR` (M550);
 - a nameserver, `127.0.0.11`, in hydo's `/etc/resolv.conf` (M552).
 
-Five defaults wait for the epoch 12 (M556, M557, M558 and M565, tentative numbers):
+Six defaults wait for the epoch 12 (M556, M557, M558, M565 and M566, tentative numbers):
 
 - the client partition sized from the file system's room (`client_fit`). It moves the bytes of
   each image with `client.partition: true` whose size changes;
@@ -280,6 +280,9 @@ Five defaults wait for the epoch 12 (M556, M557, M558 and M565, tentative number
 - every fourth seed of `hydo explore`'s strategy `random` a seed of races (`explore_races`,
   M565). It moves the explorations of every image whose `faults:` lists `network` or `oneway` and
   that has a service with a port.
+- the retry tester's lines in the plans that `hydo onboard --auto` writes (`drive_retries`,
+  M566). It moves the runs of an `--auto` folder with an HTTP resource whose writes carry a key.
+  The tester also needs hydo-drive's next re-pin.
 
 The pass of M553 re-recorded the list at epoch 11 on hvx, KVM, and the Mac. Every image and run
 moved. One verdict changed: on hvx `stack-errors-fix`'s
@@ -2112,6 +2115,18 @@ launcher copied such a folder into RAM, and a home over 32 MiB stayed read-only.
 epoch 11, Joplin Server's home of 501 MiB is an overlay, and the server gets past it to its
 check of the clock, as on KVM. M553 raised `hydo_image::EPOCH` to 11. The details are in
 `docs/HISTORY.md` Milestone 547.
+
+**The retry tester (M566, tentative number).** An HTTP resource of hydo-drive's plan can send each
+write without a clear answer again after the faults. The retry has the same body and the same
+idempotency key or event id (`idempotency header`, `retry`, `dup`, `effects`; MANIFEST.md,
+"Retries with the same key"). The assertion `drive.<resource>.retry_answers` breaks when a key
+still answers 409, 429, or a 5xx when the 60 s window ends. The read-back counts each key's effects for the claim `effects:
+at-most-one`. `hydo onboard --auto --retries` writes the lines for a `POST` with a key, and from
+the fingerprint epoch 12 they are the default (`EpochDefaults::drive_retries`). On KVM it found
+Pretix's key that stays locked in 10 of 40 seeds, and Svix's keys that answer 500 for good,
+without a hand-written client. Formance Ledger and Meilisearch gave no false alarm in 80 seeds.
+The details are in `docs/HISTORY.md` Milestone 566 and `docs/design/retry-tester.md`; open item
+325 has what stays.
 
 ## Fixes from onboardings and trials
 

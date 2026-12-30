@@ -2479,3 +2479,10 @@ build machine, before 2026-10-13.
   instead of 34, and four fault examples kept 15 of their 17 kinds. A new example, `seats`, has a
   race between threads of one process. The strategy found it with `--preempt` on hvx and with
   `--turns` on 4 vCPUs of KVM. Nothing recorded moves at the epoch 11.
+- Milestone 566 (tentative number): the retry tester. hydo-drive's read-back sends each write
+  without a clear answer again after the faults, with the same idempotency key or event id, and
+  judges the answers (`drive.<resource>.retry_answers`) and each key's effects (`effects:
+  at-most-one`). `hydo onboard --auto --retries` writes the lines, and they are the default from
+  the fingerprint epoch 12. On KVM it found Pretix's locked keys and Svix's failing keys without a
+  hand-written client, with no false alarm on Formance Ledger and Meilisearch. Nothing recorded
+  moves at the epoch 11.

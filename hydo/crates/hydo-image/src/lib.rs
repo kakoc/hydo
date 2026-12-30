@@ -571,6 +571,14 @@ pub struct EpochDefaults {
     /// next fingerprint epoch: from epoch 12. `--races-every N` sets the share for any image,
     /// and `--races-every 0` turns it off.
     pub explore_races: bool,
+    /// `hydo onboard --auto` writes the retry tester's lines into the plan of hydo-drive
+    /// (Milestone 566, tentative number): an HTTP resource whose write creates and carries a key
+    /// (the app's idempotency header, or a key field of its body) gets `retry 60 4`, and the
+    /// messages check claims `effects: at-most-one`. The read-back then sends each write without
+    /// a clear answer again with the same key, which adds requests to a run, so the values of
+    /// such a folder's runs move: from epoch 12. `hydo onboard --auto --retries` (or
+    /// `HYDO_AUTO_RETRIES=1`) turns it on before.
+    pub drive_retries: bool,
 }
 
 /// The share of `hydo explore`'s seeds that look for races by default
@@ -680,6 +688,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         kvm_loop_room: epoch >= 12,
         log_head: epoch >= 12,
         explore_races: epoch >= 12,
+        drive_retries: epoch >= 12,
     }
 }
 
@@ -1398,6 +1407,7 @@ mod tests {
                 assert!(!defaults(e, arch).log_head, "epoch {e} {arch}");
                 // Milestone 565 (tentative number): and the explorer's seeds of races
                 assert!(!defaults(e, arch).explore_races, "epoch {e} {arch}");
+                assert!(!defaults(e, arch).drive_retries, "epoch {e} {arch}");
             }
             assert_eq!(
                 defaults(12, arch),
@@ -1407,6 +1417,7 @@ mod tests {
                     kvm_loop_room: true,
                     log_head: true,
                     explore_races: true,
+                    drive_retries: true,
                     ..defaults(11, arch)
                 },
                 "{arch}"

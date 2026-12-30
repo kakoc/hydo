@@ -51644,3 +51644,156 @@ schedule that the explorer drew before is drawn as before.
 **Recorded values.** Nothing moves at the epoch 11. At the epoch 12 every fourth seed of an
 exploration with the strategy `random` changes for an image with a port and `tc` (open item 105).
 Open item 324 has what stays open, and open item 321 points to it.
+
+## Milestone 566 (tentative number): the retry tester
+
+Status: done on 2026-12-30, on the branch `m566-retry-tester` (from `main` at `e54647f9d`, the
+fingerprint epoch 11), with tests on the bare-metal machine and measurements on GitHub's KVM
+runners. The number may change at the merge. No VM ran on the Mac or on the bare-metal machine.
+Nothing recorded moves at the epoch 11. One default waits for the epoch 12, and hydo-drive's new
+bytes wait for the next re-pin.
+
+An API that promises safe retries takes a key with each request, and a request sent again with
+the same key takes effect once and gets an answer. Four onboardings found bugs that only a client
+that retries sees. Pretix's idempotency key stays locked for a day after a worker dies. Svix
+stores a message but never queues it. A crash cuts writes in Faktory and Dkron.
+Each campaign wrote a retrying client by hand. `hydo onboard --auto` never sent a write again.
+`docs/design/retry-tester.md` is the design.
+
+**hydo-drive.** An HTTP resource of the plan takes four new lines (`src/plan.rs`):
+`idempotency header <Name>`, `retry <seconds> [<every>]`, `dup <status>...` and `effects /<path>
+<json path>`. With `retry`:
+
+- `hydo-drive write` sends the item's id as its key in the header. It marks the item unknown
+  before the request, so a command that its time limit stops leaves the item to the retries. A
+  first answer of 408, 425, 429, or a 409 without the word `already` leaves it unknown.
+- `hydo-drive readback` first runs `src/retry.rs`. It sends each unknown write again, and every
+  `<every>`-th acknowledged one (by the hash of the item's id), with the same body and key, up to
+  eight at once. An answer that asks to try later goes again every 2 s until the window ends. A
+  2xx or a duplicate answer (`dup`, or a 4xx whose body says `already` or `duplicate`)
+  acknowledges the write. Each item's retries are one `send` of the history `drive`, from the
+  processes 800001 and up. A console line names the counts and the last answers' statuses.
+- The read-back writes each item's count of effects as `f=<count>`: the `effects` read, else 1
+  or 0 from the item's read.
+- The assertion `drive.<resource>.retry_answers` breaks when a retry still answers "later" or a
+  5xx when the window ends, or answers a refusal while the item's effect is there. A retry
+  without any HTTP answer is not judged.
+- `hydo-drive init` checks that the `effects` read counts the trial write.
+
+**The generator.** `hydo onboard --auto --retries` (`with_retries` in
+`hydo/crates/hydo-cli/src/autogen.rs`) writes the lines for each HTTP resource whose write is a
+`POST` with a key. The key is an idempotency header that the app's OpenAPI files or source files
+name (`Idempotency-Key`, `X-Idempotency-Key`, Django's `HTTP_X_IDEMPOTENCY_KEY`), else a body
+field with the item's id and a key's name (`id`, `eventId`, `external_id`, `reference` and
+others). A body key also gets `dup 409`. The check gets the claim `effects: at-most-one`. A `POST`
+without a key gets no lines, and its line in the report says why. From the epoch 12 the lines
+are the default (`hydo_image::EpochDefaults::drive_retries`).
+
+**The measurement.** The variants `hydo/onboard/examples/<app>/retries/hydo` run four examples
+with hydo-drive and the retry lines instead of their hand-written clients:
+
+- Pretix: orders through the REST API with `X-Idempotency-Key`, counted by the orders of the
+  item's email address. `workload/first_drive_0_pretix` inserts the team's API token into the
+  database with `psql`, as the example's client did.
+- Svix: messages with the item's id as `eventId` and `idempotency-key`, and `dup 409`. The
+  endpoint is the server's own address, which answers 404, and the read is a message's delivery
+  attempts.
+- Formance Ledger: transactions with `Idempotency-Key`, counted by the input volume of the item's
+  own account.
+- Meilisearch: documents with the item's id as the primary key, as `--auto --retries` writes it.
+
+Every job ran on GitHub's KVM runners with hydo and hydo-drive built from the branch: the
+workflow run 52710493197 on the temporary branch `tmp-m566-d` (deleted). Each schedule ran
+twice. The base is the same plan without the retry lines, built again.
+
+Pretix:
+
+| schedule | with the tester (twice) | the base |
+|---|---|---|
+| no fault | OK, `647ac54c1caa1b17`; 8 acknowledged orders sent again, each 201 | OK |
+| `N=pretix-*@17-20:loss,57% W=5764a73c,p1,q2,r300` (the example's minimal schedule) | `retry_answers`: `r0-29` and `r0-30` answered 409 `{"detail": "Concurrent request with idempotency key."}` to 31 retries for 60 s, with no order; `eb3c2494dd04e424` | OK |
+| `N=pretix-*@17-20:loss,57%` | OK: 4 unknown orders, each 201 at its retry; `a8ec46ac5acf321f` | not run |
+| `N=pretix-*@5-12:loss,57%` | `retry_answers`: `r0-11` answered 409 to 31 retries, with no order; `4ce1b44e7a22a483` | OK |
+| `K=pretix@8+3` | OK; `ab30a88adb8d7418` | not run |
+| `P=postgres@6+12 W=5764a73c,p1,q2,r3000` | OK: 18 unknown orders, each 201 at its retry; `4969e27e494b800e` | OK |
+
+Without the tester the plan sends each order once, and no check asks a key again, so the base
+passes where the tester finds the locked keys.
+
+Svix (`W=680546dd,p4,q1,r3000` unless the schedule says otherwise):
+
+| schedule | with the tester (twice) | the base |
+|---|---|---|
+| no fault | OK, `463f6fce2d0653d8` | OK |
+| `P=redis@5+5` (Redis paused about 15 s) | `retry_answers`: `r0-5` and `r0-6` answered 500 to 29 retries for 61 s; `f99e2cb32d547afc` | OK |
+| `K=redis@5+15` | `retry_answers`: 15 of 16 keys answered 500 for 60 s; `adadaa969b2d083c` | OK |
+| `K=redis@2+4:term W=efeb48a8,p1,q1,r600` | `retry_answers`: 2 keys answered 500 for 62 s; `0e38452abd7501a3` | not run |
+| `N=backend-pgbouncer@17-20:duplicate,36%,loss,57%` | `retry_answers`: 3 keys answered 500 for 61 s; `156d55fd6045005f` | not run |
+
+`hydo run`'s verdict line of these runs says OK: the assertion is a finding of the run
+(`result.json`, `findings`), and an exploration names such a run `VIOLATION assertion
+drive.r0.retry_answers`.
+
+Formance Ledger: 6 schedules (no fault, `K=ledger@8+2`, `K=ledger@14+1`, `P=postgres@6+8`,
+`N=ledger-*@5-12:loss,60%`, `C=15`), each OK twice with one fingerprint (`de0c6f639b01d7fa` for
+the run without faults). Each run sent 13 to 22 retries, and each got 200, also the 11 unknown
+writes of the pause and of the network loss. Meilisearch: 5 schedules (no fault,
+`K=meilisearch@10+3`, `K=meilisearch@20+1`, `P=meilisearch@8+6`, `C=15`), each OK twice with one
+fingerprint (`64101d4e639a95ab` without faults), 8 to 15 retries a run, each answered 202.
+
+The explorations, `hydo explore --seeds 1-40 --strategy process --new-faults --no-shrink
+--workers 2`:
+
+| app | failed | what | host time |
+|---|---|---|---|
+| Pretix | 10 | each `retry_answers`: keys that answer 409 to 30 or 31 retries for 60 s; such a key has no order or one order. 4 runs had no power cut (seeds 7, 23, 29, 35). 4 of 4 replays failed alike | 1,541 s |
+| Svix | 26 | 19 `retry_answers` (keys that answer 500); 12 `acked-outcome`, each after a clock step of a day or more or a power cut; 8 of 8 replays failed alike | 401 s |
+| Formance Ledger | 0 | | 166 s |
+| Meilisearch | 0 | | 88 s |
+
+The first measurement (workflow run 52706092460, cancelled) had two other rules. It judged a 5xx at
+the window's end by the item's effects. It took Svix's 409 to an acknowledged retry as an answer to
+try later. It reported Svix's keys that answer 500 as consistent failures, and 25 of 40 seeds as
+failures of retries whose 409 means that the `eventId` exists. Both rules changed before the runs
+of this section: a 5xx at the end is no correct answer, and a body key gets `dup 409`.
+
+The cost of a run without faults, without the tester and with it, in the host's seconds and the
+client's requests:
+
+- Pretix: 31.1 and 29.3 s; 33 and 41 requests.
+- Meilisearch: 3.4 and 3.6 s; 46 and 57 requests.
+- Formance Ledger: 5.8 and 7.0 s; 58 and 72 requests.
+- Svix: 6.7 and 6.6 s; 20 and 25 requests.
+
+ A key that never answers adds the window. Svix's run with Redis paused took
+11.2 and 14.6 s.
+
+`hydo onboard --auto --retries --no-explore` in a fresh clone of Meilisearch v1.57.0 wrote
+`retry 60 4` and `dup 409` for the field `id`, and the claim. Its run without faults passed: 33
+writes, 41 sends, `one-effect` held for 33 ids. In a fresh clone of Pretix v2026.10.2 it found
+no API resource for Pretix. The route scan's guess `POST /cart/add` stays a comment. The run
+without faults then stopped after 3 rounds of nginx's folders on the read-only root (open item
+325).
+
+**Tests.** On the bare-metal machine, in `~/hydo-m566`:
+
+- `hydo/crates/hydo-drive`: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`
+  and `cargo test` pass. Among the tests are the 6 of `tests/retries.rs`:
+  - a key that stays locked, and a key that answers 500 for good;
+  - a replayed answer with one effect, and an API that ignores the key;
+  - an answer that says that the item exists while its work is missing;
+  - the plan lines.
+- The workspace: `cargo fmt --all --check`; `cargo clippy -p hydo -p hydo-image --all-targets --
+  -D warnings`; `cargo test -p hydo --bin hydo` (with `autogen::tests::retry_lines_follow_the_key`),
+  `-p hydo-image`, `-p hydo-config` and `-p hydo-agents --test it` pass.
+- `cargo test -p hydo --test it`: 92 pass, and `equivalence::cli_matches_golden` fails with 2
+  differences, `guide manifest` on Linux (case c007) and on the Mac (case c033). The new section
+  "Retries with the same key" of MANIFEST.md is in that output. The golden is not blessed here.
+- `sh ci/vale.sh` on the changed documents finds nothing.
+
+**What moves.** Nothing at the epoch 11: no recorded plan has a `retry` line, and the generator
+writes one only with `--retries`. At the epoch 12, a folder that `--auto` writes gets the lines,
+so its runs send more requests and their values move. hydo-drive's bytes changed; the re-pin of
+`guest/hydo-drive` moves the values of every image that holds it.
+
+Open item 325 has what stays open.

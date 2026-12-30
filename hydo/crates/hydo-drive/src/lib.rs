@@ -13,6 +13,9 @@
 //!   the item and writes a `status` record: found with its value `s=ok;f=1`; missing after the
 //!   plan's `settle` seconds `s=ok;f=0` for an acknowledged item (its effect is gone) and
 //!   `s=fail;f=0` for an unknown one; no answer at all `info`.
+//!   Milestone 566 (tentative number): for a resource with a `retry` line it first sends each
+//!   write without a clear answer again with the same key (src/retry.rs), and writes each item's
+//!   count of effects as `f=<count>`.
 //! - `hydo-drive replicas`: an `eventually_` check, every replica holds what its primary holds.
 //! - `hydo-drive serves`: an `eventually_` check, every resource takes a write and shows it.
 //! - `hydo-drive init`: a `first_` command, the plan's setup requests, then one trial write and
@@ -31,6 +34,7 @@ pub mod nats;
 pub mod net;
 pub mod ops;
 pub mod plan;
+pub mod retry;
 pub mod s3;
 
 use net::{Answer, Net, Resp};
@@ -751,7 +755,9 @@ fn root_installer(r: &Resource, a: &net::Answer) -> Option<String> {
 fn http_write(r: &Resource, item: &str) -> Outcome {
     let w = r.write.as_ref().expect("checked by the parser");
     let path = tpl(&w.path, item, "");
-    let (body, extra) = body_of(r, item);
+    let (body, mut extra) = body_of(r, item);
+    // Milestone 566 (tentative number): the item's id as its idempotency key
+    extra.extend(retry::key_header(r, item));
     match send(r, &w.method, &path, &extra, &body) {
         Net::Fail(e) => Outcome::Fail(e),
         Net::Unknown(e) => Outcome::Unknown(e),
@@ -790,6 +796,14 @@ fn http_write(r: &Resource, item: &str) -> Outcome {
                 )),
             },
         },
+        // Milestone 566 (tentative number): an answer that says "later" (408, 425, 429, a 409
+        // without "already") leaves the outcome unknown for a resource that retries
+        Net::Answer(a) if retry::later_at_first(r, item, &a) => Outcome::Unknown(format!(
+            "{} {path}: {} {}",
+            w.method,
+            a.status,
+            a.text().chars().take(120).collect::<String>()
+        )),
         // the server refused the request before it took effect
         Net::Answer(a) if a.status / 100 == 4 => Outcome::Fail(format!(
             "{} {path}: {} {}",
@@ -1201,6 +1215,11 @@ fn cmd_write(p: &Plan, args: &[String], out: &mut dyn Write) -> i32 {
     let item = plan::item_id(&r.id, &entry);
     let chan = item_enc(&r.id);
     record(&entry, "invoke", "send", &[chan.clone(), item_enc(&item)]);
+    // Milestone 566 (tentative number): a write that a resource retries is unknown until it is
+    // answered, so a command that its time limit stops leaves it to the retries
+    if r.retry.is_some() {
+        append("HYDO_OUTCOMES", &format!("{item} unknown"));
+    }
     let o = write_item(r, &item);
     match &o {
         Outcome::Ack(sid) => {
@@ -1263,6 +1282,9 @@ fn items(p: &Plan) -> BTreeMap<String, Vec<(String, bool, String)>> {
 }
 
 fn cmd_readback(p: &Plan, out: &mut dyn Write) -> i32 {
+    // Milestone 566 (tentative number): the retries with the same key come first, as a client
+    // sends them once the faults end; the writes that they acknowledge are read back too
+    let tried = retry::run(p, out);
     let by = items(p);
     let deadline = Instant::now() + Duration::from_secs(p.settle_s);
     let (mut judged, mut lost, mut unread) = (0usize, 0usize, 0usize);
@@ -1337,6 +1359,19 @@ fn cmd_readback(p: &Plan, out: &mut dyn Write) -> i32 {
                     .push((item.clone(), sid.clone()));
             }
         }
+        // Milestone 566 (tentative number): the effects of each item of a resource that retries,
+        // counted (f=<count>), for the claim `effects: at-most-one`
+        let mut counts: BTreeMap<String, Option<u64>> = BTreeMap::new();
+        if r.retry.is_some() {
+            for (k, (item, _, sid)) in list.iter().enumerate() {
+                let c = match &state[k] {
+                    Found::Yes => Some(retry::count(r, item, sid).unwrap_or(1).max(1)),
+                    Found::No(_) => Some(0),
+                    Found::NoAnswer(_) => None,
+                };
+                counts.insert(item.clone(), c);
+            }
+        }
         let chan = item_enc(rid);
         for chunk in list.iter().zip(state.iter()).collect::<Vec<_>>().chunks(25) {
             let answered: Vec<_> = chunk
@@ -1357,7 +1392,10 @@ fn cmd_readback(p: &Plan, out: &mut dyn Write) -> i32 {
                 for ((item, acked, sid), s) in &answered {
                     judged += 1;
                     let t = match s {
-                        Found::Yes => "s=ok;f=1".to_string(),
+                        Found::Yes => match counts.get(item) {
+                            Some(Some(n)) => format!("s=ok;f={n}"),
+                            _ => "s=ok;f=1".to_string(),
+                        },
                         Found::No(_) if excused.contains(item) => "s=ok".to_string(),
                         Found::No(why) => {
                             if *acked {
@@ -1391,6 +1429,21 @@ fn cmd_readback(p: &Plan, out: &mut dyn Write) -> i32 {
         }
         if let (Some((what, why)), false) = (&fault, excused.is_empty()) {
             ops::documented_loss(r, what, why, &excused, out);
+        }
+        if let Some(t) = tried.get(rid) {
+            let sids: BTreeMap<String, String> = list
+                .iter()
+                .map(|(i, _, s)| (i.clone(), s.clone()))
+                .collect();
+            retry::judge(r, t, &counts, &sids, out);
+        }
+    }
+    // a resource whose retried items are none of the read-back's (each refused): judged too
+    for (rid, t) in &tried {
+        if !by.contains_key(rid) {
+            if let Some(r) = p.find(rid) {
+                retry::judge(r, t, &BTreeMap::new(), &BTreeMap::new(), out);
+            }
         }
     }
     let total: usize = by.values().map(Vec::len).sum();
@@ -1465,14 +1518,14 @@ fn cmd_replicas(p: &Plan, out: &mut dyn Write) -> i32 {
     worst
 }
 
-fn probe(r: &Resource, tag: &str) -> Result<(), String> {
+fn probe(r: &Resource, tag: &str) -> Result<String, String> {
     let item = plan::item_id(&r.id, tag);
     match write_item(r, &item) {
         Outcome::Ack(sid) => {
             let deadline = Instant::now() + Duration::from_secs(10);
             loop {
                 match read_item(r, &r.addr, &item, &sid) {
-                    Found::Yes => return Ok(()),
+                    Found::Yes => return Ok(sid),
                     f if Instant::now() >= deadline => {
                         return Err(format!("the read does not show the write: {f:?}"))
                     }
@@ -1640,9 +1693,9 @@ fn cmd_init(p: &Plan, args: &[String], out: &mut dyn Write) -> i32 {
                 }
             }
         }
-        loop {
+        let trial_sid = loop {
             match probe(r, "trial") {
-                Ok(()) => break,
+                Ok(sid) => break sid,
                 Err(e) => {
                     // a server that does not answer yet is waited for; an answer that refuses
                     // the plan is the plan's mistake, said in one line
@@ -1666,6 +1719,24 @@ fn cmd_init(p: &Plan, args: &[String], out: &mut dyn Write) -> i32 {
                         return 3;
                     }
                     std::thread::sleep(Duration::from_millis(1000));
+                }
+            }
+        };
+        // Milestone 566 (tentative number): the `effects` read counts the trial write
+        if r.effects.is_some() {
+            let item = plan::item_id(&r.id, "trial");
+            match retry::count(r, &item, &trial_sid) {
+                Some(n) if n >= 1 => {}
+                got => {
+                    let line = format!(
+                        "plan: resource {} ({}): the `effects` read counts {} effects of the trial write {item}; fix the `effects` line of hydo/workload/helper_drive.conf",
+                        r.id,
+                        r.addr,
+                        got.map(|n| n.to_string()).unwrap_or_else(|| "no".into())
+                    );
+                    say(&line);
+                    let _ = writeln!(out, "hydo-drive: {line}");
+                    return 3;
                 }
             }
         }
