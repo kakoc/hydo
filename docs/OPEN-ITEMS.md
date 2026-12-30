@@ -4498,12 +4498,12 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
         unchanged.
       - The hvx numbers were measured against `main` without Milestone 525 (tentative number),
         which reuses hvx VMs in place. They may change when both are merged.
-    - Milestone 561 (tentative number) measured fork at a fault: a first run continues from a
-      snapshot that an earlier first run of its worker took before the faults of their common
-      first fault step. It is not built. On KVM the part of a first run before its first fault
-      is 9.9 % to 27.7 % of the first runs' engine time, but few first runs share it. The
-      prototype on the branch `m561-fork-prototype` explored Redis's seeds 1-400 7.5 % faster
-      with the same runs. More sharing needs other draws: one host part and fewer first fault
+    - Milestone 561 (tentative number) measured fork at a fault, and it is not built. A first run
+      would continue from a snapshot of an earlier first run of its worker. That snapshot is taken
+      before the faults of their common first fault step. On KVM the part of a first run before its
+      first fault is 9.9 % to 27.7 % of the first runs' engine time. Few first runs share it,
+      though. The prototype on the branch `m561-fork-prototype` explored Redis's seeds 1-400 7.5 %
+      faster with the same runs. More sharing needs other draws: one host part and fewer first fault
       steps per exploration. Milestone 337 found that such draws cost search.
     - Milestone 561 (tentative number) also found that the reruns of a failure and the shrink
       candidates took no resource account when they ran through the shrinks' snapshots (Milestone
@@ -5161,10 +5161,11 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       written as a check.
     - `hydo rules check --mutate` has not run on the proposals.
     - A medium proposal that is wrong fails `--auto`'s first run until a person drops it.
-    - Milestone 562 (tentative number) closed the items of a second table (rules `group_limit` and
-      `pool_limit`), of an array column (rule `array_count`), of the front ends (eleven more), of
-      SQLite (a check of the file through the app's image), and of `--mutate` (a planted change
-      for every rule). Item 323 has what it left open.
+    - Milestone 562 (tentative number) closed five of these items. A second table has the rules
+      `group_limit` and `pool_limit`, and an array column has the rule `array_count`. Eleven more
+      front ends read the frameworks that the scan missed. A SQLite file is checked through the
+      app's image, and `--mutate` has a planted change for every rule. Item 323 has what it left
+      open.
 
 323. What Milestone 562 (tentative number, promise mining across tables and frameworks) left open.
     The number may change at the merge, because other branches add items too.
@@ -5187,8 +5188,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - A file check whose folders hold no file of any row holds with a message. A power cut
       that loses every file of the app is then no failure of it; one that loses some is.
     - A database name that only the app's own configuration gives (Rails' `database.yml`
-      default `chatwoot_production`) is not read, so Chatwoot's check queries the database
-      service's own database and holds with the message that it does not fit.
+      default `chatwoot_production`) is not read. Chatwoot's check then queries the database
+      service's own database, and it holds with the message that it does not fit.
     - Most checks of the apps without hand-written promise checks judged no case in their runs,
       because the examples' workloads upload no file and use no invite or quota. Explorations of
       seeds 1 to 6 found no failure of a promise check in them.
