@@ -2486,3 +2486,10 @@ build machine, before 2026-10-13.
   the fingerprint epoch 12. On KVM it found Pretix's locked keys and Svix's failing keys without a
   hand-written client, with no false alarm on Formance Ledger and Meilisearch. Nothing recorded
   moves at the epoch 11.
+- Milestone 573 (tentative number): workloads from an app's recorded traffic. `hydo onboard
+  --from-har FILE` and `--from-postman FILE` turn a recorded session into hydo-drive's plan. The
+  plan has the session's sign-in, the ids that one answer gives the next request, and one
+  resource per write route that a later read shows. A check reads the session's public pages. On five
+  onboarded web apps, Gotify, Mealie and ntfy ran with no hand edit. Gotify found its known
+  power-cut loss, and ntfy a candidate loss. Navidrome and Trilium need plan lines that
+  hydo-drive cannot say yet. Nothing recorded moves.

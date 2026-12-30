@@ -5257,3 +5257,39 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       its own protocol, and no plan drives Dkron's job API.
     - The default at the epoch 12 (`EpochDefaults::drive_retries`) and hydo-drive's re-pin wait
       for the lead's pass.
+
+327. What the plan language of hydo-drive cannot say for a recorded session (Milestone 573,
+    tentative number, workloads from recorded traffic). Each needs a change of hydo-drive, which
+    moves the fingerprints of every image that holds it, so each waits for a batched re-pin. The
+    number may change at the merge, because other branches add items too.
+    - A `firstuser` request that answers with a redirect. Trilium's `POST /set-password` answers
+      `302`, and hydo-drive waits for a `2xx` or a `4xx` until its time runs out. A command of
+      the folder that sends the two first-start requests with `busybox wget` passes.
+    - A session sent as `Bearer <token>` in a header other than `Authorization`. Navidrome takes
+      `x-nd-authorization: Bearer <token>` and refuses `Authorization: Bearer` with `401`. The
+      plan's `token json <path> as <Header>` sends the value without `Bearer `. Navidrome also
+      takes the token as the query parameter `jwt`, which a person can write as `setup` and
+      `keep jwt token`.
+    - A header whose value is a kept name, such as the token of a Gotify app in `X-Gotify-Key`.
+    - A CSRF token that a page gives and each write sends, as Trilium's own web API does.
+    - A sign-in or a setup whose body is a multipart form: the plan sends it as a URL-encoded
+      form, which Mealie's `POST /api/auth/token` takes.
+
+328. What Milestone 573 (tentative number, workloads from recorded traffic) left open.
+    - The access log is designed (`docs/design/traffic-workloads.md`) and not built.
+    - hydo ships no recording proxy. The proof recorded curl sessions with a proxy of its own,
+      outside the repository, and browser sessions with Playwright's `recordHar`.
+    - All clients share the recording's account. A session per client, or a sign-up per client,
+      is not made.
+    - A recording's updates and deletes (`PUT`, `PATCH`, `DELETE` of an item) do not become
+      `patch` lines or checks of their own. Only the creates and their reads do.
+    - A list read keeps the recording's page size unless its query names `limit`, `per_page`,
+      `size` or a similar parameter. A run that writes more items than one page holds reads
+      some back as lost. The proof's runs wrote fewer.
+    - A recorded `Idempotency-Key` header does not yet become the retry lines of Milestone 566.
+    - `--from-postman` has unit tests and no proof on a real collection.
+    - ntfy 2.38.4 lost its last acknowledged message after a power cut in the recorded workload
+      (`disk=none | run C=20`, and 4 of 20 seeds), also with `pragma synchronous = full`. The
+      message is not in the cache file after the cut. The hand-written client lost none in 51
+      power cuts. The cause is not known, and no native reproduction ran: a candidate, not
+      posted.
