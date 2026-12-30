@@ -23,7 +23,10 @@
 # bzImage-kvm-io-sc-pv and so on (CLOCKPAGE=1 SYNCOOKIES=1 PROCIO=1 sh
 # hv/kvm/linux/build-kernel.sh). The guest reads the engine's clock from a page of its memory and
 # counts its system calls there, when the engine offers the page (docs/design/kvm-engine.md, "The
-# clock page"). With clockpage = false the derivation is the one of before, byte for byte.
+# clock page"). hydo-kvm-console.patch comes after it (Milestone 569, tentative number): the 8250
+# driver hands the console's whole strings to the engine through the same page, one VM exit for
+# each, when the engine offers that too ("The console's strings"). With clockpage = false the
+# derivation is the one of before, byte for byte.
 { nixpkgs, smp ? false, containers ? false, syncookies ? false, clockpage ? false }:
 let
   base = import (if smp then ./kernel-smp.nix else ./kernel.nix) { inherit nixpkgs; };
@@ -70,7 +73,7 @@ base.overrideAttrs (old: {
     + (if syncookies then "-sc" else "")
     + (if clockpage then "-pv" else "");
 } // (if clockpage then {
-  patches = old.patches ++ [ ./hydo-kvm-clockpage.patch ];
+  patches = old.patches ++ [ ./hydo-kvm-clockpage.patch ./hydo-kvm-console.patch ];
 } else { }) // {
   configurePhase = ''
     runHook preConfigure

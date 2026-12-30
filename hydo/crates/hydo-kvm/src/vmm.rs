@@ -29,6 +29,15 @@
 //! breakpoint's stop. The page's values are written only at exits and depend on the guest's
 //! state alone.
 //!
+//! # The console's strings (Milestone 569, tentative number)
+//!
+//! Where the engine offers the clock page, it also offers the console's strings
+//! ([`VmOpts::console_strings`]; the interface version 3). The guest's 8250 driver then copies
+//! a whole string (a line of the kernel's log, a write of the agent to its tty) to the rest of
+//! the clock page and writes the count to [`crate::layout::PORT_CONS`]: one exit, where the
+//! 16550 took one exit for each byte and more for its status and interrupt registers. The
+//! engine appends the bytes to the console at that exit, in the order the guest wrote them.
+//!
 //! # The interrupt delivery rule
 //!
 //! Interrupts are decided only at exits, from the devices' levels at that exit: when the PIC has
@@ -200,6 +209,10 @@ pub struct VmOpts {
     /// this module's documentation) to a guest kernel that asks for it. Off: the interface
     /// version 1, as every recorded value was taken.
     pub clock_page: bool,
+    /// Milestone 569 (tentative number): where the clock page is offered, the engine offers the
+    /// console's strings too ("The console's strings" in this module's documentation). Off: the
+    /// interface version 2, every console byte a write of the 16550's register.
+    pub console_strings: bool,
 }
 
 /// The debug registers that KVM gives the engine for its breakpoints (DR0 to DR3).
@@ -381,6 +394,11 @@ pub struct Vmm {
     /// statistics: reads counted from the page, the system-call clock's events from it
     pub pv_reads: u64,
     pub pv_events: u64,
+    /// Milestone 569 (tentative number): whether the engine offers the console's strings (only
+    /// with the clock page); statistics: the strings and their bytes
+    cons_ok: bool,
+    pub cons_writes: u64,
+    pub cons_bytes: u64,
 }
 
 /// What a kick means with the branch tick on ([`Vmm::bt_kick`]).
@@ -638,7 +656,11 @@ impl Vmm {
             pv_at: (0, 0),
             pv_reads: 0,
             pv_events: 0,
+            cons_ok: false,
+            cons_writes: 0,
+            cons_bytes: 0,
         };
+        vm.cons_ok = vm.pv_ok && o.console_strings;
         let mut cmdline = cmdline(&o.cmdline, vm.vio.ndev());
         if ncpu > 1 {
             // the engine's x2APIC needs no interrupt remapping; the PIC goes to vCPU 0's LINT0
@@ -1201,14 +1223,13 @@ impl Vmm {
                     WALL_EPOCH >> 32
                 }
             }
-            // the interface version: 2 offers the clock page (Milestone 564, tentative number)
-            PORT_CTL => {
-                if self.pv_ok {
-                    2
-                } else {
-                    1
-                }
-            }
+            // the interface version: 2 offers the clock page (Milestone 564, tentative number),
+            // 3 the console's strings too (Milestone 569, tentative number)
+            PORT_CTL => match (self.pv_ok, self.cons_ok) {
+                (true, true) => 3,
+                (true, false) => 2,
+                _ => 1,
+            },
             _ => {
                 self.unknown(format!("IN from port {port:#x}"));
                 u64::MAX >> (64 - 8 * size as u32)
@@ -1244,6 +1265,9 @@ impl Vmm {
             PORT_PV if self.pv_ok && self.m.pv == 0 => self.pv_register(v as u32 as u64),
             // counted in `count` with the system-call clock's steps
             PORT_SYSCLOCK if self.m.pv != 0 => self.pv_events += 1,
+            // a guest of the version 3 (also in a snapshot that an engine restores without the
+            // offer: the guest decided at its boot)
+            PORT_CONS if self.m.pv != 0 => self.cons_write(v as u32 as u64),
             _ => self.unknown(format!("OUT {v:#x} to port {port:#x}")),
         }
     }
@@ -2119,6 +2143,23 @@ impl Vmm {
             return Err(STOP_IDLE);
         }
         Ok(false)
+    }
+
+    /// The console's strings (Milestone 569, tentative number): the first `n` bytes of the clock
+    /// page's console area go to the console, as `n` writes of the 16550's register would.
+    fn cons_write(&mut self, n: u64) {
+        let a = self.m.pv + PV_CONS;
+        if !self.m.pv.is_multiple_of(PAGE as u64) || n > PV_CONS_LEN {
+            self.unknown(format!("console strings of {n} bytes at {a:#x}"));
+            return;
+        }
+        let (a, n) = (a as usize, n as usize);
+        let b = self.ram.bytes()[a..a + n].to_vec();
+        for c in b {
+            self.console_put(c);
+        }
+        self.cons_writes += 1;
+        self.cons_bytes += n as u64;
     }
 
     /// The clock page (Milestone 564, tentative number): the guest registers it at its boot.
@@ -4190,6 +4231,12 @@ impl Vmm {
             t.push_str(&format!(
                 " clock page: reads {}, system-call clock events {}, kicks without a look {}",
                 self.pv_reads, self.pv_events, self.pv_kicks_run_on
+            ));
+        }
+        if self.cons_writes != 0 {
+            t.push_str(&format!(
+                " console strings: {} writes, {} bytes",
+                self.cons_writes, self.cons_bytes
             ));
         }
         if let Some(ns) = self.wc_ns {

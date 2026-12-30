@@ -3089,3 +3089,121 @@ fn system_calls_counted_in_the_clock_page_make_the_clock_events() {
     let m = off.len();
     assert_eq!(off[m - 1] - off[m - 2], (17 + 1) * STEP_DEFAULT, "{off:?}");
 }
+
+/// Milestone 569 (tentative number): a program that writes its lines to the console with the
+/// console's strings when the engine offers them (the interface version 3), and one byte at a
+/// time to the 16550 when it does not. Then it reads the clock and prints it.
+fn console_strings_program(lines: u64) -> Program {
+    use Op::*;
+    const PV_AT: u64 = 0x80_0000;
+    let line = b"a line of the guest's console\n".to_vec();
+    let ops = vec![
+        // S1 (the boot's 4th exit) comes inside this line, before any string
+        Print(b"the program starts\n".to_vec()),
+        In(PORT_CTL, 4),
+        JmpIfBelow(2, 9),
+        Out(PORT_PV, 4, PV_AT as u32),
+        JmpIfBelow(3, 9),
+        PvPrint(PV_AT, line.clone()), // 5
+        Inc,
+        JmpIfCountBelow(lines, 5),
+        Jmp(12),
+        Print(line), // 9
+        Inc,
+        JmpIfCountBelow(lines, 9),
+        Cli, // 12
+        PvClock(PV_AT),
+        PrintAcc,
+        Print(b"HYDO-ORACLE: OK console strings\n".to_vec()),
+        Hlt,
+    ];
+    Program {
+        ops,
+        handlers: HashMap::new(),
+    }
+}
+
+/// One run of `prog` from S1 with the clock page and the console's strings on or off.
+fn console_strings_run(prog: Program, page: bool, strings: bool) -> (Vec<String>, RunResult) {
+    let o = KvmOptions {
+        clock_page: Some(page),
+        console_strings: Some(strings),
+        ..KvmOptions::default()
+    };
+    let (mut h, _out) = Host::start_machine(
+        Mode::Serve {
+            boot: Some(sched("rb=4 | run")),
+        },
+        Script::new(prog),
+        1,
+        o,
+    );
+    boot(&mut h);
+    h.recv();
+    h.tx.send(HostMsg::Request(Request::Ctl {
+        tag: "t".into(),
+        schedule: sched("rb=1000 | run"),
+    }))
+    .unwrap();
+    let mut lines = Vec::new();
+    let r = loop {
+        match h.recv() {
+            EngineMsg::Event { event, .. } => lines.push(String::from_utf8(event.text).unwrap()),
+            EngineMsg::Stop { stop, .. } => {
+                if stop.why == StopWhy::Exit {
+                    h.cmd(HostCmd::End(None));
+                } else {
+                    h.cmd(HostCmd::Cont);
+                }
+            }
+            EngineMsg::Result(r) => break *r,
+            _ => {}
+        }
+    };
+    h.quit();
+    (lines, r)
+}
+
+#[test]
+fn the_console_strings_give_the_same_bytes_in_one_exit_each() {
+    let n = 20;
+    let (strings, r_s) = console_strings_run(console_strings_program(n), true, true);
+    let (page, r_p) = console_strings_run(console_strings_program(n), true, false);
+    let (none, r_n) = console_strings_run(console_strings_program(n), false, true);
+    for r in [&r_s, &r_p, &r_n] {
+        assert!(r.verdict.contains("OK console strings"), "{}", r.line);
+    }
+    // the same lines in the same order; only the clock read at the end differs
+    let text =
+        |v: &[String]| -> Vec<String> { v.iter().filter(|l| l.len() != 16).cloned().collect() };
+    assert_eq!(text(&strings), text(&page), "{strings:?}\n{page:?}");
+    assert_eq!(text(&page), text(&none));
+    assert_eq!(
+        text(&strings)
+            .iter()
+            .filter(|l| l.as_str() == "a line of the guest's console")
+            .count(),
+        n as usize,
+        "{strings:?}"
+    );
+    // one exit for each line instead of one for each of its 30 bytes
+    let clock = |v: &[String]| {
+        let c: Vec<u64> = v
+            .iter()
+            .filter(|l| l.len() == 16)
+            .map(|l| u64::from_str_radix(l, 16).unwrap())
+            .collect();
+        assert_eq!(c.len(), 1, "{v:?}");
+        c[0]
+    };
+    assert_eq!(
+        clock(&page) - clock(&strings),
+        n * 29 * STEP_DEFAULT,
+        "{strings:?}\n{page:?}"
+    );
+    // without the strings, the page's run is the one of before (the interface version 2)
+    assert_ne!(r_s.fp, r_p.fp);
+    // and each run of the same schedule gives the same values
+    let (again, r_again) = console_strings_run(console_strings_program(n), true, true);
+    assert_eq!((again, r_again.fp, r_again.wfp), (strings, r_s.fp, r_s.wfp));
+}

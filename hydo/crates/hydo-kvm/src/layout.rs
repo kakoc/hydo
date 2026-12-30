@@ -61,7 +61,7 @@ pub const PORT_CTL: u16 = 0x5ec;
 pub const PORT_RELAX: u16 = 0x5f0;
 /// The clock page (Milestone 564, tentative number; [`crate::vmm`], "The clock page"): an OUT of
 /// the page's guest-physical address registers it, when the engine's interface version, an IN
-/// of [`PORT_CTL`], is 2.
+/// of [`PORT_CTL`], is 2 or more.
 pub const PORT_PV: u16 = 0x5f4;
 /// With the clock page: an OUT is the system-call clock's event (the guest counts its system
 /// calls in the page, [`crate::syscalls`]).
@@ -76,6 +76,13 @@ pub const PV_SYS: u64 = 24;
 pub const PV_STEP: u64 = 32;
 pub const PV_SYS_K: u64 = 40;
 pub const PV_LEN: u64 = 48;
+/// The console's strings (Milestone 569, tentative number; [`crate::vmm`], "The console's
+/// strings"): when the engine's interface version is 3, an OUT of a count `n` hands the engine
+/// the first `n` bytes of the clock page's console area, [`PV_CONS`] .. [`PV_CONS`] +
+/// [`PV_CONS_LEN`], one exit for what the 16550 took one or more exits for each byte of.
+pub const PORT_CONS: u16 = 0x5fc;
+pub const PV_CONS: u64 = 64;
+pub const PV_CONS_LEN: u64 = 4032;
 /// The most reads that stay in memory between two exits when no event of the guest's is due
 /// sooner (the stops of the lock-step protocol count exits, and the guest's reads count as exits)
 pub const PV_ROOM_MAX: u64 = 65_536;

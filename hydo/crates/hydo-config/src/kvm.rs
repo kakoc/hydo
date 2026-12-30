@@ -156,6 +156,10 @@ pub struct Options {
     /// number); None (unset): the image's epoch decides (on from epoch 12), `0` off, any other
     /// value on.
     pub clock_page: Option<bool>,
+    /// `HYDO_KVM_CONSOLE_STRINGS`: where the clock page is offered, the engine offers the
+    /// console's strings too (Milestone 569, tentative number); None (unset): the image's epoch
+    /// decides (on from epoch 12), `0` off, any other value on.
+    pub console_strings: Option<bool>,
     /// `HYDO_KVM_CMDLINE_EXTRA`: words appended to the guest kernel's command line (Milestone
     /// 517, tentative number).
     pub cmdline_extra: Option<String>,
@@ -196,6 +200,7 @@ impl Options {
             loop_clock: t(HYDO_LOOP_CLOCK).filter(|v| !v.is_empty()),
             loop_room: e.text(HYDO_KVM_LOOP_ROOM).map(|v| v != "0"),
             clock_page: e.text(HYDO_KVM_CLOCK_PAGE).map(|v| v != "0"),
+            console_strings: e.text(HYDO_KVM_CONSOLE_STRINGS).map(|v| v != "0"),
             cmdline_extra: t(HYDO_KVM_CMDLINE_EXTRA).filter(|v| !v.trim().is_empty()),
         }
     }

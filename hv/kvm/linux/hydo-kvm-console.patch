@@ -1,0 +1,219 @@
+diff -ruN a/arch/x86/include/asm/hydo.h b/arch/x86/include/asm/hydo.h
+--- a/arch/x86/include/asm/hydo.h
++++ b/arch/x86/include/asm/hydo.h
+@@ -54,9 +54,19 @@
+  *   HYDO_PORT_PV       OUT dword: the physical address of the clock page.
+  *   HYDO_PORT_SYSCLOCK OUT dword: the system-call clock's event (every sys_k-th
+  *                      system call without an exit, counted in the page).
++ *
++ * The console's strings (Milestone 569, tentative number). From the version 3
++ * the engine also takes the console's bytes from the rest of the clock page:
++ * the kernel copies up to HYDO_PV_CONS bytes to `cons`, and an OUT of their
++ * count to HYDO_PORT_CONS hands them over, one VM exit for a whole string
++ * instead of one or more for each byte of the 16550.
++ *
++ *   HYDO_PORT_CONS     OUT dword: the count of bytes in `cons`.
+  */
+ #define HYDO_PORT_PV		0x5f4
+ #define HYDO_PORT_SYSCLOCK	0x5f8
++#define HYDO_PORT_CONS		0x5fc
++#define HYDO_PV_CONS		4032
+ 
+ struct hydo_pv {
+ 	u64 now;	/* engine: the clock after the last exit, ns */
+@@ -65,6 +75,8 @@
+ 	u64 sys;	/* guest: system calls since the last exit */
+ 	u64 step;	/* engine: ns per exit */
+ 	u64 sys_k;	/* engine: the k of the system-call clock */
++	u64 pad[2];
++	char cons[HYDO_PV_CONS];	/* guest: the console's bytes (version 3) */
+ };
+ 
+ #define HYDO_PV_RW(f)	(*(volatile u64 *)&(f))
+@@ -143,6 +155,14 @@
+ 	return hydo_guest;
+ }
+ bool hydo_emulate_rdtsc(struct pt_regs *regs);
++/* The engine takes the console's strings (version 3 of HYDO_PORT_CTL). */
++extern bool hydo_cons_on;
++static inline bool hydo_cons_active(void)
++{
++	return hydo_cons_on;
++}
++void hydo_cons_write(const char *a, unsigned int na, const char *b,
++		     unsigned int nb, bool crlf);
+ #else
+ static inline bool hydo_tsd_forced(void)
+ {
+@@ -160,6 +180,14 @@
+ {
+ 	return false;
+ }
++static inline bool hydo_cons_active(void)
++{
++	return false;
++}
++static inline void hydo_cons_write(const char *a, unsigned int na,
++				   const char *b, unsigned int nb, bool crlf)
++{
++}
+ #endif
+ 
+ #endif /* _ASM_X86_HYDO_H */
+diff -ruN a/arch/x86/kernel/hydo.c b/arch/x86/kernel/hydo.c
+--- a/arch/x86/kernel/hydo.c
++++ b/arch/x86/kernel/hydo.c
+@@ -52,6 +52,7 @@
+ 
+ static struct hydo_pv hydo_pv_area __aligned(PAGE_SIZE);
+ struct hydo_pv *hydo_pv_page __read_mostly;
++bool hydo_cons_on __read_mostly;
+ 
+ static u64 hydo_cs_read(struct clocksource *cs)
+ {
+@@ -172,17 +173,66 @@
+ /*
+  * The clock page (asm/hydo.h, struct hydo_pv), when the engine offers it: the
+  * engine fills the page at the registration's exit, before the next read.
++ * From the version 3 the console's strings go through the page too.
+  */
+ static int __init hydo_pv_init(void)
+ {
+-	if (!hypervisor_is_type(X86_HYPER_HYDO) || inl(HYDO_PORT_CTL) < 2)
++	u32 v;
++
++	if (!hypervisor_is_type(X86_HYPER_HYDO))
+ 		return 0;
++	v = inl(HYDO_PORT_CTL);
++	if (v < 2)
++		return 0;
+ 	outl((u32)__pa_symbol(&hydo_pv_area), HYDO_PORT_PV);
+ 	hydo_pv_page = &hydo_pv_area;
++	hydo_cons_on = v >= 3;
+ 	return 0;
+ }
+ early_initcall(hydo_pv_init);
+ 
++/*
++ * The console's strings (Milestone 569, tentative number): the bytes go to the
++ * clock page's `cons`, and one OUT of their count hands them to the engine. The
++ * caller holds the console port's lock with interrupts off; the engine offers
++ * the strings only with the clock page, so on one vCPU. The "memory" clobber
++ * keeps the copy before the OUT. crlf: a '\r' before each '\n', as the 8250
++ * console writes a line.
++ */
++static void hydo_cons_flush(unsigned int k)
++{
++	asm volatile("outl %0, %w1" : : "a" (k), "Nd" (HYDO_PORT_CONS) : "memory");
++}
++
++static unsigned int hydo_cons_put(unsigned int k, const char *s, unsigned int n,
++				  bool crlf)
++{
++	char *b = hydo_pv_area.cons;
++
++	while (n--) {
++		char c = *s++;
++
++		if (k + 2 > HYDO_PV_CONS) {
++			hydo_cons_flush(k);
++			k = 0;
++		}
++		if (crlf && c == '\n')
++			b[k++] = '\r';
++		b[k++] = c;
++	}
++	return k;
++}
++
++void hydo_cons_write(const char *a, unsigned int na, const char *b,
++		     unsigned int nb, bool crlf)
++{
++	unsigned int k = hydo_cons_put(0, a, na, crlf);
++
++	k = hydo_cons_put(k, b, nb, crlf);
++	if (k)
++		hydo_cons_flush(k);
++}
++
+ static uint32_t __init hydo_detect(void)
+ {
+ 	return hypervisor_cpuid_base(HYDO_CPUID_SIGNATURE, 0);
+diff -ruN a/drivers/tty/serial/8250/8250_port.c b/drivers/tty/serial/8250/8250_port.c
+--- a/drivers/tty/serial/8250/8250_port.c
++++ b/drivers/tty/serial/8250/8250_port.c
+@@ -38,6 +38,26 @@
+ 
+ #include "8250.h"
+ 
++#ifdef CONFIG_HYDO_KVM_GUEST
++#include <asm/hydo.h>
++
++/*
++ * hydo's KVM engine takes the console's whole strings (asm/hydo.h,
++ * hydo_cons_write): one VM exit for a string instead of one or more for each
++ * byte, and no transmitter interrupt.
++ */
++static inline bool hydo_cons_port(struct uart_port *port)
++{
++	return hydo_cons_active() && port->iotype == UPIO_PORT &&
++	       port->iobase == 0x3f8;
++}
++#else
++static inline bool hydo_cons_port(struct uart_port *port)
++{
++	return false;
++}
++#endif
++
+ /* Nuvoton NPCM timeout register */
+ #define UART_NPCM_TOR          7
+ #define UART_NPCM_TOIE         BIT(7)  /* Timeout Interrupt Enable */
+@@ -1538,6 +1558,12 @@
+ 	if (up->dma && !up->dma->tx_dma(up))
+ 		return;
+ 
++	if (hydo_cons_port(port)) {
++		/* every pending byte now, without the transmitter's interrupt */
++		serial8250_tx_chars(up);
++		return;
++	}
++
+ 	if (serial8250_set_THRI(up)) {
+ 		if (up->bugs & UART_BUG_TXEN) {
+ 			u16 lsr = serial_lsr_in(up);
+@@ -1806,6 +1832,19 @@
+ 		return;
+ 	}
+ 
++	if (hydo_cons_port(port)) {
++		unsigned int n = uart_circ_chars_pending(xmit);
++		unsigned int n1 = CIRC_CNT_TO_END(xmit->head, xmit->tail,
++						  UART_XMIT_SIZE);
++
++		hydo_cons_write(xmit->buf + xmit->tail, n1, xmit->buf, n - n1,
++				false);
++		uart_xmit_advance(port, n);
++		uart_write_wakeup(port);
++		__stop_tx(up);
++		return;
++	}
++
+ 	count = up->tx_loadsz;
+ 	do {
+ 		serial_out(up, UART_TX, xmit->buf[xmit->tail]);
+@@ -3404,6 +3443,14 @@
+ 	else
+ 		spin_lock_irqsave(&port->lock, flags);
+ 
++	if (hydo_cons_port(port)) {
++		/* the whole string, without the exits of IER and LSR */
++		hydo_cons_write(s, count, NULL, 0, true);
++		if (locked)
++			spin_unlock_irqrestore(&port->lock, flags);
++		return;
++	}
++
+ 	/*
+ 	 *	First save the IER then disable the interrupts
+ 	 */

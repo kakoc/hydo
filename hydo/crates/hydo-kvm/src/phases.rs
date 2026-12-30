@@ -264,6 +264,8 @@ impl Phases {
             crate::layout::PORT_TIMER => Part::IoTimer,
             p if crate::pic::Pic::handles(p) => Part::IoPic,
             p if (crate::uart::BASE..crate::uart::BASE + 8).contains(&p) => Part::IoUart,
+            // Milestone 569 (tentative number): the console's strings are the console's exits
+            crate::layout::PORT_CONS => Part::IoUart,
             _ => Part::IoOther,
         }
     }
@@ -406,6 +408,7 @@ mod tests {
         assert_eq!(Phases::port_part(crate::layout::PORT_TIMER), Part::IoTimer);
         assert_eq!(Phases::port_part(0x20), Part::IoPic);
         assert_eq!(Phases::port_part(crate::uart::BASE + 5), Part::IoUart);
+        assert_eq!(Phases::port_part(crate::layout::PORT_CONS), Part::IoUart);
         assert_eq!(Phases::port_part(0x80), Part::IoOther);
     }
 }

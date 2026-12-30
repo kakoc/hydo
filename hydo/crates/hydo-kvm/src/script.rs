@@ -61,6 +61,11 @@ pub enum Op {
     /// the accumulator in 16 hexadecimal digits and a newline, written to the UART one OUT at a
     /// time (interrupts must be off: the text is not kept across one)
     PrintAcc,
+    /// a string written to the console as the guest kernel of the epoch 12 writes it when the
+    /// engine offers the console's strings (Milestone 569, tentative number): copied to the
+    /// console area of the clock page at this address, then one OUT of its length to
+    /// [`crate::layout::PORT_CONS`] ([`crate::vmm`], "The console's strings")
+    PvPrint(u64, Vec<u8>),
 }
 
 /// A program and its interrupt handlers (vector -> instruction).
@@ -160,6 +165,14 @@ impl GuestRam {
         // SAFETY: inside the RAM of `self.1` bytes, checked above
         unsafe { std::ptr::copy_nonoverlapping(self.0.add(a), b.as_mut_ptr(), 8) };
         Some(u64::from_le_bytes(b))
+    }
+    fn put_bytes(&self, at: u64, b: &[u8]) {
+        let a = at as usize;
+        if self.0.is_null() || a + b.len() > self.1 {
+            return;
+        }
+        // SAFETY: inside the RAM of `self.1` bytes, checked above
+        unsafe { std::ptr::copy_nonoverlapping(b.as_ptr(), self.0.add(a), b.len()) };
     }
     fn put(&self, at: u64, v: u64) {
         let a = at as usize;
@@ -573,6 +586,17 @@ impl ScriptCpu {
                         out: true,
                         count: 1,
                         data: vec![self.acc_text[self.print_at]],
+                    };
+                }
+                Op::PvPrint(at, s) => {
+                    self.ram.put_bytes(at + crate::layout::PV_CONS, &s);
+                    self.wait = Wait::Done;
+                    return Exit::Io {
+                        port: crate::layout::PORT_CONS,
+                        size: 4,
+                        out: true,
+                        count: 1,
+                        data: (s.len() as u32).to_le_bytes().to_vec(),
                     };
                 }
                 Op::PvSyscall(at) => {

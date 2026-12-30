@@ -570,7 +570,11 @@ pub struct EpochDefaults {
     /// call a breakpoint's stop: on GitHub's runners about two fifths of an exploration's host
     /// time. The guest sees the same clock values, but its interrupts come at other
     /// instructions and the kernel is another, so every KVM value moves: from epoch 12.
-    /// `HYDO_KVM_CLOCK_PAGE` turns the engine's offer on or off for any image.
+    /// `HYDO_KVM_CLOCK_PAGE` turns the engine's offer on or off for any image. Where the page is
+    /// offered, the engine also offers the console's strings (Milestone 569, tentative number):
+    /// the guest's 8250 driver hands a whole string of the console to the engine through the
+    /// page, one exit instead of one or more for each byte; `HYDO_KVM_CONSOLE_STRINGS` turns that
+    /// offer on or off.
     pub kvm_clock_page: bool,
 }
 

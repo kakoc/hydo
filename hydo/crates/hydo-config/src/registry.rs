@@ -524,6 +524,13 @@ variables! {
     /// exit. Only the kernels of the epoch 12 ask. `0`: off, every read an exit, as before; any
     /// other value: on. Unset: the image's fingerprint epoch decides (on from 12).
     HYDO_KVM_CLOCK_PAGE: Kvm, Developer, "flag: `0` off, any other value on", "the image's epoch: on from 12", "hydo-kvm";
+    /// Where the KVM engine offers its clock page, it offers the console's strings too
+    /// (Milestone 569, tentative number; docs/design/kvm-engine.md, "The console's strings"):
+    /// the guest's 8250 driver hands each string of the console to the engine through the clock
+    /// page, one VM exit for a string instead of one or more for each byte. Only the kernels of
+    /// the epoch 12 ask. `0`: off, every byte a write of the 16550's register, as before; any
+    /// other value: on. Unset: the image's fingerprint epoch decides (on from 12).
+    HYDO_KVM_CONSOLE_STRINGS: Kvm, Developer, "flag: `0` off, any other value on", "the image's epoch: on from 12", "hydo-kvm";
     /// Words appended to the guest kernel's command line of the KVM engine (Milestone 517,
     /// tentative number), for experiments such as `norandmaps`. Every fingerprint moves with it.
     HYDO_KVM_CMDLINE_EXTRA: Kvm, Developer, "text", "none", "hydo-kvm";
