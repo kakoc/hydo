@@ -2473,3 +2473,9 @@ build machine, before 2026-10-13.
   read CodeIgniter, Rails, Knex, Kysely, Sequelize, TypeORM, Doctrine, Prisma, Drizzle, GORM,
   xorm, and Ecto. A SQLite file is read through the app's own image, and every rule has a planted
   change. The scan proposes 13 of 14 hand-written checks. Nothing recorded moves.
+- Milestone 568 (tentative number): the leak finder. `--leaks` of `hydo run` and `hydo explore`
+  reads each service's threads, processes, sockets, open files, and memory from guest memory
+  after every command of the workload. An OK run fails when a count grows with the commands after
+  the warm-up and is still there at the verdict. Planted leaks of a file, a buffer, and a socket
+  after a reconnect were found and shrunk on hvx. Healthy examples kept their fingerprints and
+  passed, and nothing recorded moves.

@@ -61,7 +61,7 @@ at release, and after release. The tables below take the chart's techniques in i
 | Load tests | `parallel_driver_` commands run copies of a workload command at once, so races show without faults. Since M559 (tentative number) `hydo explore --strategy races` starts as many commands together as the plan allows and holds the packets to the services' ports in lockstep slots (`slot,<ms>ms`), so the requests meet on purpose. Throughput is not hydo's job: time in the VM is virtual, and a guest has at most 8 GiB of RAM. | built for concurrency | M86; `formance-ledger`, `blnk`, `medusa`; `mattermost` (M414): 8 clients at once lost posts from a channel's message count when header changes ran beside them. |
 | Shadowing | Not hydo's job. It sends copies of production traffic to a new version. The nearest command is `hydo compare-versions`, on schedules instead of traffic. | not hydo's job | |
 | Configuration tests | Build parameters (`params:`, `hydo build --set k=v`) give one image per setting, and `hydo versions --param` replays a finding per setting. The idea [Configuration as an explored dimension](#configuration-as-an-explored-dimension) draws the settings. | partly built | `dragonfly` (`--set takeover=yes`), `swupdate` (`--set dio=1`); Milestone 299, being built; `iggy` (`hydo explore --configs` over the topics' `durability`, M314), `clickhouse` (`fsync`, three values, M311) |
-| Soak tests | The idea [Soak tests with exact resource counts](#soak-tests-with-exact-resource-counts). `hydo run --memory` (M239), `perf:` (M237), and the resource account of each run (M406) are its first parts. | idea | |
+| Soak tests | `--leaks` of `hydo run` and `hydo explore` reads each service's threads, processes, sockets, open files, and memory from guest memory after every command of the workload. It fails an OK run whose counts grow with the commands after the warm-up (`hydo guide leaks`). A soak run is a longer workload (`workload.steps`). Memory fails only from 64 KiB per command; the disk's growth is reported. | built | M568 (tentative number): the planted leaks of `leaks`, each found and shrunk, a socket leak after a reconnect found only under a kill; no false alarm on 6 healthy examples |
 
 ### At release
 
@@ -172,6 +172,7 @@ last line names the ideas that would answer more.
 | Does the workload call every operation that writes? | `hydo rules scan --kind writes` lists the API's write routes and RPC methods, each with its handler, grouped by resource and ranked from durable data to logins and metrics. The onboarding skill gives each route of class `data` or `admin` a workload command. | partly built; on six examples' sources every known write of the RESULTS pages was listed, and 109 of 114 sampled routes were writes (M344; open item 175). On Garage it listed none (M349); since M350 it lists 42, every write of Garage's workload among them. Since M355 it lists the 142 write commands of Kvrocks's command tables. Since M368 it reads C and C++ route registrations, and lists 54 of Typesense's 57 routes as writes and the other 3 as reads by their names. Since M445 (tentative number) it reads the prefixes of mounted Express routers and of FastAPI's included routers. It also reads Django's path converters and REST framework routers, Laravel's routes files, gin routes at the end of a group's chain, and an OpenAPI 3 description's `servers:` path. Since M523 (tentative number) it gives a router mounted in another file its prefix. Such routers are a gin group passed to a function, class controllers mounted with `this.use`, and a Hono router mounted with `app.route` |
 | Which code answers a write before the write is on the disk? | `hydo rules scan --kind sync` lists each place with the sync that is missing and the answer that follows it. It aims one service's power loss and a power cut of the guest right after that answer. | partly built; on the sources of 12 known places of hydo's findings, every one was listed as `high` (M381; open item 193). Since M384 its schedules ran on hvx at the new places of four projects. They reproduced three known bugs. The bugs are Garage #1571 with SQLite, ClickHouse #111348, and Meilisearch #4584, which its maintainers never reproduced |
 | Where did a wrong value come from? | Value history and value properties on the Mac engine. | partly built; `blnk` (M285, M291) |
+| Does a service leak open files, sockets, threads, or memory per request, also after a reconnect, a retry, or a failed request? | `hydo explore --leaks` reads each service's counts after every command and fails a run whose counts grow with the commands. The faults start the leaks on error paths, and the shrink keeps the fault (`hydo guide leaks`). | built; M568 (tentative number), the example `leaks` |
 | Did the faults reach the error handling at all? | `error_paths: true` records which `if err != nil` bodies, `Err` returns, `?` branches, panics and retry functions ran in each run. `hydo report --paths` lists what only faults reached, against `hydo explore --no-faults`, and what no run reached. | partly built; `blnk` on the Mac engine (M306; open item 155) |
 | What is the smallest schedule after which a service never starts again? | `hydo explore` shrinks a service that does not start again (`ERROR <svc> restart failed`) and a workload or a check that does not end (`TIMEOUT workload`, the Mac engine's `exit budget exhausted`) by the error's signature, as it shrinks a violation. A system's detection of the damage that hydo made is shrunk only with `--shrink-detected-damage`. | built; M339; the Redis quickstart on the Mac engine, hvx and KVM, the scripted engine; TIMEOUT shrinks on hvx and exit-budget shrinks on KVM (M341) |
 | Does the cluster upgrade in place? | `U=` switches a member's version during a run, and `hydo explore --upgrades` draws it. | built; `etcd-upgrade` (M238) |
@@ -188,7 +189,6 @@ last line names the ideas that would answer more.
 Ideas that would answer more:
 
 - [Configuration as an explored dimension](#configuration-as-an-explored-dimension);
-- [Soak tests with exact resource counts](#soak-tests-with-exact-resource-counts);
 - [Value properties over two values and over call order](#value-properties-over-two-values-and-over-call-order);
 - [Clocks per service](#clocks-per-service);
 - [A fault that repeats](#a-fault-that-repeats);
@@ -352,18 +352,6 @@ that a milestone builds moves into the tables of this page with its new status.
   and a schedule token that names them.
 - **Where it came from.** The user's chart of testing stages; being built as Milestone 299
   (tentative number), not in `main` on 2026-11-17.
-
-### Soak tests with exact resource counts
-
-- **What it is.** A long run that counts memory, open files, disk use, and work per operation
-  at every step, and fails when a count grows without a bound.
-- **Why it matters.** A leak shows only after hours. In a deterministic run, every count is
-  exact, so a growth of one page per operation is visible.
-- **What it needs.** The guest-side counters of `docs/design/cost-tracking.md` section 6, read at
-  every step, and runs longer than the 65,536 messages of one run (`hydo_engine_proto::MAX_SENDS`).
-- **Where it came from.** A conversation with the user; the cost experiment (M198), `hydo run
-  --memory` (M239), and `perf:` (M237). Milestone 406 built the account at each service's exit and
-  at the verdict (`docs/design/resource-account.md`). Counts at chosen stops of a run come next.
 
 ### A check that an error path is reached under faults
 
