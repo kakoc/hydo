@@ -315,7 +315,7 @@ pub const KERNEL_IO_SC_PV: Twin = Twin {
 pub const KERNEL_SMP_IO_SC_PV: Twin = Twin {
     of: KERNEL.of,
     file: "bzImage-kvm-smp-io-sc-pv",
-    sha256: "SHA_SMP_IO",
+    sha256: "36c17d65c063bd4b0743a50335120f9f55e12546efcddb5ac5c815a08dec1276",
     version: "6.6.35",
     epochs: (12, u64::MAX),
     variant: None,
@@ -343,7 +343,7 @@ pub const KERNEL_CONTAINERS_IO_SC_PV: Twin = Twin {
 pub const KERNEL_SMP_CONTAINERS_IO_SC_PV: Twin = Twin {
     of: KERNEL.of,
     file: "bzImage-kvm-smp-containers-io-sc-pv",
-    sha256: "SHA_SMP_CI",
+    sha256: "19edd3d02d7bfe16bbb815aa84afe987b9b93a4b27f5758626ec798a99c4d66c",
     version: "6.6.35",
     epochs: (12, u64::MAX),
     variant: Some("containers"),

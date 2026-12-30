@@ -400,7 +400,19 @@
         "guest/bzImage-kvm-containers-io-sc.System.map",
         "guest/bzImage-kvm-containers-io-sc.btf",
         "guest/bzImage-kvm-smp-containers-io-sc.System.map",
-        "guest/bzImage-kvm-smp-containers-io-sc.btf"
+        "guest/bzImage-kvm-smp-containers-io-sc.btf",
+        "guest/bzImage-kvm-io-sc-pv",
+        "guest/bzImage-kvm-smp-io-sc-pv",
+        "guest/bzImage-kvm-containers-io-sc-pv",
+        "guest/bzImage-kvm-smp-containers-io-sc-pv",
+        "guest/bzImage-kvm-io-sc-pv.System.map",
+        "guest/bzImage-kvm-io-sc-pv.btf",
+        "guest/bzImage-kvm-smp-io-sc-pv.System.map",
+        "guest/bzImage-kvm-smp-io-sc-pv.btf",
+        "guest/bzImage-kvm-containers-io-sc-pv.System.map",
+        "guest/bzImage-kvm-containers-io-sc-pv.btf",
+        "guest/bzImage-kvm-smp-containers-io-sc-pv.System.map",
+        "guest/bzImage-kvm-smp-containers-io-sc-pv.btf"
       ],
       "texts": [
         "hydo/dist/licenses/linux-6.6.35/COPYING",
