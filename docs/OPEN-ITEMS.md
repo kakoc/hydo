@@ -5111,3 +5111,25 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       are compared across epochs. `hydo explore`'s lists of failures show the verdict only.
     - The import's reasons that quote the Compose file's words (`its environment names
       api-worker`) keep the Compose name as the file writes it.
+
+321. What Milestone 567 (tentative number), the account of a failure, leaves open.
+    The number may change at the merge, because other branches add items too.
+    - The likely cause is a rule over the type of fault and the broken promise. hydo does not read
+      the app's code, so the account names a place in the code only when a log line or a stack
+      names one. In the nine measured examples, only InvoiceShelf's log named one, and it was in
+      a library.
+    - The account compares the run with no passing run. The facts that the upstream reports
+      took from a contrast run are not in it. Examples are the kill of Zipline that loses nothing,
+      the graceful stop of OpnForm, and the serial runs of EverShop and Kimai. `hydo explain --why` makes such runs, at
+      their cost.
+    - An exploration keeps no services' logs, so a problem's account in `hydo report` of an
+      exploration quotes no log lines. Its run directory (`hydo inspect diagnose --problem N`)
+      has them.
+    - A run without history records (`HYDO-HIST`) gives no times, and the ids are ordered by the
+      confirmed list only. A check whose output names ids that no history record holds gives
+      no "when" sentence (EverShop's orders, Kimai's timers).
+    - The system's name is the manifest's `name:` when no README spells it (`Opnform-dur`, and
+      `Production` for InvoiceShelf's import).
+    - The goldens `hydo/crates/hydo-cli/tests/golden/report/run.html`, `run.txt`,
+      `exploration.html` and `exploration.txt` hold the pages and texts before the account. They
+      need `HYDO_BLESS=1` at the merge.

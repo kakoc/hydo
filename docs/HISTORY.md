@@ -50861,3 +50861,26 @@ the code places and the error lines):
   account of its first problem with a working disk.
 - `story::Project` keeps the project's folder (`dir`), where the account reads the workload's
   commands and their first comment line.
+
+**A fresh reader.** A fresh agent with no knowledge of hydo read the accounts of Svix, EverShop
+and Zipline as a web developer, and said what it understood and what confused it. It understood
+EverShop's race and its fix (a row lock or a conditional update) at once. Its points, and the
+changes they made:
+
+- "after 5 steps" meant nothing to it. A fault that the app's own confirmations place now drops
+  its step ("`redis` was paused, 3 s after Svix confirmed `m4`"), and other steps of a composed
+  workload are its test commands.
+- Svix's verdict named `m5` only, and the next line named four ids: "who names all four?". A
+  claim of loss now says it in one sentence from its lost list: "Your check found 4 messages that
+  Svix confirmed and that never arrived: `m5`, `m6`, `m7` and `m8`." The verdict's "process 5 at
+  218.535 s" is gone from the account.
+- PostgreSQL's duplicate-key error "hangs there unexplained". The error scan's step now places it:
+  "first while `redis` was paused".
+- "15 of 15 judged operations did not end as the system answered them" and "its effect is not
+  there" were clumsy. A read-back now says "After the restart, your check read back the 15 writes
+  that Zipline had confirmed, and none of them is there: `r0-0` (`5G23H4.png`), `r0-1`, ...", in
+  the order Zipline confirmed them.
+- The fingerprints, a second read-back line and a line of counts were noise. The account shows no
+  fingerprint, at most one line of the check phase, and only the check's lines that name an id.
+- `hydo inspect start ... --at end` came with no word on what it shows. It now follows "Your
+  system as it was when it failed:".

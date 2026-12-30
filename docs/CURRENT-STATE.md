@@ -3841,12 +3841,13 @@ prints the technical report. `hydo explore` in a terminal ends with the problems
 a terminal, or with `--json`, it ends with the JSON summary line that scripts read.
 
 **The account of a failure (Milestone 567, tentative number).** For a failed run, `hydo run` and
-`hydo report <run dir>` first print the failure's account. It has six parts: what the app
-promised (the check's own words), what hydo did (each fault with the last request the app
-confirmed before it, and how long after), and what happened instead (the ids the check names,
-and when the app confirmed them). Then come the likely cause (a rule over the fault and the
-broken promise, with the logs' error lines and code places), the replay command, and how sure
-hydo is (`hydo repro` runs in the directory, an exploration's shrink). `hydo report` of an
+`hydo report <run dir>` first print the failure's account. It has six parts. The first says what
+the app promised, in the check's own words. The second says what hydo did: each fault with the
+last request the app confirmed before it, and how long after. The third says what happened
+instead: the ids the check names, and when the app confirmed them. Then come the likely cause, a
+rule over the fault and the broken promise with the logs' error lines and code places, and the
+replay command. The last says how sure hydo is, from the `hydo repro` runs in the directory or an
+exploration's shrink. `hydo report` of an
 exploration prints one account for each problem, and `hydo explore` ends with the first one's.
 The web page shows the same parts at its top. The technical lines follow under `Details:`. The
 code is `hydo/crates/hydo-cli/src/htmlreport/account.rs`, and the design is
