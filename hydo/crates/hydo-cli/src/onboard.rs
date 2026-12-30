@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 pub const HELP: &str =
     "usage: hydo onboard [DIR] [--compose FILE] [--agent claude|codex|cursor|copilot|gemini|all ...]
                     [--no-skill] [--no-resolve] [--auto [--seeds A-B] [--workers N] [--no-explore]]
+                    [--from-har FILE | --from-postman FILE [--service NAME]]
   starts onboarding the repository at DIR (default: this directory) and prints the next step:
   1. says what it found: a Compose file and its services (and the other Compose files of DIR),
      Dockerfiles, the main language by files, and an existing hydo/ folder;
@@ -56,6 +57,19 @@ pub const HELP: &str =
      stops with one line that names what to add. No skill is installed. Run it again to go on.
   --seeds A-B: the seeds of --auto's exploration (default 1-20); --workers N: its workers
   --no-explore: --auto stops after the clean run
+  --from-har FILE: the workload from a recorded session of the app, a HAR file that a browser's
+     developer tools export (Network, \"Save all as HAR\"). Each kind of write that a later read of
+     the session shows becomes a resource of hydo-drive's plan: the session's sign-in is made
+     again, the ids that one answer gave and later requests sent become the plan's variables, and
+     the text that the read showed becomes each item's own value. The pages that the session read
+     without a sign-in must answer 2xx again after the faults end. On a new folder it goes with
+     --auto (and implies it), in place of --auto's guesses for that service; on a folder that has
+     hydo/hydo.yaml it writes the plan, its commands and its checks into it
+     (docs/design/traffic-workloads.md)
+  --from-postman FILE: the same from a Postman collection (format 2.0 or 2.1), whose test scripts
+     name the variables that one answer gives the next request
+  --service NAME: the service that the recording's requests went to, when its address names
+     none (a session recorded through a published port such as localhost:8080)
   The exit status is 0 when onboarding went as far as asked (with --auto: its run without faults
   passed, whatever the exploration found), and 2 when a step stopped (1 before hydo 0.15.0).";
 
@@ -71,6 +85,9 @@ struct Args {
     seeds: String,
     explore: bool,
     workers: Option<String>,
+    /// `--from-har FILE` (true) or `--from-postman FILE` (false), Milestone 573.
+    from: Option<(PathBuf, bool)>,
+    service: Option<String>,
 }
 
 fn parse(argv: &[String]) -> Result<Args, String> {
@@ -79,6 +96,8 @@ fn parse(argv: &[String]) -> Result<Args, String> {
     let (mut agents, mut skill, mut no_resolve) = (None::<Vec<String>>, true, false);
     let (mut auto, mut seeds, mut explore) = (false, "1-20".to_string(), true);
     let mut workers: Option<String> = None;
+    let mut from: Option<(PathBuf, bool)> = None;
+    let mut service: Option<String> = None;
     let mut i = 0;
     while i < argv.len() {
         let a = argv[i].as_str();
@@ -109,6 +128,26 @@ fn parse(argv: &[String]) -> Result<Args, String> {
             no_resolve = true;
         } else if a == "--auto" {
             auto = true;
+        } else if a == "--from-har" || a == "--from-postman" {
+            let v = argv
+                .get(i + 1)
+                .ok_or(format!("{a} needs a file (hydo onboard --help)"))?;
+            if from.is_some() {
+                return Err("one recording only: --from-har or --from-postman".into());
+            }
+            from = Some((PathBuf::from(v), a == "--from-har"));
+            i += 1;
+        } else if let Some(v) = a.strip_prefix("--from-har=") {
+            from = Some((PathBuf::from(v), true));
+        } else if let Some(v) = a.strip_prefix("--from-postman=") {
+            from = Some((PathBuf::from(v), false));
+        } else if a == "--service" {
+            service = Some(
+                argv.get(i + 1)
+                    .ok_or("--service needs a service's name (hydo onboard --help)")?
+                    .clone(),
+            );
+            i += 1;
         } else if a == "--no-explore" {
             explore = false;
         } else if a == "--seeds" {
@@ -158,6 +197,9 @@ fn parse(argv: &[String]) -> Result<Args, String> {
     if !dir.is_dir() {
         return Err(format!("no such directory: {}", dir.display()));
     }
+    if service.is_some() && from.is_none() {
+        return Err("--service goes with --from-har or --from-postman".into());
+    }
     if let Some(c) = &compose {
         if !dir.join(c).is_file() {
             return Err(format!(
@@ -177,6 +219,8 @@ fn parse(argv: &[String]) -> Result<Args, String> {
         seeds,
         explore,
         workers,
+        from,
+        service,
     })
 }
 
@@ -498,12 +542,23 @@ fn name_of(agent: &str) -> &'static str {
 }
 
 pub fn cmd_onboard(ctx: &Ctx, argv: &[String]) -> i32 {
-    let a = match parse(argv) {
+    let mut a = match parse(argv) {
         Ok(a) => a,
         Err(e) => {
             eprintln!("hydo: {e}");
             return 2;
         }
+    };
+    // Milestone 573 (tentative number): a recorded session of the app
+    let recording = match &a.from {
+        Some((p, har)) => match crate::traffic::load(p, *har, a.service.clone()) {
+            Ok(r) => Some(r),
+            Err(e) => {
+                eprintln!("hydo: {e}");
+                return 2;
+            }
+        },
+        None => None,
     };
     let mut rc = 0;
     // a Compose import's images are copied in before anything else (the first of the next steps)
@@ -594,6 +649,42 @@ pub fn cmd_onboard(ctx: &Ctx, argv: &[String]) -> i32 {
         println!("  hydo folder: {m}");
     } else {
         println!("  hydo folder: none yet");
+    }
+    if let Some(rec) = recording {
+        let n = crate::traffic::app_steps(
+            &rec.steps,
+            &crate::traffic::main_origin(&rec.steps).unwrap_or_default(),
+        )
+        .len();
+        println!(
+            "  recording: {} ({} requests of {} to the app)",
+            rec.label,
+            n,
+            rec.steps.len()
+        );
+        if had_hydo && !a.auto {
+            return match crate::traffic::add_to_folder(dir, &rec) {
+                Ok(lines) => {
+                    for l in lines {
+                        println!("hydo: {l}");
+                    }
+                    println!();
+                    println!("Next: check the folder and run it once without faults:");
+                    println!("  hydo build hydo/hydo.yaml --check && hydo build hydo/hydo.yaml && hydo run \"disk=none | run\"");
+                    println!("  (the trial write of `hydo-drive init` names a line of hydo/workload/helper_drive.conf that the app refuses)");
+                    0
+                }
+                Err(e) => {
+                    println!("hydo: {e}");
+                    2
+                }
+            };
+        }
+        if !had_hydo && !a.auto {
+            println!("hydo: a new folder from a recording goes with --auto: generating the client from the recording");
+            a.auto = true;
+        }
+        crate::traffic::set_current(Some(rec));
     }
 
     // 2. start the folder
