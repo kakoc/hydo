@@ -300,7 +300,7 @@ pub const KERNEL_SMP_CONTAINERS_IO_SC: Twin = Twin {
 pub const KERNEL_IO_SC_PV: Twin = Twin {
     of: KERNEL.of,
     file: "bzImage-kvm-io-sc-pv",
-    sha256: "2763e471333c6c4c1c06f0400f514203b71033de586a02fa74e1d91f6891e8cf",
+    sha256: "e9b9cb9d95f29cb843f4f534bf4f5290dfa346fb7fe8af962501673fea703827",
     version: "6.6.35",
     epochs: (12, u64::MAX),
     variant: None,
@@ -315,7 +315,7 @@ pub const KERNEL_IO_SC_PV: Twin = Twin {
 pub const KERNEL_SMP_IO_SC_PV: Twin = Twin {
     of: KERNEL.of,
     file: "bzImage-kvm-smp-io-sc-pv",
-    sha256: "af8408dd4ea5853580a19fe79b9e40dff0393196c1b24409fbc8da04ee28ec6f",
+    sha256: "1ed62b1177ef15add6556b0a5ab230a34dbdb3eab36a2ab4547f6736974cd57c",
     version: "6.6.35",
     epochs: (12, u64::MAX),
     variant: None,
@@ -329,7 +329,7 @@ pub const KERNEL_SMP_IO_SC_PV: Twin = Twin {
 pub const KERNEL_CONTAINERS_IO_SC_PV: Twin = Twin {
     of: KERNEL.of,
     file: "bzImage-kvm-containers-io-sc-pv",
-    sha256: "87fb74f3dc9aed8b7ad0afd387ad6b88a7d4cf7679157c794ba16986b357f50d",
+    sha256: "fd2673261b682a8e27f47ddc18be582776019c456f6b9eb51b4faad5f5b648e2",
     version: "6.6.35",
     epochs: (12, u64::MAX),
     variant: Some("containers"),
@@ -343,7 +343,7 @@ pub const KERNEL_CONTAINERS_IO_SC_PV: Twin = Twin {
 pub const KERNEL_SMP_CONTAINERS_IO_SC_PV: Twin = Twin {
     of: KERNEL.of,
     file: "bzImage-kvm-smp-containers-io-sc-pv",
-    sha256: "264951c4e61817c4f42d08c9b3edfea92710f6bf84694066a693c421d733a158",
+    sha256: "196d7625ab031cd8010efcf38916916c36681cd9e2a546ab13248b93483c76df",
     version: "6.6.35",
     epochs: (12, u64::MAX),
     variant: Some("containers"),

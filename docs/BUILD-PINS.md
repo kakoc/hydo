@@ -1357,10 +1357,10 @@ PROCIO=1 SYNCOOKIES=1 CLOCKPAGE=1 [CONTAINERS=1] [SMP=1] [CHECK=1] [SYMBOLS=1] s
 
 | file | bytes | sha256 |
 |---|---|---|
-| `bzImage-kvm-io-sc-pv` | 3,171,328 | `2763e471333c6c4c1c06f0400f514203b71033de586a02fa74e1d91f6891e8cf` |
-| `bzImage-kvm-smp-io-sc-pv` | 3,421,184 | `af8408dd4ea5853580a19fe79b9e40dff0393196c1b24409fbc8da04ee28ec6f` |
-| `bzImage-kvm-containers-io-sc-pv` | 3,924,992 | `87fb74f3dc9aed8b7ad0afd387ad6b88a7d4cf7679157c794ba16986b357f50d` |
-| `bzImage-kvm-smp-containers-io-sc-pv` | 4,211,712 | `264951c4e61817c4f42d08c9b3edfea92710f6bf84694066a693c421d733a158` |
+| `bzImage-kvm-io-sc-pv` | 3,171,328 | `e9b9cb9d95f29cb843f4f534bf4f5290dfa346fb7fe8af962501673fea703827` |
+| `bzImage-kvm-smp-io-sc-pv` | 3,421,184 | `1ed62b1177ef15add6556b0a5ab230a34dbdb3eab36a2ab4547f6736974cd57c` |
+| `bzImage-kvm-containers-io-sc-pv` | 3,924,992 | `fd2673261b682a8e27f47ddc18be582776019c456f6b9eb51b4faad5f5b648e2` |
+| `bzImage-kvm-smp-containers-io-sc-pv` | 4,211,712 | `196d7625ab031cd8010efcf38916916c36681cd9e2a546ab13248b93483c76df` |
 
 | file | bytes | sha256 |
 |---|---|---|
@@ -1375,7 +1375,7 @@ PROCIO=1 SYNCOOKIES=1 CLOCKPAGE=1 [CONTAINERS=1] [SMP=1] [CHECK=1] [SYMBOLS=1] s
 
 Proof: one GitHub runner for each kernel, with a multi-user Nix 2.18.9 that builds in a sandbox,
 ran `nix-build` and then `nix-build --check`. All four reported "the second build has the same
-bytes" (run 52741200406, Milestone 569). The bare-metal machine's single-user Nix built
+bytes" (run 52745138391, Milestone 569). The bare-metal machine's single-user Nix built
 `bzImage-kvm-io-sc-pv` to the same bytes. The RDTSC audit of each `vmlinux` lists the same 10
 sites as `bzImage-kvm-cg`'s. The second build's symbols match the pinned build's for three
 kernels, and differ in one line for `bzImage-kvm-smp-io-sc-pv`, as for kernels of the epochs 7
