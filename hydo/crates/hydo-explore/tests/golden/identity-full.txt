@@ -1283,6 +1283,9 @@ input	hydo/onboard/examples/scylladb/hydo/workload/parallel_driver_reinsert	381a
 input	hydo/onboard/examples/scylladb/hydo/workload/parallel_driver_update	e8e47111109858ff480a298ca6a376fb2b19953193cd5180fb39592ce6b4bbb3
 input	hydo/onboard/examples/scylladb/hydo/workload/serial_driver_compact	9b9bc88bb5f1812797a6e4b2345e35bbd42a65d2cc23ea8c8ab03e7bd077cd69
 input	hydo/onboard/examples/scylladb/hydo/workload/serial_driver_repair	c98bc7f99b6e14481cb36590c82925e4dcf1fc292974c51db9da192a1630fb05
+input	hydo/onboard/examples/seats/hydo/hydo.yaml	fb4458bb47081655738555d881d52d6d86f15d25d74395bab515bf307fa6baba
+input	hydo/onboard/examples/seats/hydo/checks/final_seats	f32493d6f05d74555a449afd863bd4ed05206c6ada0414baa7bbe8064d64b799
+input	hydo/onboard/examples/seats/hydo/workload/parallel_driver_buy	01ed3828ea02be2e1301e98698db75859460765a1df11e9125772f362a5171be
 input	hydo/onboard/examples/seaweedfs/hydo/hydo.yaml	389f671a76ef1092bd397e203664c87430f11ef814d3dc1fc710fd83fb3c41e1
 input	hydo/onboard/examples/seaweedfs/hydo/checks/eventually_available	b68c0e3f6dc687e686c7f8416e39235677c7d0d545a6306df9325721a5dd18ba
 input	hydo/onboard/examples/seaweedfs/hydo/checks/final_list	28192e616d119b10b6b74314f12f5459399f0f7e4fcb925ac6e065bb3a3fea7b
@@ -7383,6 +7386,42 @@ chunk	hydo/onboard/examples/scylladb/hydo/hydo.yaml/hvm/FalseFalse	8	256	becd967
 chunk	hydo/onboard/examples/scylladb/hydo/hydo.yaml/hvm/FalseFalse	9	256	9f9ab726cd381d6e41d8fa88ab1e909ae2595e2b77f77c0430956b8780255c79
 chunk	hydo/onboard/examples/scylladb/hydo/hydo.yaml/hvm/FalseFalse	10	256	f41cf968810fade7f04b3be0b577d09a2a935fa7b2a6f3a9aefa74f7e2523e9b
 chunk	hydo/onboard/examples/scylladb/hydo/hydo.yaml/hvm/FalseFalse	11	33	69d9d5379e1708cf5a3fb0ce7dd9d33cc82870418ef50e69959390c5132592cc
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvx	0	256	6c1a405aeb60b18d228881d7de4e37cc4faf0d4693223e37a8512c2fdafa324c
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvx	1	256	3664e3fab1656a0d28a8af5985ec48a64141a5d0d78bea53bdf76ef7b1e9661c
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvx	2	256	62d5d1441887dd94d5e214462d3da726fdade9acbd650aeb78b5625cea4d79b0
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvx	3	256	802acd7a3d77e071d75dbcd448eff5c8526ddef0188b66818c79ea69a49143e0
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvx	4	256	e45dc3ff2a037dc00863a4892f91440b64de531be33712e220194233e15f8551
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvx	5	256	98f3923d7ff48bcc6d0f1ed7a409a8dffecf570ea7dc2dddeb06ba3387fed15a
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvx	6	256	29ea968c4d3665c51cbfe110431c9aa63332b8b541c1deffce80d6d423758ae7
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvx	7	256	ca9192bd884952e57f0dc297105a222b9619bf18d510d94c3c3204e6a0f001c4
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvx	8	256	b082984ae7adf4d07b661a8b7997b056cdff8767d41da20888e88d490a74dfc7
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvx	9	256	fe352ecae31b0ef98aec1935f0646e0507cb3cea56b62cc9e786912d4bfd3920
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvx	10	256	702087b9b82050e090d2d1a4c15bb129dabd6bc09f139438f196f0dac0faf473
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvx	11	40	000ab36898a503682530504a4809175c26b39b4be43e4fd2e22e59d6002d7a60
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvm/TrueTrue	0	256	cac78fbd5a210edf4a67850e204f506844acde6dc1d1520409fb65b1e61796ff
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvm/TrueTrue	1	256	4290f0d6072573753fae0b255d5868aca56eff2df5f948238a1a11af83ddfa15
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvm/TrueTrue	2	256	fcb68056019f1fd7027e146d19b76fc11622fab518d62ee0923411da78a3828a
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvm/TrueTrue	3	256	778cef2e2267cb3146156d14d1d9576d65827dec5a9142a18ec97d0ff7d11be8
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvm/TrueTrue	4	256	11be200b4e8f57eee95e7c6eef9e8ff15a2b814e1568319d9bb8b48c0e17f567
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvm/TrueTrue	5	256	f45473295ced43a603e36a826af8a79f636a2373de9949ca07551927f5b3ebc9
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvm/TrueTrue	6	256	4a4b41e212db81628cbd72b08dce5cc158081348ef3e58f0054a40dda4ff42d7
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvm/TrueTrue	7	256	7c447ea86ab9eec1baf91c26249e74ddf264e2e10878a6e195394e33f85f5922
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvm/TrueTrue	8	256	79c28fa2725257150e118e8798c3d87f94009378f09523957cf987b2873ebdea
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvm/TrueTrue	9	256	a4636e3b3a725ec10ba9883683e41455469ad357f5e6d51add25a5dd89233cf1
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvm/TrueTrue	10	256	66e56fa49f55c23a5f2cfa4243e7f54c8acaec1f571578407b37407dd73f762c
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvm/TrueTrue	11	37	bc363abd99126df0db64c47f2d63ce0428da912e9e17587b573c860f58bb8d50
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvm/FalseFalse	0	256	3baecbd701cad6343ab14cef8b4bb75183aa4d360e9292440a830214d8730ee5
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvm/FalseFalse	1	256	531f8113295b3fc3c96b01c27c0f4ce2a8652bdac8b5919a63afe05865e881c6
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvm/FalseFalse	2	256	cc29653bdee7514f1558d5a297c7dfff65891943ac8ab1cfdcee7e51666a5e6e
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvm/FalseFalse	3	256	7a56462980ddcb9daf7262113e0d5f137d54845114900197f04d707f4648995c
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvm/FalseFalse	4	256	b055b334b16c5901e17137470de9b05216dd4c17bc487ae65e7d2ae4b7f255ef
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvm/FalseFalse	5	256	c94b8cc4890648b47abac385ce6ec2da78491c663d6277d7fc2c0b32c9f4e098
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvm/FalseFalse	6	256	a7954d1cceddcca27dd1e44ee282efeb98af58c9098ddb68f07e49b300e980ba
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvm/FalseFalse	7	256	960676f50c599841abd5841e7ecd8f02380445f332ad88b39501f68e910bedfc
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvm/FalseFalse	8	256	541f0bf6b067d45d84ae8bb961dba292961fd1867157d5f4aa7006280cef7ff0
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvm/FalseFalse	9	256	9e6185a06b659dab3cae6cc3b1a0a3b336a22b19d150b4b0c83f328357022d11
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvm/FalseFalse	10	256	d8a34bb7a3fc9a74df3ba0bcd866776a3af9e983cac826d7d2e50203e871f34d
+chunk	hydo/onboard/examples/seats/hydo/hydo.yaml/hvm/FalseFalse	11	32	bd40bf550fc60f838859c6216622bbeb2e6c770758a3a9c09fe8e79cc703b93a
 chunk	hydo/onboard/examples/seaweedfs/hydo/hydo.yaml/hvx	0	256	a0487ef21570128d0fd30b9fb5f646034bc46bc9c9330e48f497aa6645d33f0f
 chunk	hydo/onboard/examples/seaweedfs/hydo/hydo.yaml/hvx	1	256	6ad35badf34a28ce53874e4cef1575e65d649ac12a728eaea4574e4cd8d8fc16
 chunk	hydo/onboard/examples/seaweedfs/hydo/hydo.yaml/hvx	2	256	c59d1c03cba06135ee1d4a6ac872c03a934432e52bfa7231c38aadd2ad1383b7
