@@ -161,7 +161,11 @@ filled once from the machine with the Nix store paths).
   number) the same files also have the console's strings, and their pins changed. They are
   `guest/bzImage-kvm-io-sc-pv`, `guest/bzImage-kvm-smp-io-sc-pv`,
   `guest/bzImage-kvm-containers-io-sc-pv` and `guest/bzImage-kvm-smp-containers-io-sc-pv`, each
-  with its `.System.map` and `.btf`. Put them in `~/hydo/build`, made with a sandboxed Nix by
+  with its symbol files: `bzImage-kvm-io-sc-pv.System.map`, `bzImage-kvm-io-sc-pv.btf`,
+  `bzImage-kvm-smp-io-sc-pv.System.map`, `bzImage-kvm-smp-io-sc-pv.btf`,
+  `bzImage-kvm-containers-io-sc-pv.System.map`, `bzImage-kvm-containers-io-sc-pv.btf`,
+  `bzImage-kvm-smp-containers-io-sc-pv.System.map` and `bzImage-kvm-smp-containers-io-sc-pv.btf`.
+  Put them in `~/hydo/build`, made with a sandboxed Nix by
   `PROCIO=1 SYNCOOKIES=1 CLOCKPAGE=1 [SMP=1] [CONTAINERS=1] sh hv/kvm/linux/build-kernel.sh`, and
   the same with `SYMBOLS=1` (docs/BUILD-PINS.md, "The KVM kernels with the clock page").
 - From the first release with Milestone 574 (tentative number), the Mac tarball also ships the

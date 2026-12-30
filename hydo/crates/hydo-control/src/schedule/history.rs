@@ -74,6 +74,9 @@ fn spec(c: &Value) -> String {
         if hydo_image::defaults(hydo_image::EPOCH, "x86_64").acked_unread {
             hydo_manifest::messages::unread_undecided(&mut sp);
         }
+    } else if c["type"].as_str() == Some("api-consistency") {
+        // Milestone 571 (tentative number): the API consistency check has no keys of its own,
+        // as hydo-build compiles it (hydo_build::shell's check_spec)
     } else {
         sp.insert(
             "consistency".into(),
