@@ -11,7 +11,7 @@
 //!   Each sale is appended to the journal (`/data/seats/tickets`, one line `<seat> <who>`).
 //! - `GET /stats`: `free=<n>`.
 //!
-//! `seats [--lock] [--seats N]` (default 3 seats) listens on 0.0.0.0:8080.
+//! `seats [--lock] [--seats N]` (default 3 seats; the example sells 20) listens on 0.0.0.0:8080.
 
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};

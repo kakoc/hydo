@@ -26,7 +26,7 @@ data:
 
 services:
   - name: seats
-    cmd: "/bin/seats --seats 3 {{lock}}"
+    cmd: "/bin/seats --seats 20 {{lock}}"
     ready: wget -q -O- http://127.0.0.1:8080/stats | grep -q free=
     port: 8080
 
@@ -35,7 +35,7 @@ workload:
   timeout: 300
 
 faults: [kill, network]   # network: tc in the image, for the slots of --strategy races
-test:   # the command of workload/: one ticket per command, up to four sales at once
+test:   # the command of workload/: one ticket per command, up to four sales at once, 20 seats
   parallel: 4
   per_round: 4
   round_ms: 300
