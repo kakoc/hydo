@@ -2961,6 +2961,22 @@ bugs are Garage on SQLite (#1571, `garage/hydo/hydo-sqlite.yaml`), ClickHouse's 
 database (#4584, `meilisearch/fresh/`). A new minor candidate: a Kvrocks backup that `BGSAVE` reported
 done is the older one after a power cut (`kvrocks/backup/`).
 
+**The leak finder (M568, tentative number).** `--leaks[=N]` of `hydo run`, `hydo explore`,
+`hydo repro` and `hydo shrink` (or `HYDO_LEAKS=N`) reads each service's counts from guest memory
+after every N commands of the composer's workload. The counts are its threads, processes,
+sockets, open files, resident and anonymous memory, and the data disk's use. It reads as the
+resource account does, and sends nothing to the guest. At the verdict it tests each count in the
+second half of the readings, cut into 4 windows. The lowest value must rise from each window to
+the next and not slow down, and the count must still be there at a reading after the faults
+healed. A growth of threads, processes, sockets, or open files fails an OK run as `VIOLATION
+[leak.<service>.<count>]`. Anonymous memory fails it from 64 KiB per command over at least 64
+readings, with even rises. A slower or stepwise growth of memory and the disk's growth are
+reported only. The explorer shrinks such a failure as any other. A process
+belongs to its service through its own output or its nearest ancestor's, so the workload's
+client processes no longer count in a service's account either. The guide is `hydo guide
+leaks`, the design `docs/design/leak-finder.md`, and the example `hydo/onboard/examples/leaks`
+(open item 328).
+
 ## Looking inside programs
 
 **Every guest thread's stack at a stop (M383, M398 and M418, tentative numbers; hvx, KVM, and the

@@ -2521,3 +2521,9 @@ build machine, before 2026-10-13.
   failure. Examples are a kill in place of a power cut, a graceful stop in place of a kill, and the
   same commands one at a time. The account's likely cause then says what they show. Nothing
   recorded moves.
+- Milestone 568 (tentative number): the leak finder. `--leaks` of `hydo run` and `hydo explore`
+  reads each service's threads, processes, sockets, open files, and memory from guest memory
+  after every command of the workload. An OK run fails when a count grows with the commands after
+  the warm-up and is still there at the verdict. Planted leaks of a file, a buffer, and a socket
+  after a reconnect were found and shrunk on hvx. Healthy examples kept their fingerprints and
+  passed, and nothing recorded moves.

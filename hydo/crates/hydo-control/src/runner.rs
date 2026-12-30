@@ -121,6 +121,19 @@ pub trait Link {
     fn account_progress(&self) -> Option<crate::resources::Progress> {
         None
     }
+    /// Milestone 568 (tentative number): the controller's step at this stop saw the workload's
+    /// `ops`-th command end ([`crate::Controller::ops_ended`]), before any of the step's commands
+    /// went to the link. Where the leak finder reads the services' counts. A link that wraps
+    /// another passes the call on.
+    fn at_ops(&mut self, _stop: &StopInfo, _ops: u64) -> Result<(), LinkError> {
+        Ok(())
+    }
+    /// Milestone 568 (tentative number): the verdict to give in place of the controller's `v`
+    /// (the leak finder's, when `v` is OK and a count grew with the commands); None: `v`. A link
+    /// that wraps another passes the call on.
+    fn amend_verdict(&mut self, _v: &str) -> Option<String> {
+        None
+    }
     /// The run's timing from this stop on (the engine's `TIME`; a schedule's `br=` point).
     fn timing(&mut self, _tokens: &str) -> Result<(), LinkError> {
         Err(LinkError(
@@ -336,6 +349,8 @@ pub fn run_with(
     let mut snapshots = Vec::new();
     let mut console: Vec<(u64, String)> = Vec::new();
     let mut dark = false;
+    // Milestone 568: the workload's commands ended so far ([`Controller::ops_ended`])
+    let mut ops_seen = 0u64;
     let mut outs = crate::outputs::Collector::default();
     outs.services(ctl.service_logs());
     let mut events: Vec<(StopInfo, serde_json::Value)> = Vec::new();
@@ -473,6 +488,13 @@ pub fn run_with(
         let ranges = link.wants_range_starts().then(|| ctl.ranges_started());
         let mut out = Out::new(next_id);
         ctl.step(&stop, &seen, &mut out);
+        // Milestone 568 (tentative number): the step saw more of the workload's commands end;
+        // its commands are not sent yet
+        let ops = ctl.ops_ended();
+        if ops > ops_seen {
+            ops_seen = ops;
+            link.at_ops(&stop, ops)?;
+        }
         // Milestone 340: the step started a step range. Its commands are not sent yet, so a
         // snapshot here holds the guest as it was before the controller decided at this stop.
         if ranges.is_some_and(|r| ctl.ranges_started() > r) {
@@ -584,6 +606,22 @@ pub fn run_with(
                     }
                 }
                 Action::End(e) => {
+                    // Milestone 568 (tentative number): the leak finder's verdict in place of an
+                    // OK one; the transcript records it, so a replay gives it again
+                    let e = match &e {
+                        Ending::Verdict(v) => match link.amend_verdict(v) {
+                            Some(nv) => {
+                                w.push(Record::Report {
+                                    n: stop.n,
+                                    by: "leaks".into(),
+                                    line: nv.clone(),
+                                });
+                                Ending::Verdict(nv)
+                            }
+                            None => e,
+                        },
+                        _ => e,
+                    };
                     w.push(Record::End {
                         n: stop.n,
                         end: e.clone(),

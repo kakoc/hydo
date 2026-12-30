@@ -13,6 +13,7 @@ hazards 16914
 hydo_assert.sh 3539
 inspect 26208
 invariant-patterns 5240
+leaks 4794
 manifest 398853
 messages 22938
 minimum-path 4254

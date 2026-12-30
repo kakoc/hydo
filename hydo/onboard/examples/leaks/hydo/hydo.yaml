@@ -1,0 +1,52 @@
+# The leak finder's example (Milestone 568, tentative number, docs/design/leak-finder.md): a small
+# key/value service in two parts. The front answers HTTP and keeps one connection to the store.
+# The parameter `leak` plants one leak in the front:
+#   none        no leak
+#   fd          each request opens the request log and never closes it
+#   buffer      each request keeps a buffer of 128 KiB
+#   reconnect   after the front opened its connection to the store again, each request opens one
+#               more connection and never closes it (a leak that only a fault starts)
+# Build: ../build.sh puts the static leaky in ../bin/leaky; then
+#   hydo build hydo.yaml --set leak=fd --out out-fd
+# Try:  hydo run out-fd "disk=none | run" --leaks                 -> VIOLATION [leak.front.open_files]
+#       hydo run out-none "disk=none | run" --leaks               -> OK, the same fingerprint as without --leaks
+#       hydo run out-reconnect "disk=none | run" --leaks          -> OK: no fault, no reconnect
+#       hydo explore --image out-reconnect --leaks --seeds 1-20   -> a kill of the store, shrunk
+name: leaks
+description: a front and a store, with a leak to plant per request or after a reconnect.
+hydo_version: "0.3"
+format: 1
+
+params:
+  leak: none                        # none | fd | buffer | reconnect
+
+root:
+  files:
+    - {src: ../bin/leaky, dst: /bin/leaky, mode: "0755"}
+
+data:
+  size_mib: 64
+  dirs: [front]
+
+services:
+  - name: front
+    cmd: /bin/leaky front 8080 7001 {{leak}}
+    ready: /bin/leaky ping 8080
+    port: 8080
+  - name: store
+    cmd: /bin/leaky store 7001
+    ready: tcp:7001
+    port: 7001
+
+workload:
+  steps: 40                         # rounds of the composition; faults are placed at round numbers
+  timeout: 300
+
+test:
+  parallel: 4
+  per_round: 2
+  round_ms: 100
+  command_timeout: 10
+  drain_timeout: 20
+
+faults: [kill, pause]

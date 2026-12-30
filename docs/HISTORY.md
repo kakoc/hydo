@@ -52706,3 +52706,156 @@ equivalence::cli_matches_golden`, `cargo test -p hydo-explore` and `cargo test -
 sentences, the file) and an account test with contrasts on the power cut fixture.
 
 **What stays open** is open item 327.
+
+## Milestone 568 (tentative number): the leak finder
+
+Status: done on 2026-12-30 on the branch `m568-leak-finder`, made from `origin/main` at
+`8c862f98f` (the fingerprint epoch 11). The number may change at the merge. Every run ran on the
+bare-metal machine with hvx, the 0.16.0 release's guest files, and this branch's programs. No VM
+ran on the Mac. Nothing recorded moves at the epoch 11.
+
+**The gap.** A leak, a file, a socket, a thread, or a buffer that a program takes per request
+and never gives back, shows on a real server after hours. Nothing in hydo found one. The
+resource account (Milestone 406) reads each service's counts from guest memory, but only at
+each service's exit and at the verdict, at most 8 times a run. In a hydo run every count is the
+kernel's own and repeats bit for bit, so a growth of one file per command is a clean signal.
+The design is `docs/design/leak-finder.md`, and the guide `hydo guide leaks`.
+
+**1. The measurements.** Six examples ran `disk=none | run` with a reading after every command:
+`redis-composed` with the release's Redis, and the onboarded Shiori, Kanboard with PostgreSQL,
+dufs, Papra, and SilverBullet. Copies of them with 100 rounds ran 152 to 177 commands. In each,
+two runs read the same bytes, and the fingerprint and the control transcript's hash were the same
+with and without the readings. The design's section "Measurements" has the values. Two findings
+shaped the build:
+
+- The account counted the workload's own processes. `redis` had 13 to 36 processes, the
+  `timeout`, `busybox` and `redis-cli` processes of the composer's commands, and its first test
+  failed on them.
+- Memory grows in healthy systems. Papra's heap grew by 456 KiB per command in a run of 33
+  commands. Shiori's and Papra's SQLite page caches grew by 26 and 28 KiB per command over 152
+  commands.
+
+**2. What was built.**
+
+- `hydo_contracts::stacks::resources` reads three more values of each process. They are its
+  anonymous memory (`MM_ANONPAGES`), its sockets (descriptors whose inode's mode is `S_IFSOCK`),
+  and its parent (`real_parent->tgid`). The engines read them in their `RESOURCES` too.
+- A process belongs to the service whose log is its output, or to its nearest ancestor's. Output
+  to another file of the run directory, such as `compose/log.<entry>`, marks hydo's own process,
+  and busybox's processes are never named by `HYDO_SVC` alone. The resource account uses the same
+  rule.
+- The runner asks the controller after each step how many of the workload's commands ended
+  (`Controller::ops_ended`). When the number reaches the next multiple of N, the link reads the
+  counts at that stop (`Link::at_ops`, `resources::Taker::ops`). Nothing reaches the guest.
+- At the verdict the link reads once more (`settled`) and tests each count
+  (`hydo_control::leaks`). The test uses the second half of the readings of the service's last
+  process, in 4 windows. The lowest value must rise from each window to the next and not slow
+  down, and it must still be there at the verdict. Threads, processes, sockets, and open files
+  fail an OK run. Anonymous memory fails it from 64 KiB per command over at least 64 readings,
+  and the data disk's growth is reported only.
+- A leak replaces an OK verdict with `VIOLATION [leak.<service>.<count>] <sentence>`
+  (`Link::amend_verdict`). The control transcript records it as a report of `leaks`, so the
+  explorer reruns and shrinks it as any other failure.
+- `--leaks[=N]` of `hydo run`, `hydo explore`, `hydo repro` and `hydo shrink`, and
+  `HYDO_LEAKS=N`. `hydo repro <run dir>` reads again when the run was recorded with it
+  (`resources.leak_every`). `hydo run` prints a line for each growth.
+- Results format 1 grew by `resources.samples`, `leak_every`, `settled` and `leaks`.
+- The example `hydo/onboard/examples/leaks` plants a leak per request (`fd`, `buffer`) or after a
+  reconnect (`reconnect`) in a small front with a store.
+
+**3. The planted leaks.** `hydo/onboard/examples/leaks/RESULTS.md` has every run. With `--leaks`:
+
+- `fd`: `VIOLATION [leak.front.open_files]`, 48 to 88 files over 40 commands, 1.00 per command.
+  `--leaks=5` found it too. An exploration of seeds 1-4 failed 3 schedules and shrank them to a
+  composition without a fault.
+- `buffer`: `VIOLATION [leak.front.anon_memory]`, 132 KiB per command. The exploration shrank it
+  to a composition without a fault that kept every command.
+- `reconnect`: passes without a fault. With `K=store@5+2`, `VIOLATION [leak.front.sockets]`, 2.00
+  sockets per command, twice with the same fingerprint `787a6050abee38e3`. An exploration of
+  seeds 1-20 failed 3 schedules: two kills of the store, and one pause that timed the front's
+  request out. The shrink kept the kill: `K=store@8+1 W=3e71cf9e,p1,q2,r200,n27,oanytime_get`.
+- `none`: passes in every run. Its exploration of seeds 1-20 found no failure. In two runs the
+  front's threads and sockets grew while the store was paused, and were back down at the
+  verdict. The first build of the test failed one of them; the reading at the verdict came from
+  it.
+
+A run's fingerprint does not depend on `--leaks`: `fd` gave `1677c742c8a8ead8` with and without
+it. Only the verdict and the control transcript's hash change when a count leaks.
+
+**4. The healthy examples.** With the final programs, the six examples' runs of 33 to 38 commands
+and their copies of 152 to 177 commands passed with `--leaks`. Each kept its fingerprint and its
+control transcript's hash. The reported growths were the memory of Papra and Shiori and one file
+on disk per command of dufs, Papra, and SilverBullet. These runs came before the rule of even
+rises of section 5, which only takes failures and reports away.
+
+**5. Real apps under faults.** `hydo explore --leaks --seeds 1-10 --workers 1` ran on the copies
+with 100 rounds of `redis-composed` and the five real apps. Every exploration but Redis's had
+`--shrink-later`, so the failures of other kinds were not shrunk:
+
+| app | failures | leak verdicts | growths reported only |
+|---|---|---|---|
+| `redis-composed` | 4: 3 `ERROR redis restart failed` with disk errors, 1 key lost on a disk that lies | 0 | none |
+| Shiori | 3, each with a disk fault | 0 | anonymous memory in 5 runs, disk use in 2 |
+| dufs | 3, each with a disk fault | 0 | files on disk in 7 runs |
+| SilverBullet | 4, each with a disk fault | 0 | files on disk in 5 runs |
+| Papra | 3, each with a disk fault (4 before the rule of even rises) | 0 (1 before the rule) | files on disk in 6 runs |
+| Kanboard with PostgreSQL | 3, each with a disk fault (4 before the rule) | 0 (1 before the rule) | none |
+
+The first explorations of Papra and Kanboard each failed one run as a memory leak. Papra's seed 5
+(`T=59:-3600 W=3cc7df19,p1,q1,r300`) grew its heap by 160 KiB per command after the warm-up,
+twice with the same fingerprint. The same composition without the clock step grew it by 156 KiB
+per command, and with `T=59:3600` or `T=20:-3600` by 168 and 173 KiB. So the clock step did not
+cause it. The window rises were 680, 6,780, and 172 KiB: one step of the heap. Kanboard's seed 6
+(`K=app@3+4 O=app-db@82-83:req:delay,1105ms`) grew the PHP app's memory by 12, 36, and 7,720 KiB
+from window to window after the restart, the warm-up of its workers. The rule that memory's
+rises must be even came from these two runs. With it both schedules pass, with the control
+transcript's hash of their runs without `--leaks`, and the planted buffer leak still fails.
+
+No app grew a thread, a process, a socket, or an open file per command under faults. What grew
+per command was memory below the limit (Shiori's and Papra's SQLite page caches), and the files
+that the apps store.
+
+**Tests.**
+
+- `hydo-control` `leaks::tests`:
+  - a file per command is a leak, and a warm-up and requests in flight are none;
+  - memory fails only at 64 KiB per command over 64 readings, and a step of memory is no growth;
+  - a restart starts the series again, and sockets are named before open files;
+  - a growth back down at the verdict is reported only.
+- `hydo-control` `resources::tests::processes_count_for_the_service_whose_log_they_write`: a
+  composer's command, its child with its output in a pipe, and a timer of busybox count for no
+  service.
+- `hydo-contracts` `stacks::resources::tests`: the socket and the anonymous memory of a stop.
+- `hydo` `ctx::leaks_tests`: `--leaks` and `--leaks=N` of the commands that run guests.
+
+**Checks.** On the bare-metal machine:
+
+- `cargo fmt --all --check`, and `cargo clippy --locked -p hydo-contracts -p hydo-results
+  -p hydo-control -p hydo-config -p hydo -p hydo-explore --all-targets -- -D warnings`;
+- `cargo test --locked -p hydo-results` with the schema re-recorded (`HYDO_BLESS=1`), `-p
+  hydo-config` with `INVENTORY.md` re-recorded, and `-p hydo-contracts --lib`: passed;
+- `cargo test --locked -p hydo-control`: the unit tests (74 in the last run of `--lib`) and 178
+  of 179 integration tests passed.
+  The identity corpus (`corpus::the_core_controllers_transcripts_on_the_identity_corpus`) fails
+  because its manifests now include `examples/leaks`. Recorded again into a copy, it grew by the
+  new example's 654 lines and one count (`refused other=109` to `110`), and no other line
+  changed;
+- `cargo test --locked -p hydo-explore`: the unit tests passed. `identity::explorer_identity` and
+  `corpus::explorer_corpus_round_trips` fail for the same reason: their inputs gained the
+  example's files;
+- `cargo test --locked -p hydo --bin hydo`: 454 passed;
+- `cargo test --locked -p hydo-agents --test it`: 16 passed, with `tests/guide-sizes.txt`
+  recorded again for the new topic `leaks`;
+- `cargo test --locked -p hydo --test it`: 90 passed. `equivalence::cli_matches_golden` (4
+  differences: `hydo guide` and `hydo guide --list` on Linux and on the Mac) and
+  `agents_equivalence::agents_as_recorded` and `built_in_skill_as_recorded` (the guide's topics,
+  shifted by one) fail because of the new topic;
+- `sh ci/vale.sh` on the new and changed documents.
+
+The goldens of the corpora, of the command line, and of the agents' commands were not recorded
+again here.
+
+**Recorded values.** Nothing moves at the epoch 11. A reading sends nothing to the guest. Without
+`--leaks` the only change of a run is the account's attribution of processes, and no recorded
+value holds an account. The schema `hydo/schema/results-v1.json` grew by the new fields, and
+`hydo-config`'s `INVENTORY.md` by `HYDO_LEAKS`. Open item 328 has what stays open.

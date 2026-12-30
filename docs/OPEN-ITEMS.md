@@ -5375,3 +5375,23 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       search for the edges of the window.
     - `hydo explore --contrast` runs the contrasts after the exploration, outside its pool of
       workers. `hydo ci run` has no `--contrast`.
+
+328. What Milestone 568 (tentative number, the leak finder) left open. The number may change at
+    the merge, because other branches add items too.
+    - Every run of the proof ran on hvx. The KVM and Mac engines read the account with the same
+      code (`RESOURCES`), so they read the sockets, the anonymous memory, and the parents too,
+      but no run on them used `--leaks`.
+    - The readings come at the ends of the composer's commands. A manifest's `workload.run`
+      gives none, and the run says that the test judged nothing.
+    - The test judges the second half of the readings. A leak that starts late in a run, such as
+      after a fault in its last rounds, can rise in too few windows to fail it.
+    - Memory fails a run only from 64 KiB per command over at least 64 readings, a limit from
+      six examples. A slower memory leak is reported, and a soak run with more commands shows
+      whether it keeps its rate.
+    - A file system's growth is reported only. A file left behind per request on the data disk
+      looks like a store's data.
+    - Rows of a table that should be cleaned up are not counted. A count from a database needs a
+      command in the guest, which changes the run.
+    - One run holds at most 65,536 messages (`hydo_engine_proto::MAX_SENDS`), about 9,000
+      commands. A soak of hours needs runs that continue each other.
+    - A recovery boot after a power cut runs no command, so it gives no reading.

@@ -664,6 +664,15 @@ impl State {
         }
     }
 
+    /// Milestone 568 (tentative number): the launched entries that ended by themselves (ok,
+    /// failed, violation or timeout); the drain's kills are left out.
+    pub fn ops_ended(&self) -> u64 {
+        self.launched
+            .iter()
+            .filter(|l| l.status.as_deref().is_some_and(|s| s != "killed"))
+            .count() as u64
+    }
+
     fn count(&self, st: &str) -> usize {
         self.launched
             .iter()

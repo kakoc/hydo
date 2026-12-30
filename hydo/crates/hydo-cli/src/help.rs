@@ -49,6 +49,8 @@ pub fn of(cmd: &str, linux: bool) -> Option<String> {
   services' ports, `hydo guide races`), to find races between requests that come at once.
   --races-every N makes every N-th seed of the strategy random such a seed; an image built at
   the fingerprint epoch 12 or later does so for every 4th seed, and --races-every 0 turns it off.
+  --leaks[=N] reads each service's threads, sockets, open files and memory after every N
+  commands, and fails a run whose counts grow with the commands (`hydo guide leaks`).
   An image built at the fingerprint epoch 10 or later draws pauses, clock jumps and one-way
   network faults with every strategy; --no-new-faults leaves them out of random and swarm.
   --run-limit SECS ends a run phase after that much host time (hvx: default 900; KVM and the

@@ -2138,6 +2138,40 @@
           "items": {
             "type": "string"
           }
+        },
+        "samples": {
+          "description": "The leak finder's readings (added in Milestone 568, tentative number,\ndocs/design/leak-finder.md): with `--leaks`, the counts after every `leak_every`\ncommands of the workload had ended, in the order of the run.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ResourceSample"
+          }
+        },
+        "leak_every": {
+          "description": "The commands between two readings of the leak finder (added in Milestone 568); absent\nwhen it was off.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "settled": {
+          "description": "The leak finder's reading at the stop where the verdict was given, after the faults\nhealed and the commands ended (added in Milestone 568): a growth fails the run only when\nit is still there.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ResourceSample"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "leaks": {
+          "description": "The counts that grew with the commands after the warm-up (added in Milestone 568), the\nfirst one first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LeakFinding"
+          }
         }
       }
     },
@@ -2339,6 +2373,250 @@
       "required": [
         "total_kib",
         "available_kib"
+      ]
+    },
+    "ResourceSample": {
+      "description": "One reading of the leak finder (added in Milestone 568, tentative number): each service's\ncounts at the stop where the host saw the `ops`-th command of the workload end.",
+      "type": "object",
+      "properties": {
+        "point": {
+          "description": "The stop, in the form `hydo inspect start --at` takes (`run:2210`).",
+          "type": "string"
+        },
+        "at": {
+          "description": "The guest clock of the stop, in nanoseconds.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "ops": {
+          "description": "The workload's commands that had ended by this stop.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "services": {
+          "description": "Each service of the manifest, in its order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ServiceCounts"
+          },
+          "default": []
+        },
+        "filesystems": {
+          "description": "The data disk's file system and each service's own file system.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DiskCounts"
+          },
+          "default": []
+        }
+      },
+      "required": [
+        "point",
+        "at",
+        "ops"
+      ]
+    },
+    "ServiceCounts": {
+      "description": "One service's counts at a reading of the leak finder (added in Milestone 568).",
+      "type": "object",
+      "properties": {
+        "service": {
+          "type": "string"
+        },
+        "processes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "threads": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "open_files": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "sockets": {
+          "description": "The open files that are sockets.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "rss_kib": {
+          "description": "Resident memory in KiB.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "anon_kib": {
+          "description": "Anonymous memory in KiB: the resident memory without shared memory and mapped files.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "pid": {
+          "description": "The lowest process id among its processes: a new one means that the service started\nagain.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "service",
+        "processes",
+        "threads",
+        "open_files",
+        "rss_kib"
+      ]
+    },
+    "DiskCounts": {
+      "description": "One file system's use at a reading of the leak finder (added in Milestone 568).",
+      "type": "object",
+      "properties": {
+        "dir": {
+          "description": "Its mount point in the guest.",
+          "type": "string"
+        },
+        "dev": {
+          "type": "string"
+        },
+        "used_kib": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "inodes_used": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0,
+          "default": 0
+        }
+      },
+      "required": [
+        "dir",
+        "dev",
+        "used_kib"
+      ]
+    },
+    "LeakFinding": {
+      "description": "A count that grew with the workload's commands after the warm-up (added in Milestone 568,\ntentative number, docs/design/leak-finder.md).",
+      "type": "object",
+      "properties": {
+        "what": {
+          "description": "The service, or the mount point of a file system.",
+          "type": "string"
+        },
+        "count": {
+          "description": "`open files`, `sockets`, `threads`, `processes`, `anonymous memory` or `disk use`.",
+          "type": "string"
+        },
+        "unit": {
+          "description": "The unit of `from` and `to`: `files`, `sockets`, `threads`, `processes` or `KiB`.",
+          "type": "string"
+        },
+        "from": {
+          "description": "The lowest value from the first judged reading on, and the value at the last reading.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "to": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "ops_from": {
+          "description": "The commands ended at the first judged reading and at the last one.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "ops_to": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "point_from": {
+          "description": "The stops of the first judged reading and of the last one.",
+          "type": "string"
+        },
+        "point_to": {
+          "type": "string"
+        },
+        "readings": {
+          "description": "The judged readings, and in how many of their windows the count's lowest value rose.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "windows": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "windows_up": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "key": {
+          "description": "`<what>.<count>` (`front.sockets`): the id of the verdict `leak.<key>`.",
+          "type": "string"
+        },
+        "fails": {
+          "description": "Whether the growth fails the run.",
+          "type": "boolean"
+        },
+        "settled": {
+          "description": "The count at the reading at the verdict (`settled`), when it read the same processes.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "reported_only": {
+          "description": "Why the growth does not fail the run: a file system's data, a memory growth below the\nlimit, or a count that was back down at the verdict.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "description": "The sentence that `hydo run` prints, and the verdict's text after `VIOLATION [leak.<what>]`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "what",
+        "count",
+        "unit",
+        "from",
+        "to",
+        "ops_from",
+        "ops_to",
+        "point_from",
+        "point_to",
+        "readings",
+        "windows",
+        "windows_up",
+        "key",
+        "fails",
+        "message"
       ]
     },
     "Exploration": {

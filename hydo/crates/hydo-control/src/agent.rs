@@ -974,6 +974,10 @@ pub struct AgentEngine {
     /// default on; `HYDO_RESOURCES=0` turns it off). It is taken only when the guest kernel's
     /// `System.map` is beside the kernel.
     pub resources: bool,
+    /// Milestone 568 (tentative number): the leak finder's readings, one after every this many
+    /// of the workload's commands (`hydo_config::run::Control::leaks`, `HYDO_LEAKS`, `--leaks`);
+    /// None: off. It needs the resource account.
+    pub leaks: Option<u64>,
     /// Milestone 467: `QUIET` where the controller allows it
     /// (`hydo_config::run::Control::quiet_stops`, default on; `HYDO_QUIET_STOPS=0` turns it
     /// off). The run is the same either way.
@@ -998,6 +1002,7 @@ impl AgentEngine {
             cadence,
             spin_rewind: true,
             resources: true,
+            leaks: None,
             quiet: true,
             loop_clock: None,
             boot_loops: Arc::new(std::sync::Mutex::new(Vec::new())),
@@ -1082,6 +1087,7 @@ impl AgentEngine {
                     inner: Some(w),
                     kind: self.inner.kind(),
                     resources: self.account_setup(spec),
+                    leaks: self.leaks,
                     booted: b,
                     cadence: self.cadence,
                     outdir: spec.outdir.clone(),
@@ -1138,6 +1144,7 @@ impl AgentEngine {
         self.spin_rewind = c.spin_rewind;
         self.plan.cost = c.cost;
         self.resources = c.resources;
+        self.leaks = c.leaks;
         self.quiet = c.quiet_stops;
         self.loop_clock = c.loop_clock;
         self
@@ -1297,6 +1304,7 @@ impl AgentEngine {
                 .in_engine(crate::resources::reads_in_engine(self.inner.kind()))
                 .with_stacks(stacks_file.clone())
                 .with_engine_log(errlog.clone())
+                .with_leaks(self.leaks)
         });
         let mut cr = self.inner.one_controlled(spec, &eng, &errlog)?;
         let mut note = String::new();
@@ -1465,6 +1473,8 @@ pub struct AgentWorker {
     kind: EngineKind,
     /// Milestone 406: what each run's resource account needs (None: not taken).
     resources: Option<Arc<crate::resources::Setup>>,
+    /// Milestone 568 (tentative number): [`AgentEngine::leaks`].
+    leaks: Option<u64>,
     booted: Booted,
     cadence: u64,
     outdir: PathBuf,
@@ -1958,6 +1968,7 @@ impl AgentWorker {
                 .in_engine(crate::resources::reads_in_engine(self.kind))
                 .with_stacks(stacks_file)
                 .with_engine_log(self.errlog.clone())
+                .with_leaks(self.leaks)
         })
     }
 
