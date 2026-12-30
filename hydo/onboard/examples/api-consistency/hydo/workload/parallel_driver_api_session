@@ -1,0 +1,4 @@
+#!/bin/sh
+# hydo: timeout=60
+# One session of three concurrent clients of the notes API (hydo-drive api, history api.r0).
+exec hydo-drive api

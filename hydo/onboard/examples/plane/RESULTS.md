@@ -266,6 +266,15 @@ other build parameters (a build in `.hydo/params-twin-after`). It adds the claim
 at-most-one` for what `final_unique` judges. The folder keeps its workarounds, so its recorded
 values stay; the two keys are defaults from the fingerprint epoch 8.
 
+## The API consistency check (Milestone 571, tentative number)
+
+`consistency/hydo/` runs the same services with hydo-drive's consistency workload: `pnc init`
+makes the user and the API key, `hydo-drive init` makes a project, and three clients at once
+create, update, read, list and delete its work items. The check `api.r0` (`type:
+api-consistency`) judges what they saw. On hvx two runs without faults gave `8431d73c7800d371`
+with 96 reads judged, and seeds 1 to 20 found nothing. `docs/design/api-consistency.md` has the
+numbers.
+
 ## Summary (moved from AGENTS.md)
 
 **Plane with PostgreSQL, Valkey and RabbitMQ (M425, tentative number).** Plane 1.5.1 runs with

@@ -1,0 +1,63 @@
+# The API consistency check (Milestone 571, tentative number; docs/design/api-consistency.md,
+# `hydo guide api-consistency`) on a small notes service with a cache in front of its store.
+#
+# notes (src/, Go) is two services: `db`, a durable key-value store that syncs every write, and
+# `api`, the notes API over it with a cache of the notes it read. hydo-drive's consistency
+# workload (workload/helper_drive.conf) creates, updates, reads, lists and deletes notes from three
+# concurrent clients, and the check `api.r0` judges what they saw. build.sh builds the program;
+# the param `bug` chooses the variant:
+#   bug: ""          the fix: no finding
+#   bug: stale       while the store starts again, the API answers its last copy of a note and
+#                    keeps it in its cache after the store is back: K=db@4+2 -> VIOLATION
+#                    [api.r0.fresh-reads] (also deletes-stay, monotonic-reads, list-agrees)
+#   bug: lostupdate  an update with If-Match checks the version and then writes without a
+#                    condition: two updates that read the same version both succeed, without a
+#                    fault -> VIOLATION [api.r0.no-lost-updates]
+#   hydo build hydo/onboard/examples/api-consistency/hydo/hydo.yaml --set bin=<out dir> --set bug=stale
+name: api-consistency
+description: a notes API with a cache in front of its store, judged by hydo's API consistency check.
+
+params:
+  bug: ""                        # "" (the fix) | stale | lostupdate
+  bin: "../../../../../build"    # where build.sh put notes
+
+guest:
+  ram_mib: 512
+
+data:
+  size_mib: 64
+  dirs: [notes]
+
+root:
+  files:
+    - {src: "{{bin}}/notes", dst: /bin/notes, mode: "0755"}
+
+services:
+  - name: db
+    cmd: /bin/notes db --dir /data/notes
+    ready: tcp:7001
+    port: 7001
+  - name: api
+    cmd: /bin/notes api --bug "{{bug}}"
+    ready: "hydo-drive ready http 127.0.0.1:8080 /health"
+    port: 8080
+    depends_on: [db]
+
+workload:
+  steps: 16
+  timeout: 300
+
+faults: [kill, pause, network]
+test:   # one session of hydo-drive api at a time, a round every 500 ms
+  parallel: 1
+  per_round: 1
+  round_ms: 500
+  max_commands: 4                # hvx keeps 64 KiB of the console: four sessions and the read-back fit
+  command_timeout: 120
+  first_records: true
+checks:
+  - id: api.r0
+    type: api-consistency
+    history: api.r0                # hydo-drive api records every request here
+    msg: the notes API
+    final: hydo-drive api-final    # every note and the list again after the faults heal

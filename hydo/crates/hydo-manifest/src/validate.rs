@@ -312,6 +312,8 @@ pub(crate) const KNOWN_CHECK: &[&str] = &[
     "description",
 ];
 const CHECK_TYPES: &[&str] = &["linearizable", "list-append"];
+/// Milestone 571 (tentative number): the API consistency check (hydo-history's `api` module).
+const API_CHECK: &str = "api-consistency";
 
 /// The keys of a history check of any type: [`KNOWN_CHECK`] and a messages check's own.
 pub(crate) fn known_check_all() -> Vec<&'static str> {
@@ -1775,7 +1777,7 @@ fn validate_checks(m: &Value, inv_ids: &[String]) -> R<()> {
         ids.push(cid);
         let t = need_str(c, "type", &wh)?;
         // (the message keeps its recorded words: a messages check is told apart above)
-        if !CHECK_TYPES.contains(&t.as_str()) && t != messages::TYPE {
+        if !CHECK_TYPES.contains(&t.as_str()) && t != messages::TYPE && t != API_CHECK {
             return Err(err(format!(
                 "{}: type must be one of {}",
                 wh,
@@ -1798,6 +1800,15 @@ fn validate_checks(m: &Value, inv_ids: &[String]) -> R<()> {
                     && obj_get(o, "final").is_some_and(truthy)
             });
             messages::validate(c, &wh, shared_drain)?;
+        } else if t == API_CHECK {
+            // Milestone 571 (tentative number): its records and its properties are fixed
+            for k in ["model", "initial", "consistency"] {
+                if obj_get(c, k).is_some() {
+                    return Err(err(format!(
+                        "{wh}: {k}: is not a key of type: {API_CHECK} (hydo guide api-consistency)"
+                    )));
+                }
+            }
         } else if t == "linearizable" {
             let model = obj_get(c, "model")
                 .cloned()

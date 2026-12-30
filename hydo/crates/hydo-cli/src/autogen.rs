@@ -6188,6 +6188,13 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
         body = b;
         g.said.extend(said);
     }
+    // Milestone 571 (tentative number): the consistency workload of the API, opt-in (`hydo
+    // onboard --auto --consistency`)
+    if consistency_on() {
+        let (b, said) = with_consistency(&body, top);
+        body = b;
+        g.said.extend(said);
+    }
     plan.push_str(&body);
     g.plan = plan;
     let drive = res > 0 || !sql;
@@ -6206,6 +6213,7 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
         return Ok(g);
     }
     g.files.extend(drive_files(&ops, replicas_at_all));
+    g.files.extend(api_files(&g.plan));
     if !ops.documented.is_empty() {
         g.files.push((
             "known-findings.yaml".into(),
@@ -6224,6 +6232,7 @@ pub fn generate(manifest_text: &str, top: &Path) -> Result<Generated, String> {
     if ops.retries {
         g.manifest = with_effects_claim(&g.manifest);
     }
+    g.manifest = with_api_checks(&g.manifest, &api_resources(&g.plan));
     for s in &svcs {
         let is_mastodon = webapp_of(s).is_some_and(|w| w.3.starts_with("Mastodon"));
         if let (true, Some(a)) = (is_mastodon, &s.addr) {
@@ -6938,6 +6947,263 @@ pub fn with_retries(body: &str, top: &Path) -> (String, Vec<String>) {
 
 /// The messages check over what hydo-drive wrote, as an item of `checks:`.
 const DRIVE_CHECK_ITEM: &str = "  - id: writes\n    type: messages\n    history: drive                 # hydo-drive records every write here\n    msg: every write that the system acknowledged is still there\n    final: hydo-drive readback     # the read-back of every acknowledged write\n    claims:\n      acked_outcome:\n        effect: recorded\n";
+
+/// Milestone 571 (tentative number): whether `hydo onboard --auto` writes the consistency
+/// workload of the API: with `hydo onboard --auto --consistency`, which sets this. It adds
+/// requests to every run, so no epoch makes it the default yet (docs/design/api-consistency.md).
+pub static CONSISTENCY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn consistency_on() -> bool {
+    CONSISTENCY.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The HTTP resources of a plan with an `update` or a `delete` line: the ones that `hydo-drive
+/// api` drives.
+pub fn api_resources(plan: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut cur: Option<String> = None;
+    for l in plan.lines() {
+        if let Some(rest) = l.strip_prefix("resource ") {
+            let f: Vec<&str> = rest.split_whitespace().collect();
+            cur = (f.get(1) == Some(&"http")).then(|| f[0].to_string());
+            continue;
+        }
+        let t = l.trim_start();
+        if (t.starts_with("update ") || t.starts_with("delete ")) && l.starts_with(' ') {
+            if let Some(r) = &cur {
+                if !out.contains(r) {
+                    out.push(r.clone());
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The workload command of each resource that `hydo-drive api` drives.
+pub fn api_files(plan: &str) -> Vec<(String, String)> {
+    api_resources(plan)
+        .into_iter()
+        .map(|r| {
+            (
+                format!("workload/parallel_driver_api_{r}"),
+                format!("#!/bin/sh\n# hydo: timeout=120\n# One session of concurrent clients that create, update, read, list and delete objects of\n# resource {r}, recorded in the history api.{r} (hydo-drive api; the check api.{r}).\nexec hydo-drive api --resource {r}\n"),
+            )
+        })
+        .collect()
+}
+
+/// The `api-consistency` check of a resource, as an item of `checks:`.
+pub fn api_check_item(rid: &str) -> String {
+    format!("  - id: api.{rid}\n    type: api-consistency\n    history: api.{rid}               # hydo-drive api records every request here\n    msg: the API of resource {rid}\n    final: hydo-drive api-final --resource {rid}   # every object and the list again after the faults heal\n")
+}
+
+/// A manifest with the `api-consistency` check of each resource after its drive check; one that
+/// has them, or has no drive check, stays as it is.
+pub fn with_api_checks(manifest: &str, rids: &[String]) -> String {
+    let add: String = rids
+        .iter()
+        .filter(|r| !manifest.contains(&format!("history: api.{r} ")))
+        .map(|r| api_check_item(r))
+        .collect();
+    if add.is_empty() {
+        return manifest.to_string();
+    }
+    let Some(k) = manifest.find(DRIVE_CHECK_ITEM) else {
+        return manifest.to_string();
+    };
+    // after the drive check's own lines (its claims may have grown, Milestone 566)
+    let mut end = k + DRIVE_CHECK_ITEM.len();
+    for l in manifest[end..].split_inclusive('\n') {
+        if l.starts_with("      ") {
+            end += l.len();
+        } else {
+            break;
+        }
+    }
+    format!("{}{add}{}", &manifest[..end], &manifest[end..])
+}
+
+/// The field of a JSON write body that holds the item's value (`"title":"{v}"`), at its top.
+pub fn value_field(write: &str) -> Option<String> {
+    let body = write.splitn(4, ' ').nth(3)?;
+    let re = regex::Regex::new(r#"^\s*\{.*?"([A-Za-z_][A-Za-z0-9_]*)"\s*:\s*"\{v\}""#).ok()?;
+    let c = re.captures(body)?;
+    // only a field of the top object: no `{` between the start and the field
+    let head = &body[..c.get(1)?.start()];
+    (head.matches('{').count() == 1).then(|| c[1].to_string())
+}
+
+/// What an API offers for one item path (`/notes/{x}`): an update (method), a delete, and
+/// whether its updates take `If-Match` (a header parameter, or a `412` answer).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct ItemOps {
+    pub update: Option<String>,
+    pub delete: bool,
+    pub if_match: bool,
+}
+
+/// The update and the delete of an item path in an OpenAPI description.
+pub fn openapi_item_ops(spec: &Value, item: &str) -> ItemOps {
+    let mut o = ItemOps::default();
+    let Some(paths) = spec.get("paths").and_then(Value::as_object) else {
+        return o;
+    };
+    let base = spec_base(spec);
+    let want = path_shape(item);
+    for (p, ops) in paths {
+        if path_shape(&format!("{base}{p}")) != want && path_shape(p) != want {
+            continue;
+        }
+        for m in ["put", "patch"] {
+            if let (None, Some(op)) = (&o.update, ops.get(m)) {
+                o.update = Some(m.to_ascii_uppercase());
+                let params = op
+                    .get("parameters")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                let named = params.iter().any(|x| {
+                    let x = resolve(spec, x);
+                    x.get("in").and_then(Value::as_str) == Some("header")
+                        && x.get("name")
+                            .and_then(Value::as_str)
+                            .is_some_and(|n| n.eq_ignore_ascii_case("if-match"))
+                });
+                let precond = op
+                    .get("responses")
+                    .and_then(Value::as_object)
+                    .is_some_and(|r| r.contains_key("412"));
+                o.if_match = named || precond;
+            }
+        }
+        if ops.get("delete").is_some() {
+            o.delete = true;
+        }
+    }
+    o
+}
+
+/// The update and the delete of an item path among the write routes that the scan found.
+pub fn route_item_ops(routes: &[crate::writescan::Route], item: &str) -> ItemOps {
+    let want = path_shape(item);
+    let mut o = ItemOps::default();
+    for r in routes {
+        if path_shape(&r.path) != want {
+            continue;
+        }
+        match r.method.as_str() {
+            "PUT" | "PATCH" if o.update.is_none() => o.update = Some(r.method.clone()),
+            "DELETE" => o.delete = true,
+            _ => {}
+        }
+    }
+    o
+}
+
+/// Milestone 571 (tentative number): the plan's HTTP resources with the consistency workload's
+/// lines. A resource whose write creates (`POST` or `PUT`) and whose read takes the item's id
+/// gets the update and the delete of that item path, from the OpenAPI description, else from the
+/// write routes of the code: `update <METHOD> <read path> <the write's body>`, `delete DELETE
+/// <read path>`, the body's field that holds `{v}`, and `version header ETag` when the update
+/// takes `If-Match`. Returns the plan's resource lines and one line per resource for the report.
+pub fn with_consistency(body: &str, top: &Path) -> (String, Vec<String>) {
+    let specs: Vec<Value> = openapi_files(top)
+        .into_iter()
+        .filter_map(|p| {
+            let t = std::fs::read_to_string(&p).ok()?;
+            Some(as_openapi3(hydo_compose::openapi::load_spec(&t).ok()?))
+        })
+        .collect();
+    let mut routes: Option<Vec<crate::writescan::Route>> = None;
+    let mut out = String::new();
+    let mut said = Vec::new();
+    let mut block: Vec<String> = Vec::new();
+    let mut flush = |block: &mut Vec<String>, out: &mut String, said: &mut Vec<String>| {
+        if block.is_empty() {
+            return;
+        }
+        let head = block[0].clone();
+        let f: Vec<&str> = head.split_whitespace().collect();
+        let line = |k: &str| {
+            block
+                .iter()
+                .find(|l| l.trim_start().starts_with(&format!("{k} ")))
+                .cloned()
+        };
+        let has = |k: &str| line(k).is_some();
+        let (write, read) = (line("write"), line("read"));
+        let item = read.as_ref().and_then(|r| {
+            let p = r.trim_start().strip_prefix("read ")?.trim();
+            (p.starts_with('/') && (p.contains("{sid}") || p.contains("{id}")) && !p.contains(' '))
+                .then(|| p.to_string())
+        });
+        if f.get(2) == Some(&"http") && !has("update") && !has("delete") {
+            if let (Some(w), Some(item)) = (&write, &item) {
+                let ops = specs
+                    .iter()
+                    .map(|s| openapi_item_ops(s, item))
+                    .find(|o| o.update.is_some() || o.delete)
+                    .unwrap_or_else(|| {
+                        let rs =
+                            routes.get_or_insert_with(|| crate::writescan::scan_writes(top).routes);
+                        route_item_ops(rs, item)
+                    });
+                let rid = f.get(1).copied().unwrap_or("r0");
+                let wbody = w
+                    .trim_start()
+                    .splitn(4, ' ')
+                    .nth(3)
+                    .unwrap_or("")
+                    .to_string();
+                let mut add = Vec::new();
+                if let Some(m) = &ops.update {
+                    if wbody.contains("{v}") && !wbody.starts_with("multipart ") {
+                        add.push(format!("  update {m} {item} {wbody}"));
+                    }
+                }
+                if ops.delete {
+                    add.push(format!("  delete DELETE {item}"));
+                }
+                if !add.is_empty() {
+                    if let Some(fd) = value_field(w.trim_start()) {
+                        add.push(format!("  field {fd}"));
+                    }
+                    if ops.if_match && add.iter().any(|l| l.starts_with("  update ")) {
+                        add.push("  version header ETag".into());
+                    }
+                    said.push(format!(
+                        "{rid}: the consistency workload (hydo-drive api): {}",
+                        add.iter().map(|l| l.trim()).collect::<Vec<_>>().join("; ")
+                    ));
+                    block.extend(add);
+                } else {
+                    said.push(format!(
+                        "{rid}: no consistency workload: the API shows no update or delete of {item}"
+                    ));
+                }
+            }
+        }
+        for l in block.drain(..) {
+            out.push_str(&l);
+            out.push('\n');
+        }
+    };
+    for l in body.lines() {
+        if l.starts_with("resource ") {
+            flush(&mut block, &mut out, &mut said);
+            block.push(l.to_string());
+        } else if !block.is_empty() && (l.starts_with(' ') || l.starts_with('\t')) {
+            block.push(l.to_string());
+        } else {
+            flush(&mut block, &mut out, &mut said);
+            out.push_str(l);
+            out.push('\n');
+        }
+    }
+    flush(&mut block, &mut out, &mut said);
+    (out, said)
+}
 
 /// Milestone 509 (tentative number): a kept folder whose plan names a resource but whose
 /// commands never call hydo-drive (the first `--auto` found only a SQL database, and a person
@@ -13677,5 +13943,103 @@ mod tests {
             hydo_image::defaults(hydo_image::EPOCH, "x86_64").drive_retries,
             hydo_image::EPOCH >= 12
         );
+    }
+}
+
+#[cfg(test)]
+mod consistency_tests {
+    use super::*;
+
+    const SPEC: &str = r#"openapi: 3.0.0
+paths:
+  /api/notes:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema: {type: object, properties: {title: {type: string}}}
+      responses:
+        "201":
+          content:
+            application/json:
+              schema: {type: object, properties: {id: {type: string}, title: {type: string}}}
+    get:
+      responses: {"200": {description: all}}
+  /api/notes/{id}:
+    get:
+      responses: {"200": {description: one}}
+    put:
+      parameters:
+        - {in: header, name: If-Match, schema: {type: string}}
+      responses: {"200": {description: ok}, "412": {description: changed}}
+    delete:
+      responses: {"204": {description: gone}}
+"#;
+
+    #[test]
+    fn the_consistency_lines_from_an_openapi_description() {
+        let top = std::env::temp_dir().join(format!("hydo-autogen-api-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        std::fs::create_dir_all(&top).unwrap();
+        std::fs::write(top.join("openapi.yaml"), SPEC).unwrap();
+        let body = "resource r0 http 10.89.0.11:3000\n  service app\n  write POST /api/notes {\"title\":\"{v}\"}\n  sid json id\n  read /api/notes/{sid}\n  list /api/notes\nresource r1 redis 10.89.0.12:6379\n";
+        let (b, said) = with_consistency(body, &top);
+        assert!(
+            b.contains("  update PUT /api/notes/{sid} {\"title\":\"{v}\"}\n  delete DELETE /api/notes/{sid}\n  field title\n  version header ETag\nresource r1 redis"),
+            "{b}"
+        );
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(
+            said[0].starts_with("r0: the consistency workload"),
+            "{said:?}"
+        );
+        // the plan's resources, the command and the check
+        assert_eq!(api_resources(&b), vec!["r0".to_string()]);
+        let f = api_files(&b);
+        assert_eq!(f[0].0, "workload/parallel_driver_api_r0");
+        assert!(f[0].1.contains("exec hydo-drive api --resource r0\n"));
+        let m = format!("name: x\nchecks:\n{DRIVE_CHECK_ITEM}errors: true\n");
+        let m2 = with_api_checks(&m, &api_resources(&b));
+        assert!(
+            m2.contains(&format!(
+                "{DRIVE_CHECK_ITEM}  - id: api.r0\n    type: api-consistency\n    history: api.r0 "
+            )),
+            "{m2}"
+        );
+        assert!(m2.ends_with("errors: true\n"), "{m2}");
+        // twice is once
+        assert_eq!(with_api_checks(&m2, &["r0".to_string()]), m2);
+        // the check is a valid history check of the manifest
+        let _ = std::fs::remove_dir_all(&top);
+    }
+
+    #[test]
+    fn no_lines_without_an_update_or_a_delete() {
+        let top = std::env::temp_dir().join(format!("hydo-autogen-api0-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        std::fs::create_dir_all(&top).unwrap();
+        let body = "resource r0 http a:1\n  write POST /items {\"name\":\"{v}\"}\n  sid json id\n  read /items/{sid}\n";
+        let (b, said) = with_consistency(body, &top);
+        assert_eq!(b, body);
+        assert!(said[0].contains("no consistency workload"), "{said:?}");
+        assert!(api_files(&b).is_empty());
+        // routes of the code: an update by PATCH, no delete, a field inside a nested object
+        let rs = crate::writescan::scan_texts(&[(
+            "server/app.js",
+            "const express = require('express');\nconst app = express();\napp.post('/items', items.create);\napp.patch('/items/:id', items.update);\n",
+        )])
+        .routes;
+        let o = route_item_ops(&rs, "/items/{sid}");
+        assert_eq!(o.update.as_deref(), Some("PATCH"), "{rs:?}");
+        assert!(!o.delete);
+        assert_eq!(
+            value_field("write POST /x {\"data\":{\"name\":\"{v}\"}}"),
+            None
+        );
+        assert_eq!(
+            value_field("write POST /x {\"kind\":1,\"name\":\"{v}\"}").as_deref(),
+            Some("name")
+        );
+        let _ = std::fs::remove_dir_all(&top);
     }
 }

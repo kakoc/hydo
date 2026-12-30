@@ -3567,6 +3567,22 @@ claim undecided, and the run ends as an ERROR, also when other operations were r
 the claim held with `N judged, M undecided`, and Papra's power cuts passed while documents could
 not be read back. An image of an earlier epoch keeps the old rule.
 
+**What clients of an HTTP API saw (M571, tentative number, opt-in).** `hydo-drive api` sends
+creates, updates, reads, lists and deletes of a few objects from several clients at once, and
+records each request in the history `api.<resource>`. A `checks:` entry of `type:
+api-consistency` judges each object with direct rules over the positions of the records. It
+reports five properties as `<id>.<property>`: `fresh-reads`, `monotonic-reads`, `deletes-stay`,
+`no-lost-updates` (only for an app that claims versions) and `list-agrees`. The plan's HTTP
+resource takes the lines `update`, `delete`, `field`, `version` and `consistency`. `hydo onboard
+--auto --consistency` writes them from the OpenAPI description or the write routes. The
+planted example `api-consistency` failed in 2 of 20 schedules with a stale cache and in 16 of 20
+with a lost update. Each failure was shrunk and replayed, and the fix passed 300 schedules.
+Mastodon, NocoDB, and Plane had no finding in 20 schedules each on hvx. Karakeep's search index
+came late after a kill and a clock step back, by the length of the step.
+Nothing recorded moves:
+hydo-drive's new commands wait for its re-pin at the epoch 12. Reference: `hydo guide checks`;
+design: `docs/design/api-consistency.md`; evidence: `docs/HISTORY.md` Milestone 571; open item 329.
+
 ## Exploration
 
 **The race finder (M559, tentative number, opt-in).** `hydo explore --strategy races` finds

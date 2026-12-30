@@ -148,6 +148,19 @@ The repository has an OpenAPI description, `packages/open-api/karakeep-openapi-s
   s6 services in a shell command.
 - `hydo-drive`'s plan cannot sign up a user and exchange the password for an API key.
 
+## The API consistency check (Milestone 571, tentative number)
+
+`consistency/hydo/` runs the same services with hydo-drive's consistency workload: three clients
+at once create, update, read and delete text bookmarks, and the list is the search for `hydo`,
+which Meilisearch answers. The check `api.r0` (`type: api-consistency`) judges what they saw. On
+hvx two runs without faults gave `6ab9add6551fe879` with 96 reads judged. Seeds 1 to 20 found one
+violation of `list-agrees`, shrunk to `K=web@3+2 T=16:-675` (`74a2805fa835a3b4` twice): a
+bookmark made just before the kill was missing from the search for 120 s after the heal. With a
+read-back of 900 s the search showed it 690 s after the heal, so its index job came late by the
+clock's step back, and nothing was lost. Five runs after a power cut or on a lying disk ended in
+an ERROR of the read-back: the plan's API key has a fixed name, which Karakeep refuses a second
+time, so the recovery boot cannot sign in (open item 329).
+
 ## Summary
 
 Karakeep 0.36.0 with Meilisearch 1.55.0 (Milestone 442, tentative number):

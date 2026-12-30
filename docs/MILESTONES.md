@@ -2527,3 +2527,9 @@ build machine, before 2026-10-13.
   the warm-up and is still there at the verdict. Planted leaks of a file, a buffer, and a socket
   after a reconnect were found and shrunk on hvx. Healthy examples kept their fingerprints and
   passed, and nothing recorded moves.
+- Milestone 571 (tentative number): the API consistency check. `hydo-drive api` sends creates,
+  updates, reads, lists and deletes from several clients at once. `type: api-consistency` judges
+  stale reads, reads that go back in time, deleted objects that come back, lost updates of a
+  versioned API, and the list after the faults. `hydo onboard --auto --consistency` writes it.
+  A planted stale cache and lost update were found and shrunk. The fix, Mastodon, NocoDB, and
+  Plane had no false alarm. Nothing recorded moves.

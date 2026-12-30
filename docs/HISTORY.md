@@ -52859,3 +52859,125 @@ again here.
 `--leaks` the only change of a run is the account's attribution of processes, and no recorded
 value holds an account. The schema `hydo/schema/results-v1.json` grew by the new fields, and
 `hydo-config`'s `INVENTORY.md` by `HYDO_LEAKS`. Open item 328 has what stays open.
+
+## Milestone 571 (tentative number): the API consistency check
+
+Status: done on 2026-12-30, on the branch `m571-api-consistency` (from `origin/main` at
+`8c862f98f`, the fingerprint epoch 11), with tests and every run on the bare-metal machine. The
+number may change at the merge. No VM ran on the Mac. Nothing recorded moves at the epoch 11, and
+no default waits for the epoch 12. The design and the numbers are in
+`docs/design/api-consistency.md`. Users read `hydo guide checks`.
+
+hydo's checks of an app's API judged that every acknowledged write is still there at the end.
+None judged the order of what the clients saw during the run: a stale read from a cache or a
+replica after a restart, a read that goes back in time, an update that silently overwrites a
+concurrent one, a deleted object that comes back, or a list that disagrees with the reads of
+single objects. Caches, read replicas, search indexes and background workers cause these.
+
+**The workload.** `hydo-drive api` (`hydo/crates/hydo-drive/src/api.rs`) is one session of an
+HTTP resource of the plan. Its process `<entry>.0` creates the plan's objects and adds the newest
+objects of earlier sessions. Then `clients` threads send reads of one object, updates, reads of
+the list, creates and deletes, with a pause between. Each request is two records of the history
+`api.<resource>`: one before it leaves and one when its answer comes. Each value is unique
+(`hydo-<object>-e<session>c<client>w<n>`). When the plan has a `version` line, each update reads
+the object first and names the version it read, in `If-Match` or as `{ver}`. `hydo-drive
+api-final`, the check's `final:`, reads every object and then the list after the faults heal. The
+objects are kept in `$HYDO_OUTCOMES` (`&<object>~<id> api`; a sent delete adds `apidel`), so a power
+cut carries them. The plan's HTTP resource takes the new lines `update`, `delete`, `field`,
+`version` and `consistency`.
+
+**The check.** `type: api-consistency` (`hydo/crates/hydo-history/src/api.rs`) judges each object
+on its own with direct rules over the positions of the records. It reports five properties as
+`<id>.<property>`:
+
+- `fresh-reads`: no read returns an older value than one acknowledged before it began;
+- `monotonic-reads`: no read returns an older value than an earlier read saw;
+- `deletes-stay`: no deleted object comes back;
+- `no-lost-updates`: no two acknowledged updates name the same version; judged only when the
+  history carries versions;
+- `list-agrees`: the final list agrees with the final reads; not judged when the list shows none
+  of the objects.
+
+Unknown outcomes may take effect at any later time or never, and failed requests had no effect,
+so neither makes a finding. A finding names the requests with their guest times and values. The
+manifest takes the type (`hydo-manifest`, the schema gains the value), and the guest's HYDO-CHECK
+line carries no other key (`hydo-build`).
+
+**The generator.** `hydo onboard --auto --consistency` adds `update`, `delete`, `field` and
+`version header ETag` to each HTTP resource whose write creates and whose read takes `{sid}`. The
+update and the delete come from the OpenAPI description, else from the write routes of the code.
+It writes `workload/parallel_driver_api_<resource>` and the check `api.<resource>` after the drive
+check.
+
+**The planted example.** `hydo/onboard/examples/api-consistency` is a notes API in Go (`src/`,
+standard library only). The service `db` is a key-value store that syncs every write, and `api`
+keeps a cache of the notes that it read and answers `ETag` and `If-Match`. The param `bug` chooses
+the variant. Its plan runs three clients, 10 operations each, on 4 objects with 150 ms between;
+`test.max_commands: 4` keeps the records inside hvx's 64 KiB console. Every exploration ran on hvx
+with one worker, and every minimal schedule ran twice with one fingerprint:
+
+| variant | the planted bug | seeds | failed | minimal schedule, fingerprint |
+|---|---|---|---|---|
+| `stale` | while the store restarts, the API answers its last copy of a note and caches it | 1 to 20 | 2 | `K=db@3+1` (`ba7813d91c202191`), `N=db@1-3:loss,49%` (`f67213618817d47c`): `fresh-reads` |
+| `lostupdate` | an update with `If-Match` checks the version, then writes without a condition | 1 to 20 | 16 | no fault, one session (`dbf585d9379aaf5f`): `no-lost-updates` |
+| the fix | none | 1 to 300, `--new-faults` | 0 | |
+
+The finding of `K=db@3+1` names the create of `r0-1o2` (version 1), its update to
+`hydo-r0-1o2-e1c2w2` acknowledged at 2.31 s with version 2, and a read at 2.46 s that returned the
+create's value. The first fix of the example was wrong, and the check found it. It dropped the
+cache's copy only after a write with an answer, and 2 of 40 schedules failed `list-agrees`. With
+the copy dropped after every write, 1 of the next 200 still failed
+(`N=db@0-2:loss,51%,delay,121ms`): a delete without an answer took effect in the store after the
+API had filled its cache again. The fix in the example never caches a note again after a write
+without an answer.
+
+**Onboarded apps.** Four examples got a folder `consistency/hydo` with their own services and the
+consistency workload (three clients, 8 operations, 3 objects, 200 ms), on hvx. Each ran twice
+without faults with one fingerprint, then `hydo explore --seeds 1-20`. The 20 schedules drew
+kills (12), pauses (9), network faults (9), clock steps (6), power cuts (5), disk faults (5) and
+graceful stops (4).
+
+| app | what may break the order | objects; list | without faults | seeds 1 to 20 |
+|---|---|---|---|---|
+| Mastodon 5.0.2 | statuses cached in Redis, Sidekiq | statuses; none | OK, `a912243e6063260d`, 112 reads judged | 0 failures |
+| NocoDB 2026.11.0 | a cache in Redis, a worker | rows; the table's rows | OK, `1653de90610111af`, 96 reads | 0 failures |
+| Plane | a cache in Redis, Celery workers | work items; the project's work items | OK, `8431d73c7800d371`, 96 reads | 0 failures |
+| Karakeep 0.36.0 | Meilisearch, background workers | bookmarks; the search for `hydo` | OK, `6ab9add6551fe879`, 96 reads | 9 failures |
+
+- Mastodon's plan has no list. `hydo-drive init` checks that the list shows its trial write as a
+  whole word of the answer's JSON, and a status's text is HTML (`<p>value</p>`).
+- No plan claims versions, so `no-lost-updates` judged nothing in the apps.
+- Karakeep's `list-agrees` violation shrank to `K=web@3+2 T=16:-675`, and its two runs gave
+  `74a2805fa835a3b4`. A bookmark made just before the kill was missing from the search for the
+  120 s of the read-back's `settle`. The same schedule with a `settle` of 900 s passed
+  (`5cd9595e97a0fd67`): the search showed the bookmark 690 s after the heal. The index job came
+  late by the clock's step back, and nothing was lost. It is no report candidate.
+- Karakeep's five ERRORs after a power cut or on a lying disk are the plan's: it signs in with an
+  API key of a fixed name, which Karakeep refuses a second time, and the recovery boot has no saved
+  session. Three ERRORs were services that did not start again on a disk with I/O errors.
+
+The check made no false alarm in 300 schedules of the planted fix and 60 schedules of Mastodon,
+NocoDB, and Plane.
+
+**Tests.** These ran on the bare-metal machine, in the tree `~/hydo-m571`:
+
+- `cargo fmt --all --check`, and `cargo clippy -D warnings` on hydo-history, hydo-manifest,
+  hydo-build and hydo (with tests);
+- hydo-history: 11 tests of `api::`, among them a clean history, each anomaly with a case that
+  must not be one, unknown outcomes, versions, the final list and the verdict; all of the crate's
+  tests passed;
+- hydo-manifest: `format::` with `HYDO_BLESS=1` rewrote `hydo/schema/project-v1.json` (the new
+  value `api-consistency`), and the additions-only test passed; all tests passed;
+- hydo-build, hydo-config and `hydo-agents --test it` passed;
+- hydo: 455 tests of the program passed, among them `autogen::consistency_tests` (the lines from
+  an OpenAPI description, the check item, the routes of an Express router);
+- hydo-drive (its own workspace): `cargo test` and `cargo clippy -D warnings`; `tests/api.rs`
+  runs sessions against a scripted API with versions and a stale cache;
+- `cargo test -p hydo --test it equivalence::cli_matches_golden`: 2 differences, not blessed. They
+  are the answer of `hydo guide manifest` on Linux (`c007`) and the Mac (`c033`), which grew by
+  the section "The consistency workload of an API" of MANIFEST.md;
+- `sh ci/vale.sh`: no findings, and none in `docs/design/api-consistency.md`.
+
+**Recorded values.** Nothing moves at the epoch 11. A folder without the new lines and check runs
+as before, and hydo-drive's new commands are in its next pin, at the epoch 12
+(`docs/BUILD-PINS.md`). Open item 329 has what stays open.

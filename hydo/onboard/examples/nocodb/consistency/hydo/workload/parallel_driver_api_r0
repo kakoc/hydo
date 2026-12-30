@@ -1,0 +1,5 @@
+#!/bin/sh
+# hydo: timeout=300
+# One session of concurrent clients that create, update, read, list and delete objects of
+# resource r0, recorded in the history api.r0 (hydo-drive api; the check api.r0).
+exec hydo-drive api --resource r0

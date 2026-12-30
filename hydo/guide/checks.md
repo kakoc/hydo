@@ -277,6 +277,33 @@ a run. Plane's API made two work
 items from one create sent twice (`hydo/onboard/examples/plane` in hydo's repository). The
 section "Read back the final states" of `hydo guide messages` has the records and the read-back.
 
+## What clients of an HTTP API saw: `type: api-consistency`
+
+`hydo-drive api` sends creates, updates, reads, lists and deletes of a few objects from several
+clients at once, and records each request before it leaves and when its answer comes. The check
+`type: api-consistency` judges that history per object, and reports five properties:
+
+- `fresh-reads`: no read returns an older value than one acknowledged before the read began.
+- `monotonic-reads`: no read goes back to an older value than an earlier read saw.
+- `deletes-stay`: no deleted object comes back.
+- `no-lost-updates`: no two updates that name the same version both succeed. This is judged only
+  when the plan's `version` line says that the app claims versions.
+- `list-agrees`: after the faults heal, the list agrees with the reads of single objects.
+
+```yaml
+checks:
+  - id: api.r0
+    type: api-consistency
+    history: api.r0                        # hydo-drive api records every request here
+    final: hydo-drive api-final --resource r0
+```
+
+The plan's HTTP resource needs a `write`, a `read` by `{sid}`, and an `update` or a `delete` line
+(MANIFEST.md in hydo's repository, "The consistency workload of an API"). `hydo onboard --auto --consistency`
+writes the lines, the command `workload/parallel_driver_api_r0` and the check. A finding names the
+requests with their times and values. The example is `hydo/onboard/examples/api-consistency` in
+hydo's repository: a cache in front of a store that serves stale notes while the store restarts.
+
 ## Side effects at fake outside services
 
 When the system talks to a fake (`hydo guide outside-services`), its record answers "what did the outside

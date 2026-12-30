@@ -159,6 +159,15 @@ disappeared with Backblaze B2, another storage.
   `/tmp/oci/<service>`, since Milestone 331), so the services did not share it. A mount on
   `/tmp`, a tmpfs or a volume, is allowed since then.
 
+## The API consistency check (Milestone 571, tentative number)
+
+`consistency/hydo/` runs the same services with hydo-drive's consistency workload instead of the
+client's workload: rows of a new table are created, updated, read, listed and deleted from three
+clients at once, and the check `api.r0` (`type: api-consistency`) judges what they saw. On hvx two
+runs without faults gave `1653de90610111af` with 96 reads judged, and seeds 1 to 20 found nothing:
+no stale read through the cache in Redis, and a list that agreed with the reads after the faults.
+`docs/design/api-consistency.md` has the numbers.
+
 ## Summary (moved from AGENTS.md)
 
 **NocoDB with PostgreSQL and Redis (M425, tentative number).** NocoDB 2026.11.0 runs with

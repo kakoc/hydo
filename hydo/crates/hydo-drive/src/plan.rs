@@ -143,6 +143,18 @@
 //!                                 messages check's `effects: at-most-one` judges
 //! ```
 //!
+//! Milestone 571 (tentative number) added the consistency workload of an HTTP API (`hydo-drive
+//! api`, src/api.rs; docs/design/api-consistency.md):
+//!
+//! ```text
+//! resource r0 http app:8080
+//!   update PUT /notes/{sid} {"title":"{v}"}   a change of one object: {sid}, {v}, {ver}
+//!   delete DELETE /notes/{sid}                its removal (`delete /notes/{sid}` sends DELETE)
+//!   field title                               the answer's field that holds the value
+//!   version header ETag                       the app claims versions: json <path> | header <Name>
+//!   consistency 3 12 3 150                    clients, operations, objects, pause in ms
+//! ```
+//!
 //! An indented line belongs to the resource above it. `{id}` is the item's id (`r1-17`), `{v}`
 //! its value (`hydo-r1-17`), both derived from the resource and the command's entry number, so
 //! the read-back recomputes them from the id alone.
@@ -316,6 +328,51 @@ pub struct Resource {
     pub idem_header: Option<String>,
     pub retry: Option<Retry>,
     pub effects: Option<Effects>,
+    /// Milestone 571 (tentative number): the lines of `hydo-drive api`, the consistency
+    /// workload of the API (`update`, `delete`, `field`, `version`, `consistency`).
+    pub api: Api,
+}
+
+/// Where an answer carries an object's version (`version json <path>` or `version header
+/// <Name>`): the app claims versions, so each update names the version its client read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Version {
+    Json(String),
+    Header(String),
+}
+
+/// Milestone 571 (tentative number): the consistency workload of an HTTP resource
+/// (docs/design/api-consistency.md).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Api {
+    /// `update <METHOD> /<path> <body>`: a change of one object (`{sid}`, `{v}`, `{ver}`).
+    pub update: Option<Req>,
+    /// `delete [DELETE] /<path>`: the removal of one object.
+    pub delete: Option<Req>,
+    /// `field <json path>`: the answer's field that holds the object's value; without it, the
+    /// value is found in the answer's text.
+    pub field: Option<String>,
+    pub version: Option<Version>,
+    /// `consistency <clients> <operations> [<objects> [<pause ms>]]`.
+    pub clients: u32,
+    pub ops: u32,
+    pub objects: u32,
+    pub pause_ms: u64,
+}
+
+impl Default for Api {
+    fn default() -> Api {
+        Api {
+            update: None,
+            delete: None,
+            field: None,
+            version: None,
+            clients: 3,
+            ops: 12,
+            objects: 3,
+            pause_ms: 150,
+        }
+    }
 }
 
 impl Resource {
@@ -376,6 +433,8 @@ impl Plan {
                         && !raw.trim_start().starts_with("job ")
                         && !raw.trim_start().starts_with("firstuser ")
                         && !raw.trim_start().starts_with("read ")
+                        && !raw.trim_start().starts_with("update ")
+                        && !raw.trim_start().starts_with("delete ")
                         && !raw.trim_start().starts_with("documented ") =>
                 {
                     &raw[..k]
@@ -450,6 +509,7 @@ impl Plan {
                             idem_header: None,
                             retry: None,
                             effects: None,
+                            api: Api::default(),
                         });
                     }
                     _ => return Err(format!("line {n}: unknown line `{l}`")),
@@ -726,6 +786,50 @@ impl Plan {
                     }
                     _ => return Err(format!("line {n}: effects /<path> <json path>")),
                 },
+                // Milestone 571 (tentative number): the consistency workload's lines
+                "update" => r.api.update = Some(req(rest, n)?),
+                "delete" => {
+                    let rest = if rest.starts_with('/') {
+                        format!("DELETE {rest}")
+                    } else {
+                        rest.to_string()
+                    };
+                    r.api.delete = Some(req(&rest, n)?)
+                }
+                "field" => r.api.field = Some(rest.into()),
+                "version" => {
+                    r.api.version = Some(match rest.split_once(' ') {
+                        Some(("json", f)) => Version::Json(f.trim().into()),
+                        Some(("header", h)) => Version::Header(h.trim().into()),
+                        _ => {
+                            return Err(format!(
+                                "line {n}: version json <path> | header <Name>, not `{rest}`"
+                            ))
+                        }
+                    })
+                }
+                "consistency" => {
+                    let f: Vec<u64> = rest
+                        .split_whitespace()
+                        .map(|w| w.parse::<u64>())
+                        .collect::<Result<_, _>>()
+                        .map_err(|_| {
+                            format!("line {n}: consistency <clients> <operations> [<objects> [<pause ms>]]")
+                        })?;
+                    if f.len() < 2 || f.len() > 4 || f[0] == 0 || f[0] > 16 || f[1] > 1000 {
+                        return Err(format!(
+                            "line {n}: consistency <clients 1-16> <operations> [<objects> [<pause ms>]]"
+                        ));
+                    }
+                    r.api.clients = f[0] as u32;
+                    r.api.ops = f[1] as u32;
+                    if let Some(o) = f.get(2) {
+                        r.api.objects = (*o).clamp(1, 50) as u32;
+                    }
+                    if let Some(ms) = f.get(3) {
+                        r.api.pause_ms = *ms;
+                    }
+                }
                 "documented" => {
                     let (f, why) = rest.split_once(' ').unwrap_or((rest, ""));
                     let faults: Vec<String> = f.split(',').map(str::to_string).collect();
@@ -795,10 +899,11 @@ impl Plan {
                 && (r.list.is_some()
                     || r.patch.is_some()
                     || r.aggregate.is_some()
-                    || r.job.is_some())
+                    || r.job.is_some()
+                    || r.api != Api::default())
             {
                 return Err(format!(
-                    "resource {}: `list`, `patch`, `aggregate` and `job` are lines of an HTTP resource",
+                    "resource {}: `list`, `patch`, `aggregate`, `job`, `update`, `delete`, `field`, `version` and `consistency` are lines of an HTTP resource",
                     r.id
                 ));
             }
