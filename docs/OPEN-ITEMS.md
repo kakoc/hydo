@@ -4522,6 +4522,54 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       563 (tentative number): these runs and the state search's runs take the account. A run that
       continues from a snapshot gives the account file of its run from S1. On hvx the
       shrinks continue from snapshots with `--shrink-from-snapshots`, which stays off by default.
+    - Milestone 564 (tentative number) measured where a KVM exploration's host time goes on
+      GitHub's runners, part by part (`HYDO_KVM_PHASES=1` gives the time to each exit by its
+      kind). The system-call clock's stops and the clock reads were 43 % (Redis) to 78 % (the
+      stack) of the engine's time. From the fingerprint epoch 12 the guest counts both in the
+      clock page. Explorations then took 27 % to 37 % (Redis), 53 % to 54 % (the voting app) and
+      42 % to 66 % (the stack) less time. Left:
+      - The console's bytes were the next part. Milestone 569 (tentative number) built the
+        console's strings for the fingerprint epoch 12. Whole strings of output and up to 256
+        typed bytes move through the clock page in one exit each. Stock KVM gives a string OUT
+        one exit for each byte, so the guest copies the bytes into the page instead.
+      - The engine offers the page to one vCPU only. With several vCPUs every read is an exit,
+        as before. One page would do, because the vCPUs run one at a time between exits.
+      - A program still reads the clock with a system call: the KVM kernels have no clock the
+        vDSO can read. The call makes no exit now, but it enters the guest kernel.
+      - The spin observer's looks and the kicked runs are 5 % to 13 % of the engine's time.
+      - One first run of 40 of Redis and one of the voting app gave another verdict at the epoch 12
+        than at the epoch 11. Redis's seed 37 lost an acknowledged write (`everysec`), and the
+        voting app's seed 1 passed where it had ended with `ERROR restart after the faults (db)`.
+        The guest's exits differ, so the lock-step protocol's stops and typed input come at other
+        instructions.
+      - The voting app's `fp` differed between AMD and Intel runners in 2 of 95 runs at the epoch
+        12, and in 4 of 111 at the epoch 11. The verdicts and `ctl` values were the same. The
+        portable form misses a byte that one vendor writes otherwise.
+      - The release needs the four new kernels in `~/hydo/build` of the machine that builds it
+        (`docs/RELEASING.md`), and the epoch 12's pass re-records every KVM value.
+    - Milestone 569 (tentative number) measured where the console's exits come from. In a Redis
+      exploration with the clock page, the console made 73 % of the exits. A third of them wrote the
+      output's bytes, and two thirds read the host's typed input with its status register. From the
+      fingerprint epoch 12 the guest moves whole strings through the clock page. Explorations then
+      took 39 % to 48 % (Redis), 18 % to 22 % (the voting app) and 5 % to 8 % (the stack) less time.
+      Left:
+      - The early console (`earlyprintk`) and the kernel's lines before the clock page's
+        registration still write one byte per exit. They come only in the boot to S1.
+      - With several vCPUs, the clock jitter, the work clock or the branch tick, the engine
+        offers neither the page nor the strings, so every console byte is an exit there.
+      - Each interrupt of typed input still reads IIR twice: about 3,000 exits in a Redis
+        exploration.
+      - The four kernels changed again, so Milestone 564's pins are gone. Every KVM value of the
+        epoch 12 moves with them, and the epoch 12's pass re-records them.
+      - The voting app's `fp` differed between AMD and Intel runners in 10 of 95 schedules with
+        the strings, and in 5 of 108 with the clock page alone. The verdicts and `ctl` values
+        were the same. It is the preceding difference, in more runs.
+      - Of the 40 first runs of each example, 38 to 40 had the verdict they had with the clock
+        page alone. Redis's seed 8 passed where it had ended with `ERROR restart after the
+        faults (redis)`, and the voting app's seed 1 passed where it had ended with an `ERROR`.
+        The stack's seed 24 passed where it had broken `stack.exactly_once`,
+        and its seed 7 broke `stack.exactly_once` where its data disk had not mounted. The
+        guest's exits differ, so the faults come at other instructions.
 
 292. What Milestone 498 (tentative number) left of loops through system calls. It also has what
     it left of RabbitMQ on the Mac and KVM engines.

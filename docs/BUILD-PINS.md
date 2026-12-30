@@ -1337,6 +1337,52 @@ pinned build's own. The sha256 values are in
 In a tree, put the KVM kernels in `hv/kvm/linux/out/` or `build/` and the Mac kernels in
 `hv/hvm/explore/out/`.
 
+## The KVM kernels with the clock page (Milestones 564 and 569, tentative numbers, the fingerprint epoch 12)
+
+An image built at the fingerprint epoch 12 or later boots a KVM guest kernel with the clock page
+(`hydo_image::EpochDefaults::kvm_clock_page`). The kernel reads the engine's clock from that page
+and counts its system calls there (docs/design/kvm-engine.md, "The clock page"). Its 8250
+driver also hands the console's whole strings and the host's typed input to the engine through
+that page (Milestone 569, "The console's strings"). Each new kernel is a kernel of the epoch 10
+in the preceding section with `hv/kvm/linux/hydo-kvm-clockpage.patch` and then
+`hv/kvm/linux/hydo-kvm-console.patch` applied after the other patches. The patches add no
+option, so each `.config` is byte for byte the one of its predecessor. The kernels of the epoch
+10 stay pinned for the images built at the epochs 10 and 11. `kernel-procio.nix` with `clockpage = false` gives the derivations of before:
+`nix-instantiate` printed the same `.drv` paths with this recipe and with origin/main's for the
+eight kernels of the epochs 7 and 10.
+
+```sh
+PROCIO=1 SYNCOOKIES=1 CLOCKPAGE=1 [CONTAINERS=1] [SMP=1] [CHECK=1] [SYMBOLS=1] sh hv/kvm/linux/build-kernel.sh
+```
+
+| file | bytes | sha256 |
+|---|---|---|
+| `bzImage-kvm-io-sc-pv` | 3,171,328 | `e9b9cb9d95f29cb843f4f534bf4f5290dfa346fb7fe8af962501673fea703827` |
+| `bzImage-kvm-smp-io-sc-pv` | 3,421,184 | `1ed62b1177ef15add6556b0a5ab230a34dbdb3eab36a2ab4547f6736974cd57c` |
+| `bzImage-kvm-containers-io-sc-pv` | 3,924,992 | `fd2673261b682a8e27f47ddc18be582776019c456f6b9eb51b4faad5f5b648e2` |
+| `bzImage-kvm-smp-containers-io-sc-pv` | 4,211,712 | `196d7625ab031cd8010efcf38916916c36681cd9e2a546ab13248b93483c76df` |
+
+| file | bytes | sha256 |
+|---|---|---|
+| `bzImage-kvm-io-sc-pv.System.map` | 985,487 | `701f08f081f090ba601e0a0438de69f271ccab72ba5fb4ff09a02642dc7cdbd7` |
+| `bzImage-kvm-io-sc-pv.btf` | 1,835,212 | `659690d1ab4acbcaf9e6d9775783cbad82906c9b958c7c3a498d3db24c278be7` |
+| `bzImage-kvm-smp-io-sc-pv.System.map` | 1,046,017 | `ec9cb3f9140b8bb51ad81d55ed4e147b37029e37dd893a242850968b959f42fe` |
+| `bzImage-kvm-smp-io-sc-pv.btf` | 1,906,004 | `c6bf0d549cb6026424db618f928f83c9c83c7efbb105cb99dd4dd68afbc1510b` |
+| `bzImage-kvm-containers-io-sc-pv.System.map` | 1,187,588 | `e09755b94eaeb099479185b09e131038c5021733018853831a81adeb191668e7` |
+| `bzImage-kvm-containers-io-sc-pv.btf` | 2,175,074 | `adc3bcf5b89d36e5c7ac310f818ac873a4031b435509dd352ca47927572450df` |
+| `bzImage-kvm-smp-containers-io-sc-pv.System.map` | 1,251,929 | `399ab35a65da925b2afcce8056bd639a7a626bb98eb6fc911dafd04e820c2e58` |
+| `bzImage-kvm-smp-containers-io-sc-pv.btf` | 2,250,757 | `c8270af36387a56bae23c5be193f5c82d03f1e56052d437336133124dd7345d0` |
+
+Proof: one GitHub runner for each kernel, with a multi-user Nix 2.18.9 that builds in a sandbox,
+ran `nix-build` and then `nix-build --check`. All four reported "the second build has the same
+bytes" (run 52745138391, Milestone 569). The bare-metal machine's single-user Nix built
+`bzImage-kvm-io-sc-pv` to the same bytes. The RDTSC audit of each `vmlinux` lists the same 10
+sites as `bzImage-kvm-cg`'s. The second build's symbols match the pinned build's for three
+kernels, and differ in one line for `bzImage-kvm-smp-io-sc-pv`, as for kernels of the epochs 7
+and 10. The sha256 values are in `hydo/crates/hydo-kvm/src/kernel.rs` and in
+`hydo/dist/linux/assets.sha256`. Milestone 564's first pins of these four names, without the
+console's patch, were never released.
+
 ## Headless Chromium and the GUI driver (Milestone 166, an experiment)
 
 `hydo/onboard/examples/compose-voting-browser/` (docs/design/gui-testing.md) puts a real browser

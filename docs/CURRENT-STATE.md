@@ -3893,6 +3893,63 @@ took 12.1 s with one worker. The services' starts were 94 % of it, mostly exits 
 reads of the engine's clock, and the account's dump 2 %. The details are in `docs/HISTORY.md`
 Milestone 537.
 
+**The clock page on KVM (M564, tentative number).** On GitHub's runners the KVM engine spent
+43 % (Redis) to 78 % (the four-service stack) of its host time on two kinds of stop. One is the
+guest's read of the clock port, the other the system-call clock's breakpoint at every system
+call (M498).
+One clock read costs 12 µs to 29 µs on these runners, and one breakpoint's stop 7 µs to 14 µs.
+From the fingerprint epoch 12 the guest kernels `bzImage-kvm-*-io-sc-pv` read the clock from a
+page of their memory and count their system calls there. The engine counts each read as an exit
+at its next real exit (`docs/design/kvm-engine.md`, "The clock page"). The guest reads the
+values of reads that exit, and its timer interrupts come at the same reads. `HYDO_KVM_CLOCK_PAGE=0`
+turns it off. Explorations of 40 seeds, before (the epoch 11) and after (the epoch 12):
+
+| example | host | before | after |
+|---|---|---|---|
+| the quickstart's Redis example | AMD EPYC 7763 | 19.1 s, 18.8 s | 14.0 s, 13.5 s |
+| the quickstart's Redis example | Intel Xeon 6975P-C | 18.8 s, 18.6 s | 12.2 s, 11.4 s |
+| the voting app | AMD EPYC 7763 | 753 s, 745 s | 346 s, 355 s |
+| the voting app | Intel Xeon 6973P-C | 565 s, 564 s | 260 s, 257 s |
+| the four-service stack | AMD EPYC 9V74 | 633 s, 635 s | 348 s, 344 s |
+| the four-service stack | Intel Xeon 6975P-C | 752 s, 725 s | 247 s, 248 s |
+| the four-service stack | Intel Xeon 8370C | 615 s, 610 s | 362 s, 348 s |
+
+Each schedule of the epoch 12 gave one value in every run. Redis's and the stack's gave one value
+on AMD and Intel runners. The voting app's verdicts and `ctl` values were the same on both, and its `fp`
+differed in 2 of 95 runs, as at the epoch 11. Of the 40 first runs of each example, 39 to 40 had the
+verdict of the epoch 11. Nothing recorded at the epoch 11 moves. `HYDO_KVM_PHASES=1` also splits the time to an exit by the
+exit's kind. The details are in `docs/HISTORY.md` Milestone 564.
+
+**The console's strings on KVM (M569, tentative number).** With the clock page, the console was
+the largest part of the KVM engine's time left. The console is the guest's 16550 serial port,
+and each access to one of its registers is a VM exit. In a Redis exploration it made 73 % of the
+exits: the output's bytes and, more, the host's typed input to the agent. From the fingerprint
+epoch 12, where the engine offers the clock page, it also offers the console's strings
+(`docs/design/kvm-engine.md`, "The console's strings"). The guest's 8250 driver copies a whole
+string to the clock page and hands it over with one exit, and takes up to 256 typed bytes with
+one exit. The bytes and their order stay the same. The patch is in the same four kernels
+`bzImage-kvm-*-io-sc-pv`, which have new pins. `HYDO_KVM_CONSOLE_STRINGS=0` turns it off.
+Explorations of 40 seeds, before (the clock page alone) and after:
+
+| example | host | before | after |
+|---|---|---|---|
+| the quickstart's Redis example | AMD EPYC 7763 | 13.9 s, 13.5 s | 7.7 s, 8.1 s |
+| the quickstart's Redis example | AMD EPYC 9V45 | 10.3 s, 10.0 s | 6.1 s, 6.2 s |
+| the quickstart's Redis example | Intel Xeon 6975P-C | 12.4 s, 11.9 s | 6.3 s, 6.6 s |
+| the quickstart's Redis example | Intel Xeon 8573C | 11.4 s, 11.4 s | 7.0 s, 6.9 s |
+| the voting app | AMD EPYC 7763 | 369 s, 382 s | 296 s, 311 s |
+| the voting app | AMD EPYC 9V74 | 331 s, 319 s | 262 s, 248 s |
+| the voting app | Intel Xeon 8573C | 285 s | 237 s, 231 s |
+| the four-service stack | AMD EPYC 7763 | 364 s, 366 s | 344 s, 334 s |
+| the four-service stack | AMD EPYC 9V45 | 254 s, 270 s | 240 s, 246 s |
+| the four-service stack | Intel Xeon 6975P-C | 213 s, 211 s | 202 s, 200 s |
+
+Each schedule gave one value in every run. Redis's and the stack's gave one value on AMD and
+Intel runners. The voting app's verdicts and `ctl` values were the same on both, and its `fp`
+differed in 10 of 95 runs, as before the change in 5 of 108. Nothing recorded at the epoch 11
+moves. `HYDO_KVM_PHASES=1` also counts the console's exits by register. The details are in
+`docs/HISTORY.md` Milestone 569.
+
 **Statistics of an exploration (M336, tentative number).** `hydo explore` and `hydo explore
 --merge` write `stats.json` beside `exploration.json` (results type `stats`, an addition). It is
 the host's record of the runs, so no run, fingerprint, or verdict moves. It has four parts:

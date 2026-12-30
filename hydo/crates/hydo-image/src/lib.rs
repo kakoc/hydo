@@ -579,6 +579,20 @@ pub struct EpochDefaults {
     /// such a folder's runs move: from epoch 12. `hydo onboard --auto --retries` (or
     /// `HYDO_AUTO_RETRIES=1`) turns it on before.
     pub drive_retries: bool,
+    /// The KVM engine offers its clock page, and an image boots the KVM guest kernels that use
+    /// it (`bzImage-kvm-io-sc-pv` and the three others, Milestone 564, tentative number;
+    /// docs/design/kvm-engine.md, "The clock page"). The guest reads the engine's clock from a
+    /// page of its memory and counts its system calls there, and the engine counts each read as
+    /// an exit at the next real one. Before, each read was an exit of its own and each system
+    /// call a breakpoint's stop: on GitHub's runners about two fifths of an exploration's host
+    /// time. The guest sees the same clock values, but its interrupts come at other
+    /// instructions and the kernel is another, so every KVM value moves: from epoch 12.
+    /// `HYDO_KVM_CLOCK_PAGE` turns the engine's offer on or off for any image. Where the page is
+    /// offered, the engine also offers the console's strings (Milestone 569, tentative number):
+    /// the guest's 8250 driver hands a whole string of the console to the engine through the
+    /// page, one exit instead of one or more for each byte; `HYDO_KVM_CONSOLE_STRINGS` turns that
+    /// offer on or off.
+    pub kvm_clock_page: bool,
 }
 
 /// The share of `hydo explore`'s seeds that look for races by default
@@ -689,6 +703,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         log_head: epoch >= 12,
         explore_races: epoch >= 12,
         drive_retries: epoch >= 12,
+        kvm_clock_page: epoch >= 12,
     }
 }
 
@@ -1408,6 +1423,7 @@ mod tests {
                 // Milestone 565 (tentative number): and the explorer's seeds of races
                 assert!(!defaults(e, arch).explore_races, "epoch {e} {arch}");
                 assert!(!defaults(e, arch).drive_retries, "epoch {e} {arch}");
+                assert!(!defaults(e, arch).kvm_clock_page, "epoch {e} {arch}");
             }
             assert_eq!(
                 defaults(12, arch),
@@ -1418,6 +1434,7 @@ mod tests {
                     log_head: true,
                     explore_races: true,
                     drive_retries: true,
+                    kvm_clock_page: true,
                     ..defaults(11, arch)
                 },
                 "{arch}"

@@ -156,6 +156,14 @@ filled once from the machine with the Nix store paths).
     `Image-explore-io-sc.btf`, `Image-explore-netns-io-sc.System.map`,
     `Image-explore-netns-io-sc.btf`, `Image-explore-containers-io-sc.System.map` and
     `Image-explore-containers-io-sc.btf`.
+- From the first release with Milestone 564 (tentative number), the Linux tarball also ships the
+  KVM kernels with the clock page for the fingerprint epoch 12. With Milestone 569 (tentative
+  number) the same files also have the console's strings, and their pins changed. They are
+  `guest/bzImage-kvm-io-sc-pv`, `guest/bzImage-kvm-smp-io-sc-pv`,
+  `guest/bzImage-kvm-containers-io-sc-pv` and `guest/bzImage-kvm-smp-containers-io-sc-pv`, each
+  with its `.System.map` and `.btf`. Put them in `~/hydo/build`, made with a sandboxed Nix by
+  `PROCIO=1 SYNCOOKIES=1 CLOCKPAGE=1 [SMP=1] [CONTAINERS=1] sh hv/kvm/linux/build-kernel.sh`, and
+  the same with `SYMBOLS=1` (docs/BUILD-PINS.md, "The KVM kernels with the clock page").
 - From the first release with Milestone 419, both tarballs also ship the kernels' symbol files
   beside the kernels. `hydo inspect stacks` and the resource account read them. Each file is a
   pinned asset, so `hydo setup` checks it and restores it like a kernel:

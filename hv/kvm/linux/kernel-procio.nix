@@ -17,7 +17,17 @@
 # (SYNCOOKIES=1 PROCIO=1 sh hv/kvm/linux/build-kernel.sh; docs/BUILD-PINS.md "The guest kernels
 # with SYN cookies"). With syncookies = false the derivation is the one of before, byte for byte,
 # so the kernels of the epochs 7 to 9 keep their store paths and pins.
-{ nixpkgs, smp ? false, containers ? false, syncookies ? false }:
+#
+# clockpage = true (Milestone 564, tentative number, the fingerprint epoch 12; it needs
+# syncookies = true) adds hydo-kvm-clockpage.patch after the other patches and -pv to the names:
+# bzImage-kvm-io-sc-pv and so on (CLOCKPAGE=1 SYNCOOKIES=1 PROCIO=1 sh
+# hv/kvm/linux/build-kernel.sh). The guest reads the engine's clock from a page of its memory and
+# counts its system calls there, when the engine offers the page (docs/design/kvm-engine.md, "The
+# clock page"). hydo-kvm-console.patch comes after it (Milestone 569, tentative number): the 8250
+# driver hands the console's whole strings to the engine through the same page, one VM exit for
+# each, when the engine offers that too ("The console's strings"). With clockpage = false the
+# derivation is the one of before, byte for byte.
+{ nixpkgs, smp ? false, containers ? false, syncookies ? false, clockpage ? false }:
 let
   base = import (if smp then ./kernel-smp.nix else ./kernel.nix) { inherit nixpkgs; };
   pkgs = import nixpkgs {
@@ -27,7 +37,7 @@ let
   };
   stem = (if smp then "bzImage-kvm-smp" else "bzImage-kvm")
     + (if containers then "-containers" else "");
-  name = "${stem}-io" + (if syncookies then "-sc" else "");
+  name = "${stem}-io" + (if syncookies then "-sc" else "") + (if clockpage then "-pv" else "");
   # the list of kernel-cg.nix or kernel-containers.nix, as those recipes make it
   config = pkgs.runCommand "${name}.allconfig" { } (
     (if smp then ''
@@ -54,12 +64,17 @@ let
     '' else "")
   );
 in
+assert clockpage -> syncookies;
 base.overrideAttrs (old: {
   pname = "hydo-kvm-guest-kernel"
     + (if smp then "-smp" else "")
     + (if containers then "-containers" else "")
     + "-io"
-    + (if syncookies then "-sc" else "");
+    + (if syncookies then "-sc" else "")
+    + (if clockpage then "-pv" else "");
+} // (if clockpage then {
+  patches = old.patches ++ [ ./hydo-kvm-clockpage.patch ./hydo-kvm-console.patch ];
+} else { }) // {
   configurePhase = ''
     runHook preConfigure
     make ARCH=x86_64 allnoconfig KCONFIG_ALLCONFIG=${config}
