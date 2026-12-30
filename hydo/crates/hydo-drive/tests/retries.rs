@@ -64,6 +64,9 @@ enum Mode {
     DupNoWork,
     /// the key is ignored: each request makes a record
     Ignore,
+    /// a key whose request lost its answer answers 500 for good, while new keys work (Svix's
+    /// idempotency lock after Redis was killed)
+    Stuck,
 }
 
 #[derive(Default)]
@@ -121,6 +124,9 @@ fn shop(st: Arc<Mutex<Shop>>, mode: Mode) -> String {
                             Mode::Replay if b.answers.contains_key(&k) => {
                                 let a = b.answers[&k].clone();
                                 answer(&mut s, "201 Created", &a);
+                            }
+                            Mode::Stuck if b.lost.contains(&k) => {
+                                answer(&mut s, "500 Internal Server Error", "")
                             }
                             Mode::DupNoWork if b.orders.iter().any(|o| o.0 == k) => answer(
                                 &mut s,
@@ -418,4 +424,23 @@ fn the_answers_a_retry_reads() {
         let e = Plan::parse(bad).unwrap_err();
         assert!(e.contains(says), "{bad}: {e}");
     }
+}
+
+#[test]
+fn a_key_that_fails_for_good_breaks_the_retry_answers() {
+    let _g = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let (r, _) = drive(
+        Mode::Stuck,
+        "  idempotency header X-Idempotency-Key\n  retry 3\n  effects /orders?id={id} count\n",
+        "stuck",
+    );
+    assert!(
+        r.out
+            .contains("r0-2 (a write without a clear answer) answered 500 to each of")
+            && r.out.contains("after the faults (1 effects)"),
+        "{}",
+        r.out
+    );
+    assert!(r.out.contains("the last answers: 500 x2"), "{}", r.out);
+    assert!(r.hist.contains("\"ok\":false"), "{}", r.hist);
 }

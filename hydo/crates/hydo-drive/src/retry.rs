@@ -15,8 +15,9 @@
 //!   says "already" or "duplicate"), acknowledges the write: the read-back then reads it back as
 //!   any acknowledged write, and counts its effects.
 //! - The assertion `drive.<resource>.retry_answers` judges the answers: a retry that still says
-//!   "later" when the window ends broke it, and so did a refusal or a 5xx while the item's effect is
-//!   there. A retry that never got an HTTP answer is not judged: the service did not serve.
+//!   "later" or still fails (a 5xx) when the window ends broke it, and so did a refusal while the
+//!   item's effect is there. A retry that never got an HTTP answer is not judged: the service did
+//!   not serve.
 //!
 //! Each item's retries are one `send` of the messages history, with the item's own id (a retry
 //! of the same intent, `hydo guide messages`), from the processes 800001 and up.
@@ -46,7 +47,7 @@ pub enum Said {
     Refused,
     /// Try again later: 408, 409 without "already", 425, 429.
     Later,
-    /// A 5xx: try again; when the window ends it is judged by the item's effects.
+    /// A 5xx: try again; one that still comes when the window ends is no correct answer.
     Failed,
     /// No HTTP answer: no connection, a timeout, or a cut connection.
     NoAnswer,
@@ -218,7 +219,9 @@ pub fn run(p: &Plan, out: &mut dyn Write) -> BTreeMap<String, Vec<Tried>> {
                                     .chars()
                                     .take(100)
                                     .collect::<String>()
-                            );
+                            )
+                            .trim_end()
+                            .to_string();
                         }
                         Net::Fail(e) | Net::Unknown(e) => {
                             t.last = Said::NoAnswer;
@@ -274,17 +277,44 @@ pub fn run(p: &Plan, out: &mut dyn Write) -> BTreeMap<String, Vec<Tried>> {
                 }
             }
         }
-        let _ = writeln!(
-            out,
-            "hydo-drive: {} requests of {} sent again with the same key after the faults ({} unknown, {} acknowledged): {done} answered, {refused} refused, {open_n} without an answer in {window} s",
+        let line = format!(
+            "{} requests of {} sent again with the same key after the faults ({} unknown, {} acknowledged): {done} answered, {refused} refused, {open_n} without an answer in {window} s; the last answers: {}",
             tried.len(),
             r.id,
             tried.iter().filter(|t| !t.acked).count(),
             tried.iter().filter(|t| t.acked).count(),
+            tally(&tried),
         );
+        let _ = writeln!(out, "hydo-drive: {line}");
+        // the console keeps it too: a run's directory has no copy of the read-back's own output
+        super::say(&line);
         all.insert(r.id.clone(), tried);
     }
     all
+}
+
+/// How many items' last answers had each status (`409 x3, 201 x5, no answer x1`), the most
+/// frequent first.
+fn tally(tried: &[Tried]) -> String {
+    let mut by: BTreeMap<String, usize> = BTreeMap::new();
+    for t in tried {
+        let k = match &t.last {
+            Said::NoAnswer => "no answer".to_string(),
+            _ => t
+                .answer
+                .split_whitespace()
+                .next()
+                .unwrap_or("?")
+                .to_string(),
+        };
+        *by.entry(k).or_default() += 1;
+    }
+    let mut v: Vec<(String, usize)> = by.into_iter().collect();
+    v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    v.iter()
+        .map(|(k, n)| format!("{k} x{n}"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// The number of effects of `item` (system id `sid`): the plan's `effects` read, else 1 when the
@@ -337,14 +367,20 @@ pub fn judge(
         match &t.last {
             Said::Done(_) | Said::Dup(_) => judged += 1,
             Said::NoAnswer => unjudged += 1,
-            Said::Later => {
+            // still "later", or still failing, when the window ends: no correct answer in time
+            // (a 5xx that the service gives a key for good while it serves other requests)
+            Said::Later | Said::Failed => {
                 judged += 1;
+                let had = match n(t) {
+                    Some(c) => format!(" ({c} effects)"),
+                    None => String::new(),
+                };
                 wrong.push(format!(
-                    "{} ({what}) answered {} to each of {} retries with the same key for {} s after the faults",
+                    "{} ({what}) answered {} to each of {} retries with the same key for {} s after the faults{had}",
                     t.item, t.answer, t.sends, t.secs.max(window)
                 ));
             }
-            Said::Refused | Said::Failed => match n(t) {
+            Said::Refused => match n(t) {
                 Some(0) if !t.acked => judged += 1,
                 Some(c) => {
                     judged += 1;
