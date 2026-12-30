@@ -1589,7 +1589,7 @@ mod tests {
     #[test]
     fn the_built_in_lists_parse_and_map_into_the_release() {
         for (p, assets, guest, n_assets, n_guest) in [
-            (Platform::Linux, LINUX_ASSETS, LINUX_GUEST, 70, 7),
+            (Platform::Linux, LINUX_ASSETS, LINUX_GUEST, 82, 7),
             (Platform::Mac, MAC_ASSETS, MAC_GUEST, 92, 6),
         ] {
             let a = parse_sums(assets).unwrap();
@@ -1604,8 +1604,9 @@ mod tests {
             }
             // Milestone 419: each kernel of the fingerprint epoch 7 has its symbols beside it,
             // where `hydo inspect stacks` and the resource account look, and so has each kernel
-            // of the epoch 10 (Milestone 510) and each Mac kernel of the epoch 12 (Milestone 574);
-            // the hvx kernel keeps its layouts in its image, so it has only the map
+            // of the epoch 10 (Milestone 510) and of the epoch 12 (Milestones 564 and 574,
+            // tentative numbers); the hvx kernel keeps its layouts in its image, so it has
+            // only the map
             let kernels: &[&str] = match p {
                 Platform::Linux => &[
                     "guest/bzImage-kvm-io",
@@ -1616,6 +1617,10 @@ mod tests {
                     "guest/bzImage-kvm-smp-io-sc",
                     "guest/bzImage-kvm-containers-io-sc",
                     "guest/bzImage-kvm-smp-containers-io-sc",
+                    "guest/bzImage-kvm-io-sc-pv",
+                    "guest/bzImage-kvm-smp-io-sc-pv",
+                    "guest/bzImage-kvm-containers-io-sc-pv",
+                    "guest/bzImage-kvm-smp-containers-io-sc-pv",
                 ],
                 Platform::Mac => &[
                     "hv/hvm/explore/out/Image-explore-io",

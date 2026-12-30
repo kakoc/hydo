@@ -1809,6 +1809,8 @@ pub fn vm_opts(o: &KvmOptions, disk: Option<&std::path::Path>) -> VmOpts {
         guest_debug: false,
         loop_search: false,
         loop_room: false,
+        clock_page: false,
+        console_strings: false,
     }
 }
 
@@ -2034,6 +2036,12 @@ fn engine_main(
     // Milestone 557 (tentative number): the loop clock's room for three addresses of one
     // process, HYDO_KVM_LOOP_ROOM when it is set, else the image's epoch (on from 12)
     vo.loop_room = o.loop_room.unwrap_or(d.kvm_loop_room);
+    // Milestone 564 (tentative number): the clock page, HYDO_KVM_CLOCK_PAGE when it is set, else
+    // the image's epoch (on from 12); only a kernel of the epoch 12 asks for it
+    vo.clock_page = o.clock_page.unwrap_or(d.kvm_clock_page);
+    // Milestone 569 (tentative number): the console's strings where the clock page is offered,
+    // HYDO_KVM_CONSOLE_STRINGS when it is set, else the image's epoch (on from 12)
+    vo.console_strings = o.console_strings.unwrap_or(d.kvm_clock_page);
     vo.ram_size = ram_mib << 20;
     vo.vcpus = start.vcpus.max(1);
     if vo.vcpus > 1 {

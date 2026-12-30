@@ -40,8 +40,14 @@
 #   guest/bzImage-kvm-smp-containers-io-sc         [CONTAINERS=1] [SMP=1] sh hv/kvm/linux/build-kernel.sh);
 #                                                  the four with /proc/<pid>/io stay for images of the
 #                                                  epochs 7 to 9
+#   guest/bzImage-kvm-io-sc-pv,                    the four KVM kernels with the clock page too, for
+#   guest/bzImage-kvm-smp-io-sc-pv,                images built at the fingerprint epoch 12 and later
+#   guest/bzImage-kvm-containers-io-sc-pv,         (Milestone 564; the same place, PROCIO=1 SYNCOOKIES=1
+#   guest/bzImage-kvm-smp-containers-io-sc-pv      CLOCKPAGE=1 [CONTAINERS=1] [SMP=1] sh
+#                                                  hv/kvm/linux/build-kernel.sh); the four with SYN
+#                                                  cookies stay for images of the epochs 10 and 11
 #   guest/bzImage.System.map, and                  the symbols and layouts that `hydo inspect stacks` and
-#   guest/<each of the eight>.System.map and .btf  the resource account read beside the kernel (Milestone
+#   guest/<each of the twelve>.System.map and .btf  the resource account read beside the kernel (Milestone
 #                                                  419): the map of the nixpkgs output of guest/bzImage (whose
 #                                                  BTF is in its image), and the KVM kernels' files from the
 #                                                  same place (SYMBOLS=1 PROCIO=1 [SYNCOOKIES=1] [CONTAINERS=1] [SMP=1] sh
@@ -107,9 +113,9 @@ if [ ! -f "$A/.complete" ]; then
     W=\$(mktemp -d /dev/shm/hydo-linux-release.XXXXXX); trap 'chmod -R u+w \$W; rm -rf \$W' EXIT
     cd \$W && tar xf - >&2
     mkdir -p out/guest/modules out/tools/bin out/tools/lib out/redis
-    cp ~/hydo/build/bzImage ~/hydo/build/bzImage-kvm ~/hydo/build/bzImage-kvm-smp ~/hydo/build/bzImage-kvm-cg ~/hydo/build/bzImage-kvm-smp-cg ~/hydo/build/bzImage-kvm-containers ~/hydo/build/bzImage-kvm-smp-containers ~/hydo/build/bzImage-kvm-io ~/hydo/build/bzImage-kvm-smp-io ~/hydo/build/bzImage-kvm-containers-io ~/hydo/build/bzImage-kvm-smp-containers-io ~/hydo/build/bzImage-kvm-io-sc ~/hydo/build/bzImage-kvm-smp-io-sc ~/hydo/build/bzImage-kvm-containers-io-sc ~/hydo/build/bzImage-kvm-smp-containers-io-sc ~/hydo/build/initramfs-kafka.cpio.gz out/guest/
+    cp ~/hydo/build/bzImage ~/hydo/build/bzImage-kvm ~/hydo/build/bzImage-kvm-smp ~/hydo/build/bzImage-kvm-cg ~/hydo/build/bzImage-kvm-smp-cg ~/hydo/build/bzImage-kvm-containers ~/hydo/build/bzImage-kvm-smp-containers ~/hydo/build/bzImage-kvm-io ~/hydo/build/bzImage-kvm-smp-io ~/hydo/build/bzImage-kvm-containers-io ~/hydo/build/bzImage-kvm-smp-containers-io ~/hydo/build/bzImage-kvm-io-sc ~/hydo/build/bzImage-kvm-smp-io-sc ~/hydo/build/bzImage-kvm-containers-io-sc ~/hydo/build/bzImage-kvm-smp-containers-io-sc ~/hydo/build/bzImage-kvm-io-sc-pv ~/hydo/build/bzImage-kvm-smp-io-sc-pv ~/hydo/build/bzImage-kvm-containers-io-sc-pv ~/hydo/build/bzImage-kvm-smp-containers-io-sc-pv ~/hydo/build/initramfs-kafka.cpio.gz out/guest/
     cp $LINUX_OUT/System.map out/guest/bzImage.System.map
-    for k in bzImage-kvm-io bzImage-kvm-smp-io bzImage-kvm-containers-io bzImage-kvm-smp-containers-io bzImage-kvm-io-sc bzImage-kvm-smp-io-sc bzImage-kvm-containers-io-sc bzImage-kvm-smp-containers-io-sc; do
+    for k in bzImage-kvm-io bzImage-kvm-smp-io bzImage-kvm-containers-io bzImage-kvm-smp-containers-io bzImage-kvm-io-sc bzImage-kvm-smp-io-sc bzImage-kvm-containers-io-sc bzImage-kvm-smp-containers-io-sc bzImage-kvm-io-sc-pv bzImage-kvm-smp-io-sc-pv bzImage-kvm-containers-io-sc-pv bzImage-kvm-smp-containers-io-sc-pv; do
       cp ~/hydo/build/\$k.System.map ~/hydo/build/\$k.btf out/guest/
     done
     cp $BUSYBOX out/guest/busybox
@@ -129,7 +135,7 @@ if [ ! -f "$A/.complete" ]; then
       ldd \$b | sed -n 's#.*=> \(/nix/store/[^ ]*\) .*#\1#p; s#^\s*\(/nix/store/[^ ]*ld-linux-x86-64.so.2\) .*#\1#p'
     done | sort -u | while read l; do cp -L \$l out/tools/lib/\$(basename \$l); done
     cp $REDIS/bin/redis-server $REDIS/bin/redis-cli out/redis/
-    chmod -R u+w out/tools out/redis out/guest/bzImage out/guest/bzImage-kvm out/guest/bzImage-kvm-smp out/guest/bzImage-kvm-cg out/guest/bzImage-kvm-smp-cg out/guest/bzImage-kvm-containers out/guest/bzImage-kvm-smp-containers out/guest/bzImage-kvm-io out/guest/bzImage-kvm-smp-io out/guest/bzImage-kvm-containers-io out/guest/bzImage-kvm-smp-containers-io out/guest/bzImage-kvm-io-sc out/guest/bzImage-kvm-smp-io-sc out/guest/bzImage-kvm-containers-io-sc out/guest/bzImage-kvm-smp-containers-io-sc out/guest/initramfs-kafka.cpio.gz out/guest/busybox out/guest/*.System.map out/guest/*.btf
+    chmod -R u+w out/tools out/redis out/guest/bzImage out/guest/bzImage-kvm out/guest/bzImage-kvm-smp out/guest/bzImage-kvm-cg out/guest/bzImage-kvm-smp-cg out/guest/bzImage-kvm-containers out/guest/bzImage-kvm-smp-containers out/guest/bzImage-kvm-io out/guest/bzImage-kvm-smp-io out/guest/bzImage-kvm-containers-io out/guest/bzImage-kvm-smp-containers-io out/guest/bzImage-kvm-io-sc out/guest/bzImage-kvm-smp-io-sc out/guest/bzImage-kvm-containers-io-sc out/guest/bzImage-kvm-smp-containers-io-sc out/guest/bzImage-kvm-io-sc-pv out/guest/bzImage-kvm-smp-io-sc-pv out/guest/bzImage-kvm-containers-io-sc-pv out/guest/bzImage-kvm-smp-containers-io-sc-pv out/guest/initramfs-kafka.cpio.gz out/guest/busybox out/guest/*.System.map out/guest/*.btf
     cd out && tar cf - .
   " | ( cd "$A" && tar xpf - )
   touch "$A/.complete"

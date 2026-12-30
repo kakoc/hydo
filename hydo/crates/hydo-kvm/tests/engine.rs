@@ -9,7 +9,7 @@ use hydo_engine_proto::{
 };
 use hydo_hvx::port::ChanPort;
 use hydo_kvm::layout::*;
-use hydo_kvm::script::{Op, Program, Script};
+use hydo_kvm::script::{Op, Program, Script, ENTRY};
 use hydo_kvm::serve::{run, KvmOptions, Mode, Start};
 use hydo_schedule::Schedule;
 use std::collections::HashMap;
@@ -2926,4 +2926,364 @@ fn the_system_call_clock_a_run_from_s1_equals_a_fresh_boot() {
             "S1 at boot stop {k}: the run from S1 differs from the fresh boot\n{logs}"
         );
     }
+}
+
+/// Milestone 564 (tentative number): a guest that reads the clock from the clock page sees the
+/// values it sees when every read is an exit, and its timer interrupts come at the same reads.
+/// The program reads the clock in a loop while the timer ticks every 40 steps, prints the clock
+/// in each tick's handler and at the end; with the page off (`HYDO_KVM_CLOCK_PAGE=0`) every read
+/// is an exit. Its system calls in the page make the system-call clock's events.
+fn clock_page_program(reads: u64, syscalls: u64) -> Program {
+    use Op::*;
+    const PV_AT: u64 = 0x80_0000;
+    let mut ops = vec![
+        Out(0x21, 1, 0xff),
+        Out(0xa1, 1, 0xff),
+        Out(0x20, 1, 0x11),
+        Out(0x21, 1, 0x30),
+        Out(0x21, 1, 0x04),
+        Out(0x21, 1, 0x01),
+        Out(0xa0, 1, 0x11),
+        Out(0xa1, 1, 0x38),
+        Out(0xa1, 1, 0x02),
+        Out(0xa1, 1, 0x01),
+        Out(0x21, 1, 0xfe), // IRQ 0 only
+        Print(b"boot\n".to_vec()),
+        // the registration: two exits whether the engine offers the page or not
+        In(PORT_CTL, 4), // 12
+        JmpIfBelow(2, 16),
+        Out(PORT_PV, 4, PV_AT as u32),
+        Jmp(17),
+        Out(0x80, 1, 0),             // 16
+        Out(PORT_TIMER, 4, 100_000), // 17
+        Sti,
+        PvClock(PV_AT), // 19
+        Inc,
+        JmpIfCountBelow(reads, 19),
+        Cli,
+        PvClock(PV_AT),
+        PrintAcc,
+    ];
+    // the system calls with interrupts off, as at the kernel's entry
+    let sys = ops.len();
+    ops.extend([
+        PvSyscall(PV_AT),
+        Bump,
+        Inc,
+        JmpIfCountBelow(reads + syscalls, sys),
+    ]);
+    ops.extend([
+        Cli,
+        PvClock(PV_AT),
+        PrintAcc,
+        Print(b"HYDO-ORACLE: OK clock page\n".to_vec()),
+        Hlt,
+    ]);
+    let handler = ops.len();
+    ops.extend([
+        PvClock(PV_AT),
+        PrintAcc,
+        Out(0x20, 1, 0x60), // specific EOI, line 0
+        Out(PORT_TIMER, 4, 100_000),
+        Iret,
+    ]);
+    Program {
+        ops,
+        handlers: HashMap::from([(TIMER_VECTOR, handler)]),
+    }
+}
+
+/// One run of `prog` from S1 with the clock page on or off: the console's lines and the result.
+fn clock_page_run(prog: Program, on: bool) -> (Vec<String>, RunResult) {
+    clock_page_run_at(prog, on, None)
+}
+
+/// [`clock_page_run`] with the kernel's system-call entry (`LSTAR`) at `lstar`, where the
+/// system-call clock's breakpoint goes until the guest registers the page.
+fn clock_page_run_at(prog: Program, on: bool, lstar: Option<u64>) -> (Vec<String>, RunResult) {
+    let o = KvmOptions {
+        clock_page: Some(on),
+        ..KvmOptions::default()
+    };
+    let mut hv = Script::new(prog);
+    hv.lstar = lstar;
+    let (mut h, _out) = Host::start_machine(
+        Mode::Serve {
+            boot: Some(sched("rb=4 | run")),
+        },
+        hv,
+        1,
+        o,
+    );
+    boot(&mut h);
+    h.recv();
+    h.tx.send(HostMsg::Request(Request::Ctl {
+        tag: "t".into(),
+        schedule: sched("rb=1000 | run"),
+    }))
+    .unwrap();
+    let mut lines = Vec::new();
+    let r = loop {
+        match h.recv() {
+            EngineMsg::Event { event, .. } => lines.push(String::from_utf8(event.text).unwrap()),
+            EngineMsg::Stop { stop, .. } => {
+                if stop.why == StopWhy::Exit {
+                    h.cmd(HostCmd::End(None));
+                } else {
+                    h.cmd(HostCmd::Cont);
+                }
+            }
+            EngineMsg::Result(r) => break *r,
+            _ => {}
+        }
+    };
+    h.quit();
+    (lines, r)
+}
+
+#[test]
+fn the_clock_page_gives_the_clock_and_ticks_of_reads_that_exit() {
+    let (off, r_off) = clock_page_run(clock_page_program(500, 0), false);
+    let (on, r_on) = clock_page_run(clock_page_program(500, 0), true);
+    // 500 reads, a tick every 40 steps: about a dozen ticks, each with the clock it read
+    let ticks = off.iter().filter(|l| l.len() == 16).count();
+    assert!(ticks >= 10, "{off:?}");
+    assert_eq!(on, off);
+    assert!(r_on.verdict.contains("OK clock page"), "{}", r_on.line);
+    assert!(r_off.verdict.contains("OK clock page"), "{}", r_off.line);
+    // the page is in RAM and its address in the machine's state: another fingerprint
+    assert_ne!(r_on.fp, r_off.fp);
+    // and each run of the same schedule gives the same values
+    let (on2, r_on2) = clock_page_run(clock_page_program(500, 0), true);
+    assert_eq!((on2, r_on2.fp), (on, r_on.fp));
+}
+
+#[test]
+fn system_calls_counted_in_the_clock_page_make_the_clock_events() {
+    // 130 system calls without an exit between them: two events of the system-call clock (every
+    // 64th, 8 steps each), so the clock read after them is 2 x 8 + 1 steps after the one before.
+    // The kernel's system-call entry is at the loop's second operation: the breakpoint there
+    // goes out at the page's registration (a breakpoint left in would stop the loop for good).
+    let prog = clock_page_program(10, 130);
+    let at = prog.ops.iter().position(|o| matches!(o, Op::Bump)).unwrap();
+    let (lines, r) = clock_page_run_at(prog, true, Some(ENTRY + at as u64));
+    let clocks: Vec<u64> = lines
+        .iter()
+        .filter(|l| l.len() == 16)
+        .map(|l| u64::from_str_radix(l, 16).unwrap())
+        .collect();
+    assert!(r.verdict.contains("OK clock page"), "{}", r.line);
+    let n = clocks.len();
+    assert!(n >= 2, "{lines:?}");
+    // the last two reads, before and after the system calls: the 17 bytes of the first print
+    // (17 exits), the two events (8 steps each) and the read itself
+    let d = clocks[n - 1] - clocks[n - 2];
+    assert_eq!(d, (17 + 2 * 8 + 1) * STEP_DEFAULT, "{clocks:?}");
+    // without the page the same program's system calls make no event
+    let (lines_off, _) = clock_page_run(clock_page_program(10, 130), false);
+    let off: Vec<u64> = lines_off
+        .iter()
+        .filter(|l| l.len() == 16)
+        .map(|l| u64::from_str_radix(l, 16).unwrap())
+        .collect();
+    let m = off.len();
+    assert_eq!(off[m - 1] - off[m - 2], (17 + 1) * STEP_DEFAULT, "{off:?}");
+}
+
+/// Milestone 569 (tentative number): a program that writes its lines to the console with the
+/// console's strings when the engine offers them (the interface version 3), and one byte at a
+/// time to the 16550 when it does not. Then it reads the clock and prints it.
+fn console_strings_program(lines: u64) -> Program {
+    use Op::*;
+    const PV_AT: u64 = 0x80_0000;
+    let line = b"a line of the guest's console\n".to_vec();
+    let ops = vec![
+        // S1 (the boot's 4th exit) comes inside this line, before any string
+        Print(b"the program starts\n".to_vec()),
+        In(PORT_CTL, 4),
+        JmpIfBelow(2, 9),
+        Out(PORT_PV, 4, PV_AT as u32),
+        JmpIfBelow(3, 9),
+        PvPrint(PV_AT, line.clone()), // 5
+        Inc,
+        JmpIfCountBelow(lines, 5),
+        Jmp(12),
+        Print(line), // 9
+        Inc,
+        JmpIfCountBelow(lines, 9),
+        Cli, // 12
+        PvClock(PV_AT),
+        PrintAcc,
+        Print(b"HYDO-ORACLE: OK console strings\n".to_vec()),
+        Hlt,
+    ];
+    Program {
+        ops,
+        handlers: HashMap::new(),
+    }
+}
+
+/// One run of `prog` from S1 with the clock page and the console's strings on or off.
+fn console_strings_run(prog: Program, page: bool, strings: bool) -> (Vec<String>, RunResult) {
+    let o = KvmOptions {
+        clock_page: Some(page),
+        console_strings: Some(strings),
+        ..KvmOptions::default()
+    };
+    let (mut h, _out) = Host::start_machine(
+        Mode::Serve {
+            boot: Some(sched("rb=4 | run")),
+        },
+        Script::new(prog),
+        1,
+        o,
+    );
+    boot(&mut h);
+    h.recv();
+    h.tx.send(HostMsg::Request(Request::Ctl {
+        tag: "t".into(),
+        schedule: sched("rb=1000 | run"),
+    }))
+    .unwrap();
+    let mut lines = Vec::new();
+    let r = loop {
+        match h.recv() {
+            EngineMsg::Event { event, .. } => lines.push(String::from_utf8(event.text).unwrap()),
+            EngineMsg::Stop { stop, .. } => {
+                if stop.why == StopWhy::Exit {
+                    h.cmd(HostCmd::End(None));
+                } else {
+                    h.cmd(HostCmd::Cont);
+                }
+            }
+            EngineMsg::Result(r) => break *r,
+            _ => {}
+        }
+    };
+    h.quit();
+    (lines, r)
+}
+
+#[test]
+fn the_console_strings_give_the_same_bytes_in_one_exit_each() {
+    let n = 20;
+    let (strings, r_s) = console_strings_run(console_strings_program(n), true, true);
+    let (page, r_p) = console_strings_run(console_strings_program(n), true, false);
+    let (none, r_n) = console_strings_run(console_strings_program(n), false, true);
+    for r in [&r_s, &r_p, &r_n] {
+        assert!(r.verdict.contains("OK console strings"), "{}", r.line);
+    }
+    // the same lines in the same order; only the clock read at the end differs
+    let text =
+        |v: &[String]| -> Vec<String> { v.iter().filter(|l| l.len() != 16).cloned().collect() };
+    assert_eq!(text(&strings), text(&page), "{strings:?}\n{page:?}");
+    assert_eq!(text(&page), text(&none));
+    assert_eq!(
+        text(&strings)
+            .iter()
+            .filter(|l| l.as_str() == "a line of the guest's console")
+            .count(),
+        n as usize,
+        "{strings:?}"
+    );
+    // one exit for each line instead of one for each of its 30 bytes
+    let clock = |v: &[String]| {
+        let c: Vec<u64> = v
+            .iter()
+            .filter(|l| l.len() == 16)
+            .map(|l| u64::from_str_radix(l, 16).unwrap())
+            .collect();
+        assert_eq!(c.len(), 1, "{v:?}");
+        c[0]
+    };
+    assert_eq!(
+        clock(&page) - clock(&strings),
+        n * 29 * STEP_DEFAULT,
+        "{strings:?}\n{page:?}"
+    );
+    // without the strings, the page's run is the one of before (the interface version 2)
+    assert_ne!(r_s.fp, r_p.fp);
+    // and each run of the same schedule gives the same values
+    let (again, r_again) = console_strings_run(console_strings_program(n), true, true);
+    assert_eq!((again, r_again.fp, r_again.wfp), (strings, r_s.fp, r_s.wfp));
+}
+
+#[test]
+fn typed_input_comes_through_the_clock_page_in_one_exit() {
+    // Milestone 569 (tentative number): a guest of the version 3 takes the host's typed input
+    // with one IN of the console port and writes it back as one string
+    use Op::*;
+    const PV_AT: u64 = 0x80_0000;
+    let prog = Program {
+        ops: vec![
+            Print(b"the program starts\n".to_vec()),
+            In(PORT_CTL, 4),
+            JmpIfBelow(3, 9),
+            Out(PORT_PV, 4, PV_AT as u32),
+            In(PORT_CONS, 4), // 4
+            PvEchoRx(PV_AT),
+            Inc,
+            JmpIfCountBelow(300, 4),
+            Jmp(10),
+            Print(b"no console strings\n".to_vec()),    // 9
+            Print(b"HYDO-ORACLE: OK typed\n".to_vec()), // 10
+            Cli,
+            Hlt,
+        ],
+        handlers: HashMap::new(),
+    };
+    let o = KvmOptions {
+        clock_page: Some(true),
+        console_strings: Some(true),
+        ..KvmOptions::default()
+    };
+    let (mut h, _out) = Host::start_machine(
+        Mode::Serve {
+            boot: Some(sched("rb=4 | run")),
+        },
+        Script::new(prog),
+        1,
+        o,
+    );
+    boot(&mut h);
+    h.recv();
+    h.tx.send(HostMsg::Request(Request::Ctl {
+        tag: "t".into(),
+        schedule: sched("rb=1000 | run"),
+    }))
+    .unwrap();
+    let mut lines = Vec::new();
+    let mut sent = false;
+    let r = loop {
+        match h.recv() {
+            EngineMsg::Event { event, .. } => lines.push(String::from_utf8(event.text).unwrap()),
+            EngineMsg::Stop { stop, .. } => {
+                if !sent {
+                    sent = true;
+                    h.cmd(HostCmd::Send {
+                        at: 0,
+                        bytes: b"hello, typed input\n".to_vec(),
+                    });
+                    match h.answer() {
+                        Answer::Send(_) => {}
+                        a => panic!("{a:?}"),
+                    }
+                }
+                if stop.why == StopWhy::Exit {
+                    h.cmd(HostCmd::End(None));
+                } else {
+                    h.cmd(HostCmd::Cont);
+                }
+            }
+            EngineMsg::Result(r) => break *r,
+            _ => {}
+        }
+    };
+    h.quit();
+    assert!(r.verdict.contains("OK typed"), "{}", r.line);
+    assert!(lines.iter().any(|l| l == "hello, typed input"), "{lines:?}");
+    assert!(
+        !lines.iter().any(|l| l == "no console strings"),
+        "{lines:?}"
+    );
 }

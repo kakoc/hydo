@@ -163,6 +163,8 @@ Why port reads and not a page the engine updates: a value written into guest mem
 would let a guest read the time without an exit, but a loop that polls the time until it passes a
 deadline would then never see it move (no exit, no tick) and would spin. With a port read each
 observation is an exit, which advances the clock, as the Mac engine's trapped counter reads do.
+From the fingerprint epoch 12 the guest counts its reads in such a page, and each read moves the
+clock by a step: "The clock page" below.
 
 The configuration (`hv/kvm/linux/hydo-kvm.config`, on top of allnoconfig) builds every driver in
 (`CONFIG_MODULES=n`): virtio-mmio (devices named on the command line), virtio-blk and -net, ext4,
@@ -210,6 +212,124 @@ is no RDTSC, RDTSCP or RDPID; RDRAND and RDSEED appear only in
 `x86_init_rdrand`, `extract_entropy` and `random_init_early`, each behind its CPUID feature bit,
 which the guest does not have; RDPMC only in the perf PMU driver, which does not start without the
 architectural PMU leaf (family 6 model 15 has no P6 PMU driver either).
+
+## The clock page (Milestone 564, tentative number, the fingerprint epoch 12)
+
+Two kinds of stop took most of a KVM exploration's host time on GitHub's runners in Milestone
+564's measurement. One is the guest's read of the clock port. The other is the system-call
+clock's breakpoint (Milestone 498, tentative number), a stop at every system call. The guest kernels of the epoch 12
+(`bzImage-kvm-io-sc-pv` and the three others) make neither of them. When the engine offers it,
+the guest reads the clock from a page of its own memory, the clock page, and counts its system
+calls there. The patch is `hv/kvm/linux/hydo-kvm-clockpage.patch`, applied after the other
+patches (`kernel-procio.nix` with `clockpage = true`, `CLOCKPAGE=1 sh
+hv/kvm/linux/build-kernel.sh`).
+
+**The protocol.** An IN of `0x5ec` gives the engine's interface version. The engine answers 2
+when it offers the page: one vCPU, and none of the clocks that need every read to be an exit
+(`guest.clock_jitter`, `guest.work_clock`, the branch tick). The kernel then writes the page's
+physical address to the port `0x5f4` in an early initcall. The page holds six 64-bit fields:
+
+| field | written by | meaning |
+|---|---|---|
+| `now` | the engine, at every exit | the clock after the exit, in ns |
+| `room` | the engine, at every exit | the reads that may stay in memory before the next must be an exit |
+| `reads` | the guest | the reads in memory since the last exit |
+| `sys` | the guest | the system calls since the last exit |
+| `step` | the engine, at the registration | the ns of one exit (`HYDO_KVM_STEP`) |
+| `sys_k` | the engine, at the registration | the k of the system-call clock |
+
+**A read.** The kernel's `hydo_clock()` adds one to `reads`. While the count is at most `room`,
+it returns `now + reads × step` and sets `sys` to 0. Else it reads the port, which is an exit.
+At every real exit the engine adds the guest's `reads` to its exit count and to the clock, one
+step each, and sets `reads` and `sys` to 0. So the n-th read since an exit gives the value that
+the port gives when every read is an exit, and the exit count is the same too.
+
+**The room.** The engine computes `room` from its next event: the timer's deadline with its
+tick-jitter delay, a device's completion (`Vmm::next_event`), a preemption point of the
+schedule, and the phase's exit budget. The first read that would reach such an event is a port
+read. So the engine sees the event at the exit where it saw it before, and the interrupt comes
+at the same instruction. Without any event the room is 65,536 reads. The engine writes `now` and
+`room` only after an exit or a jump of the clock, never after a kick alone. So the page's values
+are a function of the guest's state at exits, as every other input of the guest is.
+
+**A system call.** `do_syscall_64` adds one to `sys` before it enables interrupts. At the `sys_k`-th
+call since an exit it writes the port `0x5f8`, an exit that the engine counts with the
+system-call clock's steps (8 for 64 calls). This is the event that the breakpoint at `LSTAR` made
+before. With the page the engine removes that breakpoint, unless the loop clock needs it for its
+choice of addresses at each system call.
+
+**What a guest sees.** The values of the clock are the ones of reads that exit. What changes is
+the exits themselves. A stop of the lock-step protocol and typed input come at the next real exit
+after their exit count, not at a read in memory. The kernel is another build too. So every KVM
+value moves with the epoch 12, and an image of the epochs 10 and 11 keeps its kernel and its
+values. The machine's state hashes the page's address only when it is set, so the fingerprints
+of every earlier epoch stay. `HYDO_KVM_CLOCK_PAGE=0` makes the engine answer 1, and a kernel of
+the epoch 12 then reads the port as before.
+
+**Why the reads stay correct.** A read in memory makes no exit, so no interrupt can come in the
+middle of one on one vCPU: KVM injects an interrupt only at an exit. A loop that polls the clock
+sees it move, one step per read, and makes an exit at most `room` reads later, so it never spins
+without exits. A loop that reads the clock stores into the page in every pass, so the spin
+observer never proves it a cycle. So at a watchdog's kick the engine first compares the page's
+`reads` and `sys` with their values at the last kick or exit. When they moved, the guest runs on
+without a look (`Vmm::pv_moved`). A look changes nothing in a run that it does not resolve, so
+this moves no value; in Redis's exploration the looks fell from 686 to 71.
+
+## The console's strings (Milestone 569, tentative number, the fingerprint epoch 12)
+
+The console is the guest's 16550 serial port on the ports `0x3f8` to `0x3ff`. It carries the
+kernel's log, the agent's records with the services' output, and the host's typed input to the
+agent. On KVM each access to one of its registers is a VM exit:
+
+- A line of the kernel's log costs one exit for each byte, a status register (LSR) read for
+  each 16 bytes, and three exits for the interrupt-enable register (IER).
+- A write of the agent to its tty costs one exit for each byte. Its transmitter interrupt costs
+  exits for the IIR, LSR, and IER registers and for the PIC.
+- A typed byte costs a read of the receive register (RBR) and a read of LSR. Its interrupt costs
+  two IIR reads, an LSR read, an MSR read, and the PIC's exits.
+
+A string `OUT` (`rep outsb`) does not help: stock KVM emulates it with one exit to the engine
+for each byte.
+
+**The protocol.** The interface version (an IN of `0x5ec`) is 3 when the engine offers the
+clock page and the console's strings. The kernel reads it once, at the page's registration, so
+the console's strings exist only where the page does: one vCPU, the epoch 12's kernels, and the
+engine's offer. The clock page's first 64 bytes are its fields, the next 3,776 bytes are the
+output area, and the last 256 bytes are the input area. The port `0x5fc` works in both
+directions:
+
+- An OUT of a count `n` hands the engine the output area's first `n` bytes. At that exit the
+  engine appends them to the console, in order.
+- An IN makes the engine move up to 256 bytes of typed input from its receive queue into the
+  input area, and gives their count. The bytes leave the queue as the RBR reads took them.
+
+**The kernel's side.** `hv/kvm/linux/hydo-kvm-console.patch` comes after the clock page's patch
+in the same four kernels (`bzImage-kvm-io-sc-pv` and the three others). It changes the 8250
+driver in four places:
+
+- `serial8250_console_write`, the kernel's log: the whole string with `\r` before each `\n`,
+  as the driver writes a line, without the IER and LSR accesses.
+- `serial8250_tx_chars`, a write to the tty: every pending byte of the transmit buffer, then the
+  wake-up of the writer and the end of the transmission.
+- `__start_tx`: the bytes go out at once, from the write itself, instead of from the
+  transmitter's interrupt. The driver's `UART_BUG_TXEN` path calls `serial8250_tx_chars` there
+  too.
+- `serial8250_handle_irq`: one IN takes the typed bytes into the tty's buffer, without LSR and
+  MSR. While more bytes wait, the line stays up, and the 8250 core's next pass takes them.
+
+The early console (`earlyprintk`) and the real console's first lines keep their byte writes:
+they come before the clock page's registration, an early initcall.
+
+**What a guest sees.** The console and the agent receive the same bytes in the same order. The
+guest makes fewer exits, and its clock counts exits, so its clock moves less while it writes or
+reads, and every KVM value of the epoch 12 moves. `HYDO_KVM_CONSOLE_STRINGS=0` makes the engine
+answer 2, and a kernel of the epoch 12 uses the 16550's registers as before. An epoch-11 image
+boots a kernel without the patch and the engine answers 1, so its values stay. The engine serves
+the port whenever the page is registered. So a snapshot of a guest that chose the strings at its
+boot runs on in an engine that does not offer them. The tests
+`the_console_strings_give_the_same_bytes_in_one_exit_each` and
+`typed_input_comes_through_the_clock_page_in_one_exit` check the bytes, the exits, and the
+repeat.
 
 ## Images and the kernel an image names
 
@@ -329,6 +449,8 @@ hvx's kernel did not change: nixpkgs's configuration of `linux_6_6` has `CONFIG_
 | guest RAM | 256..8192 MiB: up to 3 GiB from GPA 0 (below the devices), the rest from GPA 4 GiB (`layout::ram_blocks`); e820 as hvx |
 | 8259 PIC pair | ports `0x20/0x21`, `0xa0/0xa1`; every line level-triggered, fixed priorities |
 | hydo clock, wall clock, timer, power | ports `0x5e0`, `0x5e4`, `0x5e8` (IRQ 0), `0x5ec` |
+| the clock page's registration, the system-call clock's event (epoch 12) | ports `0x5f4`, `0x5f8` ("The clock page") |
+| the console's strings (epoch 12) | port `0x5fc` ("The console's strings") |
 | 16550 UART (the console, the agent's channel) | ports `0x3f8..0x3ff`, IRQ 4 |
 | virtio-mmio block (the image's disk) | `0xd0000000`, IRQ 5 |
 | virtio-mmio network (when asked) | `0xd0000200`, IRQ 6 |
@@ -712,6 +834,21 @@ What Milestone 472 measured with it on GitHub's runners, and changed:
   1.8 µs for its completion on a runner, where KVM runs inside another hypervisor. Fewer exits
   for the same guest would move every fingerprint (open item 272).
 
+Milestone 564 (tentative number) split the time to an exit by the exit's kind. The `PHASES`
+line's `to-clock`, `to-uart` and the other `to-` parts are the last `KVM_RUN` before each exit.
+`bp-run` and `bp` are the runs that end at a breakpoint's stop, and the engine's work there.
+On GitHub's runners the stops of the system-call clock were 24 % (Redis) to 49 % (the stack) of
+the engine's time, and the clock reads 19 % to 29 %. A single exit, measured in a loop of one
+instruction, costs 5.5 µs to 10.6 µs for an `in` of a dword. The clock's `rep insl` costs twice
+that, and a breakpoint's stop 6.6 µs to 14.3 µs. The clock page of the epoch 12 removes
+both ("The clock page").
+
+Milestone 569 (tentative number) counts the console's exits by register at the end of the
+`PHASES` line (`| uart`). A Redis exploration with the clock page made 1.1 million console
+exits. 300,000 wrote the transmit register, and 733,000 read the receive and status registers
+for the host's typed input. The console's strings of the epoch 12 leave about 7,000 console exits
+("The console's strings").
+
 ## Nondeterminism under KVM, and how each source is closed
 
 | source | how it is closed | test |
@@ -735,6 +872,8 @@ What Milestone 472 measured with it on GitHub's runners, and changed:
 | stale TLB entries after a permission upgrade (spurious page faults the guest counts) | the guest kernel flushes at every change of a present entry | 4 of 100 E-core runs differed before, 0 of 150 after |
 | accessed bits cleared without a flush (reclaim decides by them; the CPU sets them again only on a TLB miss) | the guest kernel flushes the page in `ptep_clear_flush_young` (M159) | the patch (found in the review; it needs memory pressure in the guest) |
 | a thread that yields while it waits for a timeout | every `sched_yield` reads the clock (an exit) | the patch |
+| the clock page (epoch 12): reads and system calls counted in guest memory | the engine writes the page at exits only; a read counts as an exit; the next event ends the room | `the_clock_page_gives_the_clock_and_ticks_of_reads_that_exit`; one value per schedule on AMD and Intel runners (Milestone 564) |
+| the console's strings (epoch 12) | Bytes move only at an OUT or IN of `0x5fc`, in order. Typed bytes leave the receive queue as the RBR reads took them. | `the_console_strings_give_the_same_bytes_in_one_exit_each`, `typed_input_comes_through_the_clock_page_in_one_exit`; one value per schedule on AMD and Intel runners (Milestone 569) |
 | a thread that spins without exits on a flag another thread sets | the spin observer: proven exact cycles become idle, deterministically | `an_exit_free_spin_is_resolved...`; the stack boots |
 | the observer's own steps (a fault while stepping pushed the trap flag into guest RAM, until M159) | steps run to hardware instruction breakpoints, so a fault is delivered as in free running; no stepping when the guest uses TF or DR7 | `spin::tests::lengths_and_ends`; the stack's spins resolved, runs twice identical |
 | the FPU state in a snapshot (`KVM_SET_FPU` does not set the XSAVE header's component bits, so a fresh vCPU could load the x87/SSE initial state instead; `KVM_GET_FPU` reads the raw buffer) | `KVM_GET_XSAVE`/`KVM_SET_XSAVE`; the fingerprint hashes the canonical legacy area without MXCSR_MASK (M159) | S1 run equals fresh boot |

@@ -2485,3 +2485,16 @@ build machine, before 2026-10-13.
   strings and typed input through it too. Three new Mac kernels are pinned. Explorations of Redis, redis-bridge
   and the voting app took 25 % to 48 % less time than at Milestone 572's epoch 12. Nothing recorded
   moves at the epoch 11.
+- Milestone 564 (tentative number): where a KVM exploration's host time goes, and the clock page.
+  On GitHub's runners the clock reads and the system-call clock's breakpoint stops were 43 % to
+  78 % of the KVM engine's time. From the fingerprint epoch 12 the guest kernels count both in a
+  page of guest memory, and the engine counts each read as an exit. Explorations on runners took
+  27 % to 37 % (Redis), 53 % to 54 % (the voting app) and 42 % to 66 % (the stack) less time.
+  Each schedule of the epoch 12 gave one value in every run. Nothing recorded moves at the epoch 11.
+- Milestone 569 (tentative number): the console's strings on KVM. With the clock page, the console
+  still made 73 % of a Redis exploration's exits: each byte of output and, more, each byte of the
+  host's typed input was an exit. From the fingerprint epoch 12 the guest's 8250 driver moves whole
+  strings through the clock page, one exit each, in the same four kernels. Explorations on runners
+  took 39 % to 48 % (Redis), 18 % to 22 % (the voting app) and 5 % to 8 % (the stack) less time.
+  Each schedule gave one value in every run and on AMD and Intel runners (the voting app's `fp` as
+  before). Nothing recorded moves at the epoch 11.
