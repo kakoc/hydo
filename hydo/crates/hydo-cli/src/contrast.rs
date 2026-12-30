@@ -832,9 +832,13 @@ fn moved_words(noun: &str, c: &Contrast, at: Option<i64>) -> String {
             (Some(v), Some(a)) => format!(
                 "{} {}",
                 (v - a).abs(),
-                if (v - a).abs() == 1 { "step" } else { "steps" }
+                if (v - a).abs() == 1 {
+                    "workload step"
+                } else {
+                    "workload steps"
+                }
             ),
-            _ => format!("{MOVE} steps"),
+            _ => format!("{MOVE} workload steps"),
         },
     };
     format!("{noun} {by} {}", if later { "later" } else { "earlier" })
@@ -923,7 +927,7 @@ pub fn words(c: &Contrasts, say: &Say) -> Words {
                     )),
                     Outcome::Same => w.cause.push(format!(
                         "With {who} killed at the same step instead of paused, it {}. {sys} \
-                         loses the work whenever {who} does not answer.",
+                         also loses the work when {who} is down.",
                         same(say)
                     )),
                     _ => {}
@@ -935,11 +939,7 @@ pub fn words(c: &Contrasts, say: &Say) -> Words {
             }
             if let Some(l) = get(Role::Later) {
                 if let Some(o) = outcome_words(say, l.outcome) {
-                    let noun = if parts.is_empty() {
-                        "the same pause"
-                    } else {
-                        "one"
-                    };
+                    let noun = "the same pause";
                     parts.push(format!("{} {o}", moved_words(noun, l, c.value)));
                 }
             }
@@ -1113,6 +1113,25 @@ fn join_semi(parts: &[String]) -> String {
 /// The sentence of the moved faults: `A power cut 6 s earlier passes your check, and one 5 s
 /// later loses them too.`
 fn window(c: &Contrasts, say: &Say, noun: &str, again: &str) -> Option<String> {
+    // both moves ended alike and neither has a time: one phrase (`2 workload steps earlier or
+    // later loses them too`)
+    let get = |r: Role| c.items.iter().find(|x| x.role == r);
+    if let (Some(e), Some(l)) = (get(Role::Earlier), get(Role::Later)) {
+        if let (Some(o), None, None) = (
+            outcome_words(say, e.outcome).filter(|_| e.outcome == l.outcome),
+            e.shift_s,
+            l.shift_s,
+        ) {
+            let n = match (e.value, l.value, c.value) {
+                (Some(a), Some(b), Some(at)) if at - a == b - at => at - a,
+                _ => MOVE as i64,
+            };
+            return Some(format!(
+                "{noun} {n} workload {} earlier or later {o}.",
+                if n == 1 { "step" } else { "steps" }
+            ));
+        }
+    }
     let mut parts: Vec<String> = Vec::new();
     for r in [Role::Earlier, Role::Later] {
         let Some(x) = c.items.iter().find(|x| x.role == r) else {
@@ -1190,7 +1209,7 @@ pub fn run_all(ctx: &crate::ctx::Ctx, plan: &Plan, job: &Job) -> Contrasts {
         let out = folder.join(&name);
         let _ = std::fs::create_dir_all(&out);
         let t = Instant::now();
-        let r = crate::runs::try_run_to_dir(
+        let r = crate::runs::try_run_to_dir_silent(
             ctx,
             job.image,
             job.image_sha.clone(),
@@ -1359,7 +1378,20 @@ pub fn for_run(
     }
     let (facts, fault_s) = facts_of(dir, run, &Default::default(), &pr, &img);
     let Some(plan) = plan(&run.schedule, &facts) else {
-        println!("hydo: no contrast runs for this kind of failure (hydo guide inspect, \"Contrast runs\")");
+        println!(
+            "hydo: no contrast runs: {} (hydo guide inspect, \"Contrast runs\")",
+            if facts.sends_at_once
+                && Schedule::parse(&run.schedule)
+                    .ok()
+                    .and_then(|s| kind_of(&s, &facts))
+                    .is_some_and(|k| k.0 == Kind::Race)
+            {
+                "a test command sends its requests at once by itself, so hydo cannot run them \
+                 one at a time"
+            } else {
+                "hydo has none for this type of failure"
+            }
+        );
         return None;
     };
     let at_once = at_once_here(ctx, run, image, plan.variants.len());

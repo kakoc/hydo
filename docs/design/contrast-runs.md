@@ -101,7 +101,7 @@ when the broken promise names lost items.
 | kill | the graceful stop passes | A graceful stop of `redis` (SIGTERM) at the same step loses nothing, so `redis` keeps it in memory and writes it to the disk only when it stops: a crash loses it. |
 | kill | the graceful stop fails the same way | A graceful stop of `redis` (SIGTERM) at the same step loses them too, so `redis` does not keep it even when it has time to stop. |
 | pause | the kill passes | With `redis` killed at the same step instead of paused, it loses nothing. Svix copes with `redis` refusing connections, but not with `redis` that hangs. |
-| pause | the kill fails the same way | With `redis` killed at the same step instead of paused, it loses them too. Svix loses the work whenever `redis` does not answer. |
+| pause | the kill fails the same way | With `redis` killed at the same step instead of paused, it loses them too. Svix also loses the work when `redis` is down. |
 | clock step | the other way passes | A step forward of 30 s passes your check, so it is the clock going back that breaks it. |
 | race | one at a time passes | The same commands run one at a time pass your check, so this is a race. |
 | race | one at a time fails the same way | The same commands run one at a time fail the same way, so this is not a race. |

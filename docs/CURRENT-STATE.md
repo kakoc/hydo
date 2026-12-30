@@ -3853,6 +3853,19 @@ The web page shows the same parts at its top. The technical lines follow under `
 code is `hydo/crates/hydo-cli/src/htmlreport/account.rs`, and the design is
 `docs/design/explain-failure.md`.
 
+**Contrast runs (Milestone 570, tentative number).** `hydo run --contrast` runs a failing
+schedule's contrast runs after it: up to three variations, each with one change, picked by the
+type of failure. A power cut gets a kill of every service at the same step and the cut moved two
+steps. A kill gets a graceful stop, a pause gets a kill, and a race gets the same commands one at
+a time. A clock step gets smaller steps and the other way, and a network fault gets each
+direction alone. They run side by side when the machine has room, and none starts after 1800 s
+(`--contrast-budget`). Each is a run directory under `<run dir>/contrast/`, and
+`contrasts.json` keeps their outcomes. The account's likely cause says what they show and lists
+each with its command. A measured cause takes the place of the guess from the fault. `hydo
+explore --contrast` runs them for each problem after the exploration, into
+`<explore dir>/contrasts/<tag>/`. The code is `hydo/crates/hydo-cli/src/contrast.rs`, and the
+design is `docs/design/contrast-runs.md`.
+
 **Which versions have a finding (M221).** `hydo versions <run dir | explore dir | "<schedule>">`
 replays a finding's minimal schedule on versions of the system, oldest first. The versions are a
 manifest parameter's values (`--param KEY=V1,V2`), git revisions (`--git A..B`, a checkout and a

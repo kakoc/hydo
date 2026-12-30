@@ -2451,3 +2451,8 @@ build machine, before 2026-10-13.
   promised, what hydo did and when, and what happened instead. Then come the likely cause, how to
   see it again, and how sure hydo is. Rules over the run's own files make each part, without a language model. Nothing
   recorded moves.
+- Milestone 570 (tentative number): contrast runs. After a failure, `hydo run --contrast` and
+  `hydo explore --contrast` run up to three variations of its schedule, picked by the type of
+  failure. Examples are a kill in place of a power cut, a graceful stop in place of a kill, and the
+  same commands one at a time. The account's likely cause then says what they show. Nothing
+  recorded moves.

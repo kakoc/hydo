@@ -758,10 +758,18 @@ pub fn run_facts_with(dir: &Path, run: &Run, files: &RunFiles, pr: Option<&Proje
     RunFacts {
         concurrent: at_once(&recs) > 1 || sends_at_once,
         sends_at_once,
-        fault_s: recs.iter().find_map(|r| match r {
-            Rec::Fault { kind, secs, .. } if kind.starts() => *secs,
-            _ => None,
-        }),
+        // the fault's own time, else the time of the last request the app answered before it
+        // (a power cut has no `HYDO-FAULT` record)
+        fault_s: recs
+            .iter()
+            .position(|r| matches!(r, Rec::Fault { kind, .. } if kind.starts()))
+            .and_then(|i| match &recs[i] {
+                Rec::Fault { secs: Some(s), .. } => Some(*s),
+                _ => recs[..i].iter().rev().find_map(|r| match r {
+                    Rec::Op { secs, .. } => Some(*secs),
+                    _ => None,
+                }),
+            }),
         compose: crate::contrast::compose_of(&console),
     }
 }

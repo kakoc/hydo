@@ -357,7 +357,7 @@ fn a_pause_and_a_network_fault_say_what_their_contrasts_show() {
         w.cause,
         vec![
             "With `redis` killed at the same step instead of paused, it loses them too. Svix \
-              loses the work whenever `redis` does not answer."
+              also loses the work when `redis` is down."
         ]
     );
     assert_eq!(
@@ -399,4 +399,27 @@ fn the_flags_are_taken() {
     assert!(take_flags(&mut a).is_err());
     let mut a = vec!["x".to_string()];
     assert_eq!(take_flags(&mut a), Ok(None));
+}
+
+#[test]
+fn moves_that_end_alike_without_times_are_one_phrase() {
+    let c = cs(
+        Kind::Cut,
+        None,
+        Some(9),
+        vec![
+            item(Role::KillAtCut, Outcome::Passed, None, None),
+            item(Role::Earlier, Outcome::Same, Some(7), None),
+            item(Role::Later, Outcome::Same, Some(11), None),
+        ],
+    );
+    let say = Say {
+        sys: "Zipline",
+        lost: 15,
+        no_restart: false,
+    };
+    assert_eq!(
+        words(&c, &say).window.as_deref(),
+        Some("A power cut 2 workload steps earlier or later loses them too.")
+    );
 }

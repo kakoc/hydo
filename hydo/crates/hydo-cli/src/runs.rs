@@ -1005,8 +1005,18 @@ fn errors_one(
     res: Map<String, Value>,
     known: Option<&str>,
 ) -> Map<String, Value> {
-    let (mut res, an) =
-        hydo_errors::for_run_dir(outdir, sched, res, known, &mut |l| println!("{l}"));
+    errors_with(outdir, sched, res, known, &mut |l| println!("{l}"))
+}
+
+/// [`errors_one`] with its lines given to `say`.
+fn errors_with(
+    outdir: &Path,
+    sched: &str,
+    res: Map<String, Value>,
+    known: Option<&str>,
+    say: &mut dyn FnMut(&str),
+) -> Map<String, Value> {
+    let (mut res, an) = hydo_errors::for_run_dir(outdir, sched, res, known, &mut |l| say(l));
     if let Some((an, k)) = an {
         res.insert(hydo_explore::results::ERRLOG.into(), an.to_json());
         res.insert(
@@ -1214,6 +1224,34 @@ pub fn try_run_to_dir_scripted(
     opts: &RunOpts,
     script: Option<String>,
 ) -> Result<Option<hydo_results::Run>, String> {
+    run_to_dir_with(ctx, image, image_sha, sched, outdir, opts, script, false)
+}
+
+/// [`try_run_to_dir`] without the error scan's lines on stdout (Milestone 570, tentative number:
+/// the contrast runs, which run side by side and would interleave them; the scan is still in
+/// each run's `result.json`).
+pub fn try_run_to_dir_silent(
+    ctx: &Ctx,
+    image: &Path,
+    image_sha: Option<String>,
+    sched: &str,
+    outdir: &Path,
+    opts: &RunOpts,
+) -> Result<Option<hydo_results::Run>, String> {
+    run_to_dir_with(ctx, image, image_sha, sched, outdir, opts, None, true)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_to_dir_with(
+    ctx: &Ctx,
+    image: &Path,
+    image_sha: Option<String>,
+    sched: &str,
+    outdir: &Path,
+    opts: &RunOpts,
+    script: Option<String>,
+    silent: bool,
+) -> Result<Option<hydo_results::Run>, String> {
     let eargs = opts.eargs(image);
     let set = |p: &mut hydo_control::Plan| {
         if script.is_some() {
@@ -1234,7 +1272,11 @@ pub fn try_run_to_dir_scripted(
         return Ok(None);
     };
     let res = host_checks(outdir, result_map(&r), true);
-    let res = errors_one(outdir, sched, res, None);
+    let res = if silent {
+        errors_with(outdir, sched, res, None, &mut |_| {})
+    } else {
+        errors_one(outdir, sched, res, None)
+    };
     let run = run_document(
         outdir,
         image,
