@@ -51536,3 +51536,125 @@ writes.
 - `sh ci/vale.sh` on the changed documents.
 
 **Recorded values.** Nothing moves at any epoch. Open item 323 has what stays open.
+
+## Milestone 573 (tentative number): workloads from an app's recorded traffic
+
+**Why.** The workload is still the hardest step of onboarding: which requests to send, in
+which order, with which ids, and what to read back. `hydo onboard --auto` guesses it, and many
+campaign apps still needed a hand-written client. A team already has its app's traffic: a
+browser's HAR file (HTTP Archive, what the developer tools save), a Postman collection, or the
+requests of its own end-to-end tests.
+
+**What it does.** `hydo onboard --from-har FILE` and `--from-postman FILE`
+(`hydo/crates/hydo-cli/src/traffic.rs`, `docs/design/traffic-workloads.md`) turn a recorded
+session into resources of hydo-drive's plan:
+
+1. They read the requests, and leave out static files, other origins, failed requests, and
+   streams.
+2. They link the steps: a value that an answer gave and a later request sends becomes a
+   variable. A Postman test script names its variables itself.
+3. They sign in the way the recording did (`token json`, `token json ... as <Header>`, `token
+   cookie`, basic authentication). The recorded token and cookies stay out. The requests before
+   the sign-in that send its password, and the first start's requests, become `firstuser` lines.
+4. Each write route that a later read shows becomes a resource. The requests whose answers it
+   needs become `setup` and `keep` lines. The text that the read showed becomes each item's
+   `{v}`, and the new id `{sid}`.
+5. A check makes each page that the recording read without a sign-in answer `2xx` again after
+   the faults end (`checks/eventually_traffic_pages`).
+
+Every line is a line that the pinned hydo-drive reads already (`d2172da5…`), so no image changes.
+On a folder with `hydo/hydo.yaml`, the command writes the plan, the commands, the checks and
+`test.first_records`. On a new folder it implies `--auto`, and the recording replaces `--auto`'s
+guesses for its service (`autogen::generate_with`). `--service NAME` names the service when the
+recording's address names none.
+
+**The proof.** Five onboarded web apps whose workload is a hand-written Go client:
+
+- The sessions ran on this Mac against each example's image (the same digest, arm64) in Docker.
+  Four were short browser sessions in the app's web page, driven by Playwright's headless
+  Chromium with `recordHar`; each script is 10 to 20 lines of clicks and form fills. ntfy's
+  session was the documentation's `curl` commands, and Trilium's ETAPI part too, through a small
+  recording proxy outside the repository.
+- For each example, a copy of its `hydo/` folder kept the services, the mounts and the settings,
+  and dropped the hand-written client: its `client:` partition, `workload/`, `checks/`, and the
+  `checks:` and `invariants:` blocks. Each readiness probe that called the client became
+  `hydo-drive ready http <addr>:<port>`, as `--auto` writes it.
+- `hydo onboard <copy> --from-har <file>` wrote the workload, with no hand edit.
+- The published 0.16.0 Linux release ran each folder on hvx (main module
+  `379B6AA694B6CA42FAE5DFB`) through `~/bin/hvx-run`, one job at a time:
+  `hydo run "disk=none | run"`, the schedule of the example's known finding, and `hydo explore
+  --seeds 1-20 --strategy process --no-shrink --workers 2`.
+
+| app | the session | the plan | first run without faults | the known finding's schedule | 20 seeds |
+|---|---|---|---|---|---|
+| Gotify 3.2.0 | browser: sign in, an app, a user; one message by `fetch` (12 requests to the app of 19) | 3 resources: apps and users read through their lists, messages after a setup that keeps the app's token and id; sign-in `token cookie gotify-client-token` | OK, 46 writes acknowledged and read back, `02be94f895e9036b` | `disk=cut \| run C=20`: user `r1-32` lost (`db454e56f859f64c`); `C=12`: app `r0-19` lost (`0bcfbf98f8859949`) | 6 failed, all lost acknowledged writes: apps in seeds 5, 12, 17, users in 1, 6, 20 |
+| Navidrome 0.65.0 | browser: the first administrator, sign out and in, a playlist (30 of 60) | 1 resource: `firstuser POST /auth/createAdmin`, `login POST /auth/login`, `token json token`, read `/api/playlist?id={sid}` | stopped at `hydo-drive init`: `POST /api/playlist: 401` | the same stop | 20 stopped the same way |
+| Trilium 0.108.1 | browser: the first start and its password; then ETAPI by curl (42 of 178) | 1 resource: two `firstuser` lines, `login POST /etapi/auth/login`, `token json authToken as Authorization`, read `/etapi/notes/{sid}` | stopped at `hydo-drive init`: `firstuser POST /set-password` answered `302` | the same stop | 20 stopped the same way |
+| Mealie 3.33.0 | browser: sign in as the default user, a recipe by its name (123 of 1,232) | 1 resource: `login POST /api/auth/token form ...`, `token json access_token`, `sid json .` (the answer is the slug), read `/api/recipes/{sid}` | OK, 46, `e5e29e94cb775493` | `disk=none \| run C=20`: passed, 33 (`b838788c2698313a`) | 0 failed |
+| ntfy 2.38.4 | curl: two messages to a topic, then a poll (4 of 4) | 1 resource: `write POST /backups {v}`, read `/backups/json?poll=1&since=all` | OK, 46, `4c243e691845bb22` | `disk=none \| run C=20`: message `r0-32` lost (`58a01ebba606e0e4`) | 4 failed, each a lost message: seeds 1, 6, 17, 20 |
+
+The checks `drive_serves` and `traffic_pages` held in every exploration run of the three apps
+that ran.
+
+**What needed hand work.** Gotify, Mealie, and ntfy needed none. Navidrome and Trilium need lines
+that hydo-drive's plan cannot say (open item 327):
+
+- Navidrome takes its session only as `x-nd-authorization: Bearer <token>`, the `jwt` query
+  parameter or the `jwt` cookie, and answers `Authorization: Bearer` with `401`. The converter
+  said so in a note. A hand variant turned `firstuser` and `login` into `setup` lines with `keep
+  jwt token`, and added `?jwt={jwt}` to the write and the read: four lines.
+- Trilium's `POST /set-password` answers `302`, and `firstuser` waits for a `2xx` or a `4xx`. A
+  hand variant moved the two first-start requests into `workload/first_drive_0_trilium` (two
+  `busybox wget` calls) and deleted the two `firstuser` lines.
+
+| hand variant | first run without faults | `disk=none \| run C=20` | 20 seeds |
+|---|---|---|---|
+| Navidrome | OK, 58 writes, `e9cb2e3b6115d86d` | 38 of 38 playlists lost (`7ec99686e14719d4`) | 16 failed: 13 lost playlists; 3 `drive_serves` after a clock step |
+| Trilium | OK, 46 writes, `aee9fb5590f2598b` | 5 of 33 notes lost (`5eca234169504a17`) | 6 failed, all lost acknowledged notes |
+
+`hydo inspect exec` at the end of Navidrome's `C=20` run signed in again and read the playlists:
+the list held one item of the workload, and none of the 38 acknowledged playlists. The three
+`drive_serves` failures came from the hand variant: the kept token of 48 hours expires at a
+clock step, and a kept name is not renewed as a sign-in is.
+
+**The known findings.** Each example's `RESULTS.md` names them:
+
+- Gotify: the hand-written client found nothing in 20 blind schedules and 32 aimed ones. The
+  `auto/` folder found that a power cut rolls back the last acknowledged user (`C=20`, `C=12`).
+  The recorded workload finds that user loss, and the same loss of apps.
+- Navidrome and Trilium: a power cut rolls back acknowledged writes (`C=20`). The hand variants
+  find both.
+- Mealie: no finding; the recorded workload found none.
+- ntfy: the hand-written client found no lost message in 220 schedules with 51 power cuts. The
+  recorded workload lost the last acknowledged message after a power cut. `hydo inspect exec` at
+  the end of the `C=20` run found `hydo-r0-30` and `hydo-r0-31` in the cache file and no
+  `hydo-r0-32`. A variant with `NTFY_CACHE_STARTUP_QUERIES: "pragma synchronous = full"` lost it
+  too (`28c1f83d65a943cd`; 5 of 20 seeds), so the sync setting is not the cause. The cause is not
+  known yet, and no native reproduction ran. It is a candidate, not posted (open item 328).
+
+**Fixes that the proof made.** The first conversions showed five faults of the converter. Each
+is fixed and tested:
+
+- a variable after the JSON body's own `{` was not seen;
+- `root` and other words were taken for ids (an id now needs a digit, or ten characters with both cases);
+- a list that showed an id again registered it again, so the message's setup read the list;
+- a sign-in by basic authentication that sets a cookie was not found;
+- a page read with a session in a header of its own (Navidrome's) counted as public.
+
+`curl -d` text is no form unless it holds `=`.
+
+**Tests.** These ran on the bare-metal machine, in the tree `~/hydo-m573`:
+
+- `cargo fmt --all --check`;
+- `cargo clippy -p hydo --all-targets -- -D warnings`;
+- `cargo test -p hydo --bin hydo`: 464 passed, among them the 11 tests of `traffic::`;
+- `cargo test -p hydo --test it`: 93 passed, 1 ignored, 1 failed. The new
+  `onboard::a_har_recording_adds_the_workload_to_an_existing_folder` passed. The failure is
+  `equivalence::cli_matches_golden`: `hydo guide manifest` prints MANIFEST.md, which has the new
+  section (linux `c007 s3` and mac `c033 s3`). The goldens were not blessed;
+- `cargo test -p hydo-config`: 8 passed;
+- `cargo test -p hydo-agents --test it`: 16 passed (the public content and the skill);
+- `sh ci/vale.sh` on the changed documents.
+
+**Recorded values.** Nothing moves at any epoch: hydo-drive does not change, and nothing runs
+without the new options. Open items 327 and 328 have what stays open.

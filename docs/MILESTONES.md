@@ -2473,3 +2473,10 @@ build machine, before 2026-10-13.
   read CodeIgniter, Rails, Knex, Kysely, Sequelize, TypeORM, Doctrine, Prisma, Drizzle, GORM,
   xorm, and Ecto. A SQLite file is read through the app's own image, and every rule has a planted
   change. The scan proposes 13 of 14 hand-written checks. Nothing recorded moves.
+- Milestone 573 (tentative number): workloads from an app's recorded traffic. `hydo onboard
+  --from-har FILE` and `--from-postman FILE` turn a recorded session into hydo-drive's plan. The
+  plan has the session's sign-in, the ids that one answer gives the next request, and one
+  resource per write route that a later read shows. A check reads the session's public pages. On five
+  onboarded web apps, Gotify, Mealie and ntfy ran with no hand edit. Gotify found its known
+  power-cut loss, and ntfy a candidate loss. Navidrome and Trilium need plan lines that
+  hydo-drive cannot say yet. Nothing recorded moves.

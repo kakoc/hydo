@@ -5088,6 +5088,36 @@ scan did not read, and `--auto` fixes two traps of the read-only root by itself:
   that it cannot read (exit 2), for up to 180 s, so a database that recovers from a kill near the
   end is no error.
 
+### A plan from a recorded session (Milestone 573, tentative number)
+
+`hydo onboard --from-har FILE` and `--from-postman FILE` write the plan from a recorded session
+of the app, in the lines of the sections before:
+
+- `firstuser`, `login` and `token` for the session's sign-in;
+- `setup` and `keep` for the requests whose answers the write needs;
+- `write`, `sid` and `read` for each write route that a later read of the session shows.
+ No line is new, so the plan runs
+on the pinned hydo-drive. A plan from Gotify's web page, signed in by its cookie:
+
+```text
+resource r2 http 10.89.0.11:80
+  service gotify
+  header Authorization: Basic YWRtaW46YWRtaW4=
+  header Content-Type: application/json
+  login POST /auth/local/login {"name":"chrome 148.0.7778"}
+  token cookie gotify-client-token
+  setup POST /application {"name":"Groceries","description":"Shopping reminders","defaultPriority":0}
+  keep applicationtoken token
+  keep application id
+  write POST /message?token={applicationtoken} {"title":"{v}","message":"{v}","priority":5}
+  sid client
+  read /application/{application}/message?since=0
+```
+
+The command also writes `checks/eventually_traffic_pages`. It checks that each page that the
+session read without a sign-in answers `2xx` again after the faults end. The method is in
+`docs/design/traffic-workloads.md`. The steps are in `hydo guide workflow`.
+
 ## gRPC services: generated drivers (`hydo-grpc-gen`)
 
 A system whose inputs are gRPC endpoints needs no hand-written workload client.

@@ -2110,6 +2110,19 @@ epoch 11, Joplin Server's home of 501 MiB is an overlay, and the server gets pas
 check of the clock, as on KVM. M553 raised `hydo_image::EPOCH` to 11. The details are in
 `docs/HISTORY.md` Milestone 547.
 
+**Workloads from a recorded session (M573, tentative number).** `hydo onboard --from-har FILE`
+and `--from-postman FILE` turn a recorded session of the app into hydo-drive's plan
+(`docs/design/traffic-workloads.md`). The session's sign-in is made again without its recorded
+token. The ids that one answer gave a later request become `setup` and `keep` lines, and each
+write route that a later read shows becomes a resource with the item's own value. A check makes
+the pages read without a sign-in answer `2xx` again after the faults. On a folder with
+`hydo/hydo.yaml` it writes the workload; on a new folder it implies `--auto`. The plan uses only
+lines of the pinned hydo-drive. On five onboarded web apps, Gotify, Mealie, and ntfy ran with no
+hand edit, and Gotify found its known loss of users and apps after a power cut. Navidrome's
+session header and Trilium's first-start redirect need plan lines that hydo-drive cannot say
+(open item 327); hand variants of both found their known power-cut losses. The access log is
+designed and not built (open item 328).
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in
