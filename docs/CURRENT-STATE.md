@@ -266,7 +266,7 @@ waiting for it (docs/REBASELINE.md section 50):
   undecided, so such a run ends as `ERROR` (M550);
 - a nameserver, `127.0.0.11`, in hydo's `/etc/resolv.conf` (M552).
 
-Four defaults wait for the epoch 12 (M556, M557 and M558, tentative numbers):
+Five defaults wait for the epoch 12 (M556, M557, M558 and M565, tentative numbers):
 
 - the client partition sized from the file system's room (`client_fit`). It moves the bytes of
   each image with `client.partition: true` whose size changes;
@@ -277,6 +277,9 @@ Four defaults wait for the epoch 12 (M556, M557 and M558, tentative numbers):
 - the start of each long service log, and its lines that name an error, read after a verdict that
   is not OK (`log_head`, M558). It moves the values of every failed run with a service log longer
   than 16 KiB.
+- every fourth seed of `hydo explore`'s strategy `random` a seed of races (`explore_races`,
+  M565). It moves the explorations of every image whose `faults:` lists `network` or `oneway` and
+  that has a service with a port.
 
 The pass of M553 re-recorded the list at epoch 11 on hvx, KVM, and the Mac. Every image and run
 moved. One verdict changed: on hvx `stack-errors-fix`'s
@@ -3516,6 +3519,19 @@ class `timing`. The shrink drops slots, halves them, and halves their windows. T
 refuses it. On plain workloads on KVM it hit the race in 14 to 20 of 20 runs. The default strategy hit
 it in 2 to 8 of 20, and the serial contrasts held in 40 runs. Design and numbers:
 `docs/design/race-finder.md`, `hydo guide races`; `docs/HISTORY.md` Milestone 559; open item 321.
+
+**Seeds of races in the default strategy (M565, tentative number; the default from the epoch
+12).** `hydo explore --races-every N` makes every N-th seed of the strategy `random` the seed's
+schedule of `--strategy races`. The other seeds keep their schedules. An image built at the
+fingerprint epoch 12 or later gets `--races-every 4` (`hydo_image::EpochDefaults::explore_races`).
+`--races-every 0` turns it off. The seeds need a service with a port and `tc`, else every seed
+draws faults. In seeds 1 to 40 of four race examples, the share 4 broke the rule in 61 runs of
+160, against 34 with the default strategy. The four fault examples failed in 47 runs instead of
+64, and kept 15 of their 17 kinds. For a race between threads of one process, add thread timing:
+`--strategy races --preempt` on hvx (3 of 40 seeds of `hydo/onboard/examples/seats`) or
+`--strategy races --vcpus 4 --turns` on KVM (4 of 40). Without it, the strategy failed at most 2
+times in 40, and the default strategy never. Every failure replayed. Design and numbers:
+`docs/design/race-finder.md`; `docs/HISTORY.md` Milestone 565; open item 324.
 
 **Steered search (M209, experimental and opt-in).** It did not help on the one system it was
 measured on (below), so treat it as an experiment, not a better default. `hydo explore --steer

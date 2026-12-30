@@ -307,6 +307,11 @@ pub struct Ex {
     /// hvm: the image has a data disk / tc (hvm_backend.configure).
     pub hvm_disk: bool,
     pub hvm_tc: bool,
+    /// Milestone 565 (tentative number): with the strategy `random`, every `races_every`-th seed
+    /// is a schedule of `--strategy races` ([`Ex::race_seed`]); 0: none. `hydo explore` sets it
+    /// from `--races-every` or the image's fingerprint epoch, and only when the races can run
+    /// ([`Ex::races_refusal`]).
+    pub races_every: u64,
     pub turns: bool,
     pub bursts: bool,
     /// The KVM engine with several vCPUs (docs/design/kvm-vcpus.md): its turns `q=` count VM
@@ -393,6 +398,7 @@ impl Default for Ex {
             backend: Backend::Hvx,
             hvm_disk: false,
             hvm_tc: false,
+            races_every: 0,
             turns: false,
             bursts: false,
             turns_in_exits: false,
@@ -805,6 +811,41 @@ impl Ex {
             (None, None) => {}
         }
         s
+    }
+
+    /// Milestone 559 (tentative number): why `--strategy races` cannot run on this image, if it
+    /// cannot: no service with a port to put slots on, or no `tc` in the image to hold packets.
+    pub fn races_refusal(&self) -> Option<&'static str> {
+        let (fronts, stores) = self.race_ports();
+        if fronts.is_empty() && stores.is_empty() {
+            Some(
+                "no service of this image has a port, so there is no request to make meet; give \
+                 the services their port: (hydo guide races)",
+            )
+        } else if self
+            .space
+            .as_ref()
+            .is_some_and(|sp| !sp.has_fault("network") && !sp.has_fault("oneway"))
+        {
+            Some(
+                "this image's faults: lists neither network nor oneway, so it has no tc to hold \
+                 packets in slots; add network to faults: and build the image again (hydo guide \
+                 races)",
+            )
+        } else if self.backend == Backend::Hvm && !self.hvm_tc {
+            Some(
+                "this image has no tc, so it cannot hold packets in slots; rebuild it with hydo \
+                 build (hydo guide races)",
+            )
+        } else {
+            None
+        }
+    }
+
+    /// Milestone 565 (tentative number): whether the seed of the strategy `random` is a schedule
+    /// of `--strategy races`: every [`Ex::races_every`]-th seed (docs/design/race-finder.md).
+    pub fn race_seed(&self, strategy: &str, seed: u64) -> bool {
+        strategy == "random" && self.races_every > 0 && seed.is_multiple_of(self.races_every)
     }
 
     pub fn generator(&self, strategy: &str, seed: u64) -> S {
@@ -2135,6 +2176,12 @@ impl Ex {
         if let Some(aim) = &self.aim {
             return aim.schedule(self, seed);
         }
+        // Milestone 565 (tentative number): a seed of races among the seeds of `random`
+        let strategy = if self.race_seed(strategy, seed) {
+            "races"
+        } else {
+            strategy
+        };
         let mut s = self.generator(strategy, seed);
         if durable_only {
             s = self.durable_only(s);

@@ -51536,3 +51536,111 @@ writes.
 - `sh ci/vale.sh` on the changed documents.
 
 **Recorded values.** Nothing moves at any epoch. Open item 323 has what stays open.
+
+## Milestone 565 (tentative number): the race finder's second part
+
+Status: done on 2026-12-30, on the branch `m565-race-finder-2` (from `m559-race-finder` at
+`f28d364ed`, the fingerprint epoch 11), with tests on the bare-metal machine, measurements on
+GitHub's KVM runners, and runs on hvx. The number may change at the merge. No VM ran on the Mac.
+Nothing recorded moves at the epoch 11. One default waits for the epoch 12. The design and every
+number are in `docs/design/race-finder.md`, in its sections on races in the default exploration
+and on races between threads of one process. Users read `hydo guide races`.
+
+Milestone 559 left two questions that reach the most users. A user who does not know
+`--strategy races` finds a race between requests only when a seed's composition happens to start
+several commands together. And a race between two threads of one process was never measured with
+the strategy.
+
+**Seeds of races in the default strategy.** `hydo explore --races-every N` makes every N-th seed
+of the strategy `random` the seed's schedule of `--strategy races`. The other seeds keep the
+schedules they had, so a fault that a seed found before is found again. An image built at the
+fingerprint epoch 12 or later gets `--races-every 4` (`hydo_image::EpochDefaults::explore_races`,
+`hydo_image::EXPLORE_RACES_EVERY`), and `--races-every 0` turns it off. `EPOCH` stays 11. The
+seeds need a service with a port and `tc` in the image (`Ex::races_refusal`, shared with the
+strategy's refusal). Without them every seed draws faults, and only a given `--races-every`
+prints the reason. The option goes with the strategy `random` only, and `hydo explore` prints one
+line that names the seeds (`run::races_note`). `hydo help explore` names the option.
+
+**The share, measured.** Each example explored seeds 1 to 40 on one vCPU without shrinks, once
+with the default strategy and once with `--races-every 1`. The mix of every N follows seed by
+seed from the two. The KVM runs were the workflow run `52689751754`, with hydo built from this
+branch over the 0.16.0 release. The race examples were the plain workloads of Milestone 559 (Kimai
+as committed, QloApps, Indico, EverShop). The fault examples were the stack (the 0.8.0 release's
+`stack-old` image on hvx, with `--new-faults` as the epoch 10 draws by default), Redis with network
+faults (`hydo-netem.yaml`), wallabag, and Zipline.
+
+| example | default | `--races-every 4` | `--races-every 1` |
+|---|---|---|---|
+| Kimai, the rule broken | 10 of 40, first at seed 2 | 15, first at seed 2 | 34 |
+| QloApps | 14, seed 2 | 22, seed 2 | 39 |
+| Indico | 5, seed 2 | 10, seed 2 | 27 |
+| EverShop | 5, seed 2 | 14, seed 2 | 33 |
+| the stack, failed runs (kinds) | 11 (4) | 8 (4) | 0 |
+| Redis with network faults | 15 (4) | 12 (4) | 0 |
+| wallabag | 18 (5) | 13 (4) | 0 |
+| Zipline | 20 (4) | 14 (3) | 0 |
+
+Every fourth seed almost doubles the races found (61 of 160 runs, against 34) and keeps 47 of the
+64 failing fault runs and 15 of 17 kinds. The two lost kinds were found by seed 32 alone. The
+shares 2, 3, 5, and 8 gave 79, 68, 49, and 50 races, and 33, 47, 58, and 54 fault failures. The seeds
+of races found nothing in the fault examples. A seed of races ran faster than a seed of faults,
+except for QloApps (39.8 s against 31.2 s per run), whose database slot holds every statement.
+
+**The mix itself.** The workflow run `52694604281` explored seeds 1 to 20 of the seven KVM
+examples with `--races-every 4`, with shrinks, on the images of the run `52689751754`. Each of the
+140 first runs drew the schedule that the measurement predicted. Seeds 4, 8, 12, 16, and 20 drew
+the seed of races, and the other seeds the default schedule. 126 runs also gave the predicted
+fingerprint. The other 14 were Kimai's seeds of faults. On an Intel runner they gave other
+fingerprints than on the AMD runner of the default exploration, with the same verdicts and `ctl`
+values (open item 324). Every re-run of a failure gave its first run's fingerprint (35 re-runs),
+and every shrink's two confirmations gave one. In seeds 1 to 20 the mix broke Kimai's rule in 8
+seeds (the default: 6), QloApps' in 12 (8), Indico's in 5 (3), and EverShop's in 6 (2).
+The race's problem shrank to the same minimal schedule as with the default strategy, without a
+fault, because its lowest failing seed is a seed of faults.
+
+**Races between threads of one process.** `--strategy races` composes with `--preempt` and
+`--turns`, because the option streams come after a strategy's own draw. No example had a known
+race between threads of a server, so `hydo/onboard/examples/seats` is a purpose-built one. It
+is a ticket office in Rust that serves each connection in a thread of its own. The threads share the
+count of free seats in memory, and a sale reads it, stamps the time, logs, and stores the count
+less one, without a lock. The check `final_seats` fails when a seat is sold twice. `--set
+lock=--lock` builds the version with a mutex. Seeds 1 to 40 each (the KVM runs in the workflow run
+`52693148052`), the runs that sold a seat twice:
+
+| engine and options | the race | with the lock |
+|---|---|---|
+| hvx, one vCPU, default (seeds 1 to 20) | 0 | |
+| hvx, one vCPU, `--preempt` | 0 | |
+| hvx, one vCPU, `--strategy races` (seeds 1 to 20) | 0 | |
+| hvx, one vCPU, `--strategy races --preempt` | 3 (seeds 4, 12, 29, each with `pp=`) | 0 |
+| KVM, one vCPU, default, with and without `--preempt` | 0, 0 | |
+| KVM, one vCPU, `--strategy races` | 2 (seeds 1, 22, slots of 5 ms) | |
+| KVM, one vCPU, `--strategy races --preempt` | 2 (the same seeds, without `pct=`) | 0 |
+| KVM, 4 vCPUs, `--turns` | 0 | |
+| KVM, 4 vCPUs, `--strategy races` | 0 | |
+| KVM, 4 vCPUs, `--strategy races --turns` | 4 (seeds 1, 10, 14, 26, turns of 7 to 26 exits) | 0 |
+
+The first build sold 3 seats, and none of its KVM explorations (seeds 1 to 20 each, the run
+`52689751754`) failed: 3 sales gave too few chances. Every failure replayed. On hvx each failing
+schedule and both minimal schedules ran twice more with `hydo run`, and each gave one fingerprint
+(`f1ee81547bb3b56a`, `e28f6e58e9844a7f`, `36aa4dd16b3cb401`, `7fee168d5396e7e3`,
+`445f15cffa0f6d79`). The minimal schedule of hvx's seed 4 is `disk=none dseed=0 pp=65536 | run
+N=seats@0-5:slot,40ms` with 12 sales, and it passed without its slots or without `pp=`. KVM's seed
+1 on 4 vCPUs shrank to `disk=none dseed=0 q=26 | run N=seats@0-10:slot,5ms` with its composition
+(`83413b1079ec7ded` twice). KVM's `pct=` points come at VM exits and did not land in the window,
+which holds one exit.
+
+**Tests.** On the bare-metal machine: `cargo fmt --all --check` and `cargo clippy -D warnings` on
+hydo-explore, hydo-image and hydo passed. hydo-image (24), hydo-agents (30), hydo-config (8) and
+hydo (513, with `equivalence::cli_matches_golden` and `docs::`) passed. hydo-explore passed 227
+tests, with the new `races::race_seeds_mix_into_random`,
+`races::races_every_is_an_option_of_random_and_an_epoch_default` and
+`epoch_new_faults::an_image_of_the_epoch_12_looks_for_races_every_4th_seed`. Two goldens failed
+only because the new example is a new input: `identity::explorer_identity` and
+`corpus::explorer_corpus_round_trips` (`HYDO_BLESS=1` re-records them; not blessed here).
+With the example's folder moved aside, both passed, so every
+schedule that the explorer drew before is drawn as before.
+
+**Recorded values.** Nothing moves at the epoch 11. At the epoch 12 every fourth seed of an
+exploration with the strategy `random` changes for an image with a port and `tc` (open item 105).
+Open item 324 has what stays open, and open item 321 points to it.

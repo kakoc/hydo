@@ -1,0 +1,10 @@
+#!/bin/sh
+# hydo-msg: no seat is sold twice, and at most 20 tickets are sold for 20 seats
+t=/data/seats/tickets
+n=$(wc -l < $t)
+twice=$(cut -d' ' -f1 $t | sort -n | uniq -d | tr '\n' ' ')
+if [ -n "$twice" ] || [ "$n" -gt 20 ]; then
+  cat $t
+  echo "$n tickets for 20 seats; seats sold twice: ${twice% }"; exit 1
+fi
+echo "$n tickets for 20 seats, each seat once"

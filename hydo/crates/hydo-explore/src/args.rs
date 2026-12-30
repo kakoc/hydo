@@ -2,7 +2,7 @@
 //! choices (argparse's unambiguous prefixes and `--opt=value` too). `--workers` has no fixed
 //! default any more: without it the pool is sized from the machine ([`hydo_engine::Engine::max_workers`]).
 
-pub const USAGE: &str = "usage: hydo explore [--seeds A-B] [--strategy random|swarm|swarm-pos|process|races] [--workers N]
+pub const USAGE: &str = "usage: hydo explore [--seeds A-B] [--strategy random|swarm|swarm-pos|process|races] [--races-every N] [--workers N]
        --image IMG --out DIR [--schedule S] [--sweep KIND] [--manifest hydo.yaml] [--backend hvx|hvm|kvm]
        [--timing] [--new-faults | --no-new-faults] [--durable-only] [--concurrency] [--more-faults] [--preempt] [--buggify]
        [--freeze-call] [--protocol-faults] [--protocol-cover] [--grpc-faults] [--answer-faults] [--link-cuts] [--setup-faults]
@@ -66,6 +66,11 @@ pub struct Args {
     /// Not an option: `hydo explore` set [`Args::new_faults`] because the image's fingerprint
     /// epoch draws those kinds by default (`run::new_faults_by_default`).
     pub new_faults_default: bool,
+    /// `--races-every N` (Milestone 565, tentative number; docs/design/race-finder.md): with the
+    /// strategy `random`, every N-th seed (N, 2N, ...) is a schedule of `--strategy races`: no
+    /// fault, lockstep slots and as many commands at once as the plan allows. 0: no such seed.
+    /// None: the image's fingerprint epoch decides (`run::races_every_of`).
+    pub races_every: Option<i64>,
     pub concurrency: bool,
     pub more_faults: bool,
     /// `--storage-faults`: draw G= (corruption) and L= (one service's power loss) for the
@@ -292,6 +297,7 @@ impl Default for Args {
             new_faults: false,
             no_new_faults: false,
             new_faults_default: false,
+            races_every: None,
             concurrency: false,
             more_faults: false,
             storage_faults: false,
@@ -422,8 +428,9 @@ const FLAGS: [&str; 41] = [
     "check-continued",
 ];
 
-const VALUED: [&str; 72] = [
+const VALUED: [&str; 73] = [
     "seeds",
+    "races-every",
     "first-run",
     "first-out",
     "port",
@@ -687,6 +694,7 @@ pub fn parse(argv: &[String]) -> Result<Args, String> {
             "vcpus" => a.vcpus = int("vcpus", v)?,
             "turn-margin" => a.turn_margin = Some(int("turn-margin", v)?),
             "run-limit" => a.run_limit = Some(int("run-limit", v)?),
+            "races-every" => a.races_every = Some(int("races-every", v)?),
             "turn-range" => a.turn_range = Some(val),
             "turn-points" => a.turn_points = int("turn-points", v)?,
             "turn-resolution" => a.turn_resolution = Some(int("turn-resolution", v)?),
@@ -750,6 +758,21 @@ pub fn parse(argv: &[String]) -> Result<Args, String> {
         return Err(
             "argument --first-run: goes with --first-out DIR (the folder of its run)".into(),
         );
+    }
+    if let Some(n) = a.races_every {
+        if !(0..=1000).contains(&n) {
+            return Err(format!(
+                "argument --races-every: {n}: every N-th seed looks for races, N from 1 to 1000 \
+                 (0: no seed)"
+            ));
+        }
+        if n > 0 && a.strategy != "random" {
+            return Err(format!(
+                "argument --races-every: goes with the strategy random (got --strategy {}); \
+                 --strategy races makes every seed look for races",
+                a.strategy
+            ));
+        }
     }
     if a.new_faults && a.no_new_faults {
         return Err("argument --no-new-faults: not allowed with argument --new-faults".into());

@@ -181,3 +181,71 @@ fn races_are_refused_without_tc_or_ports() {
     let r = refusals(&m);
     assert!(r.iter().any(|x| x.contains("no service")), "{r:?}");
 }
+
+/// Milestone 565 (tentative number): `--races-every N`. Every N-th seed of `random` is the seed's
+/// schedule of `--strategy races`, and every other seed keeps the schedule it had without the
+/// option. The other strategies ignore it.
+#[test]
+fn race_seeds_mix_into_random() {
+    let mut e = ex(&system(true));
+    let plain: Vec<String> = (1..=60u64)
+        .map(|sd| e.render(&e.compose_seed("random", sd, false)))
+        .collect();
+    let races: Vec<String> = (1..=60u64)
+        .map(|sd| e.render(&e.compose_seed("races", sd, false)))
+        .collect();
+    let swarm: Vec<String> = (1..=60u64)
+        .map(|sd| e.render(&e.compose_seed("swarm", sd, false)))
+        .collect();
+    e.races_every = 4;
+    for sd in 1..=60u64 {
+        let i = (sd - 1) as usize;
+        let t = e.render(&e.compose_seed("random", sd, false));
+        assert_eq!(e.race_seed("random", sd), sd % 4 == 0);
+        if sd % 4 == 0 {
+            assert_eq!(t, races[i], "seed {sd}");
+            assert!(t.contains(":slot,"), "seed {sd}: {t}");
+        } else {
+            assert_eq!(t, plain[i], "seed {sd}");
+        }
+        assert_eq!(e.render(&e.compose_seed("swarm", sd, false)), swarm[i]);
+    }
+    e.races_every = 1;
+    for sd in 1..=20u64 {
+        assert_eq!(
+            e.render(&e.compose_seed("random", sd, false)),
+            races[(sd - 1) as usize]
+        );
+    }
+}
+
+#[test]
+fn races_every_is_an_option_of_random_and_an_epoch_default() {
+    use hydo_explore::args::parse;
+    use hydo_explore::run::{races_every_of, races_note};
+    let argv = |x: &[&str]| -> Vec<String> {
+        let mut v: Vec<String> = ["--image", "i", "--out", "o"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        v.extend(x.iter().map(|s| s.to_string()));
+        v
+    };
+    let a = parse(&argv(&[])).unwrap();
+    assert_eq!(races_every_of(&a, 11), 0);
+    assert_eq!(races_every_of(&a, 12), hydo_image::EXPLORE_RACES_EVERY);
+    let a = parse(&argv(&["--races-every", "3"])).unwrap();
+    assert_eq!((races_every_of(&a, 11), races_every_of(&a, 12)), (3, 3));
+    let a = parse(&argv(&["--races-every", "0"])).unwrap();
+    assert_eq!(races_every_of(&a, 12), 0);
+    // the other strategies draw as before, at every epoch
+    let a = parse(&argv(&["--strategy", "swarm"])).unwrap();
+    assert_eq!(races_every_of(&a, 12), 0);
+    let e = parse(&argv(&["--strategy", "swarm", "--races-every", "4"])).unwrap_err();
+    assert!(e.contains("goes with the strategy random"), "{e}");
+    assert!(parse(&argv(&["--races-every", "-1"])).is_err());
+    assert!(races_note(4, true).contains("every 4th seed (4, 8, 12, ...)"));
+    assert!(races_note(4, true).contains("--races-every 0"));
+    assert!(races_note(1, false).contains("every seed draws no fault"));
+    assert!(races_note(2, false).contains("every 2nd seed"));
+}

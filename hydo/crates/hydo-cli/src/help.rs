@@ -47,6 +47,8 @@ pub fn of(cmd: &str, linux: bool) -> Option<String> {
   (workload.kind: test) on one vCPU gets --preempt --timing when no option varies its timing.
   --strategy races draws no fault: it makes concurrent requests meet (lockstep slots on the
   services' ports, `hydo guide races`), to find races between requests that come at once.
+  --races-every N makes every N-th seed of the strategy random such a seed; an image built at
+  the fingerprint epoch 12 or later does so for every 4th seed, and --races-every 0 turns it off.
   An image built at the fingerprint epoch 10 or later draws pauses, clock jumps and one-way
   network faults with every strategy; --no-new-faults leaves them out of random and swarm.
   --run-limit SECS ends a run phase after that much host time (hvx: default 900; KVM and the

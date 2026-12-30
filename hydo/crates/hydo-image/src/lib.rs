@@ -562,7 +562,20 @@ pub struct EpochDefaults {
     /// the guest after the verdict, so the values (`fp=`, `ctl=`) of such runs move: from epoch
     /// 12.
     pub log_head: bool,
+    /// `hydo explore` with the strategy `random` makes every
+    /// [`EXPLORE_RACES_EVERY`]-th seed a schedule of `--strategy races` (Milestone 565, tentative
+    /// number; docs/design/race-finder.md): no fault, lockstep slots on the services' ports and
+    /// as many commands at once as the plan allows, so an exploration finds races between
+    /// requests without the option. Bug campaigns Y, AA and AB found such races only with test
+    /// clients that sent bursts. Those seeds draw other schedules, so the default waits for the
+    /// next fingerprint epoch: from epoch 12. `--races-every N` sets the share for any image,
+    /// and `--races-every 0` turns it off.
+    pub explore_races: bool,
 }
+
+/// The share of `hydo explore`'s seeds that look for races by default
+/// ([`EpochDefaults::explore_races`]): every 4th seed (Milestone 565, tentative number).
+pub const EXPLORE_RACES_EVERY: u64 = 4;
 
 /// How long the host controller lets a service of a run of `start_after: started` start before
 /// it starts the next ([`EpochDefaults::start_settle`]): two of the readiness checks' one-second
@@ -666,6 +679,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         start_settle: epoch >= 12,
         kvm_loop_room: epoch >= 12,
         log_head: epoch >= 12,
+        explore_races: epoch >= 12,
     }
 }
 
@@ -1382,6 +1396,8 @@ mod tests {
                 assert!(!defaults(e, arch).start_settle, "epoch {e} {arch}");
                 assert!(!defaults(e, arch).kvm_loop_room, "epoch {e} {arch}");
                 assert!(!defaults(e, arch).log_head, "epoch {e} {arch}");
+                // Milestone 565 (tentative number): and the explorer's seeds of races
+                assert!(!defaults(e, arch).explore_races, "epoch {e} {arch}");
             }
             assert_eq!(
                 defaults(12, arch),
@@ -1390,6 +1406,7 @@ mod tests {
                     start_settle: true,
                     kvm_loop_room: true,
                     log_head: true,
+                    explore_races: true,
                     ..defaults(11, arch)
                 },
                 "{arch}"

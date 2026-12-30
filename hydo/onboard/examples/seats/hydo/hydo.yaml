@@ -1,0 +1,42 @@
+# A race between two threads of one process, for hydo's race finder (docs/design/race-finder.md,
+# Milestone 565, tentative number). seats (../src/main.rs, Rust) sells the seats of one show
+# over HTTP. Each connection is served by a thread of its own, and the threads share the count
+# of free seats in memory. A sale reads the count, stamps the sale with the time, logs it, and
+# stores the count less one, without a lock. Two sales whose threads switch between the read and
+# the store sell one seat twice. No database and no network fault: only thread timing.
+# Build: ../build.sh (x86_64, Rust 1.90.0 with the musl target), then
+#   hydo build hydo.yaml                     # the race
+#   hydo build hydo.yaml --set lock=--lock   # the fixed version: a mutex holds the sale
+# Explore: hydo explore --strategy races --preempt --seeds 1-20
+#          hydo explore --strategy races --vcpus 4 --turns --seeds 1-20   (KVM)
+format: 1
+name: seats
+description: "a ticket office whose request threads share the count of free seats in memory: no seat is sold twice, under concurrent sales"
+
+params:
+  lock: ""          # --lock: the fixed version
+
+root:
+  files:
+    - {src: ../bin/seats, dst: /bin/seats, mode: "0755"}   # ../build.sh
+
+data:
+  size_mib: 64
+  dirs: [seats]
+
+services:
+  - name: seats
+    cmd: "/bin/seats --seats 20 {{lock}}"
+    ready: wget -q -O- http://127.0.0.1:8080/stats | grep -q free=
+    port: 8080
+
+workload:
+  steps: 20
+  timeout: 300
+
+faults: [kill, network]   # network: tc in the image, for the slots of --strategy races
+test:   # the command of workload/: one ticket per command, up to four sales at once, 20 seats
+  parallel: 4
+  per_round: 4
+  round_ms: 300
+  command_timeout: 30

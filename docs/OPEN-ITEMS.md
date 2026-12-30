@@ -368,6 +368,12 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       `acked_outcome` can end as `ERROR` where an acknowledged item was never read back. The
       exploration counts of Hi Events, Kanboard, Kutt and Etherpad, which ran with the older
       `hydo-drive`, were not run again.
+    - M565 (tentative number): nothing moves at the epoch 11. At the epoch 12 every fourth seed
+      of `hydo explore`'s strategy `random` is a seed of races (`explore_races`) for an image
+      whose `faults:` lists `network` or `oneway` and that has a service with a port. The
+      exploration counts of the examples' RESULTS.md files with such an image move. No value of
+      `hydo/onboard/recorded.json` moves: it records runs, and the quickstart's exploration uses
+      the strategy `swarm`.
     - M556 (tentative number): nothing moves at the epoch 11. At the epoch 12 the client
       partition's size (`client_fit`) moves the bytes of each image with `client.partition: true`
       whose client changes size. The 2 s between the services of a run of `start_after: started`
@@ -5131,14 +5137,15 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       request's statement ran when needs a proxy that reads the database's protocol, or a trace
       of the store's own log.
     - A race between two threads of one process, which share memory without the network, needs
-      thread timing (`--preempt`, `--timing`, or `--turns` on several vCPUs). `--strategy races`
-      does not draw those, and the two were not measured together.
+      thread timing (`--preempt`, `--timing`, or `--turns` on several vCPUs). Milestone 565
+      measured the two together on the example `seats` (item 324).
     - A database inside the front's own container has no port of its own, as in QloApps' image.
       The slots there align the requests only.
     - The strategy did not run on the Mac engine. Its slots ran on KVM and on hvx.
     - The composition is the larger part of the gain: for Kimai and QloApps the races' composition
       alone hit the race as often as with slots. The composer's usual draw (`p` and `q` from 1 up)
-      stays as it was, because a new draw would change every seed's composition.
+      stays as it was. Milestone 565 instead makes every fourth seed of the default strategy a
+      seed of races from the fingerprint epoch 12 (item 324).
 
 322. What Milestone 560 (tentative number, promise mining) left open. The number may change at
     the merge, because other branches add items too.
@@ -5193,3 +5200,28 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - Most checks of the apps without hand-written promise checks judged no case in their runs,
       because the examples' workloads upload no file and use no invite or quota. Explorations of
       seeds 1 to 6 found no failure of a promise check in them.
+
+324. What Milestone 565 (tentative number), the race finder's second part, left
+    (docs/design/race-finder.md, "Races in the default exploration" and "Races between threads
+    of one process"). The number may change at the merge, because other branches add items too.
+    - The share of seeds of races, every fourth seed, comes from seeds 1 to 40 of eight examples.
+      The two kinds of failure that it lost were found by one seed each. A longer exploration of
+      more fault examples would show whether 4 is the right share.
+    - The seeds of races draw no thread timing by themselves. On the example `seats` the strategy
+      failed in 3 of 40 seeds with `--preempt` on hvx and in 4 of 40 with `--turns` on 4 vCPUs of
+      KVM. Without them it failed in at most 2 of 40. Whether a seed of races should draw them,
+      and with which share, was not measured.
+    - KVM's forced preemption points (`pct=`) come at VM exits. They did not land in the window of
+      `seats`, which holds one exit. A preemption point counted in instructions needs the PMU,
+      which only hvx uses.
+    - No example of a real app with a race between threads of one server was found, so
+      `seats` is a purpose-built example.
+    - A statement-level account of a shrunk race, from the database's own log, was not built. A log
+      turned on for the account changes the guest's run, so the race may not repeat with it.
+    - The seeds of races did not run on the Mac engine.
+    - The measurement showed one more gap, which this milestone did not cause. Kimai's runs with
+      faults gave other fingerprints on an AMD EPYC 7763 runner than on an Intel Xeon 6975P-C
+      runner. Their schedules, verdicts and `ctl` values were the same. This held for 14 of the 15
+      seeds of faults among seeds 1 to 20 (the workflow runs `52689751754` and `52694604281`).
+      QloApps' and Redis's runs gave one fingerprint on both vendors. The KVM fingerprints are meant to be the same on both since the
+      epoch 9.
