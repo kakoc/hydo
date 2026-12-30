@@ -5229,8 +5229,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       faults gave other fingerprints on an AMD EPYC 7763 runner than on an Intel Xeon 6975P-C
       runner. Their schedules, verdicts and `ctl` values were the same. This held for 14 of the 15
       seeds of faults among seeds 1 to 20 (the workflow runs `52689751754` and `52694604281`).
-      QloApps' and Redis's runs gave one fingerprint on both vendors. The KVM fingerprints are meant to be the same on both since the
-      epoch 9.
+      QloApps' and Redis's runs gave one fingerprint on both vendors. The KVM fingerprints are
+      meant to be the same on both since the epoch 9.
 
 325. What Milestone 566 (tentative number), the retry tester, leaves open
     (`docs/design/retry-tester.md`).
