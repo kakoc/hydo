@@ -22,13 +22,28 @@ a bug only if your system must survive such a disk.
 
 2. Your system failed your check with a faulty disk
    Expected under a failing disk, 2 of 12 runs.
-   When it happens:
-     1. The disk is faulty: it throws away some writes that it had already
-        confirmed, even ones flushed to disk.
-     2. The power goes out after 11 steps.
-     3. After the restart, your check finds lost acknowledged write.
-   Is it a bug? No, not in your system: it lost what the disk threw away.
+
+   What hydo did:
+      hydo made the data disk throw away some writes that it had confirmed.
+      Then the machine started again, and your system started from what the
+      power cut had left on its disk.
+
+   What happened instead:
+      Your check found: lost acknowledged write.
+
+   The likely cause:
+      hydo made the disk faulty: it threw away writes that it had already
+      confirmed, as a broken or misconfigured disk can. No system keeps data
+      that its disk throws away.
+      app logged this error once:
+        | app: config reloaded
+
    See it again: hydo run --image scripted-disk.img "disk=lying:1 dseed=63cbe1e459320dd7 | run C=11"
+
+   How sure:
+      2 of the 12 runs failed this way. hydo shortened the failing run to the
+      command above in 19 tries, then ran it 2 more times and got the same run
+      each time, bit for bit.
    Why it failed: hydo inspect diagnose hydo-out/explore --problem 2 --text
    A run directory of it: hydo run --backend hvx --image scripted-disk.img "disk=lying:1 dseed=63cbe1e459320dd7 | run C=11" --out hydo-out/explore/runs/seed-7
    If it is expected: hydo ci accept f1:invariant:b85cf53e33 --reason "…"

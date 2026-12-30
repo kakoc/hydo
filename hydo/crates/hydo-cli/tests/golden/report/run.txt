@@ -1,32 +1,30 @@
 Redis lost data it had confirmed, after a power cut, with Redis appendfsync set
 to everysec
-Your workload ran 12 steps and Redis confirmed all 12. Then the power was cut
-after 12 steps. When Redis started again, key k:0 was gone.
 
-When it happens:
-   1. The disk keeps recent writes in a cache that a power cut loses, as real
-      disks do.
-   2. Redis appendfsync is set to everysec, not its safe value always.
-   3. The power goes out after 12 steps.
-   4. After the restart, your check finds key k:0 lost.
+What your app promised:
+   Every SET the client saw acknowledged reads back with its value, as your
+   check redis says.
 
-Is it a bug? Expected for this setting. Redis appendfsync is set to everysec,
-and its safe value is always. With that setting, a power cut can lose data that
-the system had already confirmed. If confirmed data must survive a power loss,
-keep Redis appendfsync at always. If losing it is fine for you, accept this
-finding.
+What hydo did:
+   The power was cut after 12 steps.
+   Then the machine started again, and Redis started from what the power cut had
+   left on its disk.
 
-What hydo saw:
-   ✔ Redis confirmed k:0 … k:11 (12 steps)
-   ⚡ The power was cut after 12 steps
-   ↻ The machine started again, and Redis started from what was on its disk
-   ✘ key k:0 lost (the check stops at the first one)
+What happened instead:
+   Your check found: key k:0 lost.
+   Redis had confirmed k:0 … k:11, 12 steps, before the power cut.
 
-In your project folder (redis), this failure repeats exactly, every time you run
-it:
-   hydo run "disk=cut | run C=12 R=everysec"
+The likely cause:
+   Redis appendfsync is set to everysec, and its safe value is always. With that
+   setting, a power cut can lose data that the system had already confirmed.
+
+See it again: hydo run "disk=cut | run C=12 R=everysec"
+Your system as it was when it failed: hydo inspect start hydo-out/run-cut --at end
+
+How sure:
+   hydo ran it once. Its runs repeat exactly: hydo repro hydo-out/run-cut runs
+   it again and checks that it is the same, bit for bit.
 
 Next:
-   As one web page: hydo report --html hydo-out/run-cut
-   Look inside at the moment it failed: hydo inspect start hydo-out/run-cut --at end
+   As one web page, with the run's timeline: hydo report --html hydo-out/run-cut
    The technical report: hydo report --details hydo-out/run-cut
