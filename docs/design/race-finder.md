@@ -317,6 +317,13 @@ kinds kept:
 The share 4 almost doubles the races found and keeps three quarters of the fault seeds. The
 shares 3 and 5 kept every kind here only because no single-seed kind fell on their multiples.
 
+The mix itself ran too, with shrinks: seeds 1 to 20 of the seven KVM examples with
+`--races-every 4`, on the same images (the workflow run `52694604281`). Each of the 140 first runs
+drew the predicted schedule. 126 gave the predicted fingerprint. The other 14 were Kimai's seeds of
+faults, whose fingerprints differ between the AMD and the Intel runners with the same verdicts. In
+seeds 1 to 20 the race examples broke their rules in 31 runs, against 19 with the default strategy.
+Every re-run of a failure gave its first run's fingerprint.
+
 A seed of races also runs faster: no fault waits for a recovery. The mean host time of a first
 run fell from 34.4 s to 18.6 s for Kimai and from 49.3 s to 24.5 s for Indico. For Zipline it
 fell from 28.9 s to 9.7 s. QloApps' seeds of races took longer, 39.8 s against 31.2 s. A slot
@@ -392,9 +399,10 @@ together, and thread timing switches threads inside the window. On hvx use `--st
 - The schedule names the slots, not the statements. A readable list of which request's statement
   ran when needs a proxy that reads the database's protocol, or a trace of the store's own log.
   A log turned on for the account runs the guest another way, so the race may not repeat with it.
-- The seeds of races draw no thread timing by themselves. The seats example failed only with
-  `--preempt` on hvx or `--turns` on 4 vCPUs of KVM. Whether a seed of races should draw them,
-  and with which share, was not measured.
+- The seeds of races draw no thread timing by themselves. On the seats example the strategy
+  failed in 3 of 40 seeds with `--preempt` on hvx and in 4 of 40 with `--turns` on 4 vCPUs of KVM.
+  Without them it failed in at most 2 of 40. Whether a seed of races should draw them, and with which
+  share, was not measured.
 - KVM's `pct=` points did not land in the seats example's window of one exit.
 - A database inside the front's own container has no port of its own (QloApps' image runs
   Apache, PHP and MySQL together). The slots there align the requests only.

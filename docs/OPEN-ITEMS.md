@@ -5112,9 +5112,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The share of seeds of races, every fourth seed, comes from seeds 1 to 40 of eight examples.
       The two kinds of failure that it lost were found by one seed each. A longer exploration of
       more fault examples would show whether 4 is the right share.
-    - The seeds of races draw no thread timing by themselves. The example `seats` failed only with
-      `--preempt` on hvx (3 of 40 seeds) or `--turns` on 4 vCPUs of KVM (4 of 40). Whether a seed
-      of races should draw them, and with which share, was not measured.
+    - The seeds of races draw no thread timing by themselves. On the example `seats` the strategy
+      failed in 3 of 40 seeds with `--preempt` on hvx and in 4 of 40 with `--turns` on 4 vCPUs of
+      KVM. Without them it failed in at most 2 of 40. Whether a seed of races should draw them,
+      and with which share, was not measured.
     - KVM's forced preemption points (`pct=`) come at VM exits. They did not land in the window of
       `seats`, which holds one exit. A preemption point counted in instructions needs the PMU,
       which only hvx uses.
@@ -5123,3 +5124,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - A statement-level account of a shrunk race, from the database's own log, was not built. A log
       turned on for the account changes the guest's run, so the race may not repeat with it.
     - The seeds of races did not run on the Mac engine.
+    - The measurement showed one more gap, which this milestone did not cause. Kimai's runs with
+      faults gave other fingerprints on an AMD EPYC 7763 runner than on an Intel Xeon 6975P-C
+      runner. Their schedules, verdicts and `ctl` values were the same. This held for 14 of the 15
+      seeds of faults among seeds 1 to 20 (the workflow runs `52689751754` and `52694604281`).
+      QloApps' and Redis's runs gave one fingerprint on both vendors. The KVM fingerprints are meant to be the same on both since the
+      epoch 9.
