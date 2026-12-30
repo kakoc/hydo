@@ -52323,7 +52323,7 @@ engine's writes. `HYDO_KVM_PHASES` splits a restore into `restore-map`, `restore
 both. The before-and-after workflow was pushed as `tmp-m576-kvm`. It explored three examples on one
 runner each: Redis, the voting app, and the stack. Each side ran twice at the epochs 11 and 12. Its
 run 52817390641 stayed queued for two hours, as did every other run of the repository since 17:25
-UTC, and was cancelled. Milestone 564's measurement put the restores, snapshots and fingerprints at
+UTC, and was cancelled. Milestone 564's measurement put the restores, snapshots, and fingerprints at
 2 % to 6 % of the KVM engine's time at the epoch 11.
 
 **What was tested.** `cargo fmt --all --check` passes on the Mac. Clippy with `-D warnings` passes
