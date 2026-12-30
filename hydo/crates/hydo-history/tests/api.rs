@@ -135,6 +135,8 @@ fn a_stale_read_after_an_acknowledged_update() {
         ex.contains("read of o1 returned v0 by client 1.2 (t=0.05-0.06s, ok)"),
         "{ex}"
     );
+    // the summary is not repeated in the explanation
+    assert!(!ex.contains("a stale read"), "{ex}");
     // the same read while the update is still in flight is fine
     let h2 = [
         "1.0 invoke create o1 v0",

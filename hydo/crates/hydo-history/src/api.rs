@@ -550,14 +550,16 @@ pub fn check(ops: &[Op], ev: &Events) -> Result<Vec<(&'static str, CheckResult)>
         }
         let res = match mine.first() {
             Some(f) => {
-                let mut ex = vec![f.summary.clone()];
+                // the summary is the result's first line; the explanation names the requests
+                let mut ex = Vec::new();
                 for &i in &f.ops {
                     ex.push(format!("  {}", op_words(&ops[i], ev)?));
                 }
                 if mine.len() > 1 {
-                    ex.push(format!("({} more of this kind)", mine.len() - 1));
-                    for g in mine.iter().skip(1).take(4) {
-                        ex.push(format!("- {}", g.summary));
+                    ex.push(format!("{} more of this kind, the next:", mine.len() - 1));
+                    for g in mine.iter().skip(1).take(3) {
+                        let read = g.ops.last().map(|&i| op_words(&ops[i], ev)).transpose()?;
+                        ex.push(format!("- {} ({})", g.summary, read.unwrap_or_default()));
                     }
                 }
                 details.push((
