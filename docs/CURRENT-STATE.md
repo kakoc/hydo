@@ -2110,6 +2110,18 @@ epoch 11, Joplin Server's home of 501 MiB is an overlay, and the server gets pas
 check of the clock, as on KVM. M553 raised `hydo_image::EPOCH` to 11. The details are in
 `docs/HISTORY.md` Milestone 547.
 
+**The retry tester (M566, tentative number).** An HTTP resource of hydo-drive's plan can send each
+write without a clear answer again after the faults. The retry has the same body and the same
+idempotency key or event id (`idempotency header`, `retry`, `dup`, `effects`; MANIFEST.md,
+"Retries with the same key"). The assertion `drive.<resource>.retry_answers` breaks when a key
+still answers 409, 429, or a 5xx when the 60 s window ends. The read-back counts each key's effects for the claim `effects:
+at-most-one`. `hydo onboard --auto --retries` writes the lines for a `POST` with a key, and from
+the fingerprint epoch 12 they are the default (`EpochDefaults::drive_retries`). On KVM it found
+Pretix's key that stays locked in 10 of 40 seeds, and Svix's keys that answer 500 for good,
+without a hand-written client. Formance Ledger and Meilisearch gave no false alarm in 80 seeds.
+The details are in `docs/HISTORY.md` Milestone 566 and `docs/design/retry-tester.md`; open item
+324 has what stays.
+
 ## Fixes from onboardings and trials
 
 **A user's onboarding with 0.4.0 on the Mac (M316, tentative number).** Five fixes, released in

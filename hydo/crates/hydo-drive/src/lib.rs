@@ -13,6 +13,9 @@
 //!   the item and writes a `status` record: found with its value `s=ok;f=1`; missing after the
 //!   plan's `settle` seconds `s=ok;f=0` for an acknowledged item (its effect is gone) and
 //!   `s=fail;f=0` for an unknown one; no answer at all `info`.
+//!   Milestone 566 (tentative number): for a resource with a `retry` line it first sends each
+//!   write without a clear answer again with the same key (src/retry.rs), and writes each item's
+//!   count of effects as `f=<count>`.
 //! - `hydo-drive replicas`: an `eventually_` check, every replica holds what its primary holds.
 //! - `hydo-drive serves`: an `eventually_` check, every resource takes a write and shows it.
 //! - `hydo-drive init`: a `first_` command, the plan's setup requests, then one trial write and

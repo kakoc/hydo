@@ -5111,3 +5111,28 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       are compared across epochs. `hydo explore`'s lists of failures show the verdict only.
     - The import's reasons that quote the Compose file's words (`its environment names
       api-worker`) keep the Compose name as the file writes it.
+324. What Milestone 566 (tentative number), the retry tester, leaves open
+    (`docs/design/retry-tester.md`).
+    - `hydo onboard --auto` reaches neither Pretix's nor Svix's API by itself. Pretix's API
+      takes a team token that only its web UI or its database makes, and Svix's takes a JWT that
+      the server's secret signs. The variants `examples/pretix/retries` and
+      `examples/svix/retries` have resources written by hand, with the generator's retry lines.
+    - `--auto --retries` in a fresh clone of Pretix v2026.10.2 stopped after 1,795 s. Its nginx
+      wrote to four folders of the read-only root (`/var/lib/nginx/body`, `proxy`, `fastcgi`,
+      `uwsgi`), and `--auto` adds one tmpfs per run without faults, with 3 tries. The example
+      sets `writable: overlay` for the service.
+    - The generator writes no `effects` line. Without one, an item's count is 1 or 0 from its
+      read, which cannot see a second record of a key whose read goes by the system id. The
+      variants of Pretix and Formance Ledger have `effects` lines written by hand.
+    - A 409 means "still in progress" for a header key and "already there" for a body key
+      (`dup 409`). An API that answers a duplicate with another status, without the word
+      `already` or `duplicate`, needs its own `dup` line.
+    - An API that replays a 5xx for a key by design, as Stripe documents, is reported as a key
+      that fails for good.
+    - The retries run once the faults end, in the read-back. The tester does not model a client
+      that retries during the faults with a back-off. It does not model a client that gives up
+      and sends again with a new key, as Svix's SDKs do, either.
+    - Faktory's and Dkron's losses need resources that hydo-drive does not have. Faktory speaks
+      its own protocol, and no plan drives Dkron's job API.
+    - The default at the epoch 12 (`EpochDefaults::drive_retries`) and hydo-drive's re-pin wait
+      for the lead's pass.

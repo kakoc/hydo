@@ -2446,3 +2446,10 @@ build machine, before 2026-10-13.
   api-worker)`. The diagnosis of a failed check shows the check's earlier lines. From the
   fingerprint epoch 12 a failed run keeps the start and the error lines of a long service log.
   Nothing recorded moves at the epoch 11.
+- Milestone 566 (tentative number): the retry tester. hydo-drive's read-back sends each write
+  without a clear answer again after the faults, with the same idempotency key or event id, and
+  judges the answers (`drive.<resource>.retry_answers`) and each key's effects (`effects:
+  at-most-one`). `hydo onboard --auto --retries` writes the lines, and they are the default from
+  the fingerprint epoch 12. On KVM it found Pretix's locked keys and Svix's failing keys without a
+  hand-written client, with no false alarm on Formance Ledger and Meilisearch. Nothing recorded
+  moves at the epoch 11.

@@ -5088,6 +5088,51 @@ scan did not read, and `--auto` fixes two traps of the read-only root by itself:
   that it cannot read (exit 2), for up to 180 s, so a database that recovers from a kill near the
   end is no error.
 
+### Retries with the same key (Milestone 566)
+
+Since Milestone 566 (tentative number), an HTTP resource can test an API that promises safe
+retries. A request sent again with the same idempotency key or event id takes effect once, and
+gets an answer. `docs/design/retry-tester.md` explains the choices.
+
+```text
+resource r0 http 10.89.0.13:80
+  write POST /api/v1/organizers/hydo/events/e1/orders/ {"email":"{id}@hydo.test","comment":"{v}"}
+  sid json code
+  read /api/v1/organizers/hydo/events/e1/orders/?email={id}%40hydo.test
+  idempotency header X-Idempotency-Key   # each write sends its item's id as its key
+  retry 60 4                        # the read-back's retries: a 60 s window, every 4th acknowledged write
+  dup 409                           # answers that say the key's effect is already there (optional)
+  effects /api/v1/organizers/hydo/events/e1/orders/?email={id}%40hydo.test count   # counts an item's effects
+```
+
+What the lines do:
+
+- `hydo-drive readback` first sends each write again whose outcome is unknown: no answer, a 5xx,
+  or a first answer of 408, 425, 429, or 409 without the word `already`. It also sends every
+  `<every>`-th acknowledged write once more. Each retry carries the same body and the same key.
+  A resource without `idempotency header` keeps its key in the body, such as `"eventId":"{id}"`.
+- A retry whose answer asks to try later goes again every 2 s until the window ends. One of
+  these answers acknowledges the write, and the read-back reads it back: a 2xx, a `dup` status,
+  or a 4xx whose body has the word `already` or `duplicate`.
+- The assertion `drive.<id>.retry_answers` breaks when a retry still answers 408, 409, 425, or 429
+  when the window ends, or answers a refusal or a 5xx while the item's effect is there. A retry
+  without any HTTP answer is not judged.
+- The read-back writes each item's count of effects as `f=<count>`: the `effects` read's number or
+  list length, else 1 or 0 from the item's read. The claim `effects: at-most-one` of the messages
+  check judges the counts (`hydo guide messages`).
+
+`hydo onboard --auto --retries` writes `idempotency header` and `retry 60 4` for each HTTP
+resource whose write is a `POST` with a key. It adds `effects: at-most-one` to the check. The key
+is a header that the app's code or OpenAPI description reads (`Idempotency-Key`,
+`X-Idempotency-Key`). Without one, it is a field of the write's body that holds the item's id
+and names a key (`id`, `eventId`, `external_id`, `reference`, and others). A `POST` without a key gets no lines,
+and the run's report says so. From the fingerprint epoch 12 the lines are the default
+(`EpochDefaults::drive_retries`).
+
+The variants `examples/pretix/retries`, `examples/svix/retries`, `examples/formance-ledger/retries`
+and `examples/meilisearch/retries` run each example with these lines instead of its hand-written
+client.
+
 ## gRPC services: generated drivers (`hydo-grpc-gen`)
 
 A system whose inputs are gRPC endpoints needs no hand-written workload client.
