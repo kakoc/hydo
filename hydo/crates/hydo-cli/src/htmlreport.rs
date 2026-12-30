@@ -15,6 +15,7 @@
 //! size is bounded: the timeline keeps at most [`MAX_EVENTS`] events, a log at most
 //! [`MAX_LOG`] bytes, and the page says what it left out and which command shows it all.
 
+pub mod account;
 mod comparepage;
 pub mod history;
 pub mod merged;
@@ -2009,6 +2010,8 @@ fn run_page(
     } else {
         format!("{} passed every check in this run", pr.system)
     };
+    // Milestone 567 (tentative number): a failure's account first, the plain story below it
+    let account = account::of_run(dir, run, &shown);
     let mut body = top(
         &format!(
             "hydo report · {}one run",
@@ -2019,7 +2022,11 @@ fn run_page(
             }
         ),
         &md(&title),
-        &story::lead_of(run, &evs, &what, &pr),
+        &if account.is_some() {
+            String::new()
+        } else {
+            story::lead_of(run, &evs, &what, &pr)
+        },
     );
     // the verdict in one line
     let (pc, pw) = story::verdict_pill(run, &what);
@@ -2036,6 +2043,9 @@ fn run_page(
         "<div class=\"verdictline\">{}<span class=\"muted\">{detail}</span></div>\n",
         pill(pc, pw)
     ));
+    if let Some(a) = &account {
+        body.push_str(&account::html(a));
+    }
     // when it happens
     body.push_str(&h2("when", "When it happens"));
     body.push_str(&story::steps_html(
@@ -2417,6 +2427,8 @@ pub struct Item {
     /// Its shrink has not ended (Milestone 387: the explorer reports before it shrinks), so it
     /// shows its failing run.
     pub not_shrunk_yet: bool,
+    /// The failure's account (Milestone 567, tentative number), from the run of `tag`.
+    pub account: Option<account::Account>,
 }
 
 /// The recording replay of a walk's minimal schedule (Milestone 258: `replays/rec-<k>/` of the
@@ -2973,6 +2985,49 @@ pub fn exploration_story<'a>(
             .filter(|t| by_tag.contains_key(t))
             .or_else(|| first.run.tag.clone());
         let run_dir = seed.map(|n| format!("{}/runs/seed-{n}", shown.trim_end_matches('/')));
+        // Milestone 567 (tentative number): the account of the run that shows it, with how
+        // often it failed, how hydo replayed it and how it shortened it
+        let mut sure_words = format!("{} of the {total} runs failed this way.", x.failures.len());
+        match min {
+            Some(m) => {
+                sure_words.push_str(&format!(
+                    " hydo shortened the failing schedule to the one above in {} tries{}.",
+                    m.tries,
+                    match (m.confirmations.len(), m.identical) {
+                        (n, true) if n > 1 => format!(
+                            ", then ran it {n} more times and got the same run each time, bit for bit"
+                        ),
+                        (n, false) if n > 1 => format!(
+                            ", then ran it {n} more times, and the runs differed: look at the \
+                             details before you trust one run"
+                        ),
+                        _ => String::new(),
+                    }
+                ));
+            }
+            None => {
+                let r = text::replay_sentence(doc, "the details");
+                if !r.is_empty() {
+                    sure_words.push(' ');
+                    sure_words.push_str(&r);
+                }
+            }
+        }
+        let account = shown_tag.as_deref().and_then(|t| {
+            let run = by_tag.get(t)?;
+            account::build(
+                dir,
+                run,
+                shown,
+                account::Context {
+                    files: RunFiles::explorer(t),
+                    project: Some(&pr),
+                    sure: Some(sure_words.clone()),
+                    again: Some(command.clone()),
+                    look: Some(None),
+                },
+            )
+        });
         let run_command = run_dir
             .as_ref()
             .map(|d| story::run_dir_command(&doc.image.path, &doc.engine, &schedule, d));
@@ -3001,6 +3056,7 @@ pub fn exploration_story<'a>(
             },
             seeds: x.failures.iter().filter_map(|f| f.run.seed).collect(),
             not_shrunk_yet,
+            account,
         });
     }
     let mut error_items: Vec<Item> = Vec::new();
@@ -3199,6 +3255,7 @@ fn error_lines_item(
         recording: None,
         seeds: Vec::new(),
         not_shrunk_yet: false,
+        account: None,
     }
 }
 
@@ -3307,7 +3364,11 @@ fn item_card(
 ) -> String {
     {
         let mut more = first.to_string();
-        if !it.steps.is_empty() {
+        // Milestone 567 (tentative number): the failure's account in place of the steps and what
+        // hydo saw
+        if let Some(a) = &it.account {
+            more.push_str(&account::html(a));
+        } else if !it.steps.is_empty() {
             more.push_str(&format!(
                 "<p class=\"when\"><b>When it happens</b>{}</p>\n{}",
                 it.whole_run
@@ -3316,7 +3377,7 @@ fn item_card(
                 story::steps_list(&it.steps)
             ));
         }
-        if !it.seen.is_empty() {
+        if !it.seen.is_empty() && it.account.is_none() {
             more.push_str(&format!(
                 "<div class=\"seen\">\n{}</div>\n",
                 story::seen_lines(&it.seen)

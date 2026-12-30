@@ -35,6 +35,9 @@ pub struct Project {
     pub test: bool,
     /// What each check of the manifest says it checks, by id.
     pub checks: BTreeMap<String, String>,
+    /// The project's folder (the one with `hydo-out`), when the results are in one (Milestone
+    /// 567: the account reads the workload's commands there).
+    pub dir: Option<PathBuf>,
 }
 
 /// The folder that holds `hydo-out` (or `.hydo`) above `p`, at most four levels up.
@@ -172,6 +175,7 @@ pub fn project(results: &Path, image: Option<&str>, notes: &[&str]) -> Project {
     }
     .and_then(|d| d.file_name().map(|f| f.to_string_lossy().into_owned()));
     let abs = std::fs::canonicalize(results).unwrap_or_default();
+    p.dir = project_dir_above(&abs).or_else(|| image.and_then(|i| project_dir_above(Path::new(i))));
     p.results_rel = project_dir_above(&abs).and_then(|d| {
         abs.strip_prefix(&d)
             .ok()

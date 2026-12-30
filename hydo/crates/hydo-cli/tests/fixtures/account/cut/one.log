@@ -1,0 +1,71 @@
+hydo-ob: command: run C=9
+hydo-ob: liveness anchor 'start' at uptime=80.00s
+HYDO-CHECK {"claims":{"acked_outcome":{"effect":"recorded","unread":"undecided"}},"history":"drive","id":"writes","msg":"every write that the system acknowledged is still there","type":"messages"}
+HYDO-COMPOSE plan W=- seed=0 p=2 q=2 r=300 n=0 rounds=20 entries=33
+HYDO-CMD start i=0 r=0 kind=parallel_driver cmd=parallel_driver_drive_write
+HYDO-CMD start i=1 r=0 kind=parallel_driver cmd=parallel_driver_drive_write
+HYDO-HIST drive 0 invoke 80190000000 send r0 r0-0
+HYDO-HIST drive 1 invoke 80190000000 send r0 r0-1
+HYDO-HIST drive 0 ok 80190000000 send r0 r0-0;o=5G23H4.png
+HYDO-CMD end i=0 cmd=parallel_driver_drive_write rc=0 ms=10 status=ok
+HYDO-HIST drive 1 ok 80190000000 send r0 r0-1;o=kTKA4e.png
+HYDO-CMD end i=1 cmd=parallel_driver_drive_write rc=0 ms=60 status=ok
+HYDO-CMD start i=2 r=1 kind=parallel_driver cmd=parallel_driver_drive_write
+HYDO-CMD start i=3 r=1 kind=parallel_driver cmd=parallel_driver_drive_write
+HYDO-HIST drive 2 invoke 80390000000 send r0 r0-2
+HYDO-HIST drive 3 invoke 80390000000 send r0 r0-3
+HYDO-HIST drive 2 ok 80390000000 send r0 r0-2;o=vT3XU8.png
+HYDO-CMD end i=2 cmd=parallel_driver_drive_write rc=0 ms=10 status=ok
+HYDO-HIST drive 3 ok 80390000000 send r0 r0-3;o=mWLlUf.png
+HYDO-CMD end i=3 cmd=parallel_driver_drive_write rc=0 ms=50 status=ok
+HYDO-CMD start i=4 r=2 kind=parallel_driver cmd=parallel_driver_drive_write
+HYDO-CMD start i=5 r=2 kind=parallel_driver cmd=parallel_driver_drive_write
+HYDO-HIST drive 4 invoke 80800000000 send r0 r0-4
+HYDO-HIST drive 5 invoke 80800000000 send r0 r0-5
+HYDO-HIST drive 5 ok 80800000000 send r0 r0-5;o=sqWxWf.png
+HYDO-HIST drive 4 ok 80800000000 send r0 r0-4;o=gxF1xN.png
+HYDO-CMD end i=5 cmd=parallel_driver_drive_write rc=0 ms=10 status=ok
+HYDO-CMD end i=4 cmd=parallel_driver_drive_write rc=0 ms=50 status=ok
+HYDO-CMD start i=6 r=3 kind=parallel_driver cmd=parallel_driver_drive_write
+HYDO-CMD start i=7 r=3 kind=parallel_driver cmd=parallel_driver_drive_write
+HYDO-HIST drive 6 invoke 81200000000 send r0 r0-6
+HYDO-HIST drive 7 invoke 81200000000 send r0 r0-7
+HYDO-HIST drive 6 ok 81200000000 send r0 r0-6;o=hG1qxw.png
+HYDO-CMD end i=6 cmd=parallel_driver_drive_write rc=0 ms=10 status=ok
+HYDO-HIST drive 7 ok 81200000000 send r0 r0-7;o=MFATpA.png
+HYDO-CMD end i=7 cmd=parallel_driver_drive_write rc=0 ms=50 status=ok
+HYDO-CMD start i=8 r=4 kind=parallel_driver cmd=parallel_driver_drive_write
+HYDO-CMD start i=9 r=4 kind=parallel_driver cmd=parallel_driver_drive_write
+HYDO-HIST drive 8 invoke 81590000000 send r0 r0-8
+HYDO-HIST drive 9 invoke 81590000000 send r0 r0-9
+HYDO-HIST drive 8 ok 81590000000 send r0 r0-8;o=PZPoHZ.png
+HYDO-CMD end i=8 cmd=parallel_driver_drive_write rc=0 ms=10 status=ok
+HYDO-HIST drive 9 ok 81600000000 send r0 r0-9;o=NXEpau.png
+HYDO-CMD end i=9 cmd=parallel_driver_drive_write rc=0 ms=50 status=ok
+HYDO-CMD start i=10 r=5 kind=parallel_driver cmd=parallel_driver_drive_write
+HYDO-HIST drive 10 invoke 82190000000 send r0 r0-10
+HYDO-HIST drive 10 ok 82190000000 send r0 r0-10;o=7cP525.png
+HYDO-CMD end i=10 cmd=parallel_driver_drive_write rc=0 ms=20 status=ok
+HYDO-CMD start i=11 r=6 kind=parallel_driver cmd=parallel_driver_drive_write
+HYDO-HIST drive 11 invoke 82390000000 send r0 r0-11
+HYDO-HIST drive 11 ok 82390000000 send r0 r0-11;o=Sp4dbI.png
+HYDO-CMD end i=11 cmd=parallel_driver_drive_write rc=0 ms=10 status=ok
+HYDO-CMD start i=12 r=7 kind=parallel_driver cmd=parallel_driver_drive_write
+HYDO-CMD start i=13 r=7 kind=parallel_driver cmd=parallel_driver_drive_write
+HYDO-HIST drive 12 invoke 82800000000 send r0 r0-12
+HYDO-HIST drive 13 invoke 82800000000 send r0 r0-13
+HYDO-HIST drive 12 ok 82800000000 send r0 r0-12;o=hFzdrx.png
+HYDO-CMD end i=12 cmd=parallel_driver_drive_write rc=0 ms=10 status=ok
+HYDO-HIST drive 13 ok 82800000000 send r0 r0-13;o=uBaWkG.png
+HYDO-CMD end i=13 cmd=parallel_driver_drive_write rc=0 ms=190 status=ok
+HYDO-CMD start i=14 r=8 kind=parallel_driver cmd=parallel_driver_drive_write
+HYDO-HIST drive 14 invoke 83190000000 send r0 r0-14
+HYDO-HIST drive 14 ok 83200000000 send r0 r0-14;o=nEUyZj.png
+HYDO-CMD end i=14 cmd=parallel_driver_drive_write rc=0 ms=50 status=ok
+hydo-ob: workload steps 0..8 rc=0
+HYDO-ERRLOG-SUM {"boot":"first","steps":20,"lines":0,"kinds":0,"shown":0}
+hydo-explore-acked: r0-0 r0-1 r0-2 r0-3 r0-5 r0-4 r0-6 r0-7 r0-8 r0-9 r0-10 r0-11 r0-12 r0-13 r0-14 clock=1797984014 
+hydo-explore-failed: 
+hydo-explore-outcomes: r0-0=ack r0-0~5G23H4.png=ack r0-1=ack r0-10=ack r0-10~7cP525.png=ack r0-11=ack r0-11~Sp4dbI.png=ack r0-12=ack r0-12~hFzdrx.png=ack r0-13=ack r0-13~uBaWkG.png=ack r0-14=ack r0-14~nEUyZj.png=ack r0-1~kTKA4e.png=ack r0-2=ack r0-2~vT3XU8.png=ack r0-3=ack r0-3~mWLlUf.png=ack r0-4=ack r0-4~gxF1xN.png=ack r0-5=ack r0-5~sqWxWf.png=ack r0-6=ack r0-6~hG1qxw.png=ack r0-7=ack r0-7~MFATpA.png=ack r0-8=ack r0-8~PZPoHZ.png=ack r0-9=ack r0-9~NXEpau.png=ack
+hydo-ob: POWER CUT before step 9 (all services frozen)
+hydo-explore-workload-done cut

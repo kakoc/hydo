@@ -1544,6 +1544,26 @@ pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
         ctx.backend_name(),
     );
     write_run_document(&outdir, &run);
+    // M178: why a failed run failed, after everything the run recorded is written (the
+    // evidence is read by a separate replay; `--no-diagnose` skips it). Milestone 567 (tentative
+    // number): then the failure's account, first, and the technical lines below it
+    let mut run = run;
+    let diagnosis = if run.verdict.kind != "ok" {
+        let d = crate::inspect::diagnose::for_run(ctx, &outdir, !no_diagnose);
+        if let Some(d) = &d {
+            run.diagnosis = Some(d.clone());
+            write_run_document(&outdir, &run);
+        }
+        d
+    } else {
+        None
+    };
+    let shown = outdir.display().to_string();
+    if let Some(a) = crate::htmlreport::account::of_run(&outdir, &run, &shown) {
+        println!();
+        print!("{}", crate::htmlreport::account::text(&a));
+        println!("\nDetails:");
+    }
     for l in eventually_lines(&run) {
         println!("{l}");
     }
@@ -1581,10 +1601,8 @@ pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
     } else {
         status::of_kind(&run.verdict.kind)
     };
-    // M178: why a failed run failed, after everything the run recorded is written (the
-    // evidence is read by a separate replay; `--no-diagnose` skips it)
     if run.verdict.kind != "ok" {
-        if let Some(d) = crate::inspect::diagnose::for_run(ctx, &outdir, !no_diagnose) {
+        if let Some(d) = diagnosis {
             println!("hydo: diagnosis: {}", d.summary);
             if let Some(l) = d.likely.first() {
                 println!("hydo: likely: {l}");
@@ -1603,9 +1621,6 @@ pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
                 "hydo: details in {} (\"diagnosis\"); look inside: {look}",
                 outdir.join(hydo_results::RUN_DOC).display(),
             );
-            let mut run = run;
-            run.diagnosis = Some(d);
-            write_run_document(&outdir, &run);
         }
     }
     if memory {

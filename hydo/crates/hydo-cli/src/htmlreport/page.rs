@@ -180,6 +180,7 @@ code{background:var(--code);padding:1px 5px;border-radius:5px;overflow-wrap:anyw
 code.fp{white-space:nowrap;overflow-wrap:normal}
 pre{background:var(--code);padding:8px 10px;border-radius:8px;margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 20px;margin:14px 0}
+.account h3{font-size:15px;margin:14px 0 4px}.account h3:first-child{margin-top:0}.account p{margin:4px 0}
 .pill{display:inline-block;font-size:13px;font-weight:600;padding:2px 10px;border-radius:999px;margin-right:6px;white-space:nowrap}
 .badge{display:inline-block;padding:1px 9px;border-radius:999px;font-weight:600;font-size:13px;white-space:nowrap}
 .bad{color:var(--bad);background:var(--bad-bg)}.ok{color:var(--ok);background:var(--ok-bg)}

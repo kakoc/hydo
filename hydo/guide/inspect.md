@@ -11,6 +11,28 @@ diagnosis, the stacks, the values, a file and a command's output, and the same J
 the other calls. A call that fails prints `"type": "inspect-error"` with `message` and `try`
 (commands that would work) and exits with status 2.
 
+## The account of a failure
+
+For a failed run, `hydo run` and `hydo report <run dir>` first print the account of the failure:
+six short parts in plain words, made from the run's own files. `hydo report` of an exploration
+prints one account for each problem, and `hydo explore` ends with the account of its first
+problem. The web page of `hydo report --html` shows the same parts at its top.
+
+| Part | What it says | Where hydo reads it |
+|---|---|---|
+| What your app promised | the failing check, in its `msg:` or `# hydo-msg:` words | `hydo.yaml`, `checks/` |
+| What hydo did | each fault, with the last request your app confirmed before it and how long after | the history records (`HYDO-HIST`) and the faults of the run's console |
+| What happened instead | what the check found, the ids it names, and when your app had confirmed them | the verdict, the claims, the check's output, the read-back |
+| The likely cause | what the fault and the broken promise point to, and the error lines and code places of the logs | the error scan (`errors:`), `logs/`, the diagnosis |
+| See it again | the `hydo run` command, and `hydo inspect start` for the moment it failed | the schedule |
+| How sure | how often hydo ran the schedule, and whether every run was the same | `hydo repro` runs in the run directory, an exploration's shrink and replays |
+
+The likely cause is a rule over these facts, not a guess: a crash that lost what was confirmed
+before it, a power cut that lost what was not synced, a pause during which the app answered, a
+race when the rule broke with no fault and requests at the same moment. Read the cause lines of
+the logs and the code places to confirm it. The technical lines, `hydo: diagnosis:` and `hydo:
+likely:`, follow under `Details:`.
+
 ## 1. Read the diagnosis first (free)
 
 `hydo run` writes `diagnosis` into the run directory's `result.json` when a run fails, and prints
