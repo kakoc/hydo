@@ -42,6 +42,7 @@ mod module;
 mod onboard;
 mod perf;
 mod preempt;
+mod promises;
 mod pyjson;
 mod ramfit;
 mod releaselist;

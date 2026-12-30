@@ -5139,3 +5139,56 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - The composition is the larger part of the gain: for Kimai and QloApps the races' composition
       alone hit the race as often as with slots. The composer's usual draw (`p` and `q` from 1 up)
       stays as it was, because a new draw would change every seed's composition.
+
+322. What Milestone 560 (tentative number, promise mining) left open. The number may change at
+    the merge, because other branches add items too.
+    - A promise across a second table is not proposed. QloApps' bookings of one night against
+      the rooms of a room type, and Pretix's quota against its items' order positions, need a
+      join through a second table.
+    - A count kept in an array column is not read, such as Misskey's `poll.votes`.
+    - One order per idempotency key needs a workload that retries a request with the same key,
+      not a check alone. The API source of the design (documented keys and status codes) gives
+      only evidence so far.
+    - The scan does not read Doctrine attributes, TypeORM, Drizzle, or Prisma schemas without SQL
+      migrations, Rails' `schema.rb`, CodeIgniter's arrays, GORM's struct tags, or Ecto.
+      `Easy!Appointments`' double booking is missed for that reason.
+    - A limit that the app shows but does not enforce looks like one that it enforces, such as
+      Kanboard's limit of tasks in a column. It stays `low` only because no code outside the
+      templates compares it.
+    - A proposal whose table or column is not in the database holds with a message. Only
+      `hydo rules check` reports it as unevaluated.
+    - A SQLite file is no database that hydo-sql reaches, so Papra's proposal is listed but not
+      written as a check.
+    - `hydo rules check --mutate` has not run on the proposals.
+    - A medium proposal that is wrong fails `--auto`'s first run until a person drops it.
+    - Milestone 562 (tentative number) closed the items of a second table (rules `group_limit` and
+      `pool_limit`), of an array column (rule `array_count`), of the front ends (eleven more), of
+      SQLite (a check of the file through the app's image), and of `--mutate` (a planted change
+      for every rule). Item 323 has what it left open.
+
+323. What Milestone 562 (tentative number, promise mining across tables and frameworks) left open.
+    The number may change at the merge, because other branches add items too.
+    - One order per idempotency key (Pretix) still needs a workload that retries a request with
+      the same key. It is the one hand-written check of the ten examples that the scan misses.
+    - A counter beside a maximum that is no use of it reads as a use. The scan proposes Lago's
+      `cached_aggregations.current_aggregation` beside `max_aggregation` as `medium`.
+    - A quantity that the app counts sales against but never decrements reads as stock. Hi
+      Events' `quantity_available` of `product_prices` is noise, and its check holds.
+    - A count kept in a JSON object, not an array, is not read, nor counts in MySQL's JSON.
+    - A front end reads the common forms of its framework. A schema that the framework's code
+      builds at run time is not read: n8n's own migration builder, Payload's collections. A
+      table name built from a variable in a loop (`Easy!Appointments`' timestamp migration) is not
+      read either.
+    - A SQLite check needs `sqlite3`, `python3`, or `node` in the service's image. Without one the
+      check says so and holds, so it judges nothing. No run checked an image without one.
+    - A front end's table prefix comes from the code's default literal; n8n's scan took `test_`
+      from a test helper's default. It proposed nothing there, but a check would name the wrong
+      tables.
+    - A file check whose folders hold no file of any row holds with a message. A power cut
+      that loses every file of the app is then no failure of it; one that loses some is.
+    - A database name that only the app's own configuration gives (Rails' `database.yml`
+      default `chatwoot_production`) is not read, so Chatwoot's check queries the database
+      service's own database and holds with the message that it does not fit.
+    - Most checks of the apps without hand-written promise checks judged no case in their runs,
+      because the examples' workloads upload no file and use no invite or quota. Explorations of
+      seeds 1 to 6 found no failure of a promise check in them.

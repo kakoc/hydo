@@ -2798,6 +2798,36 @@ Blnk's (the overdraft bug, the lost commits) and four are Lago's (lago-api 6901,
 invoice, the skipped billing day, the lost in-advance fees). Blnk's atomic-bulk bug was caught
 only by a rule written after the miss. The proof files are in `docs/design/rule-suggestion/`.
 
+**Promise mining (M560 and M562, tentative numbers).** `hydo rules propose [DIR]` proposes checks
+from the app's own declarations, without a person. It reads the tables, keys and constraints of
+`.sql` files and of the SQL inside migrations in any language. It also reads Laravel,
+CodeIgniter, Rails, Knex, Kysely, Sequelize, TypeORM, and Ecto migrations, and Django,
+SQLAlchemy, TypeORM, and Doctrine models. Prisma schemas, Drizzle tables, and Go structs with
+GORM or xorm tags are read too. A SQL file that a migration loads is read where that migration
+runs. The command also reads the code lines that compare a column and the settings that limit
+open rows. Eleven rules know no domain: `not_negative`, `child_limit`, `row_limit`, `no_overlap`,
+`single_choice`, `open_limit`, `file_size`, `idempotency_lock`, `group_limit` (a capacity through
+a table of pairs), `pool_limit` (the bookings of a group of resources against its resources), and
+`array_count` (counts in an array column). A check counts the live rows: those of the app's
+partial unique index, else no soft-deleted, cancelled, draft or back-ordered row. It also leaves
+out a row with the app's code of a cancelled status (Django's constants and choices, Rails'
+enums). A booking rule leaves out the rows that block a resource. It also leaves out the bookings
+of a thing whose capacity is more than 1.
+A promise that the database enforces is not proposed. `--write` writes `hydo/promises.yaml` (the
+candidates format of `hydo rules check`) and the checks of confidence medium and high as
+`hydo/checks/eventually_promise_*`, each with 120 s to come true. Every proposal has a planted
+change for `hydo rules check --mutate`. A check whose table or column is missing says that the
+proposal does not fit and holds. `--drop ID` drops a proposal for good, and `--schema` prints
+what the scan read. `hydo onboard --auto` writes the same files. The checks reach the database
+through `helper_sql.conf`, the database service, or the database's own client inside an app's
+service (QloApps). An app that names SQLite gets checks of its SQLite file, through a reader of
+the service's image (Papra). The scan proposes 13 of the 14 hand-written checks of the EverShop,
+Kimai, QloApps, Indico, OpnForm, Misskey, Zipline, Papra, Pretix, and `Easy!Appointments`
+examples. Each runnable hit caught its known bug on KVM and held on the example's contrast, and
+Papra's check of its SQLite file found documents with 0 bytes after power cuts. `hydo rules check
+--mutate` caught the planted change of each of the 14 proposals that their runs reach. The design
+and the numbers are in `docs/design/promise-mining.md`, the guide in `hydo guide rules`.
+
 **The clock audit (M248).** `hydo rules scan --kind clock` lists the code that measures a
 duration with the wall clock: a lease, a timeout, a throttle, a lag, or a delay. The audit reads
 eight languages and SQL as text. A reading is followed through functions, variables, fields,

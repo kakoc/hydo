@@ -2461,3 +2461,15 @@ build machine, before 2026-10-13.
   `O=`. On plain workloads of Kimai, QloApps, Indico and EverShop on KVM it hit the race in 14 to
   20 of 20 runs. The default strategy hit it in 2 to 8 of 20. Every failure replayed, and nothing
   recorded moves at the epoch 11.
+- Milestone 560 (tentative number): promise mining. `hydo rules propose [DIR]` reads the tables
+  that a repository declares and proposes the promises that the app keeps in its code. Its eight
+  rules read the shapes of the tables, such as stock that goes below zero, a limit beside the rows
+  that refer to it, and overlapping bookings. `--write` and `hydo
+  onboard --auto` write them as checks. It proposed 9 of 13 hand-written checks of nine bug
+  campaigns' examples, and those checks caught the known bugs on KVM. Nothing recorded moves.
+- Milestone 562 (tentative number): promise mining across tables, in more frameworks, and in
+  SQLite. Three rules count through a second table or an array: a quota through a table of
+  pairs, a room type's bookings against its rooms, and a poll's vote counts. Eleven front ends
+  read CodeIgniter, Rails, Knex, Kysely, Sequelize, TypeORM, Doctrine, Prisma, Drizzle, GORM,
+  xorm, and Ecto. A SQLite file is read through the app's own image, and every rule has a planted
+  change. The scan proposes 13 of 14 hand-written checks. Nothing recorded moves.
