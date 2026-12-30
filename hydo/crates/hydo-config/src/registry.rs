@@ -375,6 +375,22 @@ variables! {
     /// gets preempted. `0`: off; `k:steps`; a number: `k` with `steps` = `k`; any other value: on
     /// with 64 and 8. Unset: the image's fingerprint epoch decides (on from 10, with 64 and 8).
     HVM_SYSCALL_CLOCK: Hvm, Developer, "`0` off, `k:steps`, a number, other values on", "the image's epoch", "hydo-hvm";
+    /// Set and not `0`: at each result, a `PHASES` line in the Mac engine's log with where the
+    /// host time went since the last one: the guest's running before each kind of exit, the
+    /// engine's handling of each kind, the system-call clock's stops, the spin observer's looks,
+    /// the host's stops, snapshots, restores and fingerprints (Milestone 572, tentative number).
+    HYDO_HVM_PHASES: Hvm, Developer, "flag: set and not `0`", "off", "hydo-hvm";
+    /// The threads that copy guest RAM into a snapshot's own file and back at a restore, when
+    /// snapshots are no RAM bases (`HVM_RAM_SHARE` off, the default on macOS 27 and later); each
+    /// thread takes its own run of pages, and the bytes are the same (Milestone 572, tentative
+    /// number). `1`: one thread, as before.
+    HVM_COPY_THREADS: Hvm, Developer, "number from 1", "half of the cores", "hydo-hvm";
+    /// Where the Mac engine's system-call clock stops the guest (Milestone 572, tentative
+    /// number): another value than `0` at the guest kernel's call of `el0_svc`, which only system
+    /// calls reach; `0` at the kernel's vector for exceptions from user mode, which page faults
+    /// reach too. Unset: the image's fingerprint epoch decides (the call from 12). With the loop
+    /// clock it is the vector.
+    HYDO_HVM_SVC_CALL: Hvm, Developer, "`0` the vector, other values the call", "the image's epoch", "hydo-hvm";
     /// `0`: no spin observer (the bare watchdog).
     HVM_SPIN_OBSERVE: Hvm, Developer, "flag: not `0`", "on", "hydo-hvm";
     /// The spin observer's log file.

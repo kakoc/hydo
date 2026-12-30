@@ -65,6 +65,8 @@ pub mod mem;
 /// Error paths: one-shot breakpoint instructions (Milestone 306).
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 pub mod paths;
+/// Where the engine's host time goes (`HYDO_HVM_PHASES`, Milestone 572, tentative number).
+pub mod phases;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 pub mod serve;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]

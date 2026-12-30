@@ -664,6 +664,22 @@ impl Host {
 
     /// one stop: report, then serve host commands until CONT (false) or END/EOF (true)
     fn ctl_stop(&mut self, vm: &mut Vmm, why: StopWhy) -> bool {
+        // HYDO_HVM_PHASES (Milestone 572, tentative number): the stop's own time, without the
+        // snapshots and fingerprints of its commands
+        let t = vm.ph_now();
+        let inner0 = vm.ph_inner();
+        let r = self.ctl_stop_inner(vm, why);
+        if let (Some(t), Some(ph)) = (t, vm.ph.as_deref()) {
+            let inner = vm.ph_inner() - inner0;
+            ph.add(
+                crate::phases::Part::Stop,
+                (t.elapsed().as_secs_f64() - inner).max(0.0),
+            );
+        }
+        r
+    }
+
+    fn ctl_stop_inner(&mut self, vm: &mut Vmm, why: StopWhy) -> bool {
         let told = self.told;
         let mut p = self.c.k.evfrom;
         let len = vm.m.console_len as usize;
@@ -1096,6 +1112,68 @@ fn snap_load(ram: &mut [u8], snap: &[u8], held: &[bool], wrote: &mut Vec<(usize,
     }
 }
 
+/// [`snap_store`] on `threads` threads, each on its own run of pages (Milestone 572, tentative
+/// number): the same bytes and the same pages held as on one thread.
+fn snap_store_par(snap: &mut [u8], held: &mut [bool], ram: &[u8], threads: usize) {
+    let pg = PG as usize;
+    let per = held.len().div_ceil(threads.max(1)).max(1);
+    if threads <= 1 || per >= held.len() {
+        return snap_store(snap, held, ram);
+    }
+    std::thread::scope(|sc| {
+        for ((d, h), r) in snap
+            .chunks_mut(per * pg)
+            .zip(held.chunks_mut(per))
+            .zip(ram.chunks(per * pg))
+        {
+            sc.spawn(move || snap_store(d, h, r));
+        }
+    });
+}
+
+/// [`snap_load`] on `threads` threads, each on its own run of pages (Milestone 572, tentative
+/// number): the same bytes, and the same list of the pages written, as on one thread. A restore of
+/// a guest of 1 GiB took 31 ms on one thread, most of it reading every page of guest RAM.
+fn snap_load_par(
+    ram: &mut [u8],
+    snap: &[u8],
+    held: &[bool],
+    wrote: &mut Vec<(usize, usize)>,
+    threads: usize,
+) {
+    let pg = PG as usize;
+    let per = held.len().div_ceil(threads.max(1)).max(1);
+    if threads <= 1 || per >= held.len() {
+        return snap_load(ram, snap, held, wrote);
+    }
+    let parts: Vec<Vec<(usize, usize)>> = std::thread::scope(|sc| {
+        let hs: Vec<_> = ram
+            .chunks_mut(per * pg)
+            .zip(snap.chunks(per * pg))
+            .zip(held.chunks(per))
+            .map(|((r, s), h)| {
+                sc.spawn(move || {
+                    let mut w = Vec::new();
+                    snap_load(r, s, h, &mut w);
+                    w
+                })
+            })
+            .collect();
+        hs.into_iter()
+            .map(|h| h.join().expect("a restore's copy thread"))
+            .collect()
+    });
+    for (i, part) in parts.into_iter().enumerate() {
+        for (a, n) in part {
+            let at = a + i * per * pg;
+            match wrote.last_mut() {
+                Some((x, m)) if *x + *m == at => *m += n,
+                _ => wrote.push((at, n)),
+            }
+        }
+    }
+}
+
 /// `xsnap_take`
 ///
 /// `named`: the base is named by its RAM tree hash, so that another engine whose snapshot has the
@@ -1103,6 +1181,19 @@ fn snap_load(ram: &mut [u8], snap: &[u8], held: &[bool], wrote: &mut Vec<(usize,
 /// same bytes). Another snapshot (a run's own, mid-run) gets a base of its own without the hash
 /// (Milestone 340).
 fn xsnap_take(vm: &mut Vmm, s: &mut XSnap, name: &str, snap_dir: &str, share: bool, named: bool) {
+    let t = vm.ph_now();
+    xsnap_take_inner(vm, s, name, snap_dir, share, named);
+    vm.ph_add(crate::phases::Part::Snap, t);
+}
+
+fn xsnap_take_inner(
+    vm: &mut Vmm,
+    s: &mut XSnap,
+    name: &str,
+    snap_dir: &str,
+    share: bool,
+    named: bool,
+) {
     if share {
         // a new base of the RAM as it is (made before the one it replaces goes, so a base of the
         // same bytes is found and kept)
@@ -1139,10 +1230,12 @@ fn xsnap_take(vm: &mut Vmm, s: &mut XSnap, name: &str, snap_dir: &str, share: bo
     s.v = vm.vtake();
     s.m = vm.m;
     if !share {
-        snap_store(
+        let threads = vm.copy_threads;
+        snap_store_par(
             s.ram.as_mut().unwrap().bytes_mut(),
             &mut s.held,
             vm.ram.bytes(),
+            threads,
         );
     }
     if vm.vio.attached() {
@@ -1153,24 +1246,39 @@ fn xsnap_take(vm: &mut Vmm, s: &mut XSnap, name: &str, snap_dir: &str, share: bo
 
 /// `xsnap_restore`: a fresh VM, not just a fresh vCPU.
 fn xsnap_restore(vm: &mut Vmm, s: &XSnap, check: bool) {
+    let t = vm.ph_now();
+    xsnap_restore_inner(vm, s, check);
+    vm.ph_add(crate::phases::Part::Restore, t);
+}
+
+fn xsnap_restore_inner(vm: &mut Vmm, s: &XSnap, check: bool) {
+    use crate::phases::Part;
     if let Some(b) = &s.base {
         // the run's pages are dropped, and every page reads the base until it is written
         vm.fresh_vm_from(b);
         vm.spin_reset();
     } else {
+        let t = vm.ph_now();
         vm.fresh_vm();
         vm.spin_reset();
+        vm.ph_add(Part::RestoreVm, t);
+        let t = vm.ph_now();
         let mut wrote = Vec::new();
-        snap_load(
+        let threads = vm.copy_threads;
+        snap_load_par(
             vm.ram.bytes_mut(),
             s.ram.as_ref().expect("a snapshot").bytes(),
             &s.held,
             &mut wrote,
+            threads,
         );
+        vm.ph_add(Part::RestoreCopy, t);
+        let t = vm.ph_now();
         let p = vm.ram.ptr();
         for (at, n) in wrote {
             crate::hv::icache_invalidate(p.wrapping_add(at), n);
         }
+        vm.ph_add(Part::RestoreIcache, t);
     }
     vm.vput(&s.v);
     vm.m = s.m;
@@ -1432,6 +1540,11 @@ impl Engine {
 
     /// A RESULT: `fp`, `wfp`, the run's seconds (one decimal), the extras (` key=value...`).
     fn result(&mut self, tag: &str, fp: u64, wfp: u64, secs: f64, extras: &str, verdict: &str) {
+        // HYDO_HVM_PHASES (Milestone 572, tentative number): where the host time went since the
+        // last result, in the engine's log before the RESULT
+        if let Some(l) = self.vm.phases_line(tag) {
+            self.h.say(&l);
+        }
         let r = RunResult::new(
             tag,
             &format!("{fp:016x}"),
@@ -1967,6 +2080,15 @@ pub fn opts_from(o: &HvmOptions, hvmx: bool) -> VmOpts {
         ),
         loop_search: false,
         loop_switch: None,
+        phases: o.phases,
+        copy_threads: o
+            .copy_threads
+            .as_deref()
+            .and_then(|v| v.trim().parse::<usize>().ok())
+            .filter(|&n| n >= 1)
+            .unwrap_or_else(crate::ramtree::threads),
+        // set by the image's epoch or HYDO_HVM_SVC_CALL in the engine's start (Milestone 572)
+        svc_call: None,
     }
 }
 
@@ -2162,6 +2284,24 @@ fn engine_main(
             &diag,
             "hvm: the loop search: a SPIN at a loop of user code does not end the run; the loop clock counts there from that point on, and the run goes on to find the next loop (Milestone 517)",
         );
+    }
+    // Milestone 572 (tentative number): the system-call clock's breakpoint at the kernel's call of
+    // el0_svc, where only system calls go: HYDO_HVM_SVC_CALL when it is set, else the image's
+    // epoch (from 12). Not with the loop clock, which chooses its addresses at every entry from
+    // user mode at the vector
+    let svc_on = match o.svc_call.as_deref().map(str::trim) {
+        Some("0") => false,
+        Some(v) if !v.is_empty() => true,
+        _ => d.hvm_svc_call,
+    };
+    if svc_on && vo.syscall_clock.is_some() && vo.loops.is_empty() && !vo.loop_search {
+        vo.svc_call = crate::syscalls::svc_call_symbols(&start.kernel);
+        if vo.svc_call.is_none() {
+            say(
+                &diag,
+                "hvm: the system-call clock stays at the kernel's vector: no el0t_64_sync_handler and el0_svc in the kernel's System.map",
+            );
+        }
     }
     if !vo.loops.is_empty() && vo.syscall_clock.is_none() {
         // the loop clock chooses its addresses at every entry from user mode too (a process that
@@ -2415,5 +2555,40 @@ mod snap_copy_tests {
         snap_load(&mut back, &snap, &held, &mut wrote);
         assert_eq!(back, ram2);
         assert_eq!(wrote, [(4 * pg, pg), (9 * pg, pg)]);
+    }
+
+    /// Milestone 572 (tentative number): the copies on several threads give the same bytes, the
+    /// same pages held and the same list of the pages written as on one thread, also where a run
+    /// of written pages crosses from one thread's part into the next.
+    #[test]
+    fn the_copies_on_threads_are_the_copies_on_one() {
+        let pg = PG as usize;
+        let pages = 23;
+        let mut ram = vec![0u8; pages * pg];
+        for k in [1, 4, 5, 6, 7, 11, 12, 22] {
+            ram[k * pg + k] = k as u8;
+        }
+        for threads in [1, 2, 3, 4, 8, 64] {
+            let (mut snap1, mut held1) = (vec![0u8; pages * pg], vec![false; pages]);
+            snap_store(&mut snap1, &mut held1, &ram);
+            let (mut snap, mut held) = (vec![0u8; pages * pg], vec![false; pages]);
+            snap_store_par(&mut snap, &mut held, &ram, threads);
+            assert_eq!((&snap, &held), (&snap1, &held1), "threads {threads}");
+            // the run writes pages 0 and 3 to 9 (across the parts) and clears page 22
+            let mut run = ram.clone();
+            run[0] = 1;
+            for k in 3..=9 {
+                run[k * pg + 7] = 9;
+            }
+            run[22 * pg + 22] = 0;
+            let (mut one, mut w1) = (run.clone(), Vec::new());
+            snap_load(&mut one, &snap1, &held1, &mut w1);
+            let (mut par, mut w) = (run.clone(), Vec::new());
+            snap_load_par(&mut par, &snap, &held, &mut w, threads);
+            assert_eq!(par, ram, "threads {threads}");
+            assert_eq!(one, ram);
+            assert_eq!(w, w1, "threads {threads}");
+            assert_eq!(w1, [(0, pg), (3 * pg, 7 * pg), (22 * pg, pg)]);
+        }
     }
 }

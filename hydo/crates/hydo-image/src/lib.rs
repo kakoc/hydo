@@ -562,6 +562,13 @@ pub struct EpochDefaults {
     /// the guest after the verdict, so the values (`fp=`, `ctl=`) of such runs move: from epoch
     /// 12.
     pub log_head: bool,
+    /// The Mac engine's system-call clock stops the guest at the kernel's call of `el0_svc`,
+    /// which only system calls reach, instead of at the vector for exceptions from user mode,
+    /// which page faults reach too (Milestone 572, tentative number). Most of the stops at the
+    /// vector were no system calls, and each stop is a trip to the engine. An event of the clock
+    /// leaves the guest a few instructions later in the kernel's entry, so the values of a run
+    /// with an event move: from epoch 12. `HYDO_HVM_SVC_CALL` turns it on or off for any image.
+    pub hvm_svc_call: bool,
 }
 
 /// How long the host controller lets a service of a run of `start_after: started` start before
@@ -666,6 +673,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         start_settle: epoch >= 12,
         kvm_loop_room: epoch >= 12,
         log_head: epoch >= 12,
+        hvm_svc_call: epoch >= 12,
     }
 }
 
@@ -1382,6 +1390,8 @@ mod tests {
                 assert!(!defaults(e, arch).start_settle, "epoch {e} {arch}");
                 assert!(!defaults(e, arch).kvm_loop_room, "epoch {e} {arch}");
                 assert!(!defaults(e, arch).log_head, "epoch {e} {arch}");
+                // Milestone 572 (tentative number): the Mac engine's breakpoint at el0_svc's call
+                assert!(!defaults(e, arch).hvm_svc_call, "epoch {e} {arch}");
             }
             assert_eq!(
                 defaults(12, arch),
@@ -1390,6 +1400,7 @@ mod tests {
                     start_settle: true,
                     kvm_loop_room: true,
                     log_head: true,
+                    hvm_svc_call: true,
                     ..defaults(11, arch)
                 },
                 "{arch}"
