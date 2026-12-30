@@ -111,7 +111,8 @@ fn fixture(name: &str) -> (std::path::PathBuf, Run) {
 }
 
 /// Svix's message confirmed while Redis was paused and never delivered (Milestone 567's
-/// measurement run, campaign Y's finding).
+/// measurement run, campaign Y's finding). The fixture has no project folder, so the system is
+/// "your system".
 #[test]
 fn the_account_of_a_message_lost_during_a_pause() {
     let (d, run) = fixture("pause");
@@ -119,16 +120,19 @@ fn the_account_of_a_message_lost_during_a_pause() {
     let t = text(&a);
     assert!(t.contains("What your app promised:"), "{t}");
     assert!(
-        a.did[0].starts_with("`redis` was paused after 5 steps, 3 s after"),
+        a.did[0].starts_with("`redis` was paused, 3 s after your system confirmed `m4`"),
         "{:?}",
         a.did
     );
-    assert!(a.did[1].contains("15 s later"), "{:?}", a.did);
+    assert_eq!(a.did[1], "`redis` continued 15 s later.", "{:?}", a.did);
+    let has = |s: &str| a.instead.iter().any(|x| x.contains(s));
     assert!(
+        has("4 messages that your system confirmed and that never arrived: `m5`, `m6`, `m7` and `m8`."),
+        "{:?}",
         a.instead
-            .iter()
-            .any(|s| s.contains("`m5`, `m6`, `m7` and `m8`")
-                && s.contains("while `redis` was paused")),
+    );
+    assert!(
+        has("All 4 were confirmed while `redis` was paused."),
         "{:?}",
         a.instead
     );
@@ -139,8 +143,16 @@ fn the_account_of_a_message_lost_during_a_pause() {
     );
     assert!(a.cause[0].contains("did not respond"), "{:?}", a.cause);
     assert_eq!(a.cause_quotes[0].0, "postgres");
+    assert!(
+        a.cause
+            .iter()
+            .any(|c| c.contains("first while `redis` was paused")),
+        "{:?}",
+        a.cause
+    );
     assert!(a.again.contains("P=redis@5+5"), "{}", a.again);
     assert!(a.sure.contains("once"), "{}", a.sure);
+    assert!(!a.sure.contains(&run.fingerprints.fp), "{}", a.sure);
     // the same run gives the same account
     assert_eq!(of_run(&d, &run, "hydo-out/pause").unwrap(), a);
     // and a page card with every part
@@ -156,17 +168,55 @@ fn the_account_of_uploads_lost_at_a_power_cut() {
     let (d, run) = fixture("cut");
     let a = of_run(&d, &run, "hydo-out/cut").unwrap();
     assert!(
-        a.did[0].starts_with("The power was cut after 9 steps, right after"),
+        a.did[0].starts_with("The power was cut, right after your system confirmed `r0-14`"),
         "{:?}",
         a.did
     );
+    let has = |s: &str| a.instead.iter().any(|x| x.contains(s));
     assert!(
+        has(
+            "read back the 15 writes that your system had confirmed, and none of them is \
+             there: `r0-0` (`5G23H4.png`)"
+        ),
+        "{:?}",
         a.instead
-            .iter()
-            .any(|s| s.contains("The 15 requests it names")
-                && s.contains("in the 3 s before the power cut")),
+    );
+    assert!(
+        has("your system confirmed all 15 in the 3 s before the power cut."),
         "{:?}",
         a.instead
     );
     assert!(a.cause[0].contains("fsync"), "{:?}", a.cause);
+}
+
+#[test]
+fn a_fault_loses_its_step_when_the_app_says_when() {
+    assert_eq!(
+        without_step("`redis` was paused after 5 steps"),
+        "`redis` was paused"
+    );
+    assert_eq!(
+        without_step("The power was cut after 9 steps"),
+        "The power was cut"
+    );
+    assert_eq!(
+        steps_words("hydo started `redis` again after 4 steps", true),
+        "hydo started `redis` again after 4 test commands"
+    );
+}
+
+#[test]
+fn an_error_line_is_placed_in_its_fault_window() {
+    let mut recs = Vec::new();
+    records_of(
+        "hydo-ob: PAUSED redis before step 5\nhydo-ob: RESUMED redis before step 10\n",
+        false,
+        &mut recs,
+    );
+    assert_eq!(window_of(&recs, 3).as_deref(), Some("before the faults"));
+    assert_eq!(
+        window_of(&recs, 5).as_deref(),
+        Some("while `redis` was paused")
+    );
+    assert_eq!(window_of(&recs, 12), None);
 }

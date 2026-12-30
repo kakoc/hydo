@@ -561,7 +561,12 @@ pub fn explore_end(dir: &Path, shown: &str) -> Option<String> {
     }
     let mut o = wrap(&first, "");
     // Milestone 567 (tentative number): the first problem's account, as `hydo report` shows it
-    if let Some(a) = st.items.iter().find_map(|it| it.account.as_ref()) {
+    if let Some(a) = st
+        .items
+        .iter()
+        .filter(|it| it.problem.attention != advice::Attention::FailingDisk)
+        .find_map(|it| it.account.as_ref())
+    {
         o.push('\n');
         o.push_str(&wrap(&format!("The first problem: {}", a.title), ""));
         o.push_str(&super::account::parts(a, ""));

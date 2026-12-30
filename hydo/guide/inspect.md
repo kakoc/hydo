@@ -27,9 +27,9 @@ problem. The web page of `hydo report --html` shows the same parts at its top.
 | See it again | the `hydo run` command, and `hydo inspect start` for the moment it failed | the schedule |
 | How sure | how often hydo ran the schedule, and whether every run was the same | `hydo repro` runs in the run directory, an exploration's shrink and replays |
 
-The likely cause is a rule over these facts, not a guess: a crash that lost what was confirmed
-before it, a power cut that lost what was not synced, a pause during which the app answered, a
-race when the rule broke with no fault and requests at the same moment. Read the cause lines of
+The likely cause is a rule over these facts, not a guess. Examples are a crash that lost what was
+confirmed before it, and a power cut that lost what was not synced. Others are a pause during
+which the app answered, and a race: a rule that broke with no fault while requests ran at once. Read the cause lines of
 the logs and the code places to confirm it. The technical lines, `hydo: diagnosis:` and `hydo:
 likely:`, follow under `Details:`.
 

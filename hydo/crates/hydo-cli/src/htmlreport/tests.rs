@@ -192,7 +192,8 @@ fn a_power_cut_run_against_its_passing_neighbour() {
     // the plain part, as the approved mockup: concrete facts of this run only
     for want in [
         "<h1>Redis lost data it had confirmed, after a power cut, with Redis appendfsync set to <code>everysec</code></h1>",
-        "Your workload ran 12 steps and Redis confirmed all 12. Then the power was cut after 12 steps. When Redis started again, <code>key k:0</code> was gone.",
+        // Milestone 567 (tentative number): the account comes first, in place of the lead
+        "Redis had confirmed <code>k:0</code> … <code>k:11</code>, 12 steps, before the power cut.",
         "<li>The power goes out after 12 steps.</li>",
         "<li>After the restart, your check finds <code>key k:0 lost</code>.</li>",
         "Expected for this setting",
@@ -250,7 +251,8 @@ fn a_scripted_exploration() {
         "<li>The disk fails some reads and writes with an error.</li>",
         "<li>The run stops with an error before your checks run.</li>",
         "The run stopped with <code>harness: guest did not finish (I/O error)</code>",
-        "<li>After the restart, your check finds <code>lost acknowledged write</code>.</li>",
+        // Milestone 567 (tentative number): the problem's account in place of its steps
+        "<h3>What happened instead</h3>",
         "<p><b>Is it a bug?</b> No, not in your system: it lost what the disk threw away.</p>",
         // each problem's own accept command, under it
         "If it is expected: <code>hydo ci accept f1:run-error:",
@@ -373,7 +375,8 @@ fn text_from_the_run_is_escaped() {
     assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
     assert!(html.contains("&quot;&lt;b&gt;&quot; &amp; &#39;c&#39;"));
     assert!(html.contains("Shop failed your check"));
-    assert!(html.contains("found <code>&quot;&lt;b&gt;&quot; &amp; &#39;c&#39;</code>"));
+    // Milestone 567: the account says what the check found, escaped
+    assert!(html.contains("Your check found: &quot;&lt;b&gt;&quot; &amp; &#39;c&#39;."));
     loads_nothing(&html);
 }
 
@@ -687,7 +690,9 @@ fn the_terminal_says_what_the_page_says() {
         at += i + head.len();
         assert!(html.contains(&md(&it.problem.title)));
         assert!(
-            it.link == "errors" || text.contains(&format!("   See it again: {}\n", it.command))
+            it.link == "errors"
+                || text.contains(&format!("   See it again: {}\n", it.command))
+                || (it.account.is_some() && text.contains(&format!("      {}\n", it.command)))
         );
     }
     for want in [
@@ -752,17 +757,17 @@ fn the_terminal_says_what_a_run_page_says() {
     assert!(text.starts_with(
         "Redis lost data it had confirmed, after a power cut, with Redis appendfsync set\nto everysec\n"
     ));
+    // Milestone 567 (tentative number): the failure's account
     for want in [
-        "Your workload ran 12 steps and Redis confirmed all 12. Then the power was cut\nafter 12 steps. When Redis started again, key k:0 was gone.\n",
-        "\nWhen it happens:\n",
-        "   3. The power goes out after 12 steps.\n",
-        "   4. After the restart, your check finds key k:0 lost.\n",
-        "Is it a bug? Expected for this setting.",
-        "\nWhat hydo saw:\n",
-        "   ✔ Redis confirmed k:0 … k:11 (12 steps)\n",
-        "   ✘ key k:0 lost (the check stops at the first one)\n",
-        "   hydo run \"disk=cut | run C=12 R=everysec\"\n",
-        "As one web page: hydo report --html hydo-out/run-cut\n",
+        "\nWhat your app promised:\n   Every SET the client saw acknowledged reads back with its value, as your\n",
+        "\nWhat hydo did:\n   The power was cut after 12 steps.\n",
+        "\nWhat happened instead:\n   Your check found: key k:0 lost.\n",
+        "   Redis had confirmed k:0 … k:11, 12 steps, before the power cut.\n",
+        "\nThe likely cause:\n   Redis appendfsync is set to everysec, and its safe value is always.",
+        "See it again: hydo run \"disk=cut | run C=12 R=everysec\"\n",
+        "Your system as it was when it failed: hydo inspect start hydo-out/run-cut --at end\n",
+        "\nHow sure:\n   hydo ran it once.",
+        "As one web page, with the run's timeline: hydo report --html hydo-out/run-cut\n",
         "The technical report: hydo report --details hydo-out/run-cut\n",
     ] {
         assert!(text.contains(want), "the terminal lacks {want:?}:\n{text}");

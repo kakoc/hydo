@@ -2991,7 +2991,7 @@ pub fn exploration_story<'a>(
         match min {
             Some(m) => {
                 sure_words.push_str(&format!(
-                    " hydo shortened the failing schedule to the one above in {} tries{}.",
+                    " hydo shortened the failing run to the command above in {} tries{}.",
                     m.tries,
                     match (m.confirmations.len(), m.identical) {
                         (n, true) if n > 1 => format!(

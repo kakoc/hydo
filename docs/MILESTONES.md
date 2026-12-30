@@ -2446,3 +2446,8 @@ build machine, before 2026-10-13.
   api-worker)`. The diagnosis of a failed check shows the check's earlier lines. From the
   fingerprint epoch 12 a failed run keeps the start and the error lines of a long service log.
   Nothing recorded moves at the epoch 11.
+- Milestone 567 (tentative number): the account of a failure in plain words. `hydo run`, `hydo
+  report` and `hydo explore` show a failure first as six short parts: what the app promised, what
+  hydo did and when, what happened instead, the likely cause, how to see it again, and how sure
+  hydo is. Rules over the run's own files make each part, without a language model. Nothing
+  recorded moves.

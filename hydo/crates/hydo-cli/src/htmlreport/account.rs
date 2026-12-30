@@ -73,6 +73,8 @@ enum Rec {
         words: String,
         kind: FaultKind,
         service: Option<String>,
+        /// The workload step it came before (`before step 5`).
+        step: Option<u64>,
         /// The guest's time in seconds, when a `HYDO-FAULT` record gave it.
         secs: Option<f64>,
     },
@@ -214,6 +216,81 @@ fn unescape(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// The step a controller note names (`before step 5`).
+fn step_of(note: &str) -> Option<u64> {
+    let i = note.find("before step ")?;
+    note[i + "before step ".len()..]
+        .split(|c: char| !c.is_ascii_digit())
+        .next()?
+        .parse()
+        .ok()
+}
+
+/// A fault's words without its step (`` `redis` was paused after 5 steps `` is `` `redis` was
+/// paused ``), for a sentence that says when by the app's own requests.
+fn without_step(words: &str) -> String {
+    for w in [" after ", " before the first step"] {
+        if let Some(i) = words.find(w) {
+            let rest = &words[i..];
+            if rest.contains("step") && !rest.contains(',') {
+                return words[..i].to_string();
+            }
+        }
+    }
+    words.to_string()
+}
+
+/// The steps of a composed workload are its test commands: "after 3 steps" says "after 3 test
+/// commands" when the run ran test commands.
+fn steps_words(words: &str, commands: bool) -> String {
+    if !commands {
+        return words.to_string();
+    }
+    words
+        .replace(" steps", " test commands")
+        .replace(" step", " test command")
+}
+
+/// The window of the faults that a workload step was in, in words: "while `redis` was paused".
+fn window_of(recs: &[Rec], step: u64) -> Option<String> {
+    let faults: Vec<(FaultKind, Option<String>, Option<u64>)> = recs
+        .iter()
+        .filter_map(|r| match r {
+            Rec::Fault {
+                kind,
+                service,
+                step,
+                ..
+            } => Some((*kind, service.clone(), *step)),
+            _ => None,
+        })
+        .collect();
+    let first = faults.iter().find(|f| f.0.starts())?;
+    if first.2.is_some_and(|s| step < s) {
+        return Some("before the faults".into());
+    }
+    for (i, f) in faults.iter().enumerate() {
+        if !f.0.starts() || f.2.is_some_and(|s| step < s) {
+            continue;
+        }
+        let end = faults[i + 1..]
+            .iter()
+            .find(|g| !g.0.starts() && (g.1 == f.1 || f.1.is_none()))
+            .and_then(|g| g.2);
+        if end.is_none_or(|e| step < e) {
+            let who = f.1.as_ref().map(|s| format!("`{s}`")).unwrap_or_default();
+            return Some(match f.0 {
+                FaultKind::Pause => format!("while {who} was paused"),
+                FaultKind::Kill => format!("while {who} was down"),
+                FaultKind::Network => "during the network fault".into(),
+                FaultKind::Clock => "after the clock jumped".into(),
+                _ => continue,
+            });
+        }
+    }
+    None
+}
+
 fn field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
     line.split_whitespace()
         .find_map(|w| w.strip_prefix(key).and_then(|r| r.strip_prefix('=')))
@@ -317,6 +394,7 @@ fn records_of(text: &str, recovery: bool, out: &mut Vec<Rec>) {
                 words: words.trim_end_matches('.').to_string(),
                 kind,
                 service: note_service(note),
+                step: step_of(note),
                 secs: None,
             });
         } else if check && !l.is_empty() && !l.starts_with("HYDO-") && !l.starts_with("hydo-") {
@@ -449,6 +527,15 @@ fn secs_words(s: f64) -> String {
     }
 }
 
+/// The system's name inside a sentence: "your system" when the project has no name.
+fn sys_name(pr: &Project) -> String {
+    if pr.named {
+        pr.system.clone()
+    } else {
+        "your system".into()
+    }
+}
+
 fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
@@ -525,7 +612,6 @@ fn promised(run: &Run, pr: &Project, what: &What) -> Vec<String> {
                 },
             }
         }
-        What::Check { id: None, .. } => out.push("Your checks hold.".into()),
         What::NoRestart { service } => out.push(format!(
             "{} starts again after the faults, with the data it had committed{}. hydo checks \
              this for every system.",
@@ -671,10 +757,12 @@ fn did(run: &Run, recs: &[Rec], pr: &Project) -> Vec<String> {
         if n > 4 {
             break;
         }
+        let commands = recs.iter().any(|r| matches!(r, Rec::CmdStart { .. }));
         let mut s = match (kind, net.first()) {
             (FaultKind::Network, Some(w)) => w.trim_end_matches('.').to_string(),
             _ => words.clone(),
         };
+        let mut timed = false;
         // a resume or a restart: how long after the fault it began
         if !kind.starts() {
             let svc = match r {
@@ -691,7 +779,8 @@ fn did(run: &Run, recs: &[Rec], pr: &Project) -> Vec<String> {
                 _ => None,
             });
             if let (Some(Some(t0)), Some(t1)) = (began, secs) {
-                s.push_str(&format!(", {} later", secs_words(t1 - t0)));
+                s = format!("{} {} later", without_step(&s), secs_words(t1 - t0));
+                timed = true;
             }
         }
         if kind.starts() {
@@ -699,24 +788,32 @@ fn did(run: &Run, recs: &[Rec], pr: &Project) -> Vec<String> {
             let before: Vec<&(usize, f64, String)> = conf.iter().filter(|c| c.0 < i).collect();
             if let Some(last) = before.last() {
                 let gap = secs.map(|t| t - last.1);
+                if *kind != FaultKind::Network {
+                    s = without_step(&s);
+                }
+                timed = true;
                 s.push_str(&format!(
                     ", {} after {} confirmed `{}` ({} confirmed by then)",
                     match gap {
                         Some(g) if g >= 0.05 => secs_words(g),
                         _ => "right".into(),
                     },
-                    pr.system,
+                    sys_name(pr),
                     last.2,
                     plural(before.len(), "request", "requests")
                 ));
             }
         }
+        if !timed && *kind != FaultKind::Network {
+            s = steps_words(&s, commands);
+        }
         out.push(format!("{}.", sentence_start(&s)));
     }
     if recs.iter().any(|r| matches!(r, Rec::Recovery)) {
         out.push(format!(
-            "Then the machine started again, and {} started from what was on its disk.",
-            pr.system
+            "Then the machine started again, and {} started from what the power cut had left \
+             on its disk.",
+            sys_name(pr)
         ));
     }
     let k = at_once(recs);
@@ -851,7 +948,7 @@ fn when_words(recs: &[Rec], ids: &[String], pr: &Project) -> Option<String> {
             format!(
                 " The check names none of the other {} that {} confirmed.",
                 plural(others, "request", "requests"),
-                pr.system
+                sys_name(pr)
             )
         } else {
             String::new()
@@ -872,7 +969,7 @@ fn when_words(recs: &[Rec], ids: &[String], pr: &Project) -> Option<String> {
             return Some(match span {
                 Some(d) => format!(
                     "{} confirmed all {} in the {} before {what}.{rest}",
-                    pr.system,
+                    sys_name(pr),
                     ids.len(),
                     secs_words(d)
                 ),
@@ -904,10 +1001,29 @@ fn when_words(recs: &[Rec], ids: &[String], pr: &Project) -> Option<String> {
              none of the {} confirmed after them.",
             ids.len(),
             acked.len(),
-            pr.system,
+            sys_name(pr),
             acked.len() - ids.len()
         )
     })
+}
+
+/// A list of ids with the system id of the first (`r0-0` (`5G23H4.png`)), when it has one.
+fn id_list_sys(recs: &[Rec], ids: &[String]) -> String {
+    let l = id_list(ids);
+    let sys = ids.first().and_then(|first| {
+        recs.iter().find_map(|r| match r {
+            Rec::Op { ids: is, sys, .. } => is
+                .iter()
+                .position(|x| x == first)
+                .and_then(|k| sys.get(k).cloned().flatten())
+                .filter(|o| o != first),
+            _ => None,
+        })
+    });
+    match (sys, ids.first()) {
+        (Some(o), Some(f)) => l.replacen(&format!("`{f}`"), &format!("`{f}` (`{o}`)"), 1),
+        _ => l,
+    }
 }
 
 /// "`m5` was confirmed", "All 4 were confirmed".
@@ -928,6 +1044,8 @@ fn instead(
     let mut quotes: Vec<String> = Vec::new();
     let found = found_words(&run.verdict.text);
     let mut words_for_ids = found.clone();
+    let mut claim_info: Option<(String, u64)> = None;
+    let mut lost_total: u64 = 0;
     match what {
         What::Check { id, .. } => {
             // a messages claim: its sentence with the first witnesses
@@ -937,6 +1055,7 @@ fn instead(
                     .flat_map(|m| m.claims.iter())
                     .find(|c| &c.id == id && c.status == "violated")
             });
+            claim_info = claim.map(|c| (c.claim.clone(), c.judged));
             match claim {
                 Some(c) => {
                     out.push(format!(
@@ -953,6 +1072,7 @@ fn instead(
             }
             for m in &run.messages {
                 for l in m.measures.iter().flat_map(|x| x.lost.iter().flatten()) {
+                    lost_total += l.count;
                     words_for_ids.push(' ');
                     words_for_ids.push_str(&l.first.join(" "));
                 }
@@ -1013,10 +1133,49 @@ fn instead(
     let readback =
         matches!(what, What::Check { id: Some(id), .. } if id.ends_with(".acked-outcome"));
     let ids = witnesses(&words_for_ids, recs, readback);
+    // a claim of loss or of a lost effect: its ids in one sentence, in place of the claim's
+    // technical words (a reader of Milestone 567: "judged operations", "process 5 at 218.535 s")
+    let mut listed = false;
+    if let (Some((claim, judged)), false) = (&claim_info, ids.is_empty()) {
+        let after = if recs.iter().any(|r| matches!(r, Rec::Recovery)) {
+            "After the restart, your"
+        } else {
+            "Your"
+        };
+        let n = (lost_total as usize).max(ids.len());
+        let sentence = match claim.as_str() {
+            "no-loss" | "delivery" => Some(format!(
+                "Your check found {} that {} confirmed and that never arrived: {}.",
+                plural(n, "message", "messages"),
+                sys_name(pr),
+                id_list_sys(recs, &ids)
+            )),
+            "acked-outcome" => Some(format!(
+                "{after} check read back the {} that {} had confirmed, and {}: {}.",
+                plural(*judged as usize, "write", "writes"),
+                sys_name(pr),
+                if ids.len() as u64 == *judged {
+                    if ids.len() == 1 {
+                        "it is not there".to_string()
+                    } else {
+                        "none of them is there".to_string()
+                    }
+                } else {
+                    format!("{} of them are not there", ids.len())
+                },
+                id_list_sys(recs, &ids)
+            )),
+            _ => None,
+        };
+        if let Some(x) = sentence {
+            out[0] = x;
+            listed = true;
+        }
+    }
     if !ids.is_empty() && matches!(what, What::Check { .. }) {
         if let Some(w) = when_words(recs, &ids, pr) {
             let shown = out.join(" ");
-            if ids.len() == 1 || ids.iter().all(|i| has_word(&shown, i)) {
+            if listed || ids.len() == 1 || ids.iter().all(|i| has_word(&shown, i)) {
                 out.push(w);
             } else {
                 out.push(format!(
@@ -1030,7 +1189,7 @@ fn instead(
     // the lines the check phase printed about a witness, then the check's own lines
     for r in recs {
         if let Rec::Said(l) = r {
-            if quotes.len() >= 2 {
+            if !quotes.is_empty() {
                 break;
             }
             if ids.iter().take(IDS).any(|id| has_word(l, id)) && !quotes.contains(l) {
@@ -1038,7 +1197,12 @@ fn instead(
             }
         }
     }
-    for l in failed_out.iter().filter(|l| !found.contains(l.trim())) {
+    // the check's own lines that name one of the ids (a line of counts says what the verdict
+    // says)
+    for l in failed_out
+        .iter()
+        .filter(|l| !found.contains(l.trim()) && ids.iter().any(|id| has_word(l, id)))
+    {
         if quotes.len() >= 3 {
             break;
         }
@@ -1069,7 +1233,7 @@ fn fault_cause(
         Rec::Fault { kind, service, .. } if kind.starts() => Some((i, *kind, service.clone())),
         _ => None,
     });
-    let sys = &pr.system;
+    let sys = sys_name(pr);
     let lost = matches!(what, What::Check { .. }) && !ids.is_empty();
     let pos: Vec<usize> = ids
         .iter()
@@ -1157,7 +1321,7 @@ fn fault_cause(
             Some(
                 "Requests that ran at the same moment broke the rule, so this is a race: each \
                  request checked the rule before the others had saved their changes. One request \
-                 at a time keeps it. A lock or a database constraint over the check and the \
+                 at a time keeps the rule. A lock or a database constraint over the check and the \
                  write makes it hold."
                     .to_string(),
             )
@@ -1232,12 +1396,12 @@ fn cause(
         .collect();
     errs.sort_by_key(|e| !fault_svcs.contains(&e.0));
     for (svc, n, at, line) in errs.iter().take(2) {
-        let when = if at.chars().all(|c| c.is_ascii_digit()) && !at.is_empty() {
+        let when = if let Some(w) = at.parse::<u64>().ok().and_then(|st| window_of(recs, st)) {
+            format!(", first {w}")
+        } else if at.chars().all(|c| c.is_ascii_digit()) && !at.is_empty() {
             format!(", first in step {at}")
-        } else if at.is_empty() {
-            String::new()
         } else {
-            format!(" ({at})")
+            String::new()
         };
         out.push(format!(
             "`{svc}` logged this error {}{when}:",
@@ -1369,20 +1533,19 @@ fn sure(dir: &Path, run: &Run, shown: &str) -> String {
         .is_some_and(|d| d.evidence_status == "collected");
     let mut s = if all == 0 {
         format!(
-            "hydo ran this schedule once. Its runs repeat exactly: `hydo repro {}` runs it again \
-             and compares the fingerprint (`{fp}`).",
+            "hydo ran it once. Its runs repeat exactly: `hydo repro {}` runs it again and \
+             checks that it is the same, bit for bit.",
             quote(shown)
         )
     } else if same == all {
         format!(
-            "hydo ran this schedule {} times, and every run was the same, bit for bit \
-             (fingerprint `{fp}`).",
+            "hydo ran it {} times, and every run was the same, bit for bit.",
             all + 1
         )
     } else {
         format!(
-            "hydo ran this schedule {} times, and {} of the repeats differed from the first run \
-             (fingerprint `{fp}`): look at `hydo repro {}`'s lines before you trust one run.",
+            "hydo ran it {} times, and {} of the repeats differed from the first run: \
+             look at `hydo repro {}`'s lines before you trust one run.",
             all + 1,
             all - same,
             quote(shown)
@@ -1432,13 +1595,43 @@ pub fn build(dir: &Path, run: &Run, shown: &str, c: Context) -> Option<Account> 
         }
     };
     let what = story::what_of(run, pr);
+    // a run that stopped before its checks (a service that did not start, a setup that failed)
+    // keeps the diagnosis's words: it promised nothing yet
+    if matches!(what, What::Error { .. } | What::ErrorLine { .. }) {
+        return None;
+    }
     let class = story::class_of(run, pr);
     let sched = Schedule::parse(&run.schedule).ok();
     let problem = advice::problem(&class, &what, &pr.system, sched.as_ref(), &pr.knobs);
     let recs = console_records(dir, run, &c.files);
     let promised = promised(run, pr, &what);
     let did = did(run, &recs, pr);
-    let (instead, instead_quotes, ids) = instead(run, &recs, &what, pr);
+    let (mut instead, instead_quotes, ids) = instead(run, &recs, &what, pr);
+    // a workload of numbered steps (`$HYDO_ACKED`): the item the check names among the steps
+    // the app had confirmed (`key k:0`: `k:0` … `k:11`)
+    if ids.is_empty() {
+        if let What::Check { found: Some(f), .. } = &what {
+            let evs = super::events_of(dir, run, &c.files);
+            if let Some((a, _)) = story::acked(&evs) {
+                if let Some(items) = story::items_of(f, &a) {
+                    let first = recs.iter().find_map(|r| match r {
+                        Rec::Fault { kind, .. } if kind.starts() => Some(*kind),
+                        _ => None,
+                    });
+                    instead.push(format!(
+                        "{} had confirmed {items}, {}, {}.",
+                        sentence_start(&sys_name(pr)),
+                        plural(a.len(), "step", "steps"),
+                        match first {
+                            Some(FaultKind::Cut) => "before the power cut",
+                            Some(_) => "before the first fault",
+                            None => "in this run",
+                        }
+                    ));
+                }
+            }
+        }
+    }
     let (mut cause, cause_quotes, code) = cause(dir, run, &recs, &ids, &what, pr);
     if cause.is_empty() || problem.attention != Attention::Look {
         cause.insert(0, problem.why.clone());
@@ -1516,9 +1709,11 @@ pub fn parts(a: &Account, indent: &str) -> String {
                 .join(", ")
         )));
     }
-    o.push_str(&format!("\n{indent}{}:\n{body}{}\n", LABELS[4], a.again));
+    o.push_str(&format!("\n{indent}{}: {}\n", LABELS[4], a.again));
     if let Some(l) = &a.look {
-        o.push_str(&format!("{body}{l}   (the moment it failed)\n"));
+        o.push_str(&format!(
+            "{indent}Your system as it was when it failed: {l}\n"
+        ));
     }
     o.push_str(&format!("\n{indent}{}:\n", LABELS[5]));
     o.push_str(&wrap(&a.sure));
@@ -1575,7 +1770,7 @@ pub fn html(a: &Account) -> String {
     ));
     if let Some(l) = &a.look {
         s.push_str(&format!(
-            "<p class=\"muted\">The moment it failed: {}</p>\n",
+            "<p class=\"muted\">Opens your system as it was when it failed: {}</p>\n",
             code(l)
         ));
     }
