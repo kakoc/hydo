@@ -1106,7 +1106,10 @@ fn instead(
                     _ => "A service did not start again.".into(),
                 });
             } else {
-                out.push(format!("{}.", story::capitalize(&found)));
+                out.push(match &svc {
+                    Some(x) => format!("`{x}` did not start again after the faults."),
+                    None => "A service did not start again after the faults.".into(),
+                });
             }
         }
         What::Error { text } => out.push(format!("The run stopped with `{}`.", cut(text, 300))),

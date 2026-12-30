@@ -74,6 +74,30 @@ a function with tests, so the same run directory always gives the same account.
 A fact that the run did not record leaves its sentence out. The account never guesses an id, a
 time or a cause that no file names.
 
+## Measured on real failures
+
+Milestone 567 ran the minimal failing schedules of nine examples on GitHub's KVM runners, and
+compared each account with the upstream report that the project posted or drafted. The accounts
+are in the milestone's section of `docs/HISTORY.md`. The table says which facts a maintainer
+needed and where they are.
+
+| Example | The upstream report | What the account has | What only the report has |
+|---|---|---|---|
+| Zipline, power cut (zipline#1185) | 15 uploads answered 200 are empty after the cut; the last seconds' uploads; no fsync in `src/` | the 15 ids with a file name, "confirmed in the 3 s before the power cut", the cause "confirmed before their data reached the disk ... fsync" | the kill contrast that loses nothing; the code lines of the upload route; the empty file next to its row |
+| EverShop, race (evershop#1273) | concurrent checkouts sell past the stock; the stock read has no lock; the trigger takes the stock without a check | 12 orders for 10 in stock with the order ids, no fault, "the four checkouts go out at once", the race cause with "a lock or a database constraint" | the code lines; the stock going negative; the serial contrast |
+| Kimai, race (kimai#6454) | concurrent starts leave several timers running past the limit; the active entries are read without a lock | 3 running with a limit of 1 and their ids, the delay on the link to MySQL and 3 starts at once, the race cause | the code lines (`TimesheetService::saveNewTimesheet`); the serial contrast |
+| Faktory, kill (faktory#537) | jobs pushed since the last RDB save are lost when the container is killed; Redis gets SIGKILL with PID 1 | `j0` confirmed and never delivered, "`faktory` was killed, right after Faktory confirmed `j0`", the cause "a crash (SIGKILL) loses what a service kept only in memory" | the PID 1 and `Pdeathsig` mechanism that kills Redis with SIGKILL; the graceful-stop contrast |
+| OpnForm, Redis restart (draft) | answers "saved" are only queued in Redis; a Redis restart loses them | the 12 lost answers, "the first 12 of the 76", the kill of `redis`, "what `redis` held when hydo killed it did not survive its restart" | Redis's `appendonly no`; the graceful-stop contrast |
+| Svix, Redis unavailable (svix#2934) | the message is stored but never queued while Redis is unreachable; a retry with a new key gets 409; no attempt | the 4 lost messages, "all 4 were confirmed while `redis` was paused", the read-back line `attempts 0`, PostgreSQL's duplicate-key error while Redis was paused (the retries) | the code path (`create_message_inner`); the 409 answer |
+| Pretix, locked key (draft for the user) | a request past gunicorn's 30 s timeout leaves its idempotency key locked; every retry gets 409 | key `k30` with 409 "Concurrent request with idempotency key", gunicorn's `[CRITICAL] WORKER TIMEOUT` (15 times) and `was sent SIGKILL`, the packet loss on pretix's links | the documentation's promise of safe retries |
+| PhotoPrism, clock step (photoprism#6003) | after a backward step, albums made in the last N seconds answer 404, because UIDs carry their creation time | `GET album ... 404 Album not found`, the 30 s step back right after a confirmed edit, the cause "makes ids from the clock sees times from the future" | `rnd.IsUID`; the upload into a wrong album |
+| InvoiceShelf, power cut (InvoiceShelf#1051) | `bootstrap/cache/config.php` is empty after a power cut in the first seconds; the webapp never starts again | the webapp exits with status 255 at each start after the cut, `PHP Fatal error: ... Class "config" does not exist`, the cause "a file written without a sync can be empty" | the name of the empty file (`hydo inspect` shows it) |
+
+Every account names the broken promise with its ids, the fault and its timing against the app's
+confirmations, a cause that matches the report's, and the command. The facts that only the
+reports have are of two kinds. Some come from a contrast run (a kill against a power cut, a
+graceful stop, a serial client). The others come from reading the code.
+
 ## Where the account shows
 
 - `hydo run`: after the run's verdict, the account comes first. The technical lines follow under
@@ -117,12 +141,13 @@ The likely cause:
    postgres logged this error 4 times, first while redis was paused:
      | postgres: 2026-12-24 00:00:37.730 UTC [446] ERROR: duplicate key value violates unique constraint 'ix_message_uid_unique_app_cond'
 
-See it again:
-   hydo run --backend kvm "disk=none dseed=0 | run P=redis@5+5 W=680546dd,p4,q1,r3000"
-   hydo inspect start hydo-out/pause --at end   (opens your system as it was when it failed)
+See it again: hydo run --backend kvm "disk=none dseed=0 | run P=redis@5+5 W=680546dd,p4,q1,r3000"
+Your system as it was when it failed: hydo inspect start hydo-out/pause --at end
 
 How sure:
-   hydo ran this schedule 2 times, and every run was the same, bit for bit.
+   hydo ran it 2 times, and every run was the same, bit for bit. hydo also
+   replayed it to the moment it failed to read the services' state, and the
+   replay took the same path.
 ```
 
 The rules behind it: the pause's time is the `HYDO-FAULT` record's `up_before_ms`, and `m4`'s is

@@ -50884,3 +50884,80 @@ changes they made:
   fingerprint, at most one line of the check phase, and only the check's lines that name an id.
 - `hydo inspect start ... --at end` came with no word on what it shows. It now follows "Your
   system as it was when it failed:".
+
+**The runs.** GitHub's KVM runners ran nine examples' minimal failing schedules (the temporary
+workflow `tmp-m567`, deleted with its branches). Each job installed the published hydo 0.16.0 with
+`install.sh --no-module` and replaced `hydo`, `hydo-kvm`, `hydo-build` and `hydo-fetch-image` with
+a branch's programs. Round 1 (run 52723203135) built them from `main` at `e54647f9d`, and round 2
+(run 52729483258) from this branch at `e0f5da86a`. Each job ran `hydo run`, `hydo report`, `hydo
+report --html` and one `hydo repro`. Faktory's job also ran `hydo explore --seeds 1-8`.
+
+| Example | Schedule | Verdict | Round 1 | Round 2 |
+|---|---|---|---|---|
+| Zipline 4.8.5 | `disk=cut \| run C=9` | `[writes.acked-outcome]` 15 of 15 | `6776869620c958c9` | `6776869620c958c9` |
+| EverShop `935c5b568c7a` | `disk=none dseed=1 \| run` | `[stock]` 12 orders for 10 in stock | `c610ee1739efd14e` | `117d77a318052cfc` |
+| Kimai 2.77.0 | `disk=none dseed=0 \| run N=sqldb-kimai@10-11:delay,20ms,reorder,18% W=ca251a75,p3,q3,r150` | `[timer_limit]` 3 running, limit 1 | `790e6e33c1bc7ed0` | `f755d866be9f2cd6` |
+| Faktory 1.10.0 | `disk=none dseed=0 \| run K=faktory@7+1 W=:p1,r300,cparallel_driver_push,0.0.0.646625532` | `[jobs.no-loss]` `j0` never delivered | `5d5acdd744bc02f1` | see below |
+| OpnForm 2.10.0, `durable/` | `disk=none dseed=0 \| run K=redis@3+1 W=ddb740e7,p1,q1,r150` | `[forms]` 12 answers never stored | `de9c148f433000d1` | `de9c148f433000d1` |
+| Svix 1.107.1 | `disk=none dseed=0 \| run P=redis@5+5 W=680546dd,p4,q1,r3000` | `[hooks.no-loss]` | `6cd58de3865338eb` | `da427f39ebe5254a` |
+| Pretix 2026.10.2 | `disk=none dseed=0 \| run N=pretix-*@17-20:loss,57% W=5764a73c,p1,q2,r300` | `[orders]` 1 locked key | `921964d54ea90073` | `921964d54ea90073` |
+| PhotoPrism | `disk=none \| run T=10:-30` | `[pairs]` album 404 | `7d2ab8be751facb1` | `7d2ab8be751facb1` |
+| InvoiceShelf 2.4.9 | `disk=cut dseed=0 \| run K=webapp@3+4 C=20` | `service cannot recover` (webapp) | `6de34a072e64cd9e` | `c119ad03fe029a59` |
+
+Every `hydo repro` gave its run's fingerprint again. The values that differ between the rounds
+are not this branch's doing. Svix and Kimai had the same image and the same control transcript
+(`ctl=`), and ran on an Intel host in one round and an AMD host in the other: a KVM run's
+fingerprint in the host's form differs between vendors. EverShop and InvoiceShelf build an image
+of their app with Docker in each job, so their images differ (`sha256` `5fe38e51…` against
+`00140d52…`, `fbbf9a89…` against `69cbcea9…`). The guest never sees the account: it is made on the
+host from files that the run wrote before.
+
+The ninth kind, a disk that fails with I/O errors, came from Faktory's exploration: problem 2
+(`disk=ioerr:1 dseed=910a2dec89025cc1 | run K=faktory@0+1 W=3e71cf9e,p1,q2,r600`) and problem 4.
+The account of problem 2 says that hydo made the data disk fail some reads and writes, that the
+check read back 16 writes and none of them is there, and the advice's words on a failing disk.
+
+**The accounts**, as the final programs print them for these runs (`hydo report <run dir>`). The
+whole texts are in the hand-back of the branch, and Svix's in `docs/design/explain-failure.md`.
+
+| Example | What hydo did | What happened instead | The likely cause |
+|---|---|---|---|
+| Zipline | The power was cut, right after Zipline confirmed `r0-14` | the check read back the 15 writes, none of them is there; all 15 confirmed in the 3 s before the cut | confirmed before the data reached the disk; fsync |
+| EverShop | no fault; `parallel_driver_buy` 20 times, "the four checkouts go out at once" | 12 orders acknowledged for 10 in stock, with the order ids | a race; a lock or a database constraint over the check and the write |
+| Kimai | a delay of 20 ms with reordering on the link to MySQL in step 10; up to 3 starts at once | 3 timers run, limit 1, with their ids | a race |
+| Faktory | `faktory` was killed right after Faktory confirmed `j0` | 1 message confirmed and never delivered: `j0` (`hydo-job-j0`), confirmed before the kill | a crash loses what a service kept only in memory or wrote without a sync |
+| OpnForm | `redis` was killed after 3 test commands, started again after 4 | the 12 answers are the first 12 of the 76 that were confirmed | what `redis` held when it was killed did not survive its restart |
+| Svix | `redis` was paused 3 s after Svix confirmed `m4`, and continued 15 s later | 4 messages confirmed and never delivered, all confirmed while `redis` was paused; the read-back's `attempts 0` | Svix answered while Redis did not respond; PostgreSQL's duplicate-key error 4 times, first while Redis was paused |
+| Pretix | every link of pretix drops 57% of the packets in steps 17 to 19 | 1 locked key: `key k30 ... 409 "Concurrent request with idempotency key."` | requests cut off half way not ended cleanly; gunicorn's `[CRITICAL] WORKER TIMEOUT` 15 times and `was sent SIGKILL` |
+| PhotoPrism | the clock jumped back 30 s, 0.4 s after a confirmed edit | `GET album ... 404 Album not found`; `pair.10.1` was confirmed before the jump | code that makes ids from the clock sees times from the future |
+| InvoiceShelf | a kill and a restart of the webapp, then a power cut | the webapp exited with status 255 at each of its starts | a file written without a sync can be empty after a cut; `PHP Fatal error: ... Class "config" does not exist` |
+
+**Against the upstream reports.** `docs/design/explain-failure.md`, "Measured on real failures",
+compares each account with the report that the project posted or drafted. Every account has the
+broken promise with its ids, the fault with its timing against the app's confirmations, and a
+cause that agrees with the report's. Two kinds of fact are only in the reports: those of a
+contrast run (Zipline's kill, OpnForm's graceful stop, the serial clients) and those from reading
+the code (`create_message_inner`, `TimesheetService::saveNewTimesheet`, `rnd.IsUID`). Open item
+321 has them.
+
+**`hydo run` in round 2.** Svix's run printed the verdict lines, then the account, then
+`Details:` with the resources and the `hydo: diagnosis:` line. Round 2 ran this branch at
+`e0f5da86a`, before the reader's review, so its words are the first version's.
+
+**Tests.** On the bare-metal machine, in the tree `~/hydo-m567`:
+
+- `cargo fmt --all --check` and `cargo clippy --locked -p hydo --all-targets -- -D warnings`:
+  clean;
+- `cargo test --locked -p hydo --bin hydo`: 428 passed and 4 failed. The four are golden
+  comparisons of pages and texts made before the account: `tests/golden/report/run.html`,
+  `run.txt`, `exploration.html` and `exploration.txt` of `hydo/crates/hydo-cli`. They are not
+  blessed. The new tests are `htmlreport::account::tests` (two whole accounts of real runs, kept
+  as fixtures in `tests/fixtures/account/`, and the rules) and `htmlreport::account::lines::tests`;
+- `cargo test --locked -p hydo --test it equivalence::cli_matches_golden`: passed;
+- `cargo test --locked -p hydo-agents --test it`: 16 passed;
+- `sh ci/vale.sh` on the changed documents: no findings.
+
+**Recorded values.** Nothing moves, and the fingerprint epoch stays 11. The account is text that
+the host makes after the run, from the run's files. No guest program, image, engine or controller
+changed, and the round-2 runs above gave round 1's values where the image and the host's CPU
+vendor were the same. Open item 321 has what stays open.
