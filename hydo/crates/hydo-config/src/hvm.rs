@@ -151,6 +151,22 @@ pub struct Options {
     /// `HYDO_CLOCK_JITTER`, set: seeded reads of the guest's counter (`guest.clock_jitter`,
     /// Milestone 481, tentative number).
     pub clock_jitter: bool,
+    /// `HYDO_HVM_PHASES`, set and not `0`: a line per result with where the engine's host time
+    /// went (Milestone 572, tentative number).
+    pub phases: bool,
+    /// `HVM_COPY_THREADS`: the threads that copy a snapshot's own guest RAM (Milestone 572,
+    /// tentative number); unset: half of the cores.
+    pub copy_threads: Option<String>,
+    /// `HYDO_HVM_SVC_CALL`: the system-call clock's breakpoint at the kernel's call of `el0_svc`
+    /// (Milestone 572, tentative number): `0` at the vector, another value at the call; unset:
+    /// the image's epoch.
+    pub svc_call: Option<String>,
+    /// `HYDO_HVM_CLOCK_PAGE`: the clock page (Milestone 574, tentative number): `0` off, another
+    /// value on; unset: the image's epoch.
+    pub clock_page: Option<String>,
+    /// `HYDO_HVM_CONSOLE_STRINGS`: `0` keeps the console on the UART's registers when the
+    /// engine offers the clock page (Milestone 574, tentative number).
+    pub console_strings: Option<String>,
 }
 
 impl Options {
@@ -213,6 +229,11 @@ impl Options {
             contracts: t(HYDO_CONTRACTS).filter(|p| !p.is_empty()),
             guest_disks: t(HYDO_GUEST_DISKS).filter(|p| !p.is_empty()),
             clock_jitter: e.is_set(HYDO_CLOCK_JITTER),
+            phases: e.set_not_0(HYDO_HVM_PHASES),
+            copy_threads: t(HVM_COPY_THREADS),
+            svc_call: t(HYDO_HVM_SVC_CALL),
+            clock_page: t(HYDO_HVM_CLOCK_PAGE),
+            console_strings: t(HYDO_HVM_CONSOLE_STRINGS),
         }
     }
 }

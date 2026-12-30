@@ -30,9 +30,15 @@
 #     $HYDO_KERNEL_CONTAINERS_IO_SC, built by the same scripts with PROCIO=1 SYNCOOKIES=1
 #     (docs/BUILD-PINS.md "The guest kernels with SYN cookies"); the eight above stay for images
 #     built before;
-#   - the symbols and layouts of the six kernels of the epochs 7 and 10 (Milestones 419 and 510),
-#     <kernel>.System.map and <kernel>.btf, which `hydo inspect stacks` and the resource account
-#     read beside the kernel: $HYDO_KERNEL_SYMBOLS, a directory with the twelve files, made by
+#   - the three arm64 kernels with the clock page of images built at the fingerprint epoch 12 and
+#     later (Milestone 574, tentative number), Image-explore-io-sc-pv, Image-explore-netns-io-sc-pv
+#     and Image-explore-containers-io-sc-pv: $HYDO_KERNEL_IO_SC_PV, $HYDO_KERNEL_NETNS_IO_SC_PV and
+#     $HYDO_KERNEL_CONTAINERS_IO_SC_PV, built by the same scripts with PROCIO=1 SYNCOOKIES=1
+#     CLOCKPAGE=1 (docs/BUILD-PINS.md "The Mac kernels with the clock page"); the eleven above stay
+#     for images built before;
+#   - the symbols and layouts of the nine kernels of the epochs 7, 10 and 12 (Milestones 419, 510
+#     and 574), <kernel>.System.map and <kernel>.btf, which `hydo inspect stacks` and the resource
+#     account read beside the kernel: $HYDO_KERNEL_SYMBOLS, a directory with the eighteen files, made by
 #     SYMBOLS=1 of the same scripts (hv/hvm/explore/kernel-symbols.sh; docs/BUILD-PINS.md "The Mac
 #     kernels' symbols and layouts");
 #   - the freeze helper hydo_fc: $HYDO_FC_BIN, hydo/onboard/hydo_fc.c compiled for aarch64 with the
@@ -129,8 +135,21 @@ if [ ! -f "$A/Image-explore-containers-io-sc" ]; then
   [ -n "$HYDO_KERNEL_CONTAINERS_IO_SC" ] || { echo "set HYDO_KERNEL_CONTAINERS_IO_SC to an Image-explore-containers-io-sc built by PROCIO=1 SYNCOOKIES=1 sh hv/hvm/explore/build-guest-containers.sh" >&2; exit 1; }
   cp "$HYDO_KERNEL_CONTAINERS_IO_SC" "$A/Image-explore-containers-io-sc"
 fi
+if [ ! -f "$A/Image-explore-io-sc-pv" ]; then
+  [ -n "$HYDO_KERNEL_IO_SC_PV" ] || { echo "set HYDO_KERNEL_IO_SC_PV to an Image-explore-io-sc-pv built by PROCIO=1 SYNCOOKIES=1 CLOCKPAGE=1 NETNS=0 sh hv/hvm/explore/build-guest-cg.sh" >&2; exit 1; }
+  cp "$HYDO_KERNEL_IO_SC_PV" "$A/Image-explore-io-sc-pv"
+fi
+if [ ! -f "$A/Image-explore-netns-io-sc-pv" ]; then
+  [ -n "$HYDO_KERNEL_NETNS_IO_SC_PV" ] || { echo "set HYDO_KERNEL_NETNS_IO_SC_PV to an Image-explore-netns-io-sc-pv built by PROCIO=1 SYNCOOKIES=1 CLOCKPAGE=1 NETNS=1 sh hv/hvm/explore/build-guest-cg.sh" >&2; exit 1; }
+  cp "$HYDO_KERNEL_NETNS_IO_SC_PV" "$A/Image-explore-netns-io-sc-pv"
+fi
+if [ ! -f "$A/Image-explore-containers-io-sc-pv" ]; then
+  [ -n "$HYDO_KERNEL_CONTAINERS_IO_SC_PV" ] || { echo "set HYDO_KERNEL_CONTAINERS_IO_SC_PV to an Image-explore-containers-io-sc-pv built by PROCIO=1 SYNCOOKIES=1 CLOCKPAGE=1 sh hv/hvm/explore/build-guest-containers.sh" >&2; exit 1; }
+  cp "$HYDO_KERNEL_CONTAINERS_IO_SC_PV" "$A/Image-explore-containers-io-sc-pv"
+fi
 for k in Image-explore-io Image-explore-netns-io Image-explore-containers-io \
-         Image-explore-io-sc Image-explore-netns-io-sc Image-explore-containers-io-sc; do
+         Image-explore-io-sc Image-explore-netns-io-sc Image-explore-containers-io-sc \
+         Image-explore-io-sc-pv Image-explore-netns-io-sc-pv Image-explore-containers-io-sc-pv; do
   for s in System.map btf; do
     [ -f "$A/$k.$s" ] && continue
     [ -n "$HYDO_KERNEL_SYMBOLS" ] || { echo "set HYDO_KERNEL_SYMBOLS to a directory with $k.$s, made by SYMBOLS=1 of the kernel's script (docs/BUILD-PINS.md)" >&2; exit 1; }
@@ -233,16 +252,19 @@ cp "$TOP/hydo/stack/hydoassert/hydo_assert.sh" "$REL/hydo/sdk/"
 cp "$TOP/hv/hvm/hv.entitlements" "$REL/hv/hvm/"
 # the arm64 kernels: hydo-build records the kernel an image needs (the second one for service
 # networks; since the fingerprint epoch 3 the ones with cgroups, M234, since epoch 7 the ones
-# with /proc/<pid>/io, M376, and from epoch 10 the ones with SYN cookies, M510) and the engine
-# boots the kernel the image names, so an image built before keeps its kernels
+# with /proc/<pid>/io, M376, from epoch 10 the ones with SYN cookies, M510, and from epoch 12 the
+# ones with the clock page, M574) and the engine boots the kernel the image names, so an image
+# built before keeps its kernels
 cp "$A/Image-explore" "$A/Image-explore-netns" "$A/Image-explore-cg" "$A/Image-explore-netns-cg" \
   "$A/Image-explore-containers" "$A/Image-explore-io" "$A/Image-explore-netns-io" \
   "$A/Image-explore-containers-io" "$A/Image-explore-io-sc" "$A/Image-explore-netns-io-sc" \
-  "$A/Image-explore-containers-io-sc" "$REL/hv/hvm/explore/out/"
-# beside each kernel of the fingerprint epochs 7 and 10, its symbols and layouts (Milestones 419
-# and 510)
+  "$A/Image-explore-containers-io-sc" "$A/Image-explore-io-sc-pv" "$A/Image-explore-netns-io-sc-pv" \
+  "$A/Image-explore-containers-io-sc-pv" "$REL/hv/hvm/explore/out/"
+# beside each kernel of the fingerprint epochs 7, 10 and 12, its symbols and layouts (Milestones
+# 419, 510 and 574)
 for k in Image-explore-io Image-explore-netns-io Image-explore-containers-io \
-         Image-explore-io-sc Image-explore-netns-io-sc Image-explore-containers-io-sc; do
+         Image-explore-io-sc Image-explore-netns-io-sc Image-explore-containers-io-sc \
+         Image-explore-io-sc-pv Image-explore-netns-io-sc-pv Image-explore-containers-io-sc-pv; do
   cp "$A/$k.System.map" "$A/$k.btf" "$REL/hv/hvm/explore/out/"
 done
 cp "$A/busybox" "$A/mke2fs" "$REL/guest/"; chmod 755 "$REL/guest/busybox" "$REL/guest/mke2fs"

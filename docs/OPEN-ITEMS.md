@@ -4570,6 +4570,29 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
         The stack's seed 24 passed where it had broken `stack.exactly_once`,
         and its seed 7 broke `stack.exactly_once` where its data disk had not mounted. The
         guest's exits differ, so the faults come at other instructions.
+    - Milestone 572 (tentative number) measured where the Mac engine's time goes
+      (`HYDO_HVM_PHASES`). It moved the system-call clock's breakpoint to the kernel's call of
+      `el0_svc` from the epoch 12 and copies snapshots on threads. Left on the Mac:
+      - A clock page in the Mac guest kernel, as KVM's of Milestone 564. The guest would read the
+        clock and count its system calls in memory. After this milestone the voting app's
+        exploration still made 40 million such trips and Redis's 1.07 million. At 1.2 µs per trip
+        that is about 26 % and 11 % of their engine time. It needs three new Mac kernels with pins.
+      - Typed input through the same page, as KVM's of Milestone 569. Typed input made most of the
+        console's exits: 844,000 of 1,201,000 in Redis's exploration.
+      - The restore of a large guest. The voting app's copy took 295 ms on six threads and about the
+        same on one. A list of the pages that a run wrote would let a restore and a fingerprint skip
+        the others.
+      - The single steps to an unmask instruction took 7.5 % of both examples' engine time. Fewer
+        steps move the values.
+    - Milestone 574 (tentative number) built the clock page and the console's strings on the Mac
+      from the epoch 12, the first two parts of this list. Left, measured in the voting app's exploration:
+      - 5,064,000 reads of the counter were still trapped (10.6 s, 13 % of its engine time): reads
+        with an interrupt pending, or past the room. Which of them dominates was not traced.
+      - 7,243,000 single steps to an unmask instruction (8.7 s, 11 %).
+      - `clock_gettime` is still a system call, because the vDSO's counter is off. A vDSO that
+        reads the page would save the call's entry too.
+      - The host tries the resource account's read at every stop when the kernel has no `.btf`
+        beside it, at 0.46 ms each. It could remember that the read failed.
 
 292. What Milestone 498 (tentative number) left of loops through system calls. It also has what
     it left of RabbitMQ on the Mac and KVM engines.

@@ -31,6 +31,20 @@
 //!   ([`Vmm::sc_arm`], [`Vmm::sc_disarm`]), and `MDSCR_EL1.MDE`, which it needs, is left out of
 //!   every save of the vCPU, as the function contracts' is ([`Vmm::dbg_mde`]).
 //!
+//! # The call of `el0_svc` (Milestone 572, tentative number, the fingerprint epoch 12)
+//!
+//! The vector takes every synchronous exception from user mode, and most of the stops there were
+//! no system calls: in an exploration of the Redis example 1,022,000 of 1,864,000 were page
+//! faults and other exceptions. Each stop is a trip to the engine. From the epoch 12 the
+//! breakpoint is at the kernel's call of `el0_svc` in `el0t_64_sync_handler` instead (both from
+//! the kernel's `System.map`, the call read from guest RAM), which only a system call reaches.
+//! The engine does the call itself (`x30` and the PC), as at the vector's branch, so a stop is
+//! still one trip. The count and the events are the same rule; an event leaves the vCPU at the
+//! call, a few instructions of the kernel's entry later than at the vector, with interrupts
+//! still masked. The loop clock chooses its addresses at every entry from user mode, so with
+//! the loop clock (`loop=`, the loop search) the breakpoint stays at the vector.
+//! `HYDO_HVM_SVC_CALL=0` keeps the vector at every epoch.
+//!
 //! # Where the count must not miss a call
 //!
 //! - The spin observer does not look at a kick that came at the vector: its own breakpoint
@@ -61,6 +75,33 @@ fn bcr() -> u16 {
     sr::DBGBCR0_EL1 + 8 * SLOT
 }
 
+/// The instructions of the kernel's handler that the engine reads for its call of `el0_svc`
+/// (Milestone 572, tentative number): the call is in its first 96 in the kernels of 0.16.0.
+const SVC_SCAN: usize = 1024;
+
+/// Milestone 572 (tentative number): the guest kernel's `el0t_64_sync_handler` and `el0_svc` from
+/// `<kernel>.System.map` beside it, or None.
+pub fn svc_call_symbols(kernel: &std::path::Path) -> Option<(u64, u64)> {
+    let mut p = kernel.as_os_str().to_owned();
+    p.push(".System.map");
+    let map = std::fs::read_to_string(std::path::PathBuf::from(p)).ok()?;
+    svc_call_in_map(&map)
+}
+
+/// [`svc_call_symbols`] of a `System.map`'s text.
+pub fn svc_call_in_map(map: &str) -> Option<(u64, u64)> {
+    let find = |name: &str| {
+        map.lines().find_map(|l| {
+            let mut w = l.split_whitespace();
+            let (a, t, n) = (w.next()?, w.next()?, w.next()?);
+            (n == name && (t == "T" || t == "t"))
+                .then(|| u64::from_str_radix(a, 16).ok())
+                .flatten()
+        })
+    };
+    Some((find("el0t_64_sync_handler")?, find("el0_svc")?))
+}
+
 /// The vector's first instruction, when it is an unconditional branch: its target.
 pub fn branch_target(at: u64, insn: u32) -> Option<u64> {
     if insn & 0xfc00_0000 != 0x1400_0000 {
@@ -82,6 +123,11 @@ pub struct SysClock {
     pub vec: Option<(u64, u64)>,
     /// the kernel's vector does not start with a branch: no clock
     pub off: bool,
+    /// Milestone 572 (tentative number): the kernel's `el0t_64_sync_handler` and `el0_svc` (its
+    /// `System.map`): the breakpoint goes at the handler's call of `el0_svc` (None: at the vector)
+    pub svc: Option<(u64, u64)>,
+    /// the breakpoint's instruction is a `BL`: the engine sets `x30` when it does the branch
+    pub link: bool,
     /// system calls since the last exit
     pub n: u64,
     /// the breakpoint is in the vCPU (while the guest runs)
@@ -103,6 +149,8 @@ impl SysClock {
             steps: steps.max(1),
             vec: None,
             off: false,
+            svc: None,
+            link: false,
             n: 0,
             armed: false,
             guest_mde: false,
@@ -147,11 +195,42 @@ impl Vmm {
         let (k, st) = self.sc.as_ref().map_or((0, 0), |s| (s.k, s.steps));
         match target {
             Some(t) => {
-                if let Some(sc) = self.sc.as_mut() {
-                    sc.vec = Some((at, t));
-                }
+                // Milestone 572 (tentative number): the handler's call of el0_svc, where only a
+                // system call goes
+                let call = self.sc.as_ref().and_then(|s| s.svc).and_then(|(h, svc)| {
+                    let o = crate::layout::kimage_offset(h)? as usize;
+                    let insns: Vec<u32> = (0..SVC_SCAN)
+                        .map_while(|i| {
+                            b.get(o + 4 * i..o + 4 * i + 4)
+                                .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
+                        })
+                        .collect();
+                    hydo_engine_proto::loop_clock::switch_call(&insns, h, svc)
+                        .map(|(at, link)| (at, svc, link))
+                });
+                let want = self.sc.as_ref().is_some_and(|s| s.svc.is_some());
+                let line = match call {
+                    Some((c, svc, link)) => {
+                        if let Some(sc) = self.sc.as_mut() {
+                            sc.vec = Some((c, svc));
+                            sc.link = link;
+                        }
+                        format!("the call of el0_svc at 0x{c:x}")
+                    }
+                    None => {
+                        if let Some(sc) = self.sc.as_mut() {
+                            sc.vec = Some((at, t));
+                            sc.link = false;
+                        }
+                        if want {
+                            format!("vector 0x{at:x}: no call of el0_svc in the kernel's handler")
+                        } else {
+                            format!("vector 0x{at:x}")
+                        }
+                    }
+                };
                 self.say(&format!(
-                    "hvm: the system-call clock: every {k}th system call without an exit moves the clock by {st} steps (vector 0x{at:x})"
+                    "hvm: the system-call clock: every {k}th system call without an exit moves the clock by {st} steps ({line})"
                 ));
                 self.sc_arm();
             }
@@ -171,6 +250,10 @@ impl Vmm {
         let Some((at, _)) = self.sc.as_ref().and_then(|s| s.vec) else {
             return;
         };
+        // Milestone 574 (tentative number): the guest counts its system calls in the clock page
+        if self.pv_serves() {
+            return;
+        }
         let m = self.v().sys(sr::MDSCR_EL1, 0);
         let had = self.sc.as_ref().is_some_and(|s| s.armed);
         if let Some(sc) = self.sc.as_mut() {
@@ -249,6 +332,9 @@ impl Vmm {
             sc.n = 0;
             return Some(true);
         }
+        if self.sc.as_ref().is_some_and(|s| s.link) {
+            self.wr(crate::hv::HV_REG_X0 + 30, at + 4);
+        }
         self.wr(HV_REG_PC, target);
         // the loop clock (Milestone 514, tentative number): a process that `exec` replaced
         // enters the kernel before it spins
@@ -270,6 +356,27 @@ impl Vmm {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Milestone 572 (tentative number): the handler and `el0_svc` from a `System.map`, and the
+    /// call between them found among the handler's instructions, as in 0.16.0's
+    /// `Image-explore-io-sc` (the call is the handler's 70th instruction).
+    #[test]
+    fn the_call_of_el0_svc_is_found_from_the_symbols() {
+        let map = "ffff800080406e50 t el0_da\n\
+                   ffff800080406f90 t el0_svc\n\
+                   ffff800080407b38 T el0t_64_sync_handler\n";
+        let (h, svc) = svc_call_in_map(map).unwrap();
+        assert_eq!((h, svc), (0xffff_8000_8040_7b38, 0xffff_8000_8040_6f90));
+        assert_eq!(svc_call_in_map("ffff800080406f90 t el0_svc\n"), None);
+        let at = 0xffff_8000_8040_7c4c_u64;
+        let imm = ((svc.wrapping_sub(at) as i64 / 4) as u32) & 0x03ff_ffff;
+        let mut insns = vec![0xd503_201f_u32; 96]; // nop
+        insns[((at - h) / 4) as usize] = 0x9400_0000 | imm; // bl el0_svc
+        assert_eq!(
+            hydo_engine_proto::loop_clock::switch_call(&insns, h, svc),
+            Some((at, true))
+        );
+    }
 
     #[test]
     fn the_kth_call_of_a_stretch_is_the_event() {

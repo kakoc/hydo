@@ -9,6 +9,9 @@
 # SYNCOOKIES=1 with PROCIO=1 (Milestone 510, the fingerprint epoch 10) appends
 # hvm-syncookies.config after it: Image-explore-io-sc or Image-explore-netns-io-sc. Those kernels
 # also take hvm-va48.config, 48 bits of virtual address (Milestone 519).
+# CLOCKPAGE=1 with SYNCOOKIES=1 (Milestone 574, tentative number, the fingerprint epoch 12) applies
+# apply-clockpage.py and appends hvm-clockpage.config: Image-explore-io-sc-pv or
+# Image-explore-netns-io-sc-pv, with the Mac engine's clock page and console strings.
 # The source, the patches and the compiler are build-guest-netns.sh's: linux-6.6.35.tar.xz from
 # cdn.kernel.org and the Arm GNU Toolchain 13.3.Rel1, both checked by sha256 (docs/BUILD-PINS.md,
 # "Mac guest kernel for service networks"). build-guest.sh takes its compiler from the Nix flake
@@ -44,6 +47,11 @@ if [ "$SYNCOOKIES" = 1 ]; then
   [ "$PROCIO" = 1 ] || { echo "SYNCOOKIES=1 needs PROCIO=1" >&2; exit 1; }
   NAME=$NAME-sc
 fi
+CLOCKPAGE=${CLOCKPAGE:-0}
+if [ "$CLOCKPAGE" = 1 ]; then
+  [ "$SYNCOOKIES" = 1 ] || { echo "CLOCKPAGE=1 needs SYNCOOKIES=1" >&2; exit 1; }
+  NAME=$NAME-pv
+fi
 mkdir -p "$OUT" "$DL"
 get() {   # <url> <file> <sha256>
   if [ ! -f "$DL/$2" ]; then curl -sSLf -o "$DL/$2.part" "$1"; mv "$DL/$2.part" "$DL/$2"; fi
@@ -62,8 +70,10 @@ if [ "$NETNS" = 1 ]; then cat "$HERE/hvm-netns.config" >> "$B/allconfig"; fi
 cat "$HERE/hvm-cgroups.config" >> "$B/allconfig"
 if [ "$PROCIO" = 1 ]; then cat "$HERE/hvm-procio.config" >> "$B/allconfig"; fi
 if [ "$SYNCOOKIES" = 1 ]; then cat "$HERE/hvm-syncookies.config" "$HERE/hvm-va48.config" >> "$B/allconfig"; fi
+if [ "$CLOCKPAGE" = 1 ]; then cat "$HERE/hvm-clockpage.config" >> "$B/allconfig"; fi
 python3 "$LX/apply-cntpct.py" "$B/linux-$KVER"
 python3 "$HERE/apply-hvcidle.py" "$B/linux-$KVER"
+if [ "$CLOCKPAGE" = 1 ]; then python3 "$HERE/apply-clockpage.py" "$B/linux-$KVER"; fi
 cd "$B/linux-$KVER"
 K="make ARCH=arm64 CROSS_COMPILE=$CROSS"
 $K allnoconfig KCONFIG_ALLCONFIG="$B/allconfig" >/dev/null
@@ -90,6 +100,9 @@ fi
 if [ "$SYNCOOKIES" = 1 ]; then
   NEED="$NEED $(sed -n 's/^CONFIG_\([A-Z0-9_]*\)=y$/\1/p' "$HERE/hvm-syncookies.config" "$HERE/hvm-va48.config")"
   grep -q '^CONFIG_ARM64_VA_BITS=48$' .config || { echo "CONFIG_ARM64_VA_BITS is not 48" >&2; exit 1; }
+fi
+if [ "$CLOCKPAGE" = 1 ]; then
+  NEED="$NEED $(sed -n 's/^CONFIG_\([A-Z0-9_]*\)=y$/\1/p' "$HERE/hvm-clockpage.config")"
 fi
 for c in $NEED; do
   grep -q "^CONFIG_$c=y" .config || { echo "missing CONFIG_$c" >&2; exit 1; }

@@ -593,6 +593,22 @@ pub struct EpochDefaults {
     /// page, one exit instead of one or more for each byte; `HYDO_KVM_CONSOLE_STRINGS` turns that
     /// offer on or off.
     pub kvm_clock_page: bool,
+    /// The Mac engine's system-call clock stops the guest at the kernel's call of `el0_svc`,
+    /// which only system calls reach, instead of at the vector for exceptions from user mode,
+    /// which page faults reach too (Milestone 572, tentative number). Most of the stops at the
+    /// vector were no system calls, and each stop is a trip to the engine. An event of the clock
+    /// leaves the guest a few instructions later in the kernel's entry, so the values of a run
+    /// with an event move: from epoch 12. `HYDO_HVM_SVC_CALL` turns it on or off for any image.
+    pub hvm_svc_call: bool,
+    /// The Mac engine's clock page and console strings (Milestone 574, tentative number): an
+    /// arm64 image names the guest kernels with the clock page (`Image-explore-io-sc-pv` and its
+    /// two twins, [`crate::kernels`]), and the engine offers the page to them. The guest then
+    /// reads the clock and counts its system calls in a page of its memory, with the values of
+    /// reads that exit, and its 8250 driver moves the console's strings and typed input through
+    /// the same page, one exit for each. The kernel is another build and the guest makes other
+    /// exits, so every Mac value moves: from epoch 12. `HYDO_HVM_CLOCK_PAGE=0` turns the engine's
+    /// offer off.
+    pub hvm_clock_page: bool,
 }
 
 /// The share of `hydo explore`'s seeds that look for races by default
@@ -704,6 +720,8 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         explore_races: epoch >= 12,
         drive_retries: epoch >= 12,
         kvm_clock_page: epoch >= 12,
+        hvm_svc_call: epoch >= 12,
+        hvm_clock_page: epoch >= 12,
     }
 }
 
@@ -1424,6 +1442,10 @@ mod tests {
                 assert!(!defaults(e, arch).explore_races, "epoch {e} {arch}");
                 assert!(!defaults(e, arch).drive_retries, "epoch {e} {arch}");
                 assert!(!defaults(e, arch).kvm_clock_page, "epoch {e} {arch}");
+                // Milestone 572 (tentative number): the Mac engine's breakpoint at el0_svc's call
+                assert!(!defaults(e, arch).hvm_svc_call, "epoch {e} {arch}");
+                // Milestone 574 (tentative number): the Mac engine's clock page
+                assert!(!defaults(e, arch).hvm_clock_page, "epoch {e} {arch}");
             }
             assert_eq!(
                 defaults(12, arch),
@@ -1435,6 +1457,8 @@ mod tests {
                     explore_races: true,
                     drive_retries: true,
                     kvm_clock_page: true,
+                    hvm_svc_call: true,
+                    hvm_clock_page: true,
                     ..defaults(11, arch)
                 },
                 "{arch}"

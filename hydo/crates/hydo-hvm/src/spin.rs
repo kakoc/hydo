@@ -656,6 +656,9 @@ impl Vmm {
     }
     /// A proven exit-free loop is an idle wait: deliver as idle_wait() does.
     fn spin_deliver(&mut self) -> Ob {
+        // Milestone 574 (tentative number): the clock page's reads before the loop are exits
+        // that came before it
+        self.pv_fold();
         if self.irq_line() {
             return Ob::Resolved;
         }

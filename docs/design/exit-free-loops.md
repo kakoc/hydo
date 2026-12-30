@@ -292,6 +292,40 @@ stays at the vector, and the stop when the vCPU goes on is the first call of the
 thread that loops through system calls moves the clock. One RabbitMQ node and three nodes pass
 on hvx without a change (Milestone 507 in `docs/HISTORY.md`).
 
+**The call of `el0_svc` (Milestone 572, tentative number, the fingerprint epoch 12).** The
+vector takes every synchronous exception from user mode, and each stop there is a trip to the
+engine. In an exploration of the Mac quickstart's Redis example, 1,022,000 of the 1,864,000 stops
+were page faults and other exceptions that count nothing. In the voting app's exploration,
+7,000,000 of 27,600,000 were. From the epoch 12 the breakpoint is at one instruction that only a
+system call reaches: the call of `el0_svc` in the kernel's `el0t_64_sync_handler`.
+
+- The engine reads both symbols from the kernel's `System.map` beside the kernel, as the loop
+  clock reads `__switch_to`. It finds the call among the handler's instructions in guest RAM, at
+  the first exit after the kernel sets `VBAR_EL1`. In the kernels of 0.16.0 the call is the
+  handler's instruction number 70.
+- The call is a `BL`, so the engine does it itself: it sets `x30` to the next instruction and the
+  PC to `el0_svc`. A stop is still one trip.
+- The rule does not change. An event leaves the vCPU at the call, a few instructions of the
+  kernel's entry after the vector, with interrupts still masked.
+- The loop clock (`loop=` and the loop search) chooses its addresses at every entry from user
+  mode, so with it the breakpoint stays at the vector.
+- A kernel without the symbols, or without the call, keeps the vector, and the engine's log says
+  so.
+
+The default is on for an image built at the fingerprint epoch 12
+(`hydo_image::EpochDefaults::hvm_svc_call`). `HYDO_HVM_SVC_CALL` turns it on, or off with `0`, for
+any image. With the variable set on the images of the epoch 11, the Redis example's 60 runs gave
+the values of the vector. No exit and no interrupt comes between the vector and the call, so the
+guest's state at each later exit was the same. The voting app's 57 runs all moved. An event leaves
+the vCPU at another address, and a lock-step stop or a single step to an unmask instruction at
+such an exit sees that. So the default waits for the epoch.
+
+**The clock page (Milestone 574, tentative number, the fingerprint epoch 12).** With the guest
+kernels of the epoch 12 the guest counts its system calls in a page of its memory. The `sys_k`-th
+call since an exit is an HVC that makes the event. The engine puts no breakpoint into
+the vCPU then. The call that makes the event counts as the first call of the next stretch, as the
+breakpoint's second stop did. docs/design/mac-clock-page.md describes the page.
+
 ## The loop clock (Milestone 514, tentative number)
 
 **The problem.** A thread that spins in user code makes no VM exit and no system call. When it

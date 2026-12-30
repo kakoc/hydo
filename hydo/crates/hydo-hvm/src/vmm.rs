@@ -227,6 +227,28 @@ pub struct VmOpts {
     /// Milestone 517 (tentative number): the guest kernel's `__switch_to` and `cpu_switch_to`
     /// (its `System.map`), for the loop clock's choice at the context switch
     pub loop_switch: Option<(u64, u64)>,
+    /// `HYDO_HVM_PHASES` (Milestone 572, tentative number): the engine keeps a clock of its own
+    /// work ([`crate::phases`]); false: none
+    pub phases: bool,
+    /// `HVM_COPY_THREADS` (Milestone 572, tentative number): the threads that copy a snapshot's
+    /// own guest RAM at a snapshot and a restore (`HVM_RAM_SHARE` off); 1 as before
+    pub copy_threads: usize,
+    /// Milestone 572 (tentative number): the system-call clock's breakpoint at the kernel's call
+    /// of `el0_svc` ([`crate::syscalls`]): its `el0t_64_sync_handler` and `el0_svc`; None: at
+    /// the vector, as every recorded value was taken
+    pub svc_call: Option<(u64, u64)>,
+    /// Milestone 574 (tentative number): the clock page this engine offers ([`crate::clockpage`]):
+    /// 0 none, as every recorded value was taken; 2 the page; 3 the page and the console's strings
+    pub pv_offer: u64,
+}
+
+/// Whether `insn` is an exclusive load (`LDXR`, `LDAXR`, `LDXP`, `LDAXP`), which a single step
+/// breaks: the step clears the exclusive monitor, so the guest's loop never completes. The LSE
+/// pair compare-and-swap (`CASP` and its forms) shares the class's bits but names its compare
+/// register in `Rs` (an exclusive load has 31 there), and a step does not break it: Milestone 574
+/// (tentative number) found a step stopped at `CASPAL` in the guest kernel's `__slab_free`.
+pub fn is_load_exclusive(insn: u32) -> bool {
+    (insn & 0x3fc0_0000) == 0x0840_0000 && (insn >> 16) & 0x1f == 0x1f
 }
 
 /// One VM held by this process (Hypervisor.framework allows one VM per process).
@@ -302,6 +324,16 @@ pub struct Vmm {
     /// whether the loop search made the system-call clock (without its events) for the loop
     /// clock's choice at the kernel's vector
     pub(crate) sc_by_search: bool,
+    /// `HYDO_HVM_PHASES` ([`crate::phases`]): in no snapshot and no fingerprint
+    pub ph: Option<Box<crate::phases::Phases>>,
+    /// [`VmOpts::copy_threads`]
+    pub copy_threads: usize,
+    /// [`VmOpts::pv_offer`]
+    pub pv_offer: u64,
+    /// the clock page's `reads` and `sys` at the last kick or exit ([`Vmm::pv_moved`])
+    pub(crate) pv_seen: (u64, u64),
+    /// the clock page's counts, for `HYDO_HVM_PHASES`: in no snapshot and no fingerprint
+    pub(crate) pv_stats: crate::clockpage::PvStats,
 }
 
 /// The guest RAM view the devices use.
@@ -399,9 +431,10 @@ impl Vmm {
             ),
             stretch_t0: std::time::Instant::now(),
             clock_jitter: o.clock_jitter,
-            sc: o
-                .syscall_clock
-                .map(|(k, st)| crate::syscalls::SysClock::new(k, st)),
+            sc: o.syscall_clock.map(|(k, st)| crate::syscalls::SysClock {
+                svc: o.svc_call,
+                ..crate::syscalls::SysClock::new(k, st)
+            }),
             lc: (!o.loops.is_empty())
                 .then(|| crate::loops::LoopClock::new(&o.loops, o.loop_clock.0, o.loop_clock.1)),
             loops_found: Vec::new(),
@@ -410,6 +443,11 @@ impl Vmm {
             lc_switch: o.loop_switch,
             lc_kst: o.loop_clock,
             sc_by_search: false,
+            ph: o.phases.then(|| Box::new(crate::phases::Phases::new())),
+            copy_threads: o.copy_threads,
+            pv_offer: o.pv_offer,
+            pv_seen: (0, 0),
+            pv_stats: crate::clockpage::PvStats::default(),
         };
         if VM_HELD.swap(true, Ordering::SeqCst) {
             fatal(
@@ -931,6 +969,30 @@ impl Vmm {
         self.rxq[self.rx_tail as usize % RXQ] = c;
         self.rx_tail = self.rx_tail.wrapping_add(1);
     }
+    /// One byte from the receive queue (Milestone 574, tentative number: the clock page's typed
+    /// input takes them as the receive register's reads did).
+    pub(crate) fn rx_pop(&mut self) -> Option<u8> {
+        if !self.rx_ready() {
+            return None;
+        }
+        let c = self.rxq[self.rx_head as usize % RXQ];
+        self.rx_head = self.rx_head.wrapping_add(1);
+        Some(c)
+    }
+    /// One byte of the guest's console output: a write of the transmit register, or a byte of a
+    /// string through the clock page.
+    pub(crate) fn con_put(&mut self, v: u8) {
+        if (self.m.console_len as usize) < CONSOLE_MAX {
+            self.console[self.m.console_len as usize] = v;
+            self.m.console_len += 1;
+        }
+        if let Some(e) = &mut self.echo {
+            let _ = e.write_all(&[v]);
+            if v == b'\n' {
+                let _ = e.flush();
+            }
+        }
+    }
     fn uart_level(&self) -> bool {
         (self.m.uart.ier & 0x02) != 0 || ((self.m.uart.ier & 0x01) != 0 && self.rx_ready())
     }
@@ -987,16 +1049,7 @@ impl Vmm {
                     self.m.uart.dll = v;
                     return;
                 }
-                if (self.m.console_len as usize) < CONSOLE_MAX {
-                    self.console[self.m.console_len as usize] = v;
-                    self.m.console_len += 1;
-                }
-                if let Some(e) = &mut self.echo {
-                    let _ = e.write_all(&[v]);
-                    if v == b'\n' {
-                        let _ = e.flush();
-                    }
-                }
+                self.con_put(v);
             }
             1 => {
                 if dlab {
@@ -1045,6 +1098,9 @@ impl Vmm {
                 self.xset(rt, v as u64);
             }
         } else if (UART_BASE..UART_BASE + 0x100).contains(&ipa) {
+            if let Some(ph) = self.ph.as_deref() {
+                ph.uart(!write, ipa - UART_BASE);
+            }
             if write {
                 let v = self.xget(rt) as u8;
                 self.uart_write(ipa - UART_BASE, v);
@@ -1165,6 +1221,25 @@ impl Vmm {
             self.wr(HV_REG_X0, 0);
             return self.idle_wait();
         }
+        // Milestone 574 (tentative number): the clock page and the console's strings
+        let pv = match f as u32 {
+            crate::clockpage::HVC_PV => Some(self.pv_register(self.rd(HV_REG_X0 + 1))),
+            crate::clockpage::HVC_SYSCLOCK if self.m.pv != 0 => {
+                self.pv_stats.events += 1;
+                if let Some(sc) = self.sc.as_mut() {
+                    sc.events += 1;
+                    sc.counted += 1;
+                }
+                Some(0)
+            }
+            crate::clockpage::HVC_CONS_OUT => Some(self.pv_cons_out(self.rd(HV_REG_X0 + 1))),
+            crate::clockpage::HVC_CONS_IN => Some(self.pv_cons_in()),
+            _ => None,
+        };
+        if let Some(r) = pv {
+            self.wr(HV_REG_X0, r);
+            return false;
+        }
         let ret: u64 = match f as u32 {
             0x8400_0000 => 0x0000_0002,
             0x8400_0006 => 2,
@@ -1259,6 +1334,9 @@ impl Vmm {
         }
         let next = self.next_event();
         if next > self.m.vtime {
+            if let Some(ph) = self.ph.as_mut() {
+                ph.jump_ticks += next - self.m.vtime;
+            }
             self.m.vtime = next;
             self.m.n_wfi_jump += 1;
             return false;
@@ -1418,6 +1496,52 @@ impl Vmm {
         self.stretch_t0 = std::time::Instant::now();
     }
 
+    /// `HYDO_HVM_PHASES`: a run from `t_run` to `t_end` that ended at a clock's stop that is no
+    /// exit of the guest, and the engine's work at the stop until now; the next run's start.
+    fn ph_bp(
+        &self,
+        t_run: Option<std::time::Instant>,
+        t_end: Option<std::time::Instant>,
+    ) -> Option<std::time::Instant> {
+        let ph = self.ph.as_deref()?;
+        let (t, z) = (t_run?, t_end?);
+        let now = std::time::Instant::now();
+        ph.add(
+            crate::phases::Part::BpRun,
+            z.duration_since(t).as_secs_f64(),
+        );
+        ph.add(crate::phases::Part::Bp, now.duration_since(z).as_secs_f64());
+        Some(now)
+    }
+
+    /// `HYDO_HVM_PHASES`: the line of the parts since the last one ([`crate::phases`]).
+    pub fn phases_line(&mut self, tag: &str) -> Option<String> {
+        let sc = self.sc.as_ref().map(|s| (s.hits, s.counted, s.events));
+        let pv = self.pv_stats_now();
+        Some(self.ph.as_mut()?.line(tag, sc, pv))
+    }
+
+    /// `HYDO_HVM_PHASES`: the host time since `t0` to the part `p` ([`crate::phases`]).
+    pub fn ph_add(&self, p: crate::phases::Part, t0: Option<std::time::Instant>) {
+        if let (Some(ph), Some(t)) = (self.ph.as_deref(), t0) {
+            ph.add(p, t.elapsed().as_secs_f64());
+        }
+    }
+
+    /// `HYDO_HVM_PHASES`: the time of the parts that a stop holds (its own, and the snapshots,
+    /// restores and fingerprints of the host's commands there), so far.
+    pub fn ph_inner(&self) -> f64 {
+        use crate::phases::Part;
+        self.ph.as_deref().map_or(0.0, |ph| {
+            ph.sum(&[Part::Stop, Part::Snap, Part::Restore, Part::Fp])
+        })
+    }
+
+    /// `HYDO_HVM_PHASES`: now, when the engine keeps the clock of its own work.
+    pub fn ph_now(&self) -> Option<std::time::Instant> {
+        self.ph.is_some().then(std::time::Instant::now)
+    }
+
     /// A new exit-free stretch starts: at a real exit, or where a proven loop was resolved.
     fn new_stretch(&mut self) {
         if let Some(sc) = self.sc.as_mut() {
@@ -1454,7 +1578,11 @@ impl Vmm {
         // and the loop clock's (Milestone 514, tentative number), after it: its disarm puts back
         // the MDE bit it found
         self.lc_arm();
+        let (t0, x0) = (self.m.vtime, self.m.exits);
         let r = self.run_until_inner(marker, hook);
+        if let Some(ph) = self.ph.as_mut() {
+            ph.guest(self.m.vtime.wrapping_sub(t0), self.m.exits.wrapping_sub(x0));
+        }
         self.lc_disarm();
         self.sc_disarm();
         self.ct_disarm();
@@ -1472,7 +1600,27 @@ impl Vmm {
         let mut line = false;
         // the host's own time between two calls is no compute of the guest
         self.stretch_t0 = std::time::Instant::now();
+        // HYDO_HVM_PHASES (Milestone 572, tentative number): the host time of the loop's parts
+        let ph_on = self.ph.is_some();
+        let tnow = || ph_on.then(std::time::Instant::now);
+        let since = |t: Option<std::time::Instant>, z: Option<std::time::Instant>| match (t, z) {
+            (Some(t), Some(z)) => z.duration_since(t).as_secs_f64(),
+            _ => 0.0,
+        };
+        // the start of an iteration's work that ends at the next loop top: a kick's or a look's,
+        // or an exit's handling of its kind
+        let mut aside: Option<std::time::Instant> = None;
+        let mut handled: Option<(crate::phases::Kind, std::time::Instant)> = None;
         loop {
+            let t_top = tnow();
+            if let Some(ph) = self.ph.as_deref() {
+                if let Some(t) = aside.take() {
+                    ph.add(crate::phases::Part::Aside, since(Some(t), t_top));
+                }
+                if let Some((k, t)) = handled.take() {
+                    ph.handled(k, since(Some(t), t_top));
+                }
+            }
             if self.m.halted != 0 {
                 return STOP_HALT;
             }
@@ -1495,7 +1643,15 @@ impl Vmm {
             {
                 return STOP_HUNG;
             }
-            if hook(self) {
+            let t_hook = tnow();
+            let inner0 = self.ph_inner();
+            let hooked = hook(self);
+            let hook_dt = since(t_hook, tnow());
+            if let Some(ph) = self.ph.as_deref() {
+                let inner = self.ph_inner() - inner0;
+                ph.add(crate::phases::Part::Host, (hook_dt - inner).max(0.0));
+            }
+            if hooked {
                 return STOP_MARKER;
             }
             if let Some(mk) = marker {
@@ -1526,13 +1682,24 @@ impl Vmm {
                 if self.sp.rw_on && !self.sp.ob_on && !self.sp.rp_on && !self.sp.ob_stepover {
                     self.ck_take();
                 }
+                // Milestone 574 (tentative number): the clock page's now and room, after an exit
+                // or a jump of the clock, never after a kick alone
+                self.pv_write(up);
             }
             resume = false;
             self.ct_unpark();
             self.apply_stepping();
             self.v().set_pending_irq(line);
             self.watch.armed.store(true, Ordering::Relaxed);
+            let mut t_run = tnow();
+            if let Some(ph) = self.ph.as_deref() {
+                ph.add(
+                    crate::phases::Part::Deliver,
+                    (since(t_top, t_run) - hook_dt).max(0.0),
+                );
+            }
             self.v().run();
+            let mut t_end = tnow();
             let mut e = self.v().exit();
             // the system-call clock (Milestone 507, tentative number): a stop at the kernel's
             // vector is no exit of the guest; the vCPU goes on at once, and the k-th system call
@@ -1547,7 +1714,9 @@ impl Vmm {
                     let pc = self.rd(HV_REG_PC);
                     match self.sc_stop(pc) {
                         Some(false) => {
+                            t_run = self.ph_bp(t_run, t_end);
                             self.v().run();
+                            t_end = tnow();
                             e = self.v().exit();
                             continue;
                         }
@@ -1562,13 +1731,17 @@ impl Vmm {
                     let pc = self.rd(HV_REG_PC);
                     // Milestone 517 (tentative number): the context switch's call
                     if self.lc_hook_stop(pc) {
+                        t_run = self.ph_bp(t_run, t_end);
                         self.v().run();
+                        t_end = tnow();
                         e = self.v().exit();
                         continue;
                     }
                     match self.lc_stop(pc) {
                         Some(false) => {
+                            t_run = self.ph_bp(t_run, t_end);
                             self.v().run();
+                            t_end = tnow();
                             e = self.v().exit();
                             continue;
                         }
@@ -1580,7 +1753,9 @@ impl Vmm {
                     }
                 }
                 if (ec == 0x32 || ec == 0x33) && self.lc_step_done() {
+                    t_run = self.ph_bp(t_run, t_end);
                     self.v().run();
+                    t_end = tnow();
                     e = self.v().exit();
                     continue;
                 }
@@ -1598,6 +1773,10 @@ impl Vmm {
             }
             if e.reason == hv::HV_EXIT_REASON_CANCELED {
                 // a kick: no exit for a while of host time. It changes nothing in the guest.
+                if let Some(ph) = self.ph.as_deref() {
+                    ph.add(crate::phases::Part::RunKick, since(t_run, t_end));
+                }
+                aside = t_end;
                 self.sp.kicks += 1;
                 resume = true;
                 // Milestone 469 (tentative number): a guest clock that crawls while the guest
@@ -1618,6 +1797,12 @@ impl Vmm {
                             return STOP_SPIN;
                         }
                     }
+                }
+                // Milestone 574 (tentative number): the guest reads the clock or makes system calls
+                // in the clock page, so its next exit is near: no look
+                if self.pv_moved() {
+                    self.watch.set_backoff(1.0);
+                    continue;
                 }
                 let obs = self.watch.observe;
                 // a contract's step in progress, or the guest at a contract's breakpoint: the
@@ -1688,6 +1873,9 @@ impl Vmm {
             }
             let e2 = (e.syndrome >> 26) & 0x3f;
             let in_ram = e.pa >= RAM_BASE && e.pa < RAM_BASE + self.ram_size;
+            // a stop that is no exit of the guest (below: the spin observer's, the contracts',
+            // a checkpoint's) is a part of the look; a real exit takes the run as its own
+            aside = t_run;
             if sc_event || lc_event {
                 // the system-call clock's event: an exit of the guest, which ends a look
                 if self.sp.rp_on {
@@ -1824,9 +2012,27 @@ impl Vmm {
                     self.ob_disarm(); // a real exit: the guest is not spinning; handle it
                 }
             }
+            // Milestone 574 (tentative number): the clock page's system-call clock event (an HVC
+            // of the guest's), and its reads in memory, which become exits before this one
+            let pv_event = e.reason == hv::HV_EXIT_REASON_EXCEPTION
+                && e2 == 0x16
+                && self.m.pv != 0
+                && self.rd(HV_REG_X0) as u32 == crate::clockpage::HVC_SYSCLOCK;
+            self.pv_fold();
+            self.pv_exit(pv_event);
             self.m.exits += 1;
+            if let Some(ph) = self.ph.as_deref() {
+                let k = if sc_event || lc_event || pv_event {
+                    crate::phases::Kind::ClockEv
+                } else {
+                    crate::phases::kind(e2, e.pa, e.syndrome, (RAM_BASE, RAM_BASE + self.ram_size))
+                };
+                ph.to_exit(k, since(t_run, t_end));
+                aside = None;
+                handled = t_end.map(|t| (k, t));
+            }
             // the system-call clock's event moves the clock by its steps
-            let steps = match (&self.sc, sc_event, &self.lc, lc_event) {
+            let steps = match (&self.sc, sc_event || pv_event, &self.lc, lc_event) {
                 (Some(sc), true, _, _) => sc.steps,
                 (_, _, Some(lc), true) => lc.c.steps,
                 _ => 1,
@@ -1897,7 +2103,7 @@ impl Vmm {
                             );
                         }
                     }
-                    if (insn & 0x3fc0_0000) == 0x0840_0000 {
+                    if is_load_exclusive(insn) {
                         fatal(3, &format!("hvm: single-step reached an exclusive load at pc 0x{pc:x} (build the guest with LSE atomics)"));
                     }
                     if self.rd(HV_REG_CPSR) & 0x80 == 0 {
@@ -2026,7 +2232,7 @@ impl Vmm {
         let s = self.vtake();
         let console = fnv(&self.console[..self.m.console_len as usize], OFFSET);
         let regs = s.hash_regs(OFFSET);
-        let mut mach = fnv(&self.m.without_stats().bytes(), OFFSET);
+        let mut mach = self.m.hash_pv(fnv(&self.m.without_stats().bytes(), OFFSET));
         if self.vio.attached() {
             mach = self.vio.hash(mach);
         }
@@ -2041,12 +2247,21 @@ impl Vmm {
     /// serve.c's `xfp()`: console, registers, machine, devices and all RAM (from the fingerprint
     /// epoch 4 by its tree of page hashes, `crate::ramtree`; before, `mix64` over every byte).
     pub fn xfp(&self) -> u64 {
+        let t = self.ph_now();
+        let h = self.xfp_inner();
+        self.ph_add(crate::phases::Part::Fp, t);
+        h
+    }
+
+    fn xfp_inner(&self) -> u64 {
         let s = self.vtake();
         let mut h = fnv(b"hvm-explore-v1", OFFSET);
         h = fnv_u64(self.m.console_len, h);
         h = fnv(&self.console[..self.m.console_len as usize], h);
         h = s.hash_regs(h);
         h = fnv(&self.m.without_stats().bytes(), h);
+        // Milestone 574 (tentative number): the clock page's registration, only when there is one
+        h = self.m.hash_pv(h);
         h = fnv_u64(self.ram_size, h);
         if self.vio.attached() {
             h = self.vio.hash(h);
@@ -2075,5 +2290,22 @@ impl Drop for Vmm {
         if let Some(j) = self.wd.take() {
             let _ = j.join();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_lse_pair_compare_and_swap_is_no_exclusive_load() {
+        assert!(is_load_exclusive(0xc85f_7c20)); // ldxr x0, [x1]
+        assert!(is_load_exclusive(0xc85f_fc20)); // ldaxr x0, [x1]
+        assert!(is_load_exclusive(0x885f_7c20)); // ldxr w0, [x1]
+        assert!(is_load_exclusive(0xc87f_0820)); // ldxp x0, x2, [x1]
+        assert!(!is_load_exclusive(0x4860_fc82)); // caspal x0, x1, x2, x3, [x4] (__slab_free)
+        assert!(!is_load_exclusive(0x4820_7c82)); // casp x0, x1, x2, x3, [x4]
+        assert!(!is_load_exclusive(0xc800_7c20)); // stxr w0, x0, [x1]
+        assert!(!is_load_exclusive(0xf940_0020)); // ldr x0, [x1]
     }
 }

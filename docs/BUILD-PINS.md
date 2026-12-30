@@ -1383,6 +1383,68 @@ and 10. The sha256 values are in `hydo/crates/hydo-kvm/src/kernel.rs` and in
 `hydo/dist/linux/assets.sha256`. Milestone 564's first pins of these four names, without the
 console's patch, were never released.
 
+## The Mac kernels with the clock page (Milestone 574, tentative number, the fingerprint epoch 12)
+
+An image built at the fingerprint epoch 12 or later boots a Mac guest kernel with the clock page
+and the console's strings (`hydo_image::EpochDefaults::hvm_clock_page`,
+docs/design/mac-clock-page.md). Each new kernel is a kernel of the epoch 10 with one more
+change of the source, `hv/hvm/explore/apply-clockpage.py`, and the line of
+`hv/hvm/explore/hvm-clockpage.config` added to its list:
+
+```text
+CONFIG_HYDO_HVM_PV=y
+```
+
+The change adds `include/linux/hydo_hvm.h` and `drivers/clocksource/hydo_hvm.c`. It makes
+`arch_counter_get_cntpct` read the clock page, `el0_svc` count its system call there, and the 8250
+driver move its console's strings and typed input through the page. Each `.config` differs from
+its predecessor's in that one line. The kernels of the epoch 10 stay pinned for the images built
+at the epochs 10 and 11. hvx's and the KVM engine's kernels do not change.
+
+The kernels are built with `build-guest-cg.sh` and `build-guest-containers.sh` with
+`PROCIO=1 SYNCOOKIES=1 CLOCKPAGE=1`, with the inputs that the section "Mac guest kernel for service
+networks" names. `SYMBOLS=1` writes their symbol files:
+
+```sh
+SYMBOLS=1 PROCIO=1 SYNCOOKIES=1 CLOCKPAGE=1 NETNS=0 sh hv/hvm/explore/build-guest-cg.sh   # Image-explore-io-sc-pv
+SYMBOLS=1 PROCIO=1 SYNCOOKIES=1 CLOCKPAGE=1 NETNS=1 sh hv/hvm/explore/build-guest-cg.sh   # Image-explore-netns-io-sc-pv
+SYMBOLS=1 PROCIO=1 SYNCOOKIES=1 CLOCKPAGE=1 sh hv/hvm/explore/build-guest-containers.sh   # Image-explore-containers-io-sc-pv
+```
+
+| file | bytes | sha256 |
+|---|---|---|
+| `Image-explore-io-sc-pv` | 6,866,952 | `3238282db42a192fad1d007239c80408a43b9f12b8ff3eb4ac39b13bbedb4f3d` |
+| `Image-explore-io-sc-pv.config` | 51,550 | `16c83f246deb7abd7f02b38b2ec3e5d825a4224c5343e901a5dc6f8eba453cd0` |
+| `Image-explore-netns-io-sc-pv` | 7,411,720 | `2783bd8bdd7693d7f230ea25d5e0cd651cffa08ef1bebbaf6940cd6479f78ab0` |
+| `Image-explore-netns-io-sc-pv.config` | 56,022 | `0beb387159abb953c2e3ec02d7ed517469476fe5e4a01dd7831e311f78ef169d` |
+| `Image-explore-containers-io-sc-pv` | 9,105,416 | `06877f21abce9307e2c309afaf6474ca6bf4f514e430ad20bf2e263793ca48c4` |
+| `Image-explore-containers-io-sc-pv.config` | 61,487 | `a7c452e4f78516d3f6927299a4247f43a70b3356f7ae558dda52c769afddb472` |
+
+| file | bytes | sha256 |
+|---|---|---|
+| `Image-explore-io-sc-pv.System.map` | 899,566 | `4a7b328bae148734725a415022c802ff51c40f1bb37c8f698973d78697118730` |
+| `Image-explore-io-sc-pv.btf` | 1,671,053 | `96488301572acf4fa13bc2a15bdb693090fc3073bdc903f82f00b6fbfc6f8a79` |
+| `Image-explore-netns-io-sc-pv.System.map` | 973,461 | `0995b13fca3b3aab96d2f369edb39267fef43cff0e48e1f401c36af0053d0ea7` |
+| `Image-explore-netns-io-sc-pv.btf` | 1,790,152 | `21e2062bfd6cca6f9be2fb3e7d81742f624d578097adc5a75758ad4cc5d64a0b` |
+| `Image-explore-containers-io-sc-pv.System.map` | 1,180,296 | `640dd392ac82b3b880454a76eceb8042d30c6a62b50def26a920a6a956e93b53` |
+| `Image-explore-containers-io-sc-pv.btf` | 2,135,371 | `8cca5167bd2759474bf0edaf47ef550571c69c5f1814e8a69c64eaa3ff60ca3a` |
+
+Proof: the bare-metal machine built each kernel three times with the same toolchain, each time
+in a directory of its own name. All three builds of each kernel gave the bytes and the `.config`
+of the table. The first and the second build's `System.map` are the same too. The second build
+made the symbol files with `SYMBOLS=1` and nixpkgs's pahole. Its debugging build's symbols differ from the
+pinned build's in a block of `.init.data`, as for the kernels of the epochs 7 and 10:
+
+- 237 lines for `Image-explore-io-sc-pv`;
+- 212 lines for `Image-explore-netns-io-sc-pv`;
+- 213 lines for `Image-explore-containers-io-sc-pv`.
+
+A build of the list without `CLOCKPAGE=1` gave the `.config` of `Image-explore-containers-io-sc`
+(`ff4ad2c3…`), and the two differ in the one line. The map kept is the pinned build's own. The sha256 values are in
+`hydo/crates/hydo-image/src/kernels.rs` (`ARM64_KERNEL_IO_SC_PV`, `ARM64_NETNS_KERNEL_IO_SC_PV`,
+`ARM64_KERNEL_CONTAINERS_IO_SC_PV`) and in `hydo/dist/mac/assets.sha256`. In a tree, put them in
+`hv/hvm/explore/out/`.
+
 ## Headless Chromium and the GUI driver (Milestone 166, an experiment)
 
 `hydo/onboard/examples/compose-voting-browser/` (docs/design/gui-testing.md) puts a real browser

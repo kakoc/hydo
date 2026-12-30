@@ -266,7 +266,8 @@ waiting for it (docs/REBASELINE.md section 50):
   undecided, so such a run ends as `ERROR` (M550);
 - a nameserver, `127.0.0.11`, in hydo's `/etc/resolv.conf` (M552).
 
-Six defaults wait for the epoch 12 (M556, M557, M558, M565 and M566, tentative numbers):
+Nine defaults wait for the epoch 12 (M556 to M558, M564 to M566, M569, M572 and M574, tentative
+numbers):
 
 - the client partition sized from the file system's room (`client_fit`). It moves the bytes of
   each image with `client.partition: true` whose size changes;
@@ -283,6 +284,13 @@ Six defaults wait for the epoch 12 (M556, M557, M558, M565 and M566, tentative n
 - the retry tester's lines in the plans that `hydo onboard --auto` writes (`drive_retries`,
   M566). It moves the runs of an `--auto` folder with an HTTP resource whose writes carry a key.
   The tester also needs hydo-drive's next re-pin.
+- the KVM engine's clock page and console strings, with the KVM guest kernels that have them
+  (`kvm_clock_page`, M564 and M569). It moves every KVM value.
+- the Mac engine's system-call clock stopping at the kernel's call of `el0_svc` instead of at the
+  vector for exceptions from user mode (`hvm_svc_call`, M572). It moves the values of every Mac
+  run with an event of the clock.
+- the Mac engine's clock page and console strings, with the Mac guest kernels that have them
+  (`hvm_clock_page`, M574). It moves every Mac value.
 
 The pass of M553 re-recorded the list at epoch 11 on hvx, KVM, and the Mac. Every image and run
 moved. One verdict changed: on hvx `stack-errors-fix`'s
@@ -769,6 +777,30 @@ guest's branches: both pass there unchanged. M507 also fixed the one divergent r
 engine's clock. On AMD hosts a full-state look at a kick where the vCPU had RF set proved a cycle
 of no length. The look now gives up there, and 4,800 runs of the schedule on AMD and Intel hosts
 gave one value.
+
+**Speed on the Mac (M572, tentative number).** `HYDO_HVM_PHASES=1` writes a line per result into
+the Mac engine's log with where the host time went, by the type of exit. In explorations at the
+epoch 11 the system-call clock's stops took 36 % of Redis's engine time and 46 % of the voting
+app's. Most of Redis's stops were page faults at the kernel's vector. From the fingerprint
+epoch 12 the breakpoint is at the kernel's call of `el0_svc`, which only system calls reach
+(`EpochDefaults::hvm_svc_call`, `HYDO_HVM_SVC_CALL`, docs/design/exit-free-loops.md). A snapshot's
+own copy of guest RAM is written and read back on several threads at every epoch
+(`HVM_COPY_THREADS`), with the same bytes. Explorations of Redis, redis-bridge and the voting app
+took 21 %, 19 % and 18 % less time at the epoch 12 than with `main`. The values of the epoch 11
+did not move, and each example gave one set of values at the epoch 12. The next cut is a clock
+page in the guest kernel, as on KVM (open item 291).
+
+**The clock page on the Mac (M574, tentative number).** The Mac guest kernels of the fingerprint
+epoch 12 are `Image-explore-io-sc-pv` and its two twins. They read the clock from a page that the
+engine keeps, and count their system calls there (`EpochDefaults::hvm_clock_page`,
+docs/design/mac-clock-page.md). The n-th read since an exit gives the value of a trapped read. The
+room for reads in memory ends before the timer's deadline, a device's completion, a preemption
+point and the exit budget, so every interrupt comes at the same read. The 8250 driver moves the
+console's strings and up to 256 bytes of typed input through the same page, one exit each.
+Lock-step stops and typed input come at the next real exit after their exit count. Explorations of
+Redis, redis-bridge and the voting app took 25 %, 39 % and 48 % less time than with Milestone
+572's epoch 12. `HYDO_HVM_CLOCK_PAGE=0` and `HYDO_HVM_CONSOLE_STRINGS=0` turn the parts off. The
+values of the epoch 11 did not move.
 
 **Loops in user code without system calls (M514, tentative number).** A thread that spins in user
 code while it waits for another thread of the same vCPU makes neither an exit nor a system call,

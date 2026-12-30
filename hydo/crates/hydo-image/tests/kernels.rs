@@ -204,6 +204,50 @@ fn the_kernels_with_syn_cookies_from_epoch_10() {
     }
 }
 
+/// Milestone 574 (tentative number): an arm64 image of the fingerprint epoch 12 names the kernels
+/// with the Mac engine's clock page; one of the epochs 10 and 11 keeps the kernels with SYN cookies,
+/// and `guest.proc_io: false` keeps the kernels of epoch 6.
+#[test]
+fn the_kernels_with_the_clock_page_from_epoch_12() {
+    use kernels::{record_at, CONTAINERS};
+    let c = Some(CONTAINERS);
+    for e in [10, 11] {
+        assert_eq!(
+            record_at(e, "arm64", false, None, true).kernel.file,
+            "Image-explore-io-sc"
+        );
+    }
+    let a = record_at(12, "arm64", false, None, true);
+    assert_eq!(a.kernel.file, "Image-explore-io-sc-pv");
+    assert_eq!(a.kernel.sha256, kernels::ARM64_KERNEL_IO_SC_PV.sha256);
+    let n = record_at(12, "arm64", true, None, true);
+    assert_eq!(n.kernel.file, "Image-explore-netns-io-sc-pv");
+    assert_eq!(n.kernel.sha256, kernels::ARM64_NETNS_KERNEL_IO_SC_PV.sha256);
+    for netns in [false, true] {
+        let k = record_at(12, "arm64", netns, c, true);
+        assert_eq!(k.kernel.file, "Image-explore-containers-io-sc-pv");
+        assert_eq!(
+            k.kernel.sha256,
+            kernels::ARM64_KERNEL_CONTAINERS_IO_SC_PV.sha256
+        );
+    }
+    assert_eq!(
+        record_at(12, "arm64", false, None, false).kernel.sha256,
+        kernels::ARM64_KERNEL_CG.sha256
+    );
+    let x = record_at(12, "x86_64", false, None, true);
+    assert_eq!(x.kernel, kernels::record_for("x86_64", false).kernel);
+    for k in [
+        kernels::ARM64_KERNEL_IO_SC_PV,
+        kernels::ARM64_NETNS_KERNEL_IO_SC_PV,
+        kernels::ARM64_KERNEL_CONTAINERS_IO_SC_PV,
+    ] {
+        assert!(KNOWN.contains(&k), "{}", k.file);
+        assert_eq!(k.version, "6.6.35");
+        assert_eq!(k.sha256.len(), 64, "{}", k.file);
+    }
+}
+
 #[test]
 fn the_containers_variant() {
     // arm64: the record names the variant's kernel, with or without service networks
