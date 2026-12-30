@@ -50897,7 +50897,7 @@ report --html` and one `hydo repro`. Faktory's job also ran `hydo explore --seed
 | Zipline 4.8.5 | `disk=cut \| run C=9` | `[writes.acked-outcome]` 15 of 15 | `6776869620c958c9` | `6776869620c958c9` |
 | EverShop `935c5b568c7a` | `disk=none dseed=1 \| run` | `[stock]` 12 orders for 10 in stock | `c610ee1739efd14e` | `117d77a318052cfc` |
 | Kimai 2.77.0 | `disk=none dseed=0 \| run N=sqldb-kimai@10-11:delay,20ms,reorder,18% W=ca251a75,p3,q3,r150` | `[timer_limit]` 3 running, limit 1 | `790e6e33c1bc7ed0` | `f755d866be9f2cd6` |
-| Faktory 1.10.0 | `disk=none dseed=0 \| run K=faktory@7+1 W=:p1,r300,cparallel_driver_push,0.0.0.646625532` | `[jobs.no-loss]` `j0` never delivered | `5d5acdd744bc02f1` | see below |
+| Faktory 1.10.0 | `disk=none dseed=0 \| run K=faktory@7+1 W=:p1,r300,cparallel_driver_push,0.0.0.646625532` | `[jobs.no-loss]` `j0` never delivered | `5d5acdd744bc02f1` | `5d5acdd744bc02f1` |
 | OpnForm 2.10.0, `durable/` | `disk=none dseed=0 \| run K=redis@3+1 W=ddb740e7,p1,q1,r150` | `[forms]` 12 answers never stored | `de9c148f433000d1` | `de9c148f433000d1` |
 | Svix 1.107.1 | `disk=none dseed=0 \| run P=redis@5+5 W=680546dd,p4,q1,r3000` | `[hooks.no-loss]` | `6cd58de3865338eb` | `da427f39ebe5254a` |
 | Pretix 2026.10.2 | `disk=none dseed=0 \| run N=pretix-*@17-20:loss,57% W=5764a73c,p1,q2,r300` | `[orders]` 1 locked key | `921964d54ea90073` | `921964d54ea90073` |
@@ -50939,6 +50939,11 @@ cause that agrees with the report's. Two kinds of fact are only in the reports: 
 contrast run (Zipline's kill, OpnForm's graceful stop, the serial clients) and those from reading
 the code (`create_message_inner`, `TimesheetService::saveNewTimesheet`, `rnd.IsUID`). Open item
 321 has them.
+
+Faktory's exploration found the same 4 problems in both rounds, each shrunk and confirmed twice
+with the same fingerprint. Its `hydo explore` wrote to a file, not a terminal, so it ended with
+its JSON line; the account of its first problem at the end of `hydo explore` was not seen on a
+real terminal. `hydo report hydo-out/explore` printed the four accounts.
 
 **`hydo run` in round 2.** Svix's run printed the verdict lines, then the account, then
 `Details:` with the resources and the `hydo: diagnosis:` line. Round 2 ran this branch at
