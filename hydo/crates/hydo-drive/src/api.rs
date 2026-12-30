@@ -391,12 +391,17 @@ impl Session {
         let mut args = vec![tok(&o.item), tok(value)];
         args.extend(named.iter().cloned());
         // no update leaves after the object's delete left: the check and the record under the
-        // lock that the delete takes too
+        // lock that the delete takes too; a delete of another session (`apidel` in
+        // $HYDO_OUTCOMES) counts as well
         {
             let Ok(g) = self.objs.lock() else {
                 return;
             };
-            if g.iter().any(|x| x.item == o.item && x.deleted) {
+            if g.iter().any(|x| x.item == o.item && x.deleted)
+                || outcomes_file()
+                    .lines()
+                    .any(|l| l.starts_with(&format!("&{}~", o.item)) && l.ends_with(" apidel"))
+            {
                 return;
             }
             rec(&self.hist, proc_, "invoke", "update", &args);
