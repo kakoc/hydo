@@ -31,6 +31,24 @@ hydo explore --strategy races --seeds 1-20
 The strategy draws no fault: no kill, pause, clock step, power cut, or disk fault. A failure it finds is a
 race of the system with its safe settings and a healthy disk.
 
+## Races in every exploration
+
+An image built at the fingerprint epoch 12 or later looks for races without the option. Every
+fourth seed of the default strategy (`random`) is a seed of `--strategy races`: seeds 4, 8, 12, and
+so on. The other seeds draw their faults as before, so a seed that found a fault before finds it
+again. `hydo explore` names these seeds in one line when it starts.
+
+Use `--races-every N` to choose the share, also for an image of an older epoch:
+
+```sh
+hydo explore --races-every 4 --seeds 1-40   # seeds 4, 8, 12, ... look for races
+hydo explore --races-every 0 --seeds 1-40   # no seed looks for races
+```
+
+The seeds of races need what the strategy needs: a service with a port and `tc` in the image
+(below, in [Limits](#limits)). Without them, every seed draws faults. The option goes with the
+strategy `random` only.
+
 ## What the strategy does
 
 hydo holds the packets to a service's port and lets them go in batches. A packet that comes to
@@ -78,10 +96,30 @@ Check the contrast before you report a race: run the same commands one at a time
 hydo run 'disk=none | run N=db@0-20:slot,10ms'
 ```
 
+## Races between threads of one process
+
+Two threads of one server can race on a value in memory, such as a count of free seats. No
+packet passes between the check and the act, so the slots alone cannot order them. A thread
+switch inside the window must happen too. Add thread timing to the strategy:
+
+```sh
+hydo explore --strategy races --preempt --seeds 1-40            # hvx, one vCPU
+hydo explore --strategy races --vcpus 4 --turns --seeds 1-40    # KVM, four vCPUs
+```
+
+The example `hydo/onboard/examples/seats` sells 20 seats from threads that share the free count
+without a lock. In 40 seeds each, `--strategy races --preempt` sold a seat twice 3 times on hvx,
+and `--strategy races --vcpus 4 --turns` 4 times on KVM. Without the thread timing, the
+strategy failed 0 times in 20 seeds on hvx and at most 2 times in 40 on KVM. The default
+strategy never failed, also with the thread timing. The version with a lock never failed. Every
+failure replayed with the same fingerprint, and its minimal schedule keeps both the slots and the
+thread timing, for example `pp=65536 | run N=seats@0-5:slot,40ms W=...`.
+
+On KVM with one vCPU, `--preempt` adds little to such a race: its points come at VM exits, and a
+window of a few instructions has one exit at most.
+
 ## Limits
 
-- A race inside one process, between two threads that share memory without the network,
-  needs thread timing instead: `--preempt`, `--timing`, or several vCPUs with `--turns`.
 - A database inside the front's own container has no port of its own. The slots on the front
   align the requests, and the database's own scheduling decides the order of their statements.
 - The slots need `tc` in the image. `hydo build` puts it there when `faults:` lists `network`

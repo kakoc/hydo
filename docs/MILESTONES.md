@@ -2445,3 +2445,9 @@ build machine, before 2026-10-13.
   `O=`. On plain workloads of Kimai, QloApps, Indico and EverShop on KVM it hit the race in 14 to
   20 of 20 runs. The default strategy hit it in 2 to 8 of 20. Every failure replayed, and nothing
   recorded moves at the epoch 11.
+- Milestone 565 (tentative number): the race finder's second part. `hydo explore --races-every N`
+  makes every N-th seed of the default strategy a seed of races, and an image of the fingerprint
+  epoch 12 gets every fourth seed. On four race examples it broke the rule in 61 of 160 runs
+  instead of 34, and four fault examples kept 15 of their 17 kinds. A new example, `seats`, has a
+  race between threads of one process. The strategy found it with `--preempt` on hvx and with
+  `--turns` on 4 vCPUs of KVM. Nothing recorded moves at the epoch 11.

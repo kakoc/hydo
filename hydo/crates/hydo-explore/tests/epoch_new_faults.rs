@@ -224,3 +224,34 @@ fn the_fault_space_line_names_the_option_that_leaves_them_out() {
         "{given}"
     );
 }
+
+/// Milestone 565 (tentative number): from the fingerprint epoch 12 every 4th seed of `random` is
+/// a seed of races (`hydo_image::EpochDefaults::explore_races`, `run::races_every_of`): the
+/// schedule of `--strategy races`. The other seeds keep their schedules, and `--races-every 0`
+/// gives the schedules of before. An image of the epoch 11 draws so only with `--races-every`.
+#[test]
+fn an_image_of_the_epoch_12_looks_for_races_every_4th_seed() {
+    let dir = std::env::temp_dir().join(format!("hydo-explore-epoch-rc-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (e11, e12) = (image(&dir, 11), image(&dir, 12));
+    let old = schedules(&dir, &e11, &[]);
+    assert!(old.iter().all(|s| !s.contains(":slot,")), "{old:?}");
+    let races = schedules(&dir, &e11, &["--strategy", "races"]);
+    let new = schedules(&dir, &e12, &[]);
+    for (i, s) in new.iter().enumerate() {
+        let sd = i + 1;
+        if sd % 4 == 0 {
+            assert_eq!(s, &races[i], "seed {sd}");
+            assert!(s.contains(":slot,"), "seed {sd}: {s}");
+        } else {
+            assert_eq!(s, &old[i], "seed {sd}");
+        }
+    }
+    assert_eq!(schedules(&dir, &e12, &["--races-every", "0"]), old);
+    assert_eq!(schedules(&dir, &e11, &["--races-every", "4"]), new);
+    // the other strategies draw as before
+    let st = ["--strategy", "swarm"];
+    assert_eq!(schedules(&dir, &e11, &st), schedules(&dir, &e12, &st));
+    let _ = std::fs::remove_dir_all(&dir);
+}

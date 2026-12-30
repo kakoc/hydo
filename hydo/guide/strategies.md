@@ -464,7 +464,9 @@ noticed each bug" counts them all.
 - **Make the requests meet.** `hydo explore --strategy races` starts as many
   drivers together as the plan allows and holds their requests in lockstep slots
   (`hydo guide races`). On plain workloads of Kimai, QloApps, Indico, and EverShop it hit the race
-  in 14 to 20 of 20 runs. The default strategy hit it in 2 to 8 of 20.
+  in 14 to 20 of 20 runs. The default strategy hit it in 2 to 8 of 20. From the fingerprint
+  epoch 12, every fourth seed of the default strategy is such a seed (`--races-every`). On the same
+  examples it then broke the rule in 61 of 160 runs instead of 34.
 
 ### A snapshot or a backup read back at once
 

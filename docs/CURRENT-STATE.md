@@ -3461,6 +3461,19 @@ refuses it. On plain workloads on KVM it hit the race in 14 to 20 of 20 runs. Th
 it in 2 to 8 of 20, and the serial contrasts held in 40 runs. Design and numbers:
 `docs/design/race-finder.md`, `hydo guide races`; `docs/HISTORY.md` Milestone 559; open item 320.
 
+**Seeds of races in the default strategy (M565, tentative number; the default from the epoch
+12).** `hydo explore --races-every N` makes every N-th seed of the strategy `random` the seed's
+schedule of `--strategy races`. The other seeds keep their schedules. An image built at the
+fingerprint epoch 12 or later gets `--races-every 4` (`hydo_image::EpochDefaults::explore_races`).
+`--races-every 0` turns it off. The seeds need a service with a port and `tc`, else every seed
+draws faults. In seeds 1 to 40 of four race examples, the share 4 broke the rule in 61 runs of
+160, against 34 with the default strategy. The four fault examples failed in 47 runs instead of
+64, and kept 15 of their 17 kinds. For a race between threads of one process, add thread timing:
+`--strategy races --preempt` on hvx (3 of 40 seeds of `hydo/onboard/examples/seats`) or
+`--strategy races --vcpus 4 --turns` on KVM (4 of 40). Without it, the strategy failed at most 2
+times in 40, and the default strategy never. Every failure replayed. Design and numbers:
+`docs/design/race-finder.md`; `docs/HISTORY.md` Milestone 565; open item 321.
+
 **Steered search (M209, experimental and opt-in).** It did not help on the one system it was
 measured on (below), so treat it as an experiment, not a better default. `hydo explore --steer
 <id>` or `--steer-match REGEX` keeps

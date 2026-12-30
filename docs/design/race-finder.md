@@ -1,9 +1,12 @@
-# The race finder: requests that meet on purpose (Milestone 559, tentative number)
+# The race finder: requests that meet on purpose (Milestones 559 and 565, tentative numbers)
 
 Status: built. `hydo explore --strategy races` and the netem argument `slot,<ms>ms` of `N=` and
 `O=` are opt-in, so no recorded fingerprint moves. On four web apps the strategy hit the race in
 14 to 20 of 20 runs, against 2 to 8 of 20 for the default strategy. The numbers are in
-[Measurements](#measurements).
+[Measurements](#measurements). Milestone 565 makes every fourth seed of the default strategy a seed
+of races, from the fingerprint epoch 12 ([Races in the default exploration](#races-in-the-default-exploration)).
+It also measured races between threads of one process
+([Races between threads of one process](#races-between-threads-of-one-process)).
 
 ## The problem
 
@@ -245,15 +248,156 @@ wait up to the slot's length per statement. Indico's contrast runs with a store 
 `disk=none | run N=redis@0-20:slot,10ms` gave `2842c3b9243698d3` twice, and the same with 40 ms
 `8fdfb5ef051c0745` twice. Both were OK.
 
+## Races in the default exploration
+
+Milestone 559 left the default strategy as it was. A user who does not know `--strategy races`
+then finds a race between requests only when a seed's composition happens to start several
+commands together. Milestone 565 (tentative number) mixes seeds of races into the default
+strategy.
+
+`--races-every N` makes every N-th seed of the strategy `random` a seed of races: seeds N, 2N,
+3N, and so on. Such a seed's schedule is the seed's schedule of `--strategy races`. Every other
+seed keeps the schedule that it had without the option, so a fault that a seed found before is
+found again. An image built at the fingerprint epoch 12 or later gets `--races-every 4` by
+default (`hydo_image::EpochDefaults::explore_races`, `hydo_image::EXPLORE_RACES_EVERY`). The
+epoch stays 11, so no recorded value moves. `--races-every 0` turns the seeds off.
+
+The seeds of races need a service with a port and `tc` in the image, as the strategy does. For
+an image without them, `hydo explore` keeps every seed's faults and says nothing. With
+`--races-every` given, it prints a line that names the reason. The option goes with the
+strategy `random` only. The other strategies choose their faults on purpose.
+
+### How the share was chosen
+
+Each example explored seeds 1 to 40 twice on one vCPU, without shrinks: once with the default
+strategy, and once with `--races-every 1`, so that every seed was a seed of races. A seed of the
+mix with `--races-every N` runs the schedule of the second exploration when N divides the seed,
+and the schedule of the first one otherwise. The mix of every N is therefore known from the two
+explorations, seed by seed.
+
+- The race examples are the plain workloads of [Measurements](#measurements). They are Kimai
+  (as committed), QloApps, Indico, and EverShop. A failure is a break of the example's rule.
+- The fault examples are the stack, Redis with network faults (`hydo-netem.yaml`), wallabag,
+  and Zipline. The stack is `hydo/onboard/examples/stack`, the image `stack-old` of the release
+  0.8.0 on hvx. It ran with `--new-faults`, which the epoch 10 and later draw by default. A failure is
+  any failed run. A kind is a finding or a verdict, with its numbers left out.
+
+The KVM measurements ran on GitHub's runners (the workflow run `52689751754`), with hydo built
+from this branch over the 0.16.0 release. The stack ran on the bare-metal machine.
+
+| example | default | `--races-every 4` | `--races-every 1` |
+|---|---|---|---|
+| Kimai, the rule broken | 10 of 40, first at seed 2 | 15, first at seed 2 | 34 |
+| QloApps, the rule broken | 14, seed 2 | 22, seed 2 | 39 |
+| Indico, the rule broken | 5, seed 2 | 10, seed 2 | 27 |
+| EverShop, the rule broken | 5, seed 2 | 14, seed 2 | 33 |
+| the stack, failed runs (kinds) | 11 (4) | 8 (4) | 0 |
+| Redis with network faults | 15 (4) | 12 (4) | 0 |
+| wallabag | 18 (5) | 13 (4) | 0 |
+| Zipline | 20 (4) | 14 (3) | 0 |
+
+With every fourth seed, the four race examples broke their rules in 61 runs of 160, against 34 with
+the default strategy. The four fault examples failed in 47 runs, against 64. They kept 15 of
+their 17 kinds of failure. Each lost kind was found by one seed only, seed 32. Such a kind is lost
+when N divides its seed: 1 time in 4. The seeds of races found nothing in the fault examples, so
+they added no false failure.
+
+The other shares, as failed runs of the race examples, failed runs of the fault examples, and
+kinds kept:
+
+| N | race examples | fault examples | kinds kept |
+|---|---|---|---|
+| none | 34 | 64 | 17 |
+| 2 | 79 | 33 | 14 |
+| 3 | 68 | 47 | 17 |
+| 4 | 61 | 47 | 15 |
+| 5 | 49 | 58 | 17 |
+| 8 | 50 | 54 | 15 |
+
+The share 4 almost doubles the races found and keeps three quarters of the fault seeds. The
+shares 3 and 5 kept every kind here only because no single-seed kind fell on their multiples.
+
+A seed of races also runs faster: no fault waits for a recovery. The mean host time of a first
+run fell from 34.4 s to 18.6 s for Kimai and from 49.3 s to 24.5 s for Indico. For Zipline it
+fell from 28.9 s to 9.7 s. QloApps' seeds of races took longer, 39.8 s against 31.2 s. A slot
+on its database holds every statement.
+
+## Races between threads of one process
+
+A race between two threads of one process needs a thread switch between the check and the act.
+No packet passes between them, so slots alone cannot order them. The engines decide thread
+switches in these ways:
+
+- On hvx, `--preempt` draws `pp=` (a shorter tick period of the PMU clock) or `xt=` (ticks
+  inserted at seeded branch counts). A tick can come at any instruction.
+- On the KVM engine with one vCPU, `--preempt` draws `pct=`: forced preemption points at seeded
+  VM exits. A point can preempt a thread only at an exit, such as a clock read.
+- On the KVM engine with several vCPUs, `--turns` draws the length of each vCPU's turn in exits
+  (`q=`). Two threads on two vCPUs then run one after the other in turns of that length.
+
+`--strategy races` composes with all three, because the option streams come after a strategy's
+own draw. hydo's examples had no known race between threads of a server. So
+[`hydo/onboard/examples/seats`](../../hydo/onboard/examples/seats/hydo/hydo.yaml) is a small one.
+It is a ticket office in Rust that serves each connection in a thread of its own. The threads
+share the count of free seats in memory. A sale reads the count, stamps the sale with the time,
+writes a log line, and stores the count less one, without a lock. The workload sells 20 seats
+to up to 4 buyers at once, and the check `final_seats` fails when a seat is sold twice. The
+version with `--set lock=--lock` holds the sale under a mutex.
+
+Each exploration ran seeds 1 to 40, on GitHub's KVM runners (the workflow run `52693148052`) and
+on the bare-metal machine with hvx. The cells are the runs that sold a seat twice:
+
+| engine and options | the race | the version with the lock |
+|---|---|---|
+| hvx, one vCPU, default | 0 of 20 | |
+| hvx, one vCPU, `--preempt` | 0 | |
+| hvx, one vCPU, `--strategy races` | 0 of 20 | |
+| hvx, one vCPU, `--strategy races --preempt` | 3 (seeds 4, 12, 29) | 0 |
+| KVM, one vCPU, default, with and without `--preempt` | 0, 0 | |
+| KVM, one vCPU, `--strategy races` | 2 (seeds 1, 22) | |
+| KVM, one vCPU, `--strategy races --preempt` | 2 (the same seeds) | 0 |
+| KVM, 4 vCPUs, `--turns` | 0 | |
+| KVM, 4 vCPUs, `--strategy races` | 0 | |
+| KVM, 4 vCPUs, `--strategy races --turns` | 4 (seeds 1, 10, 14, 26) | 0 |
+
+- The default strategy never sold a seat twice, also with thread timing. Its compositions
+  start one or two sales at a time, and the sales then rarely overlap.
+- On hvx, the three failures all had `pp=`. Of the 40 seeds, 22 drew a `pp=` or an `xt=`.
+- On KVM with one vCPU, the two failures had no `pct=`, and their slot was 5 ms. Of the 22 seeds
+  with `pct=`, none failed. The window holds one VM exit (the clock read), so a point lands in it
+  rarely.
+- On KVM with 4 vCPUs, the four failures all had short turns, of 7 to 26 exits. Of the 40 seeds, 21 drew a turn length.
+
+Every failure replayed. On hvx each failing schedule and each minimal schedule ran twice more with
+`hydo run`, and gave one fingerprint each time: `f1ee81547bb3b56a`, `e28f6e58e9844a7f`,
+`36aa4dd16b3cb401`, `7fee168d5396e7e3` and `445f15cffa0f6d79`. Each exploration's re-run and each
+shrink's two confirmations gave one fingerprint too. The minimal schedules keep what the race
+needs:
+
+```text
+disk=none dseed=0 pp=65536 | run N=seats@0-5:slot,40ms W=:p4,r300,cparallel_driver_buy,...
+disk=none dseed=0 q=26 | run N=seats@0-10:slot,5ms W=:p4,r300,cparallel_driver_buy,...
+```
+
+The first is hvx's seed 4: 12 sales, 3 or 4 in a round, slots on the port in steps 0 to 5, and
+the tick period of `pp=65536`. Without the slots or without `pp=` the run passed. The second is
+KVM's seed 1 with 4 vCPUs, and its turns of 26 exits.
+
+So a race between threads needs both parts: the composition and the slots bring the requests in
+together, and thread timing switches threads inside the window. On hvx use `--strategy races
+--preempt`, and on KVM `--strategy races --vcpus 4 --turns`.
+
 ## What stays open
 
 - The schedule names the slots, not the statements. A readable list of which request's statement
   ran when needs a proxy that reads the database's protocol, or a trace of the store's own log.
-- A race between two threads of one process, which share memory without the network, needs
-  thread timing (`--preempt`, `--timing`, or `--turns` on several vCPUs). The races strategy does
-  not draw those, and the two were not measured together.
+  A log turned on for the account runs the guest another way, so the race may not repeat with it.
+- The seeds of races draw no thread timing by themselves. The seats example failed only with
+  `--preempt` on hvx or `--turns` on 4 vCPUs of KVM. Whether a seed of races should draw them,
+  and with which share, was not measured.
+- KVM's `pct=` points did not land in the seats example's window of one exit.
 - A database inside the front's own container has no port of its own (QloApps' image runs
   Apache, PHP and MySQL together). The slots there align the requests only.
 - The strategy did not run on the Mac engine.
-- The composition is the larger part of the gain. The composer's usual draw stays as it was,
-  because a new draw would change every recorded composition.
+- The share measurement lost two failures that one seed in 40 found. A longer exploration of
+  the fault examples would show whether 4 is the right share for them.
