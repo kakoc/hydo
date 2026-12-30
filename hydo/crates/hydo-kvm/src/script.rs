@@ -66,6 +66,10 @@ pub enum Op {
     /// console area of the clock page at this address, then one OUT of its length to
     /// [`crate::layout::PORT_CONS`] ([`crate::vmm`], "The console's strings")
     PvPrint(u64, Vec<u8>),
+    /// the accumulator's count of typed bytes in the receive area of the clock page at this
+    /// address (an IN of [`crate::layout::PORT_CONS`] before it) written back to the console as
+    /// one string; nothing when the count is 0
+    PvEchoRx(u64),
 }
 
 /// A program and its interrupt handlers (vector -> instruction).
@@ -597,6 +601,26 @@ impl ScriptCpu {
                         out: true,
                         count: 1,
                         data: (s.len() as u32).to_le_bytes().to_vec(),
+                    };
+                }
+                Op::PvEchoRx(at) => {
+                    use crate::layout::{PV_CONS, PV_RX, PV_RX_LEN};
+                    let n = self.s.regs.rax.min(PV_RX_LEN);
+                    if n == 0 {
+                        self.set_pc(pc + 1);
+                        continue;
+                    }
+                    for i in 0..n {
+                        let b = self.ram.get(at + PV_RX + i).unwrap_or(0) as u8;
+                        self.ram.put_bytes(at + PV_CONS + i, &[b]);
+                    }
+                    self.wait = Wait::Done;
+                    return Exit::Io {
+                        port: crate::layout::PORT_CONS,
+                        size: 4,
+                        out: true,
+                        count: 1,
+                        data: (n as u32).to_le_bytes().to_vec(),
                     };
                 }
                 Op::PvSyscall(at) => {

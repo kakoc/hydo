@@ -52,6 +52,13 @@ impl Rx {
     pub fn ready(&self) -> bool {
         self.head != self.tail
     }
+    /// The bytes waiting.
+    pub fn len(&self) -> u32 {
+        self.tail.wrapping_sub(self.head)
+    }
+    pub fn is_empty(&self) -> bool {
+        !self.ready()
+    }
     pub fn room(&self) -> u32 {
         (RXQ as u32).wrapping_sub(self.tail.wrapping_sub(self.head))
     }
@@ -59,7 +66,7 @@ impl Rx {
         self.q[self.tail as usize % RXQ] = c;
         self.tail = self.tail.wrapping_add(1);
     }
-    fn pop(&mut self) -> u8 {
+    pub fn pop(&mut self) -> u8 {
         let c = self.q[self.head as usize % RXQ];
         self.head = self.head.wrapping_add(1);
         c

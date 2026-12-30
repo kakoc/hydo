@@ -36,6 +36,13 @@
 //! - `to-clock`, `to-uart`, `to-timer`, `to-pic`, `to-io`, `to-mmio`, `to-msr`, `to-hlt`,
 //!   `to-window`, `to-clockev` and `to-debug`: the last `KVM_RUN` before each exit, by the
 //!   exit's kind (`to-clockev`: the clock events of the system-call clock and the loop clock).
+//!
+//! Milestone 569 (tentative number) counts the console's exits by register (`| uart` at the
+//! line's end): the writes of the transmit register (`out-thr`), the reads of the receive,
+//! status and interrupt registers (`in-rbr`, `in-lsr`, `in-iir`), the writes of the interrupt
+//! enable register (`out-ier`), the others, the console's strings with their bytes (`strings`,
+//! `bytes`), and the reads of typed input through the clock page with their bytes (`reads`,
+//! `typed`).
 
 use std::cell::Cell;
 use std::time::Instant;
@@ -197,6 +204,9 @@ pub struct Phases {
     /// the host time of the last `KVM_RUN` that ended at an exit of the guest (Milestone 564)
     pub last_run: Cell<f64>,
     kvm: Vec<(String, u64)>,
+    /// the console's exits by register (Milestone 569): [out, in] x the 8 registers, then the
+    /// console's strings and their bytes, the typed input's reads and their bytes
+    uart: [Cell<u64>; 20],
 }
 
 impl Phases {
@@ -212,7 +222,26 @@ impl Phases {
             arrivals: 0,
             last_run: Cell::new(0.0),
             kvm,
+            uart: std::array::from_fn(|_| Cell::new(0)),
         }
+    }
+
+    /// One access of the console's register `off` (Milestone 569, tentative number).
+    pub fn uart(&self, input: bool, off: u16) {
+        let i = (off as usize & 7) + if input { 8 } else { 0 };
+        self.uart[i].set(self.uart[i].get() + 1);
+    }
+
+    /// One of the console's strings of `n` bytes (Milestone 569, tentative number).
+    pub fn cons(&self, n: u64) {
+        self.uart[16].set(self.uart[16].get() + 1);
+        self.uart[17].set(self.uart[17].get() + n);
+    }
+
+    /// One read of `n` typed bytes through the clock page (Milestone 569, tentative number).
+    pub fn cons_rx(&self, n: u64) {
+        self.uart[18].set(self.uart[18].get() + 1);
+        self.uart[19].set(self.uart[19].get() + n);
     }
 
     /// Add `secs` of host time to `p`, and count it once.
@@ -329,6 +358,24 @@ impl Phases {
         if !kv.is_empty() {
             s.push_str(" | kvm");
             s.push_str(&kv);
+        }
+        let u = |i: usize| self.uart[i].get();
+        let regs: u64 = (0..16).map(u).sum();
+        if regs + u(16) + u(18) != 0 {
+            let named = u(0) + u(8) + u(8 + 5) + u(8 + 2) + u(1);
+            s.push_str(&format!(
+                " | uart out-thr {} in-rbr {} in-lsr {} in-iir {} out-ier {} other {} strings {} bytes {} reads {} typed {}",
+                u(0),
+                u(8),
+                u(8 + 5),
+                u(8 + 2),
+                u(1),
+                regs - named,
+                u(16),
+                u(17),
+                u(18),
+                u(19)
+            ));
         }
         let arrivals = self.arrivals;
         *self = Phases::new(vtime, exits, kvm);

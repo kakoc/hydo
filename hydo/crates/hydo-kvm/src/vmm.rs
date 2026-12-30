@@ -399,6 +399,8 @@ pub struct Vmm {
     cons_ok: bool,
     pub cons_writes: u64,
     pub cons_bytes: u64,
+    pub cons_reads: u64,
+    pub cons_rx_bytes: u64,
 }
 
 /// What a kick means with the branch tick on ([`Vmm::bt_kick`]).
@@ -659,6 +661,8 @@ impl Vmm {
             cons_ok: false,
             cons_writes: 0,
             cons_bytes: 0,
+            cons_reads: 0,
+            cons_rx_bytes: 0,
         };
         vm.cons_ok = vm.pv_ok && o.console_strings;
         let mut cmdline = cmdline(&o.cmdline, vm.vio.ndev());
@@ -1198,6 +1202,9 @@ impl Vmm {
         match port {
             p if Pic::handles(p) => self.m.pic.read(p) as u64,
             p if (uart::BASE..uart::BASE + 8).contains(&p) => {
+                if let Some(ph) = self.ph.as_ref() {
+                    ph.uart(true, p - uart::BASE);
+                }
                 uart::read(&self.m.uart, &mut self.rx, p - uart::BASE) as u64
             }
             PORT_CLOCK => {
@@ -1223,6 +1230,8 @@ impl Vmm {
                     WALL_EPOCH >> 32
                 }
             }
+            // the typed input in the clock page (Milestone 569, tentative number)
+            PORT_CONS if self.m.pv != 0 && k == 0 => self.cons_read(),
             // the interface version: 2 offers the clock page (Milestone 564, tentative number),
             // 3 the console's strings too (Milestone 569, tentative number)
             PORT_CTL => match (self.pv_ok, self.cons_ok) {
@@ -1242,6 +1251,9 @@ impl Vmm {
         match port {
             p if Pic::handles(p) => self.m.pic.write(p, v as u8),
             p if (uart::BASE..uart::BASE + 8).contains(&p) => {
+                if let Some(ph) = self.ph.as_ref() {
+                    ph.uart(false, p - uart::BASE);
+                }
                 if let Some(c) = uart::write(&mut self.m.uart, p - uart::BASE, v as u8) {
                     self.console_put(c);
                 }
@@ -2160,6 +2172,35 @@ impl Vmm {
         }
         self.cons_writes += 1;
         self.cons_bytes += n as u64;
+        if let Some(ph) = self.ph.as_ref() {
+            ph.cons(n as u64);
+        }
+    }
+
+    /// The typed input (Milestone 569, tentative number): up to [`PV_RX_LEN`] bytes of the
+    /// receive queue go to the clock page's receive area, as as many reads of the 16550's
+    /// receive register would take them; the count is the IN's value.
+    fn cons_read(&mut self) -> u64 {
+        if !self.m.pv.is_multiple_of(PAGE as u64) {
+            self.unknown(format!("typed input for a clock page at {:#x}", self.m.pv));
+            return 0;
+        }
+        let n = (self.rx.len() as u64).min(PV_RX_LEN) as usize;
+        let a = (self.m.pv + PV_RX) as usize;
+        for i in 0..n {
+            let c = self.rx.pop();
+            self.ram.bytes_mut()[a + i] = c;
+        }
+        if n != 0 && self.rw.on {
+            // the rewind mode copies back the pages the engine wrote, as the devices'
+            self.rw.dev_dirty.push(a as u64 / PAGE as u64);
+        }
+        self.cons_reads += 1;
+        self.cons_rx_bytes += n as u64;
+        if let Some(ph) = self.ph.as_ref() {
+            ph.cons_rx(n as u64);
+        }
+        n as u64
     }
 
     /// The clock page (Milestone 564, tentative number): the guest registers it at its boot.
@@ -4233,10 +4274,10 @@ impl Vmm {
                 self.pv_reads, self.pv_events, self.pv_kicks_run_on
             ));
         }
-        if self.cons_writes != 0 {
+        if self.cons_writes != 0 || self.cons_reads != 0 {
             t.push_str(&format!(
-                " console strings: {} writes, {} bytes",
-                self.cons_writes, self.cons_bytes
+                " console strings: {} writes, {} bytes; {} reads, {} typed bytes",
+                self.cons_writes, self.cons_bytes, self.cons_reads, self.cons_rx_bytes
             ));
         }
         if let Some(ns) = self.wc_ns {

@@ -1,36 +1,40 @@
 diff -ruN a/arch/x86/include/asm/hydo.h b/arch/x86/include/asm/hydo.h
 --- a/arch/x86/include/asm/hydo.h
 +++ b/arch/x86/include/asm/hydo.h
-@@ -54,9 +54,19 @@
+@@ -54,9 +54,22 @@
   *   HYDO_PORT_PV       OUT dword: the physical address of the clock page.
   *   HYDO_PORT_SYSCLOCK OUT dword: the system-call clock's event (every sys_k-th
   *                      system call without an exit, counted in the page).
 + *
 + * The console's strings (Milestone 569, tentative number). From the version 3
-+ * the engine also takes the console's bytes from the rest of the clock page:
-+ * the kernel copies up to HYDO_PV_CONS bytes to `cons`, and an OUT of their
-+ * count to HYDO_PORT_CONS hands them over, one VM exit for a whole string
-+ * instead of one or more for each byte of the 16550.
++ * the console's bytes go through the rest of the clock page: the kernel copies
++ * up to HYDO_PV_CONS bytes to `cons`, and an OUT of their count to
++ * HYDO_PORT_CONS hands them over, one VM exit for a whole string instead of
++ * one or more for each byte of the 16550. An IN of HYDO_PORT_CONS takes up to
++ * HYDO_PV_RX bytes of the host's typed input into `rx` in one VM exit.
 + *
 + *   HYDO_PORT_CONS     OUT dword: the count of bytes in `cons`.
++ *                      IN dword: the count of typed bytes the engine put in `rx`.
   */
  #define HYDO_PORT_PV		0x5f4
  #define HYDO_PORT_SYSCLOCK	0x5f8
 +#define HYDO_PORT_CONS		0x5fc
-+#define HYDO_PV_CONS		4032
++#define HYDO_PV_CONS		3776
++#define HYDO_PV_RX		256
  
  struct hydo_pv {
  	u64 now;	/* engine: the clock after the last exit, ns */
-@@ -65,6 +75,8 @@
+@@ -65,6 +78,9 @@
  	u64 sys;	/* guest: system calls since the last exit */
  	u64 step;	/* engine: ns per exit */
  	u64 sys_k;	/* engine: the k of the system-call clock */
 +	u64 pad[2];
 +	char cons[HYDO_PV_CONS];	/* guest: the console's bytes (version 3) */
++	char rx[HYDO_PV_RX];		/* engine: typed input (version 3) */
  };
  
  #define HYDO_PV_RW(f)	(*(volatile u64 *)&(f))
-@@ -143,6 +155,14 @@
+@@ -143,6 +159,15 @@
  	return hydo_guest;
  }
  bool hydo_emulate_rdtsc(struct pt_regs *regs);
@@ -42,10 +46,11 @@ diff -ruN a/arch/x86/include/asm/hydo.h b/arch/x86/include/asm/hydo.h
 +}
 +void hydo_cons_write(const char *a, unsigned int na, const char *b,
 +		     unsigned int nb, bool crlf);
++unsigned int hydo_cons_read(const char **b);
  #else
  static inline bool hydo_tsd_forced(void)
  {
-@@ -160,6 +180,14 @@
+@@ -160,6 +185,18 @@
  {
  	return false;
  }
@@ -56,6 +61,10 @@ diff -ruN a/arch/x86/include/asm/hydo.h b/arch/x86/include/asm/hydo.h
 +static inline void hydo_cons_write(const char *a, unsigned int na,
 +				   const char *b, unsigned int nb, bool crlf)
 +{
++}
++static inline unsigned int hydo_cons_read(const char **b)
++{
++	return 0;
 +}
  #endif
  
@@ -71,7 +80,7 @@ diff -ruN a/arch/x86/kernel/hydo.c b/arch/x86/kernel/hydo.c
  
  static u64 hydo_cs_read(struct clocksource *cs)
  {
-@@ -172,17 +173,66 @@
+@@ -172,17 +173,80 @@
  /*
   * The clock page (asm/hydo.h, struct hydo_pv), when the engine offers it: the
   * engine fills the page at the registration's exit, before the next read.
@@ -136,6 +145,20 @@ diff -ruN a/arch/x86/kernel/hydo.c b/arch/x86/kernel/hydo.c
 +		hydo_cons_flush(k);
 +}
 +
++/*
++ * The host's typed input, up to HYDO_PV_RX bytes in one exit: the engine puts
++ * them in the clock page's `rx` and gives their count. The caller holds the
++ * console port's lock. The "memory" clobber keeps the reads of `rx` after it.
++ */
++unsigned int hydo_cons_read(const char **b)
++{
++	u32 n;
++
++	asm volatile("inl %w1, %0" : "=a" (n) : "Nd" (HYDO_PORT_CONS) : "memory");
++	*b = hydo_pv_area.rx;
++	return n < HYDO_PV_RX ? n : HYDO_PV_RX;
++}
++
  static uint32_t __init hydo_detect(void)
  {
  	return hypervisor_cpuid_base(HYDO_CPUID_SIGNATURE, 0);
@@ -169,28 +192,30 @@ diff -ruN a/drivers/tty/serial/8250/8250_port.c b/drivers/tty/serial/8250/8250_p
  /* Nuvoton NPCM timeout register */
  #define UART_NPCM_TOR          7
  #define UART_NPCM_TOIE         BIT(7)  /* Timeout Interrupt Enable */
-@@ -1538,6 +1558,12 @@
- 	if (up->dma && !up->dma->tx_dma(up))
- 		return;
+@@ -1536,7 +1556,13 @@
+ 	struct uart_8250_port *up = up_to_u8250p(port);
  
+ 	if (up->dma && !up->dma->tx_dma(up))
++		return;
++
 +	if (hydo_cons_port(port)) {
 +		/* every pending byte now, without the transmitter's interrupt */
 +		serial8250_tx_chars(up);
-+		return;
+ 		return;
 +	}
-+
+ 
  	if (serial8250_set_THRI(up)) {
  		if (up->bugs & UART_BUG_TXEN) {
- 			u16 lsr = serial_lsr_in(up);
-@@ -1806,6 +1832,19 @@
+@@ -1805,7 +1831,20 @@
+ 		__stop_tx(up);
  		return;
  	}
- 
++
 +	if (hydo_cons_port(port)) {
 +		unsigned int n = uart_circ_chars_pending(xmit);
 +		unsigned int n1 = CIRC_CNT_TO_END(xmit->head, xmit->tail,
 +						  UART_XMIT_SIZE);
-+
+ 
 +		hydo_cons_write(xmit->buf + xmit->tail, n1, xmit->buf, n - n1,
 +				false);
 +		uart_xmit_advance(port, n);
@@ -202,7 +227,34 @@ diff -ruN a/drivers/tty/serial/8250/8250_port.c b/drivers/tty/serial/8250/8250_p
  	count = up->tx_loadsz;
  	do {
  		serial_out(up, UART_TX, xmit->buf[xmit->tail]);
-@@ -3404,6 +3443,14 @@
+@@ -1914,6 +1953,26 @@
+ 
+ 	spin_lock_irqsave(&port->lock, flags);
+ 
++	if (hydo_cons_port(port)) {
++		/*
++		 * up to HYDO_PV_RX typed bytes in one exit, without LSR and MSR;
++		 * the line stays up while more wait, and the next pass takes them
++		 */
++		const char *b;
++		unsigned int i, n = hydo_cons_read(&b);
++
++		for (i = 0; i < n; i++) {
++			port->icount.rx++;
++			if (uart_prepare_sysrq_char(port, b[i]))
++				continue;
++			uart_insert_char(port, 0, UART_LSR_OE, b[i], TTY_NORMAL);
++		}
++		if (n)
++			tty_flip_buffer_push(&port->state->port);
++		uart_unlock_and_check_sysrq_irqrestore(port, flags);
++		return 1;
++	}
++
+ 	status = serial_lsr_in(up);
+ 
+ 	/*
+@@ -3404,6 +3463,14 @@
  	else
  		spin_lock_irqsave(&port->lock, flags);
  

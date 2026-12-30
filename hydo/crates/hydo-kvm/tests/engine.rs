@@ -3207,3 +3207,83 @@ fn the_console_strings_give_the_same_bytes_in_one_exit_each() {
     let (again, r_again) = console_strings_run(console_strings_program(n), true, true);
     assert_eq!((again, r_again.fp, r_again.wfp), (strings, r_s.fp, r_s.wfp));
 }
+
+#[test]
+fn typed_input_comes_through_the_clock_page_in_one_exit() {
+    // Milestone 569 (tentative number): a guest of the version 3 takes the host's typed input
+    // with one IN of the console port and writes it back as one string
+    use Op::*;
+    const PV_AT: u64 = 0x80_0000;
+    let prog = Program {
+        ops: vec![
+            Print(b"the program starts\n".to_vec()),
+            In(PORT_CTL, 4),
+            JmpIfBelow(3, 9),
+            Out(PORT_PV, 4, PV_AT as u32),
+            In(PORT_CONS, 4), // 4
+            PvEchoRx(PV_AT),
+            Inc,
+            JmpIfCountBelow(300, 4),
+            Jmp(10),
+            Print(b"no console strings\n".to_vec()),    // 9
+            Print(b"HYDO-ORACLE: OK typed\n".to_vec()), // 10
+            Cli,
+            Hlt,
+        ],
+        handlers: HashMap::new(),
+    };
+    let o = KvmOptions {
+        clock_page: Some(true),
+        console_strings: Some(true),
+        ..KvmOptions::default()
+    };
+    let (mut h, _out) = Host::start_machine(
+        Mode::Serve {
+            boot: Some(sched("rb=4 | run")),
+        },
+        Script::new(prog),
+        1,
+        o,
+    );
+    boot(&mut h);
+    h.recv();
+    h.tx.send(HostMsg::Request(Request::Ctl {
+        tag: "t".into(),
+        schedule: sched("rb=1000 | run"),
+    }))
+    .unwrap();
+    let mut lines = Vec::new();
+    let mut sent = false;
+    let r = loop {
+        match h.recv() {
+            EngineMsg::Event { event, .. } => lines.push(String::from_utf8(event.text).unwrap()),
+            EngineMsg::Stop { stop, .. } => {
+                if !sent {
+                    sent = true;
+                    h.cmd(HostCmd::Send {
+                        at: 0,
+                        bytes: b"hello, typed input\n".to_vec(),
+                    });
+                    match h.answer() {
+                        Answer::Send(_) => {}
+                        a => panic!("{a:?}"),
+                    }
+                }
+                if stop.why == StopWhy::Exit {
+                    h.cmd(HostCmd::End(None));
+                } else {
+                    h.cmd(HostCmd::Cont);
+                }
+            }
+            EngineMsg::Result(r) => break *r,
+            _ => {}
+        }
+    };
+    h.quit();
+    assert!(r.verdict.contains("OK typed"), "{}", r.line);
+    assert!(lines.iter().any(|l| l == "hello, typed input"), "{lines:?}");
+    assert!(
+        !lines.iter().any(|l| l == "no console strings"),
+        "{lines:?}"
+    );
+}
