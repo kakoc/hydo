@@ -50966,3 +50966,97 @@ real terminal. `hydo report hydo-out/explore` printed the four accounts.
 the host makes after the run, from the run's files. No guest program, image, engine or controller
 changed, and the round-2 runs above gave round 1's values where the image and the host's CPU
 vendor were the same. Open item 321 has what stays open.
+
+## Milestone 570 (tentative number): contrast runs that pin down the cause of a failure
+
+Status: done on 2026-12-30, on the branch `m570-contrast-runs` (from `m567-explain-failure` at
+`68a9474d9`, which is not merged yet), with tests on the bare-metal machine and runs on GitHub's
+KVM runners. The number may change at the merge. No VM ran on the Mac. Nothing recorded moves:
+the contrasts are separate runs after a failure, and only `--contrast` starts them.
+
+**The problem.** Milestone 567's account of a failure guessed the cause from the fault and the
+broken promise. Its open item 321 named the facts that the upstream reports had and the account
+lacked. Each came from a run done by hand with one thing changed. Examples are a kill of Zipline
+at the moment of the power cut, which loses nothing, and the same Kimai requests sent one at a
+time, which pass. A maintainer believes a report that says "and with X instead, it works."
+
+**The design** is `docs/design/contrast-runs.md`. A *contrast run* is the failing schedule with
+one change, run from a fresh boot. hydo picks at most three by the type of failure:
+
+- a power cut: a kill of every service at the same step, and the cut two steps earlier and later;
+- a kill: a graceful stop (`K=...:term`), and the kill two steps earlier and later;
+- a pause: a kill in its place, a pause of one step, and the pause two steps later;
+- a race: the same commands one at a time (the composition's `p1`), and the run without its
+  network fault;
+- a clock step: a tenth of the step, one second, and the same step the other way;
+- a network fault: the fault on each direction alone (`O=...:req`, `O=...:resp`), and for one step.
+
+The outcomes are passes, fails the same way (the same check, and what it found starts with the
+same words), fails another way, and ended without a verdict. A template turns them into at most
+two sentences and a sentence of where it fails. A measured cause of a power cut, a kill or a race
+takes the place of Milestone 567's guess.
+
+**What was built** (`hydo/crates/hydo-cli/src/contrast.rs`):
+
+- `hydo run --contrast [--contrast-budget SECS]` runs the contrasts after a failed run, side by
+  side as the machine holds them (one at a time on the Mac), and none starts after the budget
+  (1800 s). Each is a run directory under `<run dir>/contrast/<n>-<role>/`, and
+  `<run dir>/contrasts.json` keeps their schedules, outcomes, verdicts, fingerprints, and times.
+- `hydo explore --contrast` runs them for each problem after the exploration, into
+  `<explore dir>/contrasts/<tag>/`, within one budget.
+- The account (`htmlreport/account.rs`) reads `contrasts.json` when `hydo run`, `hydo report`
+  and `hydo report --html` make it. The likely cause gets the sentences, and a new part, "What
+  hydo changed to find the cause", lists what each contrast changed, its outcome and its `hydo
+  run` command.
+- The contrast runs keep their error scans to their `result.json` (`runs::try_run_to_dir_silent`),
+  so their lines do not mix with the failing run's.
+
+**Measured on real failures.** The minimal failing schedules of nine of Milestone 567's examples
+ran with `--contrast` on GitHub's KVM runners. Round 1 ran on `tmp-m570-r1` (run 52744784680),
+and round 2 with the final code on `tmp-m570-r2` (run 52749025494). Both branches are deleted. Each job
+also ran `hydo repro` of every contrast. All 22 contrasts of round 2 reproduced their
+fingerprints. The contrasts of Zipline, OpnForm, Svix, Pretix, PhotoPrism, and Faktory gave the
+same fingerprints in both rounds, on other runners. The table gives round 2. The time of the
+contrasts is how long all of them took, side by side; the run's time is the rest of the `hydo
+run` command.
+
+| Example and schedule | Contrasts | What the account says | The upstream report's cause | Run, contrasts |
+|---|---|---|---|---|
+| Zipline, `disk=cut \| run C=9` | the kill of every service passes; the cut 2 steps earlier and later fail | the data was in memory, not on the disk. Zipline does not sync it before it answers | zipline#1185: no fsync, uploads answered 200 are empty | 49 s, 54 s |
+| OpnForm, `K=redis@3+1` | the graceful stop passes; the kill moved fails | Redis keeps the answers in memory and writes them only when it stops; OpnForm confirmed them before | the draft: answers only queued in Redis, `appendonly no` | 54 s, 60 s |
+| Kimai, `N=sqldb-kimai@10-11:delay,... W=ca251a75,p3,q3,r150` | one at a time passes; without the delay fails | a race; the race needs no fault | kimai#6454: concurrent starts read without a lock | 172 s, 169 s |
+| Faktory, `K=faktory@7+1` | the graceful stop passes; the kill moved fails | Faktory keeps the job in memory and writes it only when it stops | faktory#537: jobs since the last RDB save are lost on a kill | 4 s, 4 s |
+| Svix, `P=redis@5+5` | a kill in place of the pause fails; a pause of one step passes; the pause moved fails | Svix also loses the work when Redis is down; a short pause loses nothing | svix#2934: the message is never queued while Redis is unreachable | 34 s, 18 s |
+| Pretix, `N=pretix-*@17-20:loss,57%` | each direction alone fails; one step passes | it fails with either direction, and not for one step | the draft: a request past gunicorn's 30 s timeout keeps its key locked | 323 s, 407 s |
+| InvoiceShelf, `K=webapp@3+4 C=20` | the cut 2 steps earlier fails, 2 steps later passes | the window of the power cut | InvoiceShelf#1051: an empty `config.php` after a power cut in the first seconds | 63 s, 61 s |
+| PhotoPrism, `T=10:-30` | the steps of 3 s and 1 s back and 30 s forward fail another way | each change made the check fail another way: the check also breaks for another reason | photoprism#6003: steps back; the example's finding 1, a race of two edits, fails without a step | 42 s, 57 s |
+| EverShop, `disk=none dseed=1 \| run` | none | a test command sends at once by itself, so hydo cannot run it one at a time | evershop#1273 | 56 s, none |
+
+Every sentence agrees with the cause that the upstream report found, for the seven examples whose
+contrasts gave an outcome. Two facts are new against the reports. Kimai's race needs no network
+fault, and Svix loses nothing for a pause of one step. `hydo explore --seeds 1-8 --contrast` on
+Faktory ran the contrasts of its one problem with a working disk in 4 s, after 3,284 s of
+exploration. The problem's account in `hydo report` has the same sentences.
+
+**The reader.** A fresh reader with no knowledge of hydo read the accounts of Zipline, Kimai and
+OpnForm, each with and without its contrasts, in a mixed order. It preferred the account with the
+contrasts for all three. For Zipline it named the sentence "A kill of every service at the same
+step loses nothing" and rated its certainty medium to high, against low to medium without it.
+For Kimai the serial run and the run without the delay took it from medium to high. For OpnForm
+it found the mechanism in the graceful stop, and asked whose bug it is. It also asked for the
+words of each change in the list, not the bare commands. Three fixes followed:
+
+- the list says what each contrast changed and its outcome before its command;
+- a moved fault or a kill in place of a pause now "loses confirmed data too." The words "loses them too" named the wrong items;
+- a graceful stop that loses nothing also says that the app confirmed the data before it was kept.
+
+**Tests.** On the bare-metal machine (`~/hydo-m570`): `cargo fmt --all --check` and `cargo clippy
+-p hydo --all-targets -- -D warnings` are clean. `cargo test -p hydo --bin hydo` passes, except
+Milestone 567's four goldens of `tests/golden/report/` (`run.html`, `run.txt`, `exploration.html`,
+`exploration.txt`), which need `HYDO_BLESS=1` at the merge. This milestone changes none of them:
+their runs have no `contrasts.json`. `cargo test -p hydo --test it
+equivalence::cli_matches_golden`, `cargo test -p hydo-explore` and `cargo test -p hydo-agents
+--test it` pass. The new tests are `contrast::tests` (the plan of each type of failure, the
+sentences, the file) and an account test with contrasts on the power cut fixture.
+
+**What stays open** is open item 325.
