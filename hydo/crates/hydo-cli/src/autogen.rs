@@ -6927,7 +6927,7 @@ pub fn idempotency_header(top: &Path) -> Option<String> {
 
 /// The window of the retries that `--auto` writes, in seconds, and how often an acknowledged
 /// write is sent once more (every 4th).
-const RETRY_LINE: &str = "  retry 60 4";
+pub const RETRY_LINE: &str = "  retry 60 4";
 
 /// Milestone 566 (tentative number): the plan's resources with the retry tester's lines. An HTTP
 /// resource whose write creates (`POST`) and carries a key gets them: the app's idempotency

@@ -1238,6 +1238,9 @@ pub fn link(steps: &mut [Step]) {
 pub enum Token {
     Json(String),
     JsonAs(String, String),
+    /// Milestone 575 (tentative number): the field after a scheme word in a header of its own
+    /// (`x-nd-authorization: Bearer <token>`).
+    JsonAsScheme(String, String, String),
     Cookie(String),
     Auto,
 }
@@ -1247,6 +1250,7 @@ impl Token {
         match self {
             Token::Json(p) => format!("  token json {p}"),
             Token::JsonAs(p, h) => format!("  token json {p} as {h}"),
+            Token::JsonAsScheme(p, h, sc) => format!("  token json {p} as {h} {sc}"),
             Token::Cookie(n) => format!("  token cookie {n}"),
             Token::Auto => "  token auto".into(),
         }
@@ -1264,6 +1268,12 @@ pub struct Signin {
     /// The variables of the sign-in's answer that are the session.
     pub session_vars: Vec<String>,
     pub notes: Vec<String>,
+    /// Milestone 575 (tentative number): the `csrf` lines of the sign-in (`pre`, before `login`)
+    /// and of the session (`post`), as the rest of the line (`GET /bootstrap json csrfToken`).
+    pub csrf_pre: Option<String>,
+    pub csrf_post: Option<String>,
+    /// The variables that the recording's CSRF tokens became, which no `setup` line makes.
+    pub csrf_vars: Vec<String>,
 }
 
 const PASSWORD_KEYS: &[&str] = &["password", "passwd", "pass", "pwd", "currentpassword"];
@@ -1406,15 +1416,22 @@ fn signin_at(steps: &[Step], app: &[usize], pos: usize) -> Signin {
                     }
                     let auth = h.eq_ignore_ascii_case("authorization");
                     let bearer = v.trim().eq_ignore_ascii_case(&format!("bearer {ph}"));
+                    // Milestone 575 (tentative number): a scheme word before the token in a header
+                    // of its own (Navidrome's `x-nd-authorization: Bearer <token>`)
+                    let scheme = v
+                        .trim()
+                        .strip_suffix(ph.as_str())
+                        .map(str::trim)
+                        .filter(|w| {
+                            !w.is_empty()
+                                && w.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+                        });
                     let t = if auth && bearer {
                         Some(Token::Json(path.clone()))
                     } else if v.trim() == ph {
                         Some(Token::JsonAs(path.clone(), h.clone()))
-                    } else if bearer {
-                        s.notes.push(format!(
-                            "the recording sent the session as `{h}: Bearer <token>`; hydo-drive sends it as `Authorization: Bearer <token>`, which the app may not take"
-                        ));
-                        Some(Token::Json(path.clone()))
+                    } else if let Some(sc) = scheme {
+                        Some(Token::JsonAsScheme(path.clone(), h.clone(), sc.to_string()))
                     } else {
                         s.notes.push(format!(
                             "the recording sent the session as `{h}: {v}`, a form that hydo-drive's plan cannot send; the plan sends `Authorization: Bearer <token>`"
@@ -1452,7 +1469,11 @@ fn signin_at(steps: &[Step], app: &[usize], pos: usize) -> Signin {
                 tokens.push(Token::Auto);
             }
         }
-        if tokens.len() > 1 && tokens.iter().any(|t| !matches!(t, Token::JsonAs(..))) {
+        if tokens.len() > 1
+            && tokens
+                .iter()
+                .any(|t| !matches!(t, Token::JsonAs(..) | Token::JsonAsScheme(..)))
+        {
             tokens.truncate(1);
         }
         if tokens.is_empty() {
@@ -1506,6 +1527,9 @@ fn finish_signin(s: &mut Signin, steps: &[Step], app: &[usize]) {
             .filter(|a| a.to_ascii_lowercase().starts_with("basic "))
             .map(|a| a.trim().to_string())
     });
+    // Milestone 575 (tentative number): the page that gave the CSRF token, read again by the
+    // plan's `csrf` line
+    csrf_lines(s, steps, app);
     // a CSRF token that the plan cannot make again
     let csrf: BTreeSet<String> = app
         .iter()
@@ -1532,11 +1556,202 @@ fn finish_signin(s: &mut Signin, steps: &[Step], app: &[usize]) {
             v
         })
         .collect();
-    if !csrf.is_empty() {
+    let found = s.login.is_some() && (s.csrf_pre.is_some() || s.csrf_post.is_some());
+    if !csrf.is_empty() && !found {
         s.notes.push(format!(
             "the app checks a CSRF token ({}), which the plan cannot fetch again: hydo-drive leaves it out, and the trial write of `hydo-drive init` says so when the app refuses",
             csrf.into_iter().collect::<Vec<_>>().join(", ")
         ));
+    }
+}
+
+/// The CSRF tokens that a step sends: (header name or `None` for a body field, value).
+fn csrf_uses(st: &Step) -> Vec<(Option<String>, String)> {
+    let mut v: Vec<(Option<String>, String)> = st
+        .headers
+        .iter()
+        .filter(|(k, _)| csrf_name(k) && !k.eq_ignore_ascii_case("cookie"))
+        .map(|(k, x)| (Some(k.clone()), x.clone()))
+        .collect();
+    match &st.body {
+        Body::Form(f) => v.extend(
+            f.iter()
+                .filter(|(k, _)| csrf_name(k))
+                .map(|x| (None, x.1.clone())),
+        ),
+        Body::Multipart(p) => v.extend(
+            p.iter()
+                .filter(|x| csrf_name(&x.name))
+                .map(|x| (None, x.value.clone())),
+        ),
+        Body::Json(j) => v.extend(
+            scalars(j)
+                .into_iter()
+                .filter(|(_, k, _, _)| csrf_name(k))
+                .map(|x| (None, x.2)),
+        ),
+        _ => {}
+    }
+    v.retain(|(_, x)| !x.is_empty());
+    v
+}
+
+/// The name of the `<input>` or `<meta>` tag of an HTML page whose `value` or `content` is
+/// `value`.
+fn html_name_of(page: &str, value: &str) -> Option<String> {
+    for q in ['"', '\''] {
+        let needle = format!("{q}{value}{q}");
+        let mut from = 0;
+        while let Some(i) = page[from..].find(&needle) {
+            let at = from + i;
+            from = at + needle.len();
+            let start = page[..at].rfind('<')?;
+            let end = page[at..].find('>').map(|e| at + e).unwrap_or(page.len());
+            let tag = &page[start..end];
+            let low = tag.to_ascii_lowercase();
+            if !(low.starts_with("<input") || low.starts_with("<meta")) {
+                continue;
+            }
+            for a in ["name=", "id="] {
+                let Some(k) = low.find(a) else { continue };
+                if k > 0 && !tag.as_bytes()[k - 1].is_ascii_whitespace() {
+                    continue;
+                }
+                let rest = &tag[k + a.len()..];
+                let n: String = match rest.chars().next() {
+                    Some(c @ ('"' | '\'')) => rest[1..].split(c).next().unwrap_or("").into(),
+                    _ => rest
+                        .split(|c: char| c.is_whitespace() || c == '/')
+                        .next()
+                        .unwrap_or("")
+                        .into(),
+                };
+                if !n.is_empty() && !n.contains(char::is_whitespace) {
+                    return Some(n);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// The page before step `before` whose answer gave a CSRF token: the rest of a `csrf` line of
+/// hydo-drive's plan (`GET /bootstrap json csrfToken`, `GET / cookie XSRF-TOKEN`, `GET /login
+/// html _token`). A token that [`link`] made a variable names its page itself.
+fn csrf_source(steps: &[Step], app: &[usize], before: usize, value: &str) -> Option<String> {
+    let line = |st: &Step, rest: String| Some(format!("GET {} {rest}", st.path));
+    if let Some(n) = value
+        .strip_prefix('{')
+        .and_then(|v| v.strip_suffix('}'))
+        .filter(|n| !n.contains('{'))
+    {
+        let (st, path) = app.iter().find_map(|&k| {
+            steps[k]
+                .produces
+                .iter()
+                .find(|(x, _)| x == n)
+                .map(|(_, p)| (&steps[k], p.clone()))
+        })?;
+        return (st.method == "GET" && path != "@location")
+            .then(|| line(st, format!("json {path}")))
+            .flatten();
+    }
+    // a short value shows in any page by chance
+    if value.len() < 8 {
+        return None;
+    }
+    for &k in app.iter().rev().filter(|&&k| k < before) {
+        let st = &steps[k];
+        if st.method != "GET" || !vars_in(&st.path).is_empty() {
+            continue;
+        }
+        for c in st.resp_header_all("set-cookie") {
+            if let Some((n, v)) = c.split(';').next().and_then(|f| f.trim().split_once('=')) {
+                if v == value || pct_decode(v) == value {
+                    return line(st, format!("cookie {}", n.trim()));
+                }
+            }
+        }
+        let Some(t) = st.resp.as_deref().filter(|t| t.contains(value)) else {
+            continue;
+        };
+        if let Ok(j) = serde_json::from_str::<Value>(t) {
+            if let Some((p, _, _, _)) = scalars(&j).into_iter().find(|x| x.2 == value) {
+                return line(st, format!("json {p}"));
+            }
+        } else if let Some(n) = html_name_of(t, value) {
+            return line(st, format!("html {n}"));
+        }
+    }
+    None
+}
+
+/// The `csrf` lines of the sign-in: the page of the token that the sign-in sent (`pre`), and of
+/// the token that the requests after it sent (`post`).
+fn csrf_lines(s: &mut Signin, steps: &[Step], app: &[usize]) {
+    let Some(login) = s.login else {
+        return;
+    };
+    let uses: Vec<(usize, String)> = app
+        .iter()
+        .flat_map(|&i| csrf_uses(&steps[i]).into_iter().map(move |(_, v)| (i, v)))
+        .collect();
+    for (_, v) in &uses {
+        s.csrf_vars.extend(vars_in(v));
+    }
+    if let Some((i, v)) = uses.iter().find(|(i, _)| *i == login) {
+        s.csrf_pre = csrf_source(steps, app, *i, v);
+    }
+    let post = uses
+        .iter()
+        .find(|(i, _)| *i > login)
+        .or_else(|| uses.iter().find(|(i, _)| *i != login));
+    if let Some((i, v)) = post {
+        s.csrf_post = csrf_source(steps, app, *i, v);
+    }
+}
+
+/// A body whose CSRF fields send the session's token, `{csrf}`.
+fn with_csrf(b: &Body) -> Body {
+    fn walk(v: &mut Value, key: &str) {
+        match v {
+            Value::Object(m) => m.iter_mut().for_each(|(k, x)| walk(x, k)),
+            Value::Array(a) => a.iter_mut().for_each(|x| walk(x, key)),
+            Value::String(s) if csrf_name(key) => *s = "{csrf}".into(),
+            _ => {}
+        }
+    }
+    match b {
+        Body::Json(v) => {
+            let mut v = v.clone();
+            walk(&mut v, "");
+            Body::Json(v)
+        }
+        Body::Form(f) => Body::Form(
+            f.iter()
+                .map(|(k, v)| {
+                    let v = if csrf_name(k) {
+                        "{csrf}".into()
+                    } else {
+                        v.clone()
+                    };
+                    (k.clone(), v)
+                })
+                .collect(),
+        ),
+        Body::Multipart(p) => Body::Multipart(
+            p.iter()
+                .map(|x| Part {
+                    value: if csrf_name(&x.name) && x.file.is_none() {
+                        "{csrf}".into()
+                    } else {
+                        x.value.clone()
+                    },
+                    ..x.clone()
+                })
+                .collect(),
+        ),
+        b => b.clone(),
     }
 }
 
@@ -2056,7 +2271,7 @@ pub fn plan(
         if let Some((n, _)) = &sid {
             need.remove(n);
         }
-        for v in &si.session_vars {
+        for v in si.session_vars.iter().chain(&si.csrf_vars) {
             need.remove(v);
         }
         let mut setup: BTreeSet<usize> = BTreeSet::new();
@@ -2131,52 +2346,128 @@ pub fn plan(
             l.push(format!("  header Content-Type: {ct}"));
         }
         let mut seen_h: Vec<String> = Vec::new();
+        // Milestone 575 (tentative number): the session's CSRF token, when the write, its read
+        // or the sign-in sends one
+        let login_csrf = si.login.map(|k| csrf_uses(&steps[k])).unwrap_or_default();
+        let mine_csrf: Vec<(Option<String>, String)> = csrf_uses(ws)
+            .into_iter()
+            .chain(csrf_uses(&steps[r]))
+            .collect();
+        let pre = si.csrf_pre.as_ref().filter(|_| !login_csrf.is_empty());
+        let post = si.csrf_post.as_ref().filter(|_| !mine_csrf.is_empty());
+        let csrf_on = pre.is_some() || post.is_some();
+        if csrf_on {
+            let named: Vec<&String> = login_csrf
+                .iter()
+                .filter(|_| pre.is_some())
+                .chain(mine_csrf.iter().filter(|_| post.is_some()))
+                .filter_map(|(h, _)| h.as_ref())
+                .collect();
+            for h in named {
+                if !seen_h.contains(&h.to_ascii_lowercase()) {
+                    seen_h.push(h.to_ascii_lowercase());
+                    l.push(format!("  header {h}: {{csrf}}"));
+                }
+            }
+        }
+        // Milestone 575 (tentative number): a recorded idempotency key becomes the retry
+        // tester's lines (Milestone 566), and each write sends its item's own key
+        let idem = ws
+            .headers
+            .iter()
+            .find(|(k, _)| k.to_ascii_lowercase().contains("idempotency"))
+            .map(|(k, _)| k.clone())
+            .filter(|_| ws.method == "POST");
         for (k, v) in &ws.headers {
-            if dropped_header(k) || seen_h.contains(&k.to_ascii_lowercase()) {
+            if dropped_header(k)
+                || seen_h.contains(&k.to_ascii_lowercase())
+                || k.to_ascii_lowercase().contains("idempotency")
+            {
                 continue;
             }
             // a browser's own Accept stays out; an API's (`application/json`) stays in
             if k.eq_ignore_ascii_case("accept") && (v.contains("text/html") || v.trim() == "*/*") {
                 continue;
             }
+            // Milestone 575 (tentative number): a header whose value is a kept name (an app's
+            // key that a setup request gave) goes with its `{name}`; the session's stay out
             let vars = vars_in(v);
-            if vars.iter().any(|n| si.session_vars.contains(n)) || !vars.is_empty() {
+            if vars.iter().any(|n| si.session_vars.contains(n)) {
                 continue;
             }
             seen_h.push(k.to_ascii_lowercase());
             l.push(format!("  header {k}: {v}"));
         }
-        // a multipart form without a file is a form: hydo-drive sends a sign-in's and a setup's
-        // body as text, and a server that reads a form reads both
-        let form_of = |st: &Step| match &st.body {
-            Body::Multipart(ps) if ps.iter().all(|x| x.file.is_none()) => req_line(
-                &st.method,
-                &st.path,
-                &Body::Form(
-                    ps.iter()
-                        .map(|x| (x.name.clone(), x.value.clone()))
-                        .collect(),
+        // Milestone 575 (tentative number): a multipart form without a file goes as a multipart
+        // form (hydo-drive sends one for any request line); one with a value that a plan's
+        // multipart line cannot hold (a space, an empty value) goes as a URL-encoded form
+        let form_of = |st: &Step, csrf: bool| {
+            let b = if csrf {
+                with_csrf(&st.body)
+            } else {
+                st.body.clone()
+            };
+            match &b {
+                Body::Multipart(ps)
+                    if ps.iter().all(|x| x.file.is_none())
+                        && ps.iter().all(|x| {
+                            !x.value.is_empty()
+                                && !x.value.contains(char::is_whitespace)
+                                && !x.name.contains(char::is_whitespace)
+                        }) =>
+                {
+                    format!(
+                        "{} {} multipart {}",
+                        st.method,
+                        st.path,
+                        ps.iter()
+                            .map(|x| format!("{}={}", x.name, x.value))
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    )
+                }
+                Body::Multipart(ps) if ps.iter().all(|x| x.file.is_none()) => req_line(
+                    &st.method,
+                    &st.path,
+                    &Body::Form(
+                        ps.iter()
+                            .map(|x| (x.name.clone(), x.value.clone()))
+                            .collect(),
+                    ),
                 ),
-            ),
-            b => req_line(&st.method, &st.path, b),
+                b => req_line(&st.method, &st.path, b),
+            }
         };
         for &f in &si.firstuser {
-            l.push(format!("  firstuser {}", form_of(&steps[f])));
+            l.push(format!("  firstuser {}", form_of(&steps[f], false)));
         }
         if let Some(k) = si.login {
-            l.push(format!("  login {}", form_of(&steps[k])));
+            if let Some(c) = pre {
+                l.push(format!("  csrf {c}"));
+            }
+            l.push(format!("  login {}", form_of(&steps[k], pre.is_some())));
             for t in &si.tokens {
                 l.push(t.line());
             }
+            if let Some(c) = post {
+                l.push(format!("  csrf {c}"));
+            }
         }
         for &p in &setup {
-            l.push(format!("  setup {}", form_of(&steps[p])));
+            l.push(format!("  setup {}", form_of(&steps[p], false)));
             for (_, n, path) in keeps.iter().filter(|(q, _, _)| *q == p) {
                 l.push(format!("  keep {n} {path}"));
                 b.keeps = true;
             }
         }
-        let wb = item_body(&ws.body, echo.as_deref());
+        let wb = item_body(
+            &if post.is_some() {
+                with_csrf(&ws.body)
+            } else {
+                ws.body.clone()
+            },
+            echo.as_deref(),
+        );
         l.push(format!(
             "  write {}",
             rename(&req_line(&ws.method, &ws.path, &wb))
@@ -2195,6 +2486,10 @@ pub fn plan(
         l.push(format!("  read {}", rename(&rpath)));
         if guess {
             l.push("  guess".into());
+        }
+        if let Some(h) = &idem {
+            l.push(format!("  idempotency header {h}"));
+            l.push(crate::autogen::RETRY_LINE.into());
         }
         b.text.push_str(&l.join("\n"));
         b.text.push('\n');
@@ -2218,6 +2513,14 @@ pub fn plan(
                 setup.len(),
                 if setup.len() == 1 { "" } else { "s" }
             ));
+        }
+        if let Some(h) = &idem {
+            why.push_str(&format!(
+                ", retried with the same key after the faults (the recording sent {h})"
+            ));
+        }
+        if csrf_on {
+            why.push_str(", with the session's CSRF token");
         }
         if larger {
             why.push_str(", with a page of 1000 items for the list");
@@ -2816,6 +3119,280 @@ mod tests {
             "{}",
             b.text
         );
+    }
+
+    // Milestone 575 (tentative number): the request steps that hydo-drive's plan says since then
+
+    #[test]
+    fn a_bearer_token_in_a_header_of_its_own_and_a_key_in_a_header() {
+        // a music server's session as `x-nd-authorization: Bearer <token>`, an app key that a
+        // setup answer gives and the write sends in a header, and an idempotency key
+        let jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhZG1pbiJ9.sig123";
+        let nd = format!("Bearer {jwt}");
+        let t = har(vec![
+            entry(
+                "POST",
+                "http://localhost:4533/auth/createAdmin",
+                &[("Content-Type", "application/json")],
+                Some((
+                    "application/json",
+                    r#"{"username":"admin","password":"admin-pass-1"}"#,
+                )),
+                200,
+                &[],
+                r#"{"id":"u1","token":"eyJhbGciOiJIUzI1NiJ9.first.sig000"}"#,
+            ),
+            entry(
+                "POST",
+                "http://localhost:4533/auth/login",
+                &[("Content-Type", "application/json")],
+                Some((
+                    "application/json",
+                    r#"{"username":"admin","password":"admin-pass-1"}"#,
+                )),
+                200,
+                &[],
+                &format!(r#"{{"id":"u1","token":"{jwt}"}}"#),
+            ),
+            entry(
+                "POST",
+                "http://localhost:4533/api/app",
+                &[("x-nd-authorization", &nd)],
+                Some(("application/json", r#"{"name":"player"}"#)),
+                200,
+                &[],
+                r#"{"id":"a1","key":"Kx81mQ2pZr7"}"#,
+            ),
+            entry(
+                "POST",
+                "http://localhost:4533/api/playlist",
+                &[
+                    ("x-nd-authorization", &nd),
+                    ("X-App-Key", "Kx81mQ2pZr7"),
+                    ("Idempotency-Key", "6f1c0b9e-2b8a-4c7e-9d1f-0a2b3c4d5e6f"),
+                    ("x-nd-client-unique-id", "c-1"),
+                ],
+                Some(("application/json", r#"{"name":"Road trip","public":true}"#)),
+                200,
+                &[],
+                r#"{"id":"7iwnopzlxgwURJEisOP1Xa"}"#,
+            ),
+            entry(
+                "GET",
+                "http://localhost:4533/api/playlist/7iwnopzlxgwURJEisOP1Xa",
+                &[("x-nd-authorization", &nd)],
+                None,
+                200,
+                &[],
+                r#"{"id":"7iwnopzlxgwURJEisOP1Xa","name":"Road trip"}"#,
+            ),
+        ]);
+        let b = built(&t);
+        assert_eq!(b.resources, 1, "{:#?}", b);
+        assert!(
+            b.text
+                .contains("  token json token as x-nd-authorization Bearer\n"),
+            "{}",
+            b.text
+        );
+        assert!(b.notes.is_empty(), "{:?}", b.notes);
+        assert!(
+            b.text.contains("  firstuser POST /auth/createAdmin"),
+            "{}",
+            b.text
+        );
+        assert!(
+            b.text.contains("  header X-App-Key: {appkey}\n"),
+            "{}",
+            b.text
+        );
+        assert!(
+            b.text
+                .contains("  setup POST /api/app {\"name\":\"player\"}\n  keep appkey key\n"),
+            "{}",
+            b.text
+        );
+        assert!(
+            b.text.contains("  header x-nd-client-unique-id: c-1\n"),
+            "{}",
+            b.text
+        );
+        assert!(!b.text.contains("  header Idempotency-Key:"), "{}", b.text);
+        assert!(
+            b.text
+                .contains("  idempotency header Idempotency-Key\n  retry 60 4"),
+            "{}",
+            b.text
+        );
+        assert!(!b.text.contains(jwt), "{}", b.text);
+        assert!(
+            b.said
+                .iter()
+                .any(|x| x.contains("retried with the same key")),
+            "{:?}",
+            b.said
+        );
+    }
+
+    #[test]
+    fn csrf_tokens_from_a_json_page_and_a_form_s_input() {
+        let tok = "95e7c8f3328ad00bd8cea2129bb4e403.d2b09";
+        let html_tok = "Wq8zL1v0aB3cD5eF7gH9";
+        let page = format!(
+            r#"<html><form method="post"><input type="hidden" name="_token" value="{html_tok}"><input name="password" type="password"></form></html>"#
+        );
+        let t = har(vec![
+            entry(
+                "GET",
+                "http://localhost:8080/login",
+                &[],
+                None,
+                200,
+                &[],
+                &page,
+            ),
+            entry(
+                "POST",
+                "http://localhost:8080/login",
+                &[("Content-Type", "application/x-www-form-urlencoded")],
+                Some((
+                    "application/x-www-form-urlencoded",
+                    &format!("_token={html_tok}&password=notes-pass-1"),
+                )),
+                302,
+                &[
+                    (
+                        "Set-Cookie",
+                        "app.sid=s%3Aabcdef0123456789; Path=/; HttpOnly",
+                    ),
+                    ("Location", "/"),
+                ],
+                "",
+            ),
+            entry(
+                "GET",
+                "http://localhost:8080/bootstrap",
+                &[("Cookie", "app.sid=s%3Aabcdef0123456789")],
+                None,
+                200,
+                &[],
+                &format!(r#"{{"loggedIn":true,"csrfToken":"{tok}"}}"#),
+            ),
+            entry(
+                "POST",
+                "http://localhost:8080/api/notes",
+                &[
+                    ("Cookie", "app.sid=s%3Aabcdef0123456789"),
+                    ("x-csrf-token", tok),
+                    ("Content-Type", "application/json"),
+                ],
+                Some((
+                    "application/json",
+                    r#"{"title":"Trip packing list","type":"text"}"#,
+                )),
+                200,
+                &[],
+                r#"{"note":{"noteId":"0HIDns83bDVb"}}"#,
+            ),
+            entry(
+                "GET",
+                "http://localhost:8080/api/notes/0HIDns83bDVb",
+                &[
+                    ("Cookie", "app.sid=s%3Aabcdef0123456789"),
+                    ("x-csrf-token", tok),
+                ],
+                None,
+                200,
+                &[],
+                r#"{"noteId":"0HIDns83bDVb","title":"Trip packing list"}"#,
+            ),
+        ]);
+        let b = built(&t);
+        assert_eq!(b.resources, 1, "{:#?}", b);
+        let want = [
+            "  csrf GET /login html _token\n  login POST /login form _token={csrf}&password=notes-pass-1\n  token cookie app.sid\n  csrf GET /bootstrap json csrfToken\n",
+            "  header x-csrf-token: {csrf}\n",
+            "  write POST /api/notes {\"title\":\"{v}\",\"type\":\"text\"}\n",
+            "  sid json note.noteId\n  read /api/notes/{sid}\n",
+        ];
+        for w in want {
+            assert!(b.text.contains(w), "{w}\n{}", b.text);
+        }
+        assert!(!b.text.contains("setup GET /bootstrap"), "{}", b.text);
+        assert!(
+            !b.text.contains(tok) && !b.text.contains(html_tok),
+            "{}",
+            b.text
+        );
+        assert!(!b.notes.iter().any(|n| n.contains("CSRF")), "{:?}", b.notes);
+        // the HTML reader of the converter
+        assert_eq!(html_name_of(&page, html_tok).as_deref(), Some("_token"));
+        assert_eq!(
+            html_name_of("<meta content='m1234567' name=csrf-token>", "m1234567").as_deref(),
+            Some("csrf-token")
+        );
+        assert_eq!(html_name_of("<p>Wq8zL1v0aB3cD5eF7gH9</p>", html_tok), None);
+    }
+
+    #[test]
+    fn a_multipart_sign_in_stays_multipart() {
+        let mp = |fields: &[(&str, &str)]| -> String {
+            let mut o = String::new();
+            for (k, v) in fields {
+                o.push_str(&format!(
+                    "------B\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n"
+                ));
+            }
+            o.push_str("------B--\r\n");
+            o
+        };
+        let ct = "multipart/form-data; boundary=----B";
+        let t = har(vec![
+            entry(
+                "POST",
+                "http://localhost:9000/api/auth/token",
+                &[("Content-Type", ct)],
+                Some((
+                    ct,
+                    &mp(&[
+                        ("username", "chef"),
+                        ("password", "mealie-pass-1"),
+                        ("remember_me", "true"),
+                    ]),
+                )),
+                200,
+                &[],
+                r#"{"access_token":"eyJhbGciOiJIUzI1NiJ9.chef.sig999","token_type":"bearer"}"#,
+            ),
+            entry(
+                "POST",
+                "http://localhost:9000/api/recipes",
+                &[("Authorization", "Bearer eyJhbGciOiJIUzI1NiJ9.chef.sig999")],
+                Some(("application/json", r#"{"name":"Lemon pancakes"}"#)),
+                201,
+                &[],
+                r#""lemon-pancakes""#,
+            ),
+            entry(
+                "GET",
+                "http://localhost:9000/api/recipes/lemon-pancakes",
+                &[("Authorization", "Bearer eyJhbGciOiJIUzI1NiJ9.chef.sig999")],
+                None,
+                200,
+                &[],
+                r#"{"slug":"lemon-pancakes","name":"Lemon pancakes"}"#,
+            ),
+        ]);
+        let b = built(&t);
+        assert_eq!(b.resources, 1, "{:#?}", b);
+        assert!(
+            b.text.contains(
+                "  login POST /api/auth/token multipart username=chef password=mealie-pass-1 remember_me=true\n"
+            ),
+            "{}",
+            b.text
+        );
+        assert!(b.text.contains("  token json access_token\n"), "{}", b.text);
     }
 
     #[test]
