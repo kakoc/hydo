@@ -104,30 +104,8 @@ pub fn refusals(ex: &Ex, strategy: &str, kind: EngineKind, vcpus: u32, epoch: u6
     let mut out = Vec::new();
     // Milestone 559 (tentative number): the races need a port to slot, and tc in the image
     if strategy == "races" {
-        let (fronts, stores) = ex.race_ports();
-        if fronts.is_empty() && stores.is_empty() {
-            out.push(
-                "hydo explore: --strategy races: no service of this image has a port, so there \
-                 is no request to make meet; give the services their port: (hydo guide races)"
-                    .into(),
-            );
-        } else if ex
-            .space
-            .as_ref()
-            .is_some_and(|sp| !sp.has_fault("network") && !sp.has_fault("oneway"))
-        {
-            out.push(
-                "hydo explore: --strategy races: this image's faults: lists neither network nor \
-                 oneway, so it has no tc to hold packets in slots; add network to faults: and \
-                 build the image again (hydo guide races)"
-                    .into(),
-            );
-        } else if ex.backend == Backend::Hvm && !ex.hvm_tc {
-            out.push(
-                "hydo explore: --strategy races: this image has no tc, so it cannot hold \
-                 packets in slots; rebuild it with hydo build (hydo guide races)"
-                    .into(),
-            );
+        if let Some(why) = ex.races_refusal() {
+            out.push(format!("hydo explore: --strategy races: {why}"));
         }
     }
     let base = bare(ex);

@@ -1,0 +1,9 @@
+#!/bin/sh
+# hydo: timeout=20
+# One ticket for buyer b<id>: GET /buy; a seat is acknowledged, a sold-out answer is a failure
+id=$HYDO_CMD_ID
+r=$(timeout 10 wget -q -O- "http://127.0.0.1:8080/buy?who=b$id" 2>/dev/null)
+case "$r" in
+  seat*) echo "b$id" >> $HYDO_ACKED; echo "b$id ack" >> $HYDO_OUTCOMES ;;
+  *) echo "b$id failed" >> $HYDO_OUTCOMES; exit 1 ;;
+esac

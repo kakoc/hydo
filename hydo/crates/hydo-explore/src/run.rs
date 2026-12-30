@@ -926,6 +926,21 @@ fn setup(a: Args, env: &Env) -> Cx {
             eprintln!("{TEST_DEFAULT_NOTE}");
         }
     }
+    // Milestone 565 (tentative number): the seeds of races among the seeds of `random`, when
+    // the image can run them (a port to slot, tc); without, every seed draws faults as before
+    let every = races_every_of(&a, cx.epoch);
+    if every > 0 && a.sweep.is_none() && a.schedule.is_none() && !a.no_faults {
+        match cx.ex.races_refusal() {
+            None => {
+                cx.ex.races_every = every;
+                eprintln!("{}", races_note(every, a.races_every.is_none()));
+            }
+            Some(why) if a.races_every.is_some() => {
+                eprintln!("hydo explore: --races-every: no seed looks for races: {why}")
+            }
+            Some(_) => {}
+        }
+    }
     // Milestone 345: the options the engine or the image cannot use, all at once
     let kind = crate::refuse::kind_of(&cx.ex, cx.kvm);
     let mut lines = crate::refuse::refusals(&cx.ex, &a.strategy, kind, cx.vcpus as u32, cx.epoch);
@@ -966,6 +981,58 @@ pub fn new_faults_by_default(a: &Args, epoch: u64) -> bool {
         && !a.no_new_faults
         && matches!(a.strategy.as_str(), "random" | "swarm")
         && hydo_image::defaults(epoch, "").explore_new_faults
+}
+
+/// Milestone 565 (tentative number): every how many seeds of the strategy `random` look for
+/// races: `--races-every N`, else [`hydo_image::EXPLORE_RACES_EVERY`] for an image built at the
+/// fingerprint epoch 12 or later ([`hydo_image::EpochDefaults::explore_races`]), else 0 (none).
+/// The other strategies draw as before.
+pub fn races_every_of(a: &Args, epoch: u64) -> u64 {
+    if a.strategy != "random" {
+        return 0;
+    }
+    match a.races_every {
+        Some(n) => n.max(0) as u64,
+        None if hydo_image::defaults(epoch, "").explore_races => hydo_image::EXPLORE_RACES_EVERY,
+        None => 0,
+    }
+}
+
+/// Milestone 565 (tentative number): the line that names the seeds of races.
+pub fn races_note(every: u64, by_default: bool) -> String {
+    let which = if every == 1 {
+        "every seed".to_string()
+    } else {
+        format!(
+            "every {} seed ({}, {}, {}, ...)",
+            ordinal(every),
+            every,
+            2 * every,
+            3 * every
+        )
+    };
+    format!(
+        "hydo explore: {which} draws no fault: it makes concurrent requests meet, with lockstep \
+         slots on the services' ports and several commands in every round, to find races \
+         between requests (hydo guide races).{}",
+        if by_default {
+            " It does so by default from the fingerprint epoch 12 on; --races-every 0 leaves them \
+             out."
+        } else {
+            ""
+        }
+    )
+}
+
+fn ordinal(n: u64) -> String {
+    let suffix = match (n % 10, n % 100) {
+        (_, 11..=13) => "th",
+        (1, _) => "st",
+        (2, _) => "nd",
+        (3, _) => "rd",
+        _ => "th",
+    };
+    format!("{n}{suffix}")
 }
 
 /// Milestone 461 (tentative number): the line of [`test_default_applies`]'s default.
