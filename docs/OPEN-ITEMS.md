@@ -5328,3 +5328,50 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       its own protocol, and no plan drives Dkron's job API.
     - The default at the epoch 12 (`EpochDefaults::drive_retries`) and hydo-drive's re-pin wait
       for the lead's pass.
+
+326. What Milestone 567 (tentative number), the account of a failure, leaves open.
+    The number may change at the merge, because other branches add items too.
+    - The likely cause is a rule over the type of fault and the broken promise. hydo does not read
+      the app's code, so the account names a place in the code only when a log line or a stack
+      names one. In the nine measured examples, only InvoiceShelf's log named one, and it was in
+      a library.
+    - The account compares the run with no passing run. The facts that the upstream reports
+      took from a contrast run are not in it. Examples are the kill of Zipline that loses nothing,
+      the graceful stop of OpnForm, and the serial runs of EverShop and Kimai. `hydo explain --why` makes such runs, at
+      their cost.
+    - An exploration keeps no services' logs, so a problem's account in `hydo report` of an
+      exploration quotes no log lines. Its run directory (`hydo inspect diagnose --problem N`)
+      has them.
+    - A run without history records (`HYDO-HIST`) gives no times, and the ids are ordered by the
+      confirmed list only. A check whose output names ids that no history record holds gives
+      no "when" sentence (EverShop's orders, Kimai's timers).
+    - The system's name is the manifest's `name:` when no README spells it (`Opnform-dur`, and
+      `Production` for InvoiceShelf's import).
+    - The goldens `hydo/crates/hydo-cli/tests/golden/report/run.html`, `run.txt`,
+      `exploration.html` and `exploration.txt` hold the pages and texts before the account. They
+      need `HYDO_BLESS=1` at the merge.
+
+327. What Milestone 570 (tentative number), the contrast runs, leaves open.
+    The number may change at the merge, because other branches add items too.
+    - A test command that sends its requests at once by itself gets no serial contrast. hydo
+      changes only how many commands run at once, so EverShop's race (four checkouts in one
+      command) has no contrast. A workload setting that tells a command to send one at a time
+      would close it.
+    - A check that also fails for a second reason hides the contrasts. PhotoPrism's check of
+      album pairs fails after a clock step with `404 Album not found`. Without a step, and with
+      every smaller step, it fails with edits lost in a race (the example's finding 1), so each
+      clock contrast fails another way. The account then says only that the check also breaks
+      for another reason.
+    - A power cut after a kill (InvoiceShelf's `K=webapp@3+4 C=20`) gets no kill contrast,
+      because a schedule has one `K=` token. A list of both kills in one token would need its
+      own restart step for each service.
+    - The kill in place of a pause also loses what the paused service held in memory. For Svix,
+      the kill of Redis that loses the messages too does not tell an unreachable Redis from a
+      Redis that lost its queue.
+    - On a link (`N=a-b`, `N=a-*`) each direction carries requests and answers. The account
+      names the packets of each direction, and it says that only the answers were lost for a
+      service's port only.
+    - Each contrast is one run. hydo tries the moved fault at two steps from it, and does not
+      search for the edges of the window.
+    - `hydo explore --contrast` runs the contrasts after the exploration, outside its pool of
+      workers. `hydo ci run` has no `--contrast`.

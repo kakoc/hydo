@@ -145,8 +145,14 @@ pub fn document(title: &str, body: &str) -> String {
 /// The top of a page: a small line naming the report with hydo's icon before it, the title, and
 /// the lead paragraph (all HTML).
 pub fn header(eyebrow: &str, title: &str, lead: &str) -> String {
+    // Milestone 567 (tentative number): a failure's account stands in for the lead
+    let lead = if lead.is_empty() {
+        String::new()
+    } else {
+        format!("<p class=\"lead\">{lead}</p>\n")
+    };
     format!(
-        "<header>\n<p class=\"eyebrow\">{}{eyebrow}</p>\n<h1>{title}</h1>\n<p class=\"lead\">{lead}</p>\n</header>\n",
+        "<header>\n<p class=\"eyebrow\">{}{eyebrow}</p>\n<h1>{title}</h1>\n{lead}</header>\n",
         hydo_explore::brand::inline_icon()
     )
 }

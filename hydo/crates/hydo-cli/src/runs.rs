@@ -1005,8 +1005,18 @@ fn errors_one(
     res: Map<String, Value>,
     known: Option<&str>,
 ) -> Map<String, Value> {
-    let (mut res, an) =
-        hydo_errors::for_run_dir(outdir, sched, res, known, &mut |l| println!("{l}"));
+    errors_with(outdir, sched, res, known, &mut |l| println!("{l}"))
+}
+
+/// [`errors_one`] with its lines given to `say`.
+fn errors_with(
+    outdir: &Path,
+    sched: &str,
+    res: Map<String, Value>,
+    known: Option<&str>,
+    say: &mut dyn FnMut(&str),
+) -> Map<String, Value> {
+    let (mut res, an) = hydo_errors::for_run_dir(outdir, sched, res, known, &mut |l| say(l));
     if let Some((an, k)) = an {
         res.insert(hydo_explore::results::ERRLOG.into(), an.to_json());
         res.insert(
@@ -1214,6 +1224,34 @@ pub fn try_run_to_dir_scripted(
     opts: &RunOpts,
     script: Option<String>,
 ) -> Result<Option<hydo_results::Run>, String> {
+    run_to_dir_with(ctx, image, image_sha, sched, outdir, opts, script, false)
+}
+
+/// [`try_run_to_dir`] without the error scan's lines on stdout (Milestone 570, tentative number:
+/// the contrast runs, which run side by side and would interleave them; the scan is still in
+/// each run's `result.json`).
+pub fn try_run_to_dir_silent(
+    ctx: &Ctx,
+    image: &Path,
+    image_sha: Option<String>,
+    sched: &str,
+    outdir: &Path,
+    opts: &RunOpts,
+) -> Result<Option<hydo_results::Run>, String> {
+    run_to_dir_with(ctx, image, image_sha, sched, outdir, opts, None, true)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_to_dir_with(
+    ctx: &Ctx,
+    image: &Path,
+    image_sha: Option<String>,
+    sched: &str,
+    outdir: &Path,
+    opts: &RunOpts,
+    script: Option<String>,
+    silent: bool,
+) -> Result<Option<hydo_results::Run>, String> {
     let eargs = opts.eargs(image);
     let set = |p: &mut hydo_control::Plan| {
         if script.is_some() {
@@ -1234,7 +1272,11 @@ pub fn try_run_to_dir_scripted(
         return Ok(None);
     };
     let res = host_checks(outdir, result_map(&r), true);
-    let res = errors_one(outdir, sched, res, None);
+    let res = if silent {
+        errors_with(outdir, sched, res, None, &mut |_| {})
+    } else {
+        errors_one(outdir, sched, res, None)
+    };
     let run = run_document(
         outdir,
         image,
@@ -1409,11 +1451,15 @@ pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
     if argv.iter().any(|a| a == "-h" || a == "--help") {
         println!(
             "usage: hydo run [IMG] \"<schedule>\" [--image IMG] [--set KEY=VALUE] [--out DIR] [--known-errors FILE] \
-             [--no-diagnose] [--memory] [--json] [--record-findings] [--exit-zero] [--vcpus N] [--turn-margin N] [--run-limit SECS]{}\n{RUN_OPTS_HELP}\n{RUN_LIMIT_HELP}\n  \
+             [--no-diagnose] [--memory] [--json] [--contrast] [--record-findings] [--exit-zero] [--vcpus N] [--turn-margin N] [--run-limit SECS]{}\n{RUN_OPTS_HELP}\n{RUN_LIMIT_HELP}\n  \
              --set KEY=VALUE  run the image built with that build parameter (`hydo build --set`; repeat\n                   \
              it for more)\n  \
              --memory         after the run, print each service's peak memory (one more replay\n                   \
              to the run's end; the run itself is unchanged)\n  \
+             --contrast       after a failure, run a few variations of the schedule picked by the\n                   \
+             kind of failure (a kill in place of a power cut, a graceful stop, the same\n                   \
+             commands one at a time ...) and say in the failure's account what they show\n                   \
+             (`hydo guide inspect`); --contrast-budget SECS: start none after SECS (1800)\n  \
              --record-findings  record the run's finding in the findings store at its end\n                   \
              ($HYDO_FINDINGS_STORE or ~/.hydo/findings; `hydo findings --help`)\n  \
              --json           a refusal is also one JSON line on stdout, {{\"refused\": \"<reason>\", \"status\": 5}}\n  \
@@ -1483,6 +1529,8 @@ pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
         }
         None => false,
     };
+    // Milestone 570 (tentative number): `--contrast [--contrast-budget SECS]`
+    let contrast = crate::contrast::take_flags(&mut args).unwrap_or_else(|e| die(&e));
     let opts = RunOpts::take(ctx, &mut args);
     let image = find_image(ctx, &mut args);
     if args.len() != 1 {
@@ -1544,6 +1592,29 @@ pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
         ctx.backend_name(),
     );
     write_run_document(&outdir, &run);
+    // M178: why a failed run failed, after everything the run recorded is written (the
+    // evidence is read by a separate replay; `--no-diagnose` skips it). Milestone 567 (tentative
+    // number): then the failure's account, first, and the technical lines below it
+    let mut run = run;
+    let diagnosis = if run.verdict.kind != "ok" {
+        let d = crate::inspect::diagnose::for_run(ctx, &outdir, !no_diagnose);
+        if let Some(d) = &d {
+            run.diagnosis = Some(d.clone());
+            write_run_document(&outdir, &run);
+        }
+        d
+    } else {
+        None
+    };
+    if let (Some(budget), false) = (contrast, run.verdict.kind == "ok") {
+        crate::contrast::for_run(ctx, &image, &opts, &outdir, &run, budget);
+    }
+    let shown = outdir.display().to_string();
+    if let Some(a) = crate::htmlreport::account::of_run(&outdir, &run, &shown) {
+        println!();
+        print!("{}", crate::htmlreport::account::text(&a));
+        println!("\nDetails:");
+    }
     for l in eventually_lines(&run) {
         println!("{l}");
     }
@@ -1581,10 +1652,8 @@ pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
     } else {
         status::of_kind(&run.verdict.kind)
     };
-    // M178: why a failed run failed, after everything the run recorded is written (the
-    // evidence is read by a separate replay; `--no-diagnose` skips it)
     if run.verdict.kind != "ok" {
-        if let Some(d) = crate::inspect::diagnose::for_run(ctx, &outdir, !no_diagnose) {
+        if let Some(d) = diagnosis {
             println!("hydo: diagnosis: {}", d.summary);
             if let Some(l) = d.likely.first() {
                 println!("hydo: likely: {l}");
@@ -1603,9 +1672,6 @@ pub fn cmd_run(ctx: &Ctx, argv: &[String]) -> i32 {
                 "hydo: details in {} (\"diagnosis\"); look inside: {look}",
                 outdir.join(hydo_results::RUN_DOC).display(),
             );
-            let mut run = run;
-            run.diagnosis = Some(d);
-            write_run_document(&outdir, &run);
         }
     }
     if memory {

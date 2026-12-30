@@ -11,6 +11,50 @@ diagnosis, the stacks, the values, a file and a command's output, and the same J
 the other calls. A call that fails prints `"type": "inspect-error"` with `message` and `try`
 (commands that would work) and exits with status 2.
 
+## The account of a failure
+
+For a failed run, `hydo run` and `hydo report <run dir>` first print the account of the failure:
+six short parts in plain words, made from the run's own files. `hydo report` of an exploration
+prints one account for each problem, and `hydo explore` ends with the account of its first
+problem. The web page of `hydo report --html` shows the same parts at its top.
+
+| Part | What it says | Where hydo reads it |
+|---|---|---|
+| What your app promised | the failing check, in its `msg:` or `# hydo-msg:` words | `hydo.yaml`, `checks/` |
+| What hydo did | each fault, with the last request your app confirmed before it and how long after | the history records (`HYDO-HIST`) and the faults of the run's console |
+| What happened instead | what the check found, the ids it names, and when your app had confirmed them | the verdict, the claims, the check's output, the read-back |
+| The likely cause | what the fault and the broken promise point to, and the error lines and code places of the logs | the error scan (`errors:`), `logs/`, the diagnosis |
+| See it again | the `hydo run` command, and `hydo inspect start` for the moment it failed | the schedule |
+| How sure | how often hydo ran the schedule, and whether every run was the same | `hydo repro` runs in the run directory, an exploration's shrink and replays |
+
+The likely cause is a rule over these facts, not a guess. Examples are a crash that lost what was
+confirmed before it, and a power cut that lost what was not synced. Others are a pause during
+which the app answered, and a race: a rule that broke with no fault while requests ran at once. Read the cause lines of
+the logs and the code places to confirm it. The technical lines, `hydo: diagnosis:` and `hydo:
+likely:`, follow under `Details:`.
+
+## Contrast runs
+
+`hydo run --contrast "<schedule>"` runs a failing schedule, then up to three contrast runs. A
+contrast run is the same schedule with one change, picked by the type of failure:
+
+| The failure | The contrasts |
+|---|---|
+| a power cut | a kill of every service at the same step; the cut two steps earlier and later |
+| a kill | a graceful stop (SIGTERM) at the same step; the kill two steps earlier and later |
+| a pause | a kill in place of the pause; a pause of one step; the pause two steps later |
+| a race | the same commands one at a time; the schedule without its network fault |
+| a clock step | a tenth of the step and one second; the same step the other way |
+| a network fault | the fault on each direction alone; the fault for one step |
+
+The contrasts run side by side when the machine has room, and none starts after 1800 s
+(`--contrast-budget SECS`). The account says what they show in its likely cause. An
+example is "A kill of every service at the same step loses nothing, so the data was in memory."
+It lists each contrast with its outcome and its `hydo
+run` command. `hydo explore --contrast` does the same for each problem after the exploration.
+Each contrast is a run directory under `contrast/` in the run's directory: `hydo repro` of it
+runs it again and compares its fingerprint. hydo has no contrast for a failing disk.
+
 ## 1. Read the diagnosis first (free)
 
 `hydo run` writes `diagnosis` into the run directory's `result.json` when a run fails, and prints

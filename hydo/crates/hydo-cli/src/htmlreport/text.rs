@@ -31,6 +31,11 @@ pub(super) fn wrapped(text: &str) -> String {
     wrap(text, "")
 }
 
+/// [`hang`] for the account (Milestone 567).
+pub(super) fn wrap_with(text: &str, first: &str, indent: &str) -> String {
+    hang(first, text, indent)
+}
+
 /// `text` without backquotes, wrapped to [`WIDTH`]: `first` before the first line and `indent`
 /// before the others.
 fn hang(first: &str, text: &str, indent: &str) -> String {
@@ -212,6 +217,12 @@ pub(super) fn item(n: usize, it: &super::Item, label: &str, shown: &str, own: us
         } else {
             o.push_str(&wrap(&format!("{label}."), INDENT));
         }
+        // Milestone 567 (tentative number): the failure's account, in place of the steps, what
+        // hydo saw and the advice
+        if let Some(a) = &it.account {
+            o.push_str(&super::account::parts(a, INDENT));
+            return item_tail(o, it, shown, own);
+        }
         if !it.happens.is_empty() {
             o.push_str(&wrap(&it.happens, INDENT));
         }
@@ -243,6 +254,14 @@ pub(super) fn item(n: usize, it: &super::Item, label: &str, shown: &str, own: us
             "See it again"
         };
         o.push_str(&format!("{INDENT}{again}: {}\n", it.command));
+    }
+    item_tail(o, it, shown, own)
+}
+
+/// The lines of a problem after its words: the shrink that has not ended, the faults that a
+/// long composition word hides, the run directory and the accept lines.
+fn item_tail(mut o: String, it: &super::Item, shown: &str, own: usize) -> String {
+    {
         // Milestone 387: the report came before this problem's shrink ended
         if it.not_shrunk_yet {
             o.push_str(&format!(
@@ -344,6 +363,21 @@ fn seen(lines: &[story::Seen], indent: &str) -> String {
 /// "When it happens", "Is it a bug?", "What hydo saw" and "See it again", from the page's own
 /// story code; `hydo report --details` prints the technical report.
 pub fn run(dir: &Path, run: &Run, shown: &str) -> String {
+    // Milestone 567 (tentative number): a failure's account comes first; the plain story of the
+    // run is one level down, in the web page and `hydo report --details`
+    if let Some(a) = super::account::of_run(dir, run, shown) {
+        let mut o = super::account::text(&a);
+        o.push_str("\nNext:\n");
+        o.push_str(&format!(
+            "{INDENT}As one web page, with the run's timeline: hydo report --html {}\n",
+            quote(shown)
+        ));
+        o.push_str(&format!(
+            "{INDENT}The technical report: hydo report --details {}\n",
+            quote(shown)
+        ));
+        return o;
+    }
     let evs = super::events_of(dir, run, &RunFiles::default());
     let notes: Vec<&str> = evs.iter().map(|e| e.text.as_str()).collect();
     let image = run.image.as_ref().map(|i| i.path.as_str());
@@ -526,6 +560,18 @@ pub fn explore_end(dir: &Path, shown: &str) -> Option<String> {
         );
     }
     let mut o = wrap(&first, "");
+    // Milestone 567 (tentative number): the first problem's account, as `hydo report` shows it
+    if let Some(a) = st
+        .items
+        .iter()
+        .filter(|it| it.problem.attention != advice::Attention::FailingDisk)
+        .find_map(|it| it.account.as_ref())
+    {
+        o.push('\n');
+        o.push_str(&wrap(&format!("The first problem: {}", a.title), ""));
+        o.push_str(&super::account::parts(a, ""));
+        o.push('\n');
+    }
     let report = on_dir("hydo report", shown);
     o.push_str(&if st.items.is_empty() {
         format!("What held: {report}\n")

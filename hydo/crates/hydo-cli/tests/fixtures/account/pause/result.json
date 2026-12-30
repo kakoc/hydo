@@ -1,0 +1,384 @@
+{
+ "v": 1,
+ "type": "run",
+ "hydo_version": "0.16.0",
+ "epoch": 11,
+ "schedule": "disk=none dseed=0 | run P=redis@5+5 W=680546dd,p4,q1,r3000",
+ "verdict": {
+  "kind": "violation",
+  "text": "HYDO-ORACLE: VIOLATION [hooks.no-loss] m5 was acknowledged to process 5 at 218.535 s and never delivered in channel hooks, which was drained",
+  "guest": "HYDO-ORACLE: OK invariants=1 held (compose.commands: started=20 ok=20 failed=0 timeout=0 violation=0 killed=0 skipped=0)"
+ },
+ "fingerprints": {
+  "fp": "6cd58de3865338eb",
+  "wfp": "0713b62713412224",
+  "ctl": "713bbf29f242eb9b"
+ },
+ "findings": [
+  {
+   "kind": "assertion",
+   "id": "hooks.no-loss",
+   "status": "violation",
+   "message": "every message that Svix accepted reaches the endpoint: no-loss",
+   "details": {
+    "assertion": "always",
+    "details": {
+     "check": "messages",
+     "claim": "no-loss",
+     "judged": 16,
+     "ops": 38,
+     "out": "m5 was acknowledged to process 5 at 218.535 s and never delivered in channel hooks, which was drained",
+     "undecided": 0,
+     "witness": [
+      {
+       "boot": 0,
+       "channel": "hooks",
+       "done": 12,
+       "done_ns": 218535015000,
+       "group": "-",
+       "items": [
+        "m5;o=m5"
+       ],
+       "op": "send",
+       "outcome": "ok",
+       "position": 10,
+       "process": "5",
+       "time_ns": 213482890000
+      },
+      {
+       "channel": "hooks",
+       "group": "-",
+       "op": "drained",
+       "position": 74,
+       "process": "100000"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "kind": "history-check",
+   "id": "hooks.no-phantom",
+   "status": "ok",
+   "message": "every delivered message was sent before it was delivered (16 judged, 0 undecided)",
+   "details": {
+    "check": "messages",
+    "history": "hooks",
+    "description": "every message that Svix accepted reaches the endpoint: no-phantom",
+    "details": {
+     "check": "messages",
+     "claim": "no-phantom",
+     "judged": 16,
+     "ops": 38,
+     "out": "every delivered message was sent before it was delivered (16 judged, 0 undecided)",
+     "undecided": 0
+    }
+   }
+  },
+  {
+   "kind": "history-check",
+   "id": "hooks.no-loss",
+   "status": "violation",
+   "message": "m5 was acknowledged to process 5 at 218.535 s and never delivered in channel hooks, which was drained",
+   "details": {
+    "check": "messages",
+    "history": "hooks",
+    "description": "every message that Svix accepted reaches the endpoint: no-loss",
+    "details": {
+     "check": "messages",
+     "claim": "no-loss",
+     "judged": 16,
+     "ops": 38,
+     "out": "m5 was acknowledged to process 5 at 218.535 s and never delivered in channel hooks, which was drained",
+     "undecided": 0,
+     "witness": [
+      {
+       "boot": 0,
+       "channel": "hooks",
+       "done": 12,
+       "done_ns": 218535015000,
+       "group": "-",
+       "items": [
+        "m5;o=m5"
+       ],
+       "op": "send",
+       "outcome": "ok",
+       "position": 10,
+       "process": "5",
+       "time_ns": 213482890000
+      },
+      {
+       "channel": "hooks",
+       "group": "-",
+       "op": "drained",
+       "position": 74,
+       "process": "100000"
+      }
+     ]
+    },
+    "explanation": "  process 5 send hooks m5;o=m5 -> ok (t=213.483-218.535s, positions 10-12)\n  process 100000 drained hooks - (t=326.017s, position 74)"
+   }
+  },
+  {
+   "kind": "error-log",
+   "id": "baada37f1671",
+   "status": "new",
+   "message": "[postgres] <time> UTC [#] ERROR: duplicate key value violates unique constraint 'ix_message_uid_unique_app_cond'",
+   "details": {
+    "service": "postgres",
+    "source": "log",
+    "template": "<time> UTC [#] ERROR: duplicate key value violates unique constraint 'ix_message_uid_unique_app_cond'",
+    "example": "2026-12-24 00:00:37.730 UTC [446] ERROR:  duplicate key value violates unique constraint 'ix_message_uid_unique_app_cond'",
+    "lines": 4,
+    "at": [
+     "5"
+    ]
+   }
+  }
+ ],
+ "messages": [
+  {
+   "id": "hooks",
+   "history": "hooks",
+   "declaration": {
+    "acknowledgement": "none",
+    "claims": {
+     "after_ack": "allowed",
+     "dead_letter": "none",
+     "delay": "none",
+     "delivery": "at-least-once",
+     "duplicates": "allowed",
+     "fan_out": "none",
+     "lease": "none",
+     "linearizable": "none",
+     "members": "any",
+     "order": {
+      "batch": "unordered",
+      "kind": "none",
+      "scope": "key"
+     },
+     "processing": "any"
+    },
+    "clock_steps": "undecided",
+    "measures": {
+     "channels": "all",
+     "quantiles": [
+      0.5,
+      0.95,
+      0.99,
+      1
+     ],
+     "windows": true
+    }
+   },
+   "claims": [
+    {
+     "claim": "no-phantom",
+     "id": "hooks.no-phantom",
+     "status": "held",
+     "judged": 16,
+     "undecided": 0,
+     "summary": "every delivered message was sent before it was delivered (16 judged, 0 undecided)"
+    },
+    {
+     "claim": "no-loss",
+     "id": "hooks.no-loss",
+     "status": "violated",
+     "judged": 16,
+     "undecided": 0,
+     "summary": "m5 was acknowledged to process 5 at 218.535 s and never delivered in channel hooks, which was drained"
+    }
+   ],
+   "measures": {
+    "sends": {
+     "fail": 0,
+     "info": 0,
+     "invoked": 20,
+     "ok": 20,
+     "recovered": 0
+    },
+    "lost": [
+     {
+      "channel": "hooks",
+      "group": "-",
+      "count": 4,
+      "first": [
+       "m5",
+       "m6",
+       "m7",
+       "m8"
+      ]
+     }
+    ],
+    "excused": {
+     "dead-lettered": 0,
+     "expired": 0,
+     "possibly-consumed": 0,
+     "rejected": 0,
+     "undecided": 0
+    },
+    "unexpected": 0,
+    "aborted": 0,
+    "deliveries": {
+     "total": 16,
+     "messages": 16,
+     "duplicate_rate": 0.0,
+     "max_per_message": 1,
+     "histogram": {
+      "1": 16,
+      "2": 0,
+      "3": 0,
+      "4+": 0
+     }
+    },
+    "redeliveries": {
+     "after-ack": 0,
+     "after-lease": 0,
+     "after-nack": 0,
+     "during-lease": 0,
+     "undecided": 0
+    },
+    "stored_copies": 0,
+    "processing": 0,
+    "group_overlap": 0,
+    "reorders": [
+     {
+      "channel": "hooks",
+      "group": "-",
+      "inverted_pairs": 40,
+      "max_distance": 10
+     }
+    ],
+    "latency": {
+     "final_ack": {
+      "count": 0.0
+     },
+     "first_delivery": {
+      "count": 16.0,
+      "q0.5": 91337.779,
+      "q0.95": 127882.961,
+      "q0.99": 127882.961,
+      "q1": 127882.961
+     }
+    },
+    "held": {
+     "count": 0.0
+    },
+    "invisible": {
+     "lease_ratio": {
+      "count": 0.0
+     },
+     "ms": {
+      "count": 0.0
+     }
+    },
+    "unseen": 4,
+    "availability": {
+     "recv": {
+      "fail": 0,
+      "info": 0,
+      "ok": 16
+     },
+     "send": {
+      "fail": 0,
+      "info": 0,
+      "ok": 20
+     },
+     "sub": {
+      "fail": 0,
+      "info": 0,
+      "ok": 1
+     }
+    },
+    "across_boots": 0
+   },
+   "ops": 38
+  }
+ ],
+ "artifacts": {
+  "consoles": [
+   "one.log"
+  ],
+  "engine_log": "engine.log"
+ },
+ "engine": {
+  "backend": "kvm"
+ },
+ "diagnosis": {
+  "summary": "a check failed: VIOLATION [hooks.no-loss] m5 was acknowledged to process 5 at 218.535 s and never delivered in channel hooks, which was drained. No service exited and every readiness check passed; look at the state behind it with hydo inspect",
+  "failure": "violation",
+  "verdict_at": {
+   "point": "run:10154",
+   "conversation": "run",
+   "stop": 10154,
+   "at": 649728
+  },
+  "exits": [
+   {
+    "handle": "compose-step:5",
+    "command": "/bin/busybox sleep 325",
+    "status": 137,
+    "signal": 9,
+    "signal_name": "KILL",
+    "signal_by_hydo": true,
+    "at": {
+     "point": "run:4097",
+     "conversation": "run",
+     "stop": 4097,
+     "at": 262144
+    }
+   },
+   {
+    "handle": "compose-step:10",
+    "command": "/bin/busybox sleep 325",
+    "status": 137,
+    "signal": 9,
+    "signal_name": "KILL",
+    "signal_by_hydo": true,
+    "at": {
+     "point": "run:4781",
+     "conversation": "run",
+     "stop": 4781,
+     "at": 305920
+    }
+   },
+   {
+    "handle": "compose-drain",
+    "command": "/bin/busybox sleep 60",
+    "status": 137,
+    "signal": 9,
+    "signal_name": "KILL",
+    "signal_by_hydo": true,
+    "at": {
+     "point": "run:6865",
+     "conversation": "run",
+     "stop": 6865,
+     "at": 439296
+    }
+   },
+   {
+    "handle": "compose-step:20",
+    "command": "/bin/busybox sleep 325",
+    "status": 137,
+    "signal": 9,
+    "signal_name": "KILL",
+    "signal_by_hydo": true,
+    "at": {
+     "point": "run:6876",
+     "conversation": "run",
+     "stop": 6876,
+     "at": 440000
+    }
+   }
+  ],
+  "likely": [],
+  "kernel": [],
+  "evidence_status": "collected",
+  "evidence_note": "read in the guest at run:10154 by a replay of the run (the recorded run is unchanged); replayed because the run kept no log of receiver",
+  "evidence": [],
+  "next": [
+   "hydo inspect start hydo-out/pause --at end",
+   "hydo inspect events hydo-out/pause --kind exit,probe,fault,verdict"
+  ]
+ }
+}

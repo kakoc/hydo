@@ -33,6 +33,10 @@ pub fn known_errors_default() -> Option<String> {
 /// (Milestone 367; [`hydo_engine::children`]).
 pub const ENGINES_LIST: &str = "engines.txt";
 
+/// `hydo explore --contrast`'s time budget for the contrasts, when it was given (Milestone 570,
+/// tentative number).
+static CONTRAST: OnceLock<Option<u64>> = OnceLock::new();
+
 pub fn cmd_explore(ctx: &Ctx, argv: &[String]) -> i32 {
     use std::io::IsTerminal;
     // Milestone 299: one exploration per combination of the manifest's configs: (src/configs.rs)
@@ -73,6 +77,18 @@ pub fn cmd_explore(ctx: &Ctx, argv: &[String]) -> i32 {
              its VIOLATION"
         );
         return 2;
+    }
+    // Milestone 570 (tentative number): `--contrast [--contrast-budget SECS]` runs each
+    // problem's contrasts after the exploration
+    let contrast = match crate::contrast::take_flags(&mut args) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("hydo explore: {e}");
+            return 2;
+        }
+    };
+    if contrast.is_some() {
+        let _ = CONTRAST.set(contrast);
     }
     let plain = !json && std::io::stdout().is_terminal();
     let mut rc = explore_with(ctx, &args, plain);
@@ -298,6 +314,11 @@ pub fn explore_with(ctx: &Ctx, argv: &[String], plain: bool) -> i32 {
         }
         for line in walk_replays(ctx, Path::new(&out)) {
             eprintln!("hydo: {line}");
+        }
+    }
+    if let (0, Some(Some(budget))) = (rc, CONTRAST.get()) {
+        if ctx.config.pool.scripted_engine.is_none() {
+            crate::contrast::for_exploration(ctx, Path::new(&out), *budget);
         }
     }
     if rc == 0 && plain {
@@ -975,7 +996,11 @@ fn replays_at_once(ctx: &Ctx, doc: &hydo_results::Exploration, n: usize) -> usiz
 
 /// `f` of each job, at most `k` at once, in threads of this process; the answers in the jobs'
 /// order (Milestone 504, tentative number).
-fn side_by_side<T: Send, R: Send>(jobs: Vec<T>, k: usize, f: impl Fn(T) -> R + Sync) -> Vec<R> {
+pub(crate) fn side_by_side<T: Send, R: Send>(
+    jobs: Vec<T>,
+    k: usize,
+    f: impl Fn(T) -> R + Sync,
+) -> Vec<R> {
     if k <= 1 || jobs.len() <= 1 {
         return jobs.into_iter().map(f).collect();
     }

@@ -1,0 +1,16 @@
+hydo-ob: command: oracle r0-0 r0-1 r0-2 r0-3 r0-5 r0-4 r0-6 r0-7 r0-8 r0-9 r0-10 r0-11 r0-12 r0-13 r0-14 clock=1797984014
+hydo-ob: realtime clock set to 2026-12-23T00:00:00Z
+hydo-ob: recovery boot: realtime clock set to 2026-12-23T00:01:14Z (first boot at the cut: 1797984014, +60s)
+hydo-ob: mounted /dev/vda2 on /data (rw)
+hydo-stack: recovering from log
+hydo-ob: liveness anchor 'heal' at uptime=73.09s
+hydo-ob: liveness anchor 'start' at uptime=77.54s
+hydo-ob: postgresql ready after 1 polls
+hydo-ob: zipline ready after 1 polls
+HYDO-HIST drive 900001 invoke 140050000000 status r0 r0-0 r0-1 r0-10 r0-11 r0-12 r0-13 r0-14 r0-2 r0-3 r0-4 r0-5 r0-6 r0-7 r0-8 r0-9
+HYDO-HIST drive 900001 ok 140050000000 status r0 r0-0;o=5G23H4.png;s=ok;f=0 r0-1;o=kTKA4e.png;s=ok;f=0 r0-10;o=7cP525.png;s=ok;f=0 r0-11;o=Sp4dbI.png;s=ok;f=0 r0-12;o=hFzdrx.png;s=ok;f=0 r0-13;o=uBaWkG.png;s=ok;f=0 r0-14;o=nEUyZj.png;s=ok;f=0 r0-2;o=vT3XU8.png;s=ok;f=0 r0-3;o=mWLlUf.png;s=ok;f=0 r0-4;o=gxF1xN.png;s=ok;f=0 r0-5;o=sqWxWf.png;s=ok;f=0 r0-6;o=hG1qxw.png;s=ok;f=0 r0-7;o=MFATpA.png;s=ok;f=0 r0-8;o=PZPoHZ.png;s=ok;f=0 r0-9;o=NXEpau.png;s=ok;f=0
+hydo-ob: check writes: final read rc=0
+HYDO-CHECK-FINAL {"id":"writes","rc":0}
+hydo-ob: liveness drive_serves: ok after 6.51s (deadline 180s after heal)
+HYDO-ERRLOG-SUM {"boot":"recovery","steps":20,"lines":0,"kinds":0,"shown":0}
+HYDO-ORACLE: OK invariants=1 held (compose.commands: no composed workload ran in this boot)

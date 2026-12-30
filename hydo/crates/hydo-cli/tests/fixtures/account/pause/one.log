@@ -1,0 +1,141 @@
+hydo-ob: command: run P=redis@5+5 W=680546dd,p4,q1,r3000
+hydo-ob: knob W=680546dd,p4,q1,r3000 (test composer (W=))
+HYDO-CHECK {"acknowledgement":"none","claims":{"delivery":"at-least-once"},"history":"hooks","id":"hooks","msg":"every message that Svix accepted reaches the endpoint","type":"messages"}
+HYDO-COMPOSE plan W=680546dd,p4,q1,r3000 seed=1745176285 p=4 q=1 r=3000 n=0 rounds=20 entries=20
+HYDO-CMD start i=0 r=0 kind=parallel_driver cmd=parallel_driver_send
+HYDO-HIST hooks 0 invoke 198123914476 send hooks m0
+HYDO-HIST hooks 0 ok 198125911976 send hooks m0;o=msg_3NtdhbkYL39zhbsrFNcTNmzWnHt
+HYDO-CMD end i=0 cmd=parallel_driver_send rc=0 ms=10 status=ok
+HYDO-CMD start i=1 r=1 kind=parallel_driver cmd=parallel_driver_send
+HYDO-HIST hooks 1 invoke 201186494964 send hooks m1
+HYDO-HIST hooks 1 ok 201189404964 send hooks m1;o=msg_3NtdhzYnwuPpdGE0jbWXnIqEPGi
+HYDO-CMD end i=1 cmd=parallel_driver_send rc=0 ms=50 status=ok
+HYDO-CMD start i=2 r=2 kind=parallel_driver cmd=parallel_driver_send
+HYDO-HIST hooks 2 invoke 204249041907 send hooks m2
+HYDO-HIST hooks 2 ok 204251274407 send hooks m2;o=msg_3NtdiNRLLWi2eSV5IXhwuGk7vsz
+HYDO-CMD end i=2 cmd=parallel_driver_send rc=0 ms=50 status=ok
+HYDO-CMD start i=3 r=3 kind=parallel_driver cmd=parallel_driver_send
+HYDO-HIST hooks 3 invoke 207194137374 send hooks m3
+HYDO-HIST hooks 3 ok 207196199874 send hooks m3;o=msg_3NtdikN0p8Rdj03AnY0YOQLhK8g
+HYDO-CMD end i=3 cmd=parallel_driver_send rc=0 ms=10 status=ok
+HYDO-CMD start i=4 r=4 kind=parallel_driver cmd=parallel_driver_send
+HYDO-HIST hooks 4 invoke 210263197500 send hooks m4
+HYDO-HIST hooks 4 ok 210265015000 send hooks m4;o=msg_3Ntdj8HCrMuZecCnQRx58t0IpMX
+HYDO-CMD end i=4 cmd=parallel_driver_send rc=0 ms=10 status=ok
+hydo-ob: workload steps 0..4 rc=0
+hydo-ob: PAUSED redis before step 5
+HYDO-FAULT pause redis boot=1 step=5 wall_before_ms=1798070432472 up_before_ms=213276 wall_after_ms=1798070432474 up_after_ms=213278
+HYDO-CMD start i=5 r=5 kind=parallel_driver cmd=parallel_driver_send
+HYDO-HIST hooks 5 invoke 213482890000 send hooks m5
+HYDO-CMD start i=6 r=6 kind=parallel_driver cmd=parallel_driver_send
+HYDO-HIST hooks 6 invoke 216408829736 send hooks m6
+HYDO-HIST hooks 5 ok 218535015000 send hooks m5;o=m5
+HYDO-CMD end i=5 cmd=parallel_driver_send rc=0 ms=5070 status=ok
+HYDO-CMD start i=7 r=7 kind=parallel_driver cmd=parallel_driver_send
+HYDO-HIST hooks 7 invoke 219415074691 send hooks m7
+HYDO-HIST hooks 6 ok 221462662236 send hooks m6;o=m6
+HYDO-CMD end i=6 cmd=parallel_driver_send rc=0 ms=5060 status=ok
+HYDO-CMD start i=8 r=8 kind=parallel_driver cmd=parallel_driver_send
+HYDO-HIST hooks 8 invoke 222531268727 send hooks m8
+HYDO-HIST hooks 7 ok 224467327191 send hooks m7;o=m7
+HYDO-CMD end i=7 cmd=parallel_driver_send rc=0 ms=5100 status=ok
+HYDO-CMD start i=9 r=9 kind=parallel_driver cmd=parallel_driver_send
+HYDO-HIST hooks 9 invoke 225538351227 send hooks m9
+HYDO-HIST hooks 8 ok 227583743727 send hooks m8;o=m8
+HYDO-CMD end i=8 cmd=parallel_driver_send rc=0 ms=5060 status=ok
+hydo-ob: workload steps 5..9 rc=0
+hydo-ob: RESUMED redis before step 10
+HYDO-FAULT resume redis boot=1 step=10 wall_before_ms=1798070447737 up_before_ms=228541 wall_after_ms=1798070447738 up_after_ms=228542
+HYDO-HIST hooks 9 ok 228554424718 send hooks m9;o=msg_3Ntdl3ESmxtYF7N9nuXF4x0uhoU
+HYDO-CMD end i=9 cmd=parallel_driver_send rc=0 ms=3020 status=ok
+HYDO-CMD start i=10 r=10 kind=parallel_driver cmd=parallel_driver_send
+HYDO-HIST hooks 10 invoke 228578164718 send hooks m10
+HYDO-HIST hooks 10 ok 228581647218 send hooks m10;o=msg_3NtdlQveveY5TN2LRb9XGUN6WX8
+HYDO-CMD end i=10 cmd=parallel_driver_send rc=0 ms=20 status=ok
+HYDO-CMD start i=11 r=11 kind=parallel_driver cmd=parallel_driver_send
+HYDO-HIST hooks 11 invoke 231615535000 send hooks m11
+HYDO-HIST hooks 11 ok 231618220000 send hooks m11;o=msg_3NtdlobenbqcdNTtQ8U7JyS5zgm
+HYDO-CMD end i=11 cmd=parallel_driver_send rc=0 ms=20 status=ok
+HYDO-CMD start i=12 r=12 kind=parallel_driver cmd=parallel_driver_send
+HYDO-HIST hooks 12 invoke 234671051473 send hooks m12
+HYDO-HIST hooks 12 ok 234673048973 send hooks m12;o=msg_3NtdmCNM9kHhYVBEmg8dHaPpckW
+HYDO-CMD end i=12 cmd=parallel_driver_send rc=0 ms=10 status=ok
+HYDO-CMD start i=13 r=13 kind=parallel_driver cmd=parallel_driver_send
+HYDO-HIST hooks 13 invoke 237783285000 send hooks m13
+HYDO-HIST hooks 13 ok 237785450000 send hooks m13;o=msg_3Ntdmab0s9kEd9dcSKIGvNFnnug
+HYDO-CMD end i=13 cmd=parallel_driver_send rc=0 ms=20 status=ok
+HYDO-CMD start i=14 r=14 kind=parallel_driver cmd=parallel_driver_send
+HYDO-HIST hooks 14 invoke 240700194476 send hooks m14
+HYDO-HIST hooks 14 ok 240702126976 send hooks m14;o=msg_3NtdmxMCpyDm3yKB2tGkjt4lpj3
+HYDO-CMD end i=14 cmd=parallel_driver_send rc=0 ms=50 status=ok
+HYDO-CMD start i=15 r=15 kind=parallel_driver cmd=parallel_driver_send
+HYDO-HIST hooks 15 invoke 243807030000 send hooks m15
+HYDO-HIST hooks 15 ok 243808990000 send hooks m15;o=msg_3NtdnLh9qInXpJPKZY0mIzVhqbi
+HYDO-CMD end i=15 cmd=parallel_driver_send rc=0 ms=10 status=ok
+HYDO-CMD start i=16 r=16 kind=parallel_driver cmd=parallel_driver_send
+HYDO-HIST hooks 16 invoke 246800934973 send hooks m16
+HYDO-HIST hooks 16 ok 246803372473 send hooks m16;o=msg_3NtdnisMliizj0sD23ikyp6aUWr
+HYDO-CMD end i=16 cmd=parallel_driver_send rc=0 ms=10 status=ok
+HYDO-CMD start i=17 r=17 kind=parallel_driver cmd=parallel_driver_send
+HYDO-HIST hooks 17 invoke 249853939682 send hooks m17
+HYDO-HIST hooks 17 ok 249856042182 send hooks m17;o=msg_3Ntdo6oJ2Nf3eihwP0slL7rdHvx
+HYDO-CMD end i=17 cmd=parallel_driver_send rc=0 ms=60 status=ok
+HYDO-CMD start i=18 r=18 kind=parallel_driver cmd=parallel_driver_send
+HYDO-HIST hooks 18 invoke 252823172500 send hooks m18
+HYDO-HIST hooks 18 ok 252825597500 send hooks m18;o=msg_3NtdoTxk8o58UFOp0BHXJ1pT4op
+HYDO-CMD end i=18 cmd=parallel_driver_send rc=0 ms=10 status=ok
+HYDO-CMD start i=19 r=19 kind=parallel_driver cmd=parallel_driver_send
+HYDO-HIST hooks 19 invoke 255843862500 send hooks m19
+HYDO-HIST hooks 19 ok 255845775000 send hooks m19;o=msg_3NtdorVHZRD4dM24SAQmb9T5yJZ
+HYDO-CMD end i=19 cmd=parallel_driver_send rc=0 ms=20 status=ok
+HYDO-COMPOSE done started=20 ok=20 failed=0 timeout=0 violation=0 killed=0 skipped=0
+hydo-ob: workload steps 10..19 rc=0
+hydo-explore-acked: m0 m1 m2 m3 m4 m5 m6 m7 m8 m9 m10 m11 m12 m13 m14 m15 m16 m17 m18 m19 
+hydo-explore-failed: 
+hydo-explore-outcomes: m0=ack m1=ack m10=ack m11=ack m12=ack m13=ack m14=ack m15=ack m16=ack m17=ack m18=ack m19=ack m2=ack m3=ack m4=ack m5=ack m6=ack m7=ack m8=ack m9=ack
+hydo-explore-workload-done
+hydo-ob: command: go
+HYDO-HIST hooks 100000 invoke 256002602482 sub hooks - from=start
+HYDO-HIST hooks 100000 ok 256002854982 sub hooks - from=start
+HYDO-HIST hooks 100000 invoke 326008652482 recv hooks -
+HYDO-HIST hooks 100000 ok 326008872482 recv hooks - m0;o=msg_3NtdhbkYL39zhbsrFNcTNmzWnHt
+HYDO-HIST hooks 100000 invoke 326009164982 recv hooks -
+HYDO-HIST hooks 100000 ok 326009359982 recv hooks - m1;o=msg_3NtdhzYnwuPpdGE0jbWXnIqEPGi
+HYDO-HIST hooks 100000 invoke 326009652482 recv hooks -
+HYDO-HIST hooks 100000 ok 326009847482 recv hooks - m10;o=msg_3NtdlQveveY5TN2LRb9XGUN6WX8
+HYDO-HIST hooks 100000 invoke 326010142482 recv hooks -
+HYDO-HIST hooks 100000 ok 326010337482 recv hooks - m11;o=msg_3NtdlobenbqcdNTtQ8U7JyS5zgm
+HYDO-HIST hooks 100000 invoke 326010632482 recv hooks -
+HYDO-HIST hooks 100000 ok 326010827482 recv hooks - m12;o=msg_3NtdmCNM9kHhYVBEmg8dHaPpckW
+HYDO-HIST hooks 100000 invoke 326011122482 recv hooks -
+HYDO-HIST hooks 100000 ok 326011317482 recv hooks - m13;o=msg_3Ntdmab0s9kEd9dcSKIGvNFnnug
+HYDO-HIST hooks 100000 invoke 326011612482 recv hooks -
+HYDO-HIST hooks 100000 ok 326011897482 recv hooks - m14;o=msg_3NtdmxMCpyDm3yKB2tGkjt4lpj3
+HYDO-HIST hooks 100000 invoke 326012244982 recv hooks -
+HYDO-HIST hooks 100000 ok 326012439982 recv hooks - m15;o=msg_3NtdnLh9qInXpJPKZY0mIzVhqbi
+HYDO-HIST hooks 100000 invoke 326012779982 recv hooks -
+HYDO-HIST hooks 100000 ok 326012974982 recv hooks - m16;o=msg_3NtdnisMliizj0sD23ikyp6aUWr
+HYDO-HIST hooks 100000 invoke 326013269982 recv hooks -
+HYDO-HIST hooks 100000 ok 326013509982 recv hooks - m17;o=msg_3Ntdo6oJ2Nf3eihwP0slL7rdHvx
+HYDO-HIST hooks 100000 invoke 326013804982 recv hooks -
+HYDO-HIST hooks 100000 ok 326013999982 recv hooks - m18;o=msg_3NtdoTxk8o58UFOp0BHXJ1pT4op
+HYDO-HIST hooks 100000 invoke 326014294982 recv hooks -
+HYDO-HIST hooks 100000 ok 326014489982 recv hooks - m19;o=msg_3NtdorVHZRD4dM24SAQmb9T5yJZ
+HYDO-HIST hooks 100000 invoke 326014784982 recv hooks -
+HYDO-HIST hooks 100000 ok 326015019982 recv hooks - m2;o=msg_3NtdiNRLLWi2eSV5IXhwuGk7vsz
+HYDO-HIST hooks 100000 invoke 326015312482 recv hooks -
+HYDO-HIST hooks 100000 ok 326015507482 recv hooks - m3;o=msg_3NtdikN0p8Rdj03AnY0YOQLhK8g
+HYDO-HIST hooks 100000 invoke 326015799982 recv hooks -
+HYDO-HIST hooks 100000 ok 326015994982 recv hooks - m4;o=msg_3Ntdj8HCrMuZecCnQRx58t0IpMX
+HYDO-HIST hooks 100000 invoke 326016322482 recv hooks -
+HYDO-HIST hooks 100000 ok 326016517482 recv hooks - m9;o=msg_3Ntdl3ESmxtYF7N9nuXF4x0uhoU
+HYDO-HIST hooks 100000 ok 326016809982 drained hooks -
+svc: undelivered m5: GET msg 200 <nil> id=msg_3NtdjXKWBP6elpug41ZZyQi1V10 created=2026-12-24T00:00:32.679542Z; attempts 0 (GET 200)
+svc: undelivered m6: GET msg 200 <nil> id=msg_3Ntdju9rJnYq6pdeSQMIbSHb77h created=2026-12-24T00:00:35.605524Z; attempts 0 (GET 200)
+svc: undelivered m7: GET msg 200 <nil> id=msg_3NtdkHYVO0ghskRoo7UA1aJi486 created=2026-12-24T00:00:38.611959Z; attempts 0 (GET 200)
+svc: undelivered m8: GET msg 200 <nil> id=msg_3Ntdkfoavpm3xjiIIIEckG6nHTQ created=2026-12-24T00:00:41.727908Z; attempts 0 (GET 200)
+hydo-ob: check hooks: final read rc=0
+HYDO-CHECK-FINAL {"id":"hooks","rc":0}
+HYDO-ERRLOG {"svc":"postgres","src":"log","n":4,"at":"5","tpl":"<time> UTC [#] ERROR: duplicate key value violates unique constraint 'ix_message_uid_unique_app_cond'","ex":"2026-12-24 00:00:37.730 UTC [446] ERROR:  duplicate key value violates unique constraint 'ix_message_uid_unique_app_cond'"}
+HYDO-ERRLOG-SUM {"boot":"first","steps":20,"lines":4,"kinds":1,"shown":1}
+HYDO-ORACLE: OK invariants=1 held (compose.commands: started=20 ok=20 failed=0 timeout=0 violation=0 killed=0 skipped=0)
