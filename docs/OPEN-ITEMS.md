@@ -4582,6 +4582,20 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
         The stack's seed 24 passed where it had broken `stack.exactly_once`,
         and its seed 7 broke `stack.exactly_once` where its data disk had not mounted. The
         guest's exits differ, so the faults come at other instructions.
+    - Milestone 576 (tentative number) restores and fingerprints guest RAM on the Mac from the
+      pages a run wrote, the last part of Milestone 574's list. Left:
+      - Making the instruction cache coherent with the pages a restore rewrote is most of a restore
+        that is left: 37 ms of the voting app's 50 ms.
+      - Each first write to a group of four pages stops the vCPU once. The voting app's runs write
+        about 182 MiB each, so its exploration gained 4 %, and Redis's 33 %.
+      - With RAM bases (`HVM_RAM_SHARE=1`, the default before macOS 27) a restore maps the base
+        again and a fingerprint hashes every page. The list would let a fingerprint use the base's
+        page hashes there too.
+      - The KVM restore that gives back only the written pages was not measured: run 52817390641
+        of `tmp-m576-kvm` stayed queued with every other run of the repository. Its workflow was
+        Milestone 569's measurement with the sides `HYDO_KVM_WRITTEN_PAGES=0` and on, twice at
+        the epochs 11 and 12. A KVM restore also makes a fresh VM, whose page tables the next run
+        builds again.
 
 292. What Milestone 498 (tentative number) left of loops through system calls. It also has what
     it left of RabbitMQ on the Mac and KVM engines.

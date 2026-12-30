@@ -2498,3 +2498,10 @@ build machine, before 2026-10-13.
   took 39 % to 48 % (Redis), 18 % to 22 % (the voting app) and 5 % to 8 % (the stack) less time.
   Each schedule gave one value in every run and on AMD and Intel runners (the voting app's `fp` as
   before). Nothing recorded moves at the epoch 11.
+- Milestone 576 (tentative number): restores and fingerprints from the pages a run wrote. The Mac
+  engine makes guest RAM read-only at stage 2 after a snapshot is taken or restored. The guest's
+  first write to a page then stops the vCPU once, unseen by the guest. A restore rewrites only
+  the pages written, and a fingerprint takes the other pages' hashes from the snapshot's.
+  Explorations of Redis, redis-bridge and the voting app took 33 %, 17 % and 4 % less time at the
+  epoch 12. A KVM restore gives back only the written pages instead of mapping all of RAM again.
+  Nothing recorded moves at any epoch.

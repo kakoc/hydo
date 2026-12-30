@@ -52204,3 +52204,141 @@ run's spread.
 **Recorded values.** Every KVM value of the epoch 12 moves with the new kernels, so the epoch
 12's pass re-records them (open item 105). Nothing recorded at the epoch 11 moves, and `EPOCH`
 stays 11.
+
+## Milestone 576 (tentative number): restores and fingerprints from the pages a run wrote
+
+Status: done on 2026-12-30 on the Mac engine, on the branch `m576-written-pages` (from Milestone
+574's branch `m574-hvm-clock-page` at `084ce921a`, with Milestone 569's branch `m569-kvm-console`
+merged, the fingerprint epoch 11). The number may change at the merge. The KVM part is built and
+tested. Its measurement on GitHub's runners did not start (below). Every Mac VM ran on the Mac (an
+M2 Pro, macOS 27.2.1), one at a time under the Mac VM lock. The guest files were those of the 0.16.0
+Mac release and Milestone 574's kernels. Nothing recorded moves at any epoch: the work is the
+host's, and the guest sees the same bytes.
+
+After the clock page of Milestone 574, the restores and the fingerprints were a large part of the
+Mac engine's time that was left. A restore of a snapshot's own copy of guest RAM compared every
+page of RAM with the snapshot. A fingerprint hashed every page of RAM. A run writes a small part
+of the RAM.
+
+**The measurement.** `HYDO_HVM_PHASES=1` gives the restores and the fingerprints their time, and
+now also counts the pages a restore looked at and wrote (`| written` at the line's end). One
+exploration of each example (`hydo explore --workers 1`, seeds 1-40, the voting app 1-20) with the
+full work, the runs' lines summed (`summ.py`):
+
+| example, epoch | the runs' engine time | restores | fingerprints | pages that differed at a restore |
+|---|---|---|---|---|
+| Redis (1,024 MiB), 11 | 18.0 s | 122, 13.8 ms each (9.3 %) | 151, 11.3 ms each (9.5 %) | 702 of 65,536 |
+| Redis, 12 | 11.9 s | 186, 13.6 ms each (21.3 %) | 217, 11.2 ms each (20.5 %) | 705 |
+| redis-bridge (1,024 MiB), 11 | 13.9 s | 53, 15.0 ms each (5.7 %) | 76, 11.5 ms each (6.3 %) | 921 |
+| redis-bridge, 12 | 6.7 s | 53, 14.6 ms each (11.5 %) | 76, 11.5 ms each (13.1 %) | 937 |
+| voting app (3,072 MiB), 11 | 170.1 s | 74, 97.4 ms each (4.2 %) | 102, 39.1 ms each (2.3 %) | 11,520 of 196,608 |
+| voting app, 12 | 75.5 s | 74, 85.4 ms each (8.4 %) | 101, 38.9 ms each (5.2 %) | 11,631 |
+
+A page is 16 KiB here. A run of Redis changed about 11 MiB of its 1,024 MiB, and a run of the voting
+app about 182 MiB of its 3,072 MiB.
+
+**What was built** (docs/design/mac-cow.md, "The pages a run wrote"):
+
+- The list of the pages written (`hydo/crates/hydo-hvm/src/written.rs`). At a sync point, right
+  after a snapshot is taken or restored, all of guest RAM becomes read-only at stage 2. The
+  guest's first write to a page stops the vCPU with a fault at an address of RAM, which
+  Hypervisor.framework reports as a translation fault (`ESR 0x92000047`). The engine puts the
+  aligned group of four pages (64 KiB) on the list, makes it writable, sets the same pending
+  interrupt, and runs the vCPU on at once. It counts no exit, so the guest's state is the same as
+  without the stop. The devices' writes (`virtio::Ram::dirty`) and the clock page's writes go on
+  the list too.
+- A restore of a snapshot whose root the list knows rewrites only the listed pages, each as the
+  full restore does it (`snap_load_pages`). S0 and S1 are roots. A run's own snapshot keeps the
+  root and a copy of the list. The pages between S0 and S1 are kept, so a power cut's restore of
+  S0 and the next restore of S1 are partial too.
+- A fingerprint takes the hash of each page that is not listed from a cache of the root's page
+  hashes (`hydo_hvx::ramtree::hash_cached`). The value is a function of the RAM's bytes alone.
+- The function contracts, the rewind mode of the spin observer and RAM bases (`HVM_RAM_SHARE=1`)
+  write RAM in ways the list does not see. With them the engine does the full work, as before.
+- `HYDO_HVM_WRITTEN_PAGES=0` turns the list off. `HYDO_HVM_WRITTEN_CHECK=1` also does the full
+  work after each restore and fingerprint and stops the engine when the two differ.
+
+**Two findings on the way.**
+
+- In Redis's first exploration with the list, 17 of 23 restores still did the full work. Its runs
+  restore S0 at a power cut and S1 at the next run, and the first version knew only one root.
+  The pages between S0 and S1, kept since, make both partial.
+- With one page per stop, the voting app's seeds 1-6 stopped the vCPU 157,347 times, 6 µs each.
+  A quarter of them were pages already on the list that the spin observer had made read-only
+  again at a look. The observer now makes the listed pages writable again when it stops looking,
+  and a stop opens a group of four pages: 51,454 stops. With 16 pages per stop there were 15,995
+  stops, and the exploration took the same time (46.9 s against 46.6 s).
+
+**After.** The same explorations with the list on:
+
+| example, epoch | the runs' engine time | restores | fingerprints | first writes that stopped the vCPU |
+|---|---|---|---|---|
+| Redis, 11 | 15.2 s | 3.3 ms each | 0.9 ms each | 26,986, 1.9 µs of the engine's work each |
+| Redis, 12 | 7.7 s | 3.2 ms each | 0.8 ms each | 39,027, 1.5 µs each |
+| redis-bridge, 11 | 12.5 s | 4.4 ms each | 1.2 ms each | 15,609, 2.0 µs each |
+| redis-bridge, 12 | 5.6 s | 4.4 ms each | 1.2 ms each | 15,779, 1.7 µs each |
+| voting app, 11 | 164.0 s | 50.2 ms each | 17.0 ms each | 220,578, 3.0 µs each |
+| voting app, 12 | 72.1 s | 50.1 ms each | 17.0 ms each | 223,273, 2.7 µs each |
+
+Of the voting app's restore of 50 ms, 37 ms is the instruction cache made coherent with the pages
+rewritten, as before. That part did not change.
+
+**Before and after.** `hydo explore --workers 1` of each example twice with the list off
+(`HYDO_HVM_WRITTEN_PAGES=0`) and twice on, without the diagnostic, interleaved. Each cell gives the
+first and the second exploration in seconds:
+
+| example | measure | epoch 11, off | epoch 11, on | epoch 12, off | epoch 12, on |
+|---|---|---|---|---|---|
+| Redis (quickstart), seeds 1-40 | whole exploration | 18.3 / 18.3 | 15.6 / 15.5 | 12.7 / 12.6 | 8.6 / 8.4 |
+| Redis (quickstart), seeds 1-40 | first runs in the VM | 8.7 / 8.7 | 7.5 / 7.4 | 4.4 / 4.3 | 3.3 / 3.2 |
+| redis-bridge, seeds 1-40 | whole exploration | 14.3 / 14.2 | 12.9 / 13.0 | 7.5 / 7.5 | 6.2 / 6.2 |
+| redis-bridge, seeds 1-40 | first runs in the VM | 13.3 / 13.2 | 12.3 / 12.4 | 6.0 / 6.1 | 4.9 / 5.1 |
+| voting app, seeds 1-20 | whole exploration | 173.6 / 173.1 | 169.8 / 170.8 | 84.0 / 84.0 | 81.1 / 80.1 |
+| voting app, seeds 1-20 | first runs in the VM | 45.9 / 45.6 | 45.4 / 45.5 | 21.5 / 21.7 | 21.1 / 21.1 |
+
+At the epoch 12, Redis's exploration took 33 % less time, redis-bridge's 17 % less, and the voting
+app's 4 % less. At the epoch 11 they took 15 %, 9 % and 2 % less. The voting app gained least: its
+runs write 16 times as many pages as Redis's, and each first write stops the vCPU once.
+
+**The checks of the values.** `runs.py` compares each run's verdict, `fp`, `wfp` and `ctl`.
+
+- At each epoch, the list on and off gave the same values in both explorations of each example.
+  These were 80, 40 and 57 runs at the epoch 11, and 112, 40 and 57 runs at the epoch 12.
+- Each side gave the same values in its two explorations, and so did the explorations with
+  `HYDO_HVM_PHASES=1`.
+- One exploration of each example at each epoch ran with `HYDO_HVM_WRITTEN_CHECK=1`, and so did
+  Redis's seeds 1-10 after the last change. Every restore and fingerprint from the list equalled
+  the full one: no engine stopped, and the values were those of the explorations without it.
+
+**The KVM engine.** It restores and fingerprints from the pages written since Milestones 161 and
+294. Guest RAM is a private mapping of the snapshot's base. The kernel's page map names the pages
+that differ from it, the engine's own writes included. A restore still mapped all of RAM from the
+base again, so the next run faulted every page it touched in again. Now a restore to the base that
+RAM is mapped from already gives back only the pages the page map names. It drops them with
+`madvise(MADV_DONTNEED)` (`hydo_kvm::mem::Mem::drop_pages`). Every other page stays mapped. The
+bytes are the same, and `HYDO_KVM_WRITTEN_PAGES=0` maps all of RAM again. KVM's dirty-page log is
+not needed: the page map already names every page that differs, and the log does not see the
+engine's writes. `HYDO_KVM_PHASES` splits a restore into `restore-map`, `restore-copy` and
+`restore-vm`. It gives a fingerprint's page map read as `fp-map`, and counts RAM's own pages at
+both. The before-and-after workflow was pushed as `tmp-m576-kvm`. It explored three examples on one
+runner each: Redis, the voting app, and the stack. Each side ran twice at the epochs 11 and 12. Its
+run 52817390641 stayed queued for two hours, as did every other run of the repository since 17:25
+UTC, and was cancelled. Milestone 564's measurement put the restores, snapshots and fingerprints at
+2 % to 6 % of the KVM engine's time at the epoch 11.
+
+**What was tested.** `cargo fmt --all --check` passes on the Mac. Clippy with `-D warnings` passes
+there on `hydo-hvm`, `hydo-hvx`, `hydo-config` and `hydo-kvm`. The tests of `hydo-hvm` (41 and 2),
+`hydo-hvx`'s `ramtree` (6) and `hydo-config` pass there. On the bare-metal machine, clippy of
+`hydo-kvm`, `hydo-hvx` and `hydo-config` passes, and so do their tests (`hydo-kvm` 85, `hydo-hvx`
+44). The new tests check these:
+
+- the cached tree hash against the plain one;
+- the restore of the listed pages against the full restore, and the check's finding of a page
+  the list missed;
+- the list itself, and the KVM pages given back against a new mapping.
+
+`HYDO_BLESS=1 cargo test -p hydo-config` wrote the three new settings into `INVENTORY.md`.
+`cargo test -p hydo-agents --test it` passes (16 tests).
+
+**Recorded values.** None moves at any epoch, so no epoch key is needed and open item 105 gets
+nothing. Open item 291 has what stays open.

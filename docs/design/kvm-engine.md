@@ -511,6 +511,15 @@ snapshot costs what the runs changed:
   follows the new mapping (its MMU notifier drops the old pages' entries); nothing of it is
   visible to the guest.
 
+  Since Milestone 576 (tentative number) a restore to the base that guest RAM is mapped from
+  already does not map all of RAM again. The page map names the pages written since the base, the
+  engine's own writes included, and only those go back to the base (`madvise(MADV_DONTNEED)` of
+  the private mapping, `mem::Mem::drop_pages`). Each then reads the base's bytes again, as after a
+  new mapping, and every other page stays mapped, so the next run does not fault it in again.
+  The bytes are the same, so no value moves. `HYDO_KVM_WRITTEN_PAGES=0` maps all of RAM again, as
+  before. KVM's own dirty-page log is not needed for this: it does not see the engine's writes,
+  and the page map already names every page that differs from the base.
+
 The measurements (the build machine, one VM at a time, `hydo run` and `hydo explore` with the
 engine in hydo's process; memory is the largest proportional set size seen, `/proc/<pid>/smaps_rollup`
 sampled every 0.2 s, in MiB, with the image file's page cache that the run read listed apart,
