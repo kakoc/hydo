@@ -518,6 +518,12 @@ variables! {
     /// addresses at a time, as before; any other value: on. Unset: the image's fingerprint epoch
     /// decides (on from 12).
     HYDO_KVM_LOOP_ROOM: Kvm, Developer, "flag: `0` off, any other value on", "the image's epoch: on from 12", "hydo-kvm";
+    /// The KVM engine offers its clock page to a guest kernel that asks for it (Milestone 564,
+    /// tentative number; docs/design/kvm-engine.md, "The clock page"): the guest reads the clock
+    /// from its memory and counts its system calls there, and the engine counts each read as an
+    /// exit. Only the kernels of the epoch 12 ask. `0`: off, every read an exit, as before; any
+    /// other value: on. Unset: the image's fingerprint epoch decides (on from 12).
+    HYDO_KVM_CLOCK_PAGE: Kvm, Developer, "flag: `0` off, any other value on", "the image's epoch: on from 12", "hydo-kvm";
     /// Words appended to the guest kernel's command line of the KVM engine (Milestone 517,
     /// tentative number), for experiments such as `norandmaps`. Every fingerprint moves with it.
     HYDO_KVM_CMDLINE_EXTRA: Kvm, Developer, "text", "none", "hydo-kvm";

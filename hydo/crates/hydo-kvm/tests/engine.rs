@@ -2927,3 +2927,152 @@ fn the_system_call_clock_a_run_from_s1_equals_a_fresh_boot() {
         );
     }
 }
+
+/// Milestone 564 (tentative number): a guest that reads the clock from the clock page sees the
+/// values it sees when every read is an exit, and its timer interrupts come at the same reads.
+/// The program reads the clock in a loop while the timer ticks every 40 steps, prints the clock
+/// in each tick's handler and at the end; with the page off (`HYDO_KVM_CLOCK_PAGE=0`) every read
+/// is an exit. Its system calls in the page make the system-call clock's events.
+fn clock_page_program(reads: u64, syscalls: u64) -> Program {
+    use Op::*;
+    const PV_AT: u64 = 0x80_0000;
+    let mut ops = vec![
+        Out(0x21, 1, 0xff),
+        Out(0xa1, 1, 0xff),
+        Out(0x20, 1, 0x11),
+        Out(0x21, 1, 0x30),
+        Out(0x21, 1, 0x04),
+        Out(0x21, 1, 0x01),
+        Out(0xa0, 1, 0x11),
+        Out(0xa1, 1, 0x38),
+        Out(0xa1, 1, 0x02),
+        Out(0xa1, 1, 0x01),
+        Out(0x21, 1, 0xfe), // IRQ 0 only
+        Print(b"boot\n".to_vec()),
+        // the registration: two exits whether the engine offers the page or not
+        In(PORT_CTL, 4), // 12
+        JmpIfBelow(2, 16),
+        Out(PORT_PV, 4, PV_AT as u32),
+        Jmp(17),
+        Out(0x80, 1, 0),             // 16
+        Out(PORT_TIMER, 4, 100_000), // 17
+        Sti,
+        PvClock(PV_AT), // 19
+        Inc,
+        JmpIfCountBelow(reads, 19),
+        Cli,
+        PvClock(PV_AT),
+        PrintAcc,
+    ];
+    // the system calls with interrupts off, as at the kernel's entry
+    let sys = ops.len();
+    ops.extend([
+        PvSyscall(PV_AT),
+        Bump,
+        Inc,
+        JmpIfCountBelow(reads + syscalls, sys),
+    ]);
+    ops.extend([
+        Cli,
+        PvClock(PV_AT),
+        PrintAcc,
+        Print(b"HYDO-ORACLE: OK clock page\n".to_vec()),
+        Hlt,
+    ]);
+    let handler = ops.len();
+    ops.extend([
+        PvClock(PV_AT),
+        PrintAcc,
+        Out(0x20, 1, 0x60), // specific EOI, line 0
+        Out(PORT_TIMER, 4, 100_000),
+        Iret,
+    ]);
+    Program {
+        ops,
+        handlers: HashMap::from([(TIMER_VECTOR, handler)]),
+    }
+}
+
+/// One run of `prog` from S1 with the clock page on or off: the console's lines and the result.
+fn clock_page_run(prog: Program, on: bool) -> (Vec<String>, RunResult) {
+    let o = KvmOptions {
+        clock_page: Some(on),
+        ..KvmOptions::default()
+    };
+    let (mut h, _out) = Host::start_with(
+        Mode::Serve {
+            boot: Some(sched("rb=4 | run")),
+        },
+        prog,
+        o,
+    );
+    boot(&mut h);
+    h.recv();
+    h.tx.send(HostMsg::Request(Request::Ctl {
+        tag: "t".into(),
+        schedule: sched("rb=1000 | run"),
+    }))
+    .unwrap();
+    let mut lines = Vec::new();
+    let r = loop {
+        match h.recv() {
+            EngineMsg::Event { event, .. } => lines.push(String::from_utf8(event.text).unwrap()),
+            EngineMsg::Stop { stop, .. } => {
+                if stop.why == StopWhy::Exit {
+                    h.cmd(HostCmd::End(None));
+                } else {
+                    h.cmd(HostCmd::Cont);
+                }
+            }
+            EngineMsg::Result(r) => break *r,
+            _ => {}
+        }
+    };
+    h.quit();
+    (lines, r)
+}
+
+#[test]
+fn the_clock_page_gives_the_clock_and_ticks_of_reads_that_exit() {
+    let (off, r_off) = clock_page_run(clock_page_program(500, 0), false);
+    let (on, r_on) = clock_page_run(clock_page_program(500, 0), true);
+    // 500 reads, a tick every 40 steps: about a dozen ticks, each with the clock it read
+    let ticks = off.iter().filter(|l| l.len() == 16).count();
+    assert!(ticks >= 10, "{off:?}");
+    assert_eq!(on, off);
+    assert!(r_on.verdict.contains("OK clock page"), "{}", r_on.line);
+    assert!(r_off.verdict.contains("OK clock page"), "{}", r_off.line);
+    // the page is in RAM and its address in the machine's state: another fingerprint
+    assert_ne!(r_on.fp, r_off.fp);
+    // and each run of the same schedule gives the same values
+    let (on2, r_on2) = clock_page_run(clock_page_program(500, 0), true);
+    assert_eq!((on2, r_on2.fp), (on, r_on.fp));
+}
+
+#[test]
+fn system_calls_counted_in_the_clock_page_make_the_clock_events() {
+    // 130 system calls without an exit between them: two events of the system-call clock (every
+    // 64th, 8 steps each), so the clock read after them is 2 x 8 + 1 steps after the one before
+    let (lines, r) = clock_page_run(clock_page_program(10, 130), true);
+    let clocks: Vec<u64> = lines
+        .iter()
+        .filter(|l| l.len() == 16)
+        .map(|l| u64::from_str_radix(l, 16).unwrap())
+        .collect();
+    assert!(r.verdict.contains("OK clock page"), "{}", r.line);
+    let n = clocks.len();
+    assert!(n >= 2, "{lines:?}");
+    // the last two reads, before and after the system calls: the 17 bytes of the first print
+    // (17 exits), the two events (8 steps each) and the read itself
+    let d = clocks[n - 1] - clocks[n - 2];
+    assert_eq!(d, (17 + 2 * 8 + 1) * STEP_DEFAULT, "{clocks:?}");
+    // without the page the same program's system calls make no event
+    let (lines_off, _) = clock_page_run(clock_page_program(10, 130), false);
+    let off: Vec<u64> = lines_off
+        .iter()
+        .filter(|l| l.len() == 16)
+        .map(|l| u64::from_str_radix(l, 16).unwrap())
+        .collect();
+    let m = off.len();
+    assert_eq!(off[m - 1] - off[m - 2], (17 + 1) * STEP_DEFAULT, "{off:?}");
+}

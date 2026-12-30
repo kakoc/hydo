@@ -480,6 +480,10 @@ mod tests {
             KERNEL_SMP_CG, KERNEL_SMP_CONTAINERS, KERNEL_SMP_CONTAINERS_IO,
             KERNEL_SMP_CONTAINERS_IO_SC, KERNEL_SMP_IO, KERNEL_SMP_IO_SC,
         };
+        use hydo_kvm::kernel::{
+            KERNEL_CONTAINERS_IO_SC_PV, KERNEL_IO_SC_PV, KERNEL_SMP_CONTAINERS_IO_SC_PV,
+            KERNEL_SMP_IO_SC_PV,
+        };
         let x = X86_KERNEL.sha256;
         assert_eq!(KERNEL.of, x);
         assert_eq!(KERNEL.version, X86_KERNEL.version);
@@ -518,6 +522,40 @@ mod tests {
             assert_eq!(twin_for(x, 1, e, None, false), Some(KERNEL_CG));
             assert_eq!(twin_for(x, 2, e, None, false), Some(KERNEL_SMP_CG));
         }
+        // from epoch 12 (Milestone 564, tentative number): the builds with the clock page
+        for e in [12, 13] {
+            assert_eq!(twin_for(x, 1, e, None, io(e)), Some(KERNEL_IO_SC_PV));
+            assert_eq!(twin_for(x, 4, e, None, io(e)), Some(KERNEL_SMP_IO_SC_PV));
+            assert_eq!(twin_of(x, e), Some(KERNEL_IO_SC_PV));
+            assert_eq!(twin_for(x, 1, e, None, false), Some(KERNEL_CG));
+            let c = Some(hydo_image::kernels::CONTAINERS);
+            assert_eq!(
+                twin_for(x, 1, e, c, io(e)),
+                Some(KERNEL_CONTAINERS_IO_SC_PV)
+            );
+            assert_eq!(
+                twin_for(x, 2, e, c, io(e)),
+                Some(KERNEL_SMP_CONTAINERS_IO_SC_PV)
+            );
+        }
+        assert_eq!(
+            [
+                KERNEL_IO_SC_PV.file,
+                KERNEL_SMP_IO_SC_PV.file,
+                KERNEL_CONTAINERS_IO_SC_PV.file,
+                KERNEL_SMP_CONTAINERS_IO_SC_PV.file
+            ],
+            [
+                "bzImage-kvm-io-sc-pv",
+                "bzImage-kvm-smp-io-sc-pv",
+                "bzImage-kvm-containers-io-sc-pv",
+                "bzImage-kvm-smp-containers-io-sc-pv"
+            ]
+        );
+        assert_eq!(
+            KERNEL_SMP_CONTAINERS_IO_SC_PV.build_vars(),
+            "CONTAINERS=1 PROCIO=1 SYNCOOKIES=1 CLOCKPAGE=1 SMP=1 "
+        );
         // the builds of this hydo's own epoch
         assert_eq!(
             (Some(CURRENT), Some(CURRENT_SMP)),
@@ -581,17 +619,15 @@ mod tests {
                 "bzImage-kvm-smp-containers-io-sc"
             )
         );
-        assert_eq!(hydo_kvm::kernel::all().count(), 14);
-        // each epoch's build has SYN cookies exactly when the epoch's defaults say so
-        for e in 7..=11 {
+        assert_eq!(hydo_kvm::kernel::all().count(), 18);
+        // each epoch's build has SYN cookies and the clock page exactly when the epoch's
+        // defaults say so
+        for e in 7..=12 {
             for (v, n) in [(None, 1), (None, 2), (c, 1), (c, 2)] {
                 let t = twin_for(x, n, e, v, true).expect("a build");
-                assert_eq!(
-                    t.syn_cookies,
-                    hydo_image::defaults(e, "x86_64").syn_cookies,
-                    "epoch {e} {}",
-                    t.file
-                );
+                let d = hydo_image::defaults(e, "x86_64");
+                assert_eq!(t.syn_cookies, d.syn_cookies, "epoch {e} {}", t.file);
+                assert_eq!(t.clock_page, d.kvm_clock_page, "epoch {e} {}", t.file);
             }
         }
         // the command that builds each, as the refusal names it

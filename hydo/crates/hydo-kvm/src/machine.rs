@@ -28,6 +28,10 @@ pub struct Mach {
     /// 1: powered off (HYDO_PORT_CTL 1), 2: reset (2), 3: shutdown (a triple fault)
     pub halted: u32,
     pub msrs: Msrs,
+    /// the clock page's guest-physical address (Milestone 564, tentative number; 0: none, as
+    /// every machine before the fingerprint epoch 12). Hashed only when it is not 0, so every
+    /// value recorded before stays.
+    pub pv: u64,
     // statistics, not hashed
     pub n_io: u64,
     pub n_mmio: u64,
@@ -73,6 +77,9 @@ impl Mach {
         b.extend_from_slice(&self.console_len.to_le_bytes());
         b.extend_from_slice(&self.halted.to_le_bytes());
         b.extend_from_slice(&self.msrs.bytes());
+        if self.pv != 0 {
+            b.extend_from_slice(&self.pv.to_le_bytes());
+        }
         for v in [
             self.n_io,
             self.n_mmio,
@@ -155,6 +162,13 @@ mod tests {
             ..Mach::default()
         };
         assert_ne!(a.without_stats().bytes(), c.without_stats().bytes());
+        // Milestone 564 (tentative number): the clock page's address is hashed only when set
+        let d = Mach {
+            pv: 0x10_0000,
+            ..Mach::default()
+        };
+        assert_eq!(a.bytes().len() + 8, d.bytes().len());
+        assert_ne!(a.without_stats().bytes(), d.without_stats().bytes());
     }
 
     #[test]

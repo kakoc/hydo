@@ -50,6 +50,17 @@ pub enum Op {
     MmioWrite(u64, u8, u64),
     /// a triple fault
     Shutdown,
+    /// a read of the clock as the guest kernel of the epoch 12 makes it (Milestone 564,
+    /// tentative number): from the clock page at this guest-physical address when the engine
+    /// filled it and its room allows, else `rep insl` of the clock port ([`crate::vmm`], "The
+    /// clock page")
+    PvClock(u64),
+    /// a system call's count in the clock page at this address: the system-call clock's event
+    /// (an OUT) at its k-th; nothing without the page
+    PvSyscall(u64),
+    /// the accumulator in 16 hexadecimal digits and a newline, written to the UART one OUT at a
+    /// time (interrupts must be off: the text is not kept across one)
+    PrintAcc,
 }
 
 /// A program and its interrupt handlers (vector -> instruction).
@@ -132,8 +143,38 @@ impl Script {
     }
 }
 
+/// The guest's RAM as the scripted vCPU reads and writes it (the clock page).
+#[derive(Clone, Copy)]
+struct GuestRam(*mut u8, usize);
+
+// SAFETY: the engine's RAM outlives its vCPUs, and only the vCPU's thread runs it
+unsafe impl Send for GuestRam {}
+
+impl GuestRam {
+    fn get(&self, at: u64) -> Option<u64> {
+        let a = at as usize;
+        if self.0.is_null() || a + 8 > self.1 {
+            return None;
+        }
+        let mut b = [0u8; 8];
+        // SAFETY: inside the RAM of `self.1` bytes, checked above
+        unsafe { std::ptr::copy_nonoverlapping(self.0.add(a), b.as_mut_ptr(), 8) };
+        Some(u64::from_le_bytes(b))
+    }
+    fn put(&self, at: u64, v: u64) {
+        let a = at as usize;
+        if self.0.is_null() || a + 8 > self.1 {
+            return;
+        }
+        // SAFETY: inside the RAM of `self.1` bytes, checked above
+        unsafe { std::ptr::copy_nonoverlapping(v.to_le_bytes().as_ptr(), self.0.add(a), 8) };
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn cpu_of(
     p: Arc<Program>,
+    ram: GuestRam,
     quirk: bool,
     host_dr6: Option<u64>,
     host_fpu: Option<u32>,
@@ -164,12 +205,14 @@ fn cpu_of(
     }
     Box::new(ScriptCpu {
         p,
+        ram,
         quirk,
         host_dr6: host_dr6.is_some(),
         s,
         pending: None,
         window: false,
         print_at: 0,
+        acc_text: Vec::new(),
         wait: Wait::None,
         stepping: None,
         ready: false,
@@ -236,6 +279,7 @@ impl Hypervisor for Script {
         unsafe { self.write_host_fpu(ram, len) };
         let mut v = vec![cpu_of(
             self.program.clone(),
+            GuestRam(ram, len),
             self.load_quirk,
             self.host_dr6,
             self.host_fpu,
@@ -250,6 +294,7 @@ impl Hypervisor for Script {
             };
             v.push(cpu_of(
                 p.clone(),
+                GuestRam(ram, len),
                 self.load_quirk,
                 self.host_dr6,
                 self.host_fpu,
@@ -265,6 +310,7 @@ impl Hypervisor for Script {
         unsafe { self.write_host_fpu(ram, len) };
         Ok(cpu_of(
             self.program.clone(),
+            GuestRam(ram, len),
             self.load_quirk,
             self.host_dr6,
             self.host_fpu,
@@ -291,6 +337,8 @@ enum Wait {
 
 pub struct ScriptCpu {
     p: Arc<Program>,
+    /// guest RAM (the clock page's operations)
+    ram: GuestRam,
     /// [`Script::load_quirk`]
     quirk: bool,
     /// [`Script::host_dr6`] is set
@@ -300,6 +348,8 @@ pub struct ScriptCpu {
     window: bool,
     /// the next byte of a Print operation
     print_at: usize,
+    /// the text of a PrintAcc operation
+    acc_text: Vec<u8>,
     wait: Wait,
     /// the addresses a step runs to ([`Cpu::step_to`]): at least one operation, then the first
     /// arrival at one of them
@@ -491,6 +541,59 @@ impl ScriptCpu {
                     };
                 }
                 Op::Shutdown => return Exit::Shutdown,
+                Op::PvClock(at) => {
+                    use crate::layout::{PV_NOW, PV_READS, PV_ROOM, PV_STEP, PV_SYS};
+                    let r = self.ram;
+                    let step = r.get(at + PV_STEP).unwrap_or(0);
+                    let n = r.get(at + PV_READS).unwrap_or(0) + 1;
+                    if step != 0 && n <= r.get(at + PV_ROOM).unwrap_or(0) {
+                        r.put(at + PV_READS, n);
+                        r.put(at + PV_SYS, 0);
+                        self.s.regs.rax = r.get(at + PV_NOW).unwrap_or(0) + n * step;
+                        self.set_pc(pc + 1);
+                        continue;
+                    }
+                    self.wait = Wait::In(None);
+                    return Exit::Io {
+                        port: crate::layout::PORT_CLOCK,
+                        size: 4,
+                        out: false,
+                        count: 2,
+                        data: Vec::new(),
+                    };
+                }
+                Op::PrintAcc => {
+                    if self.print_at == 0 {
+                        self.acc_text = format!("{:016x}\n", self.s.regs.rax).into_bytes();
+                    }
+                    self.wait = Wait::Done;
+                    return Exit::Io {
+                        port: crate::uart::BASE,
+                        size: 1,
+                        out: true,
+                        count: 1,
+                        data: vec![self.acc_text[self.print_at]],
+                    };
+                }
+                Op::PvSyscall(at) => {
+                    use crate::layout::{PV_STEP, PV_SYS, PV_SYS_K};
+                    let r = self.ram;
+                    if r.get(at + PV_STEP).unwrap_or(0) != 0 {
+                        let n = r.get(at + PV_SYS).unwrap_or(0) + 1;
+                        r.put(at + PV_SYS, n);
+                        if n >= r.get(at + PV_SYS_K).unwrap_or(u64::MAX) {
+                            self.wait = Wait::Done;
+                            return Exit::Io {
+                                port: crate::layout::PORT_SYSCLOCK,
+                                size: 4,
+                                out: true,
+                                count: 1,
+                                data: 0u32.to_le_bytes().to_vec(),
+                            };
+                        }
+                    }
+                    self.set_pc(pc + 1);
+                }
             }
         }
         // the watchdog's kick of a program that loops without an exit
@@ -543,6 +646,12 @@ impl ScriptCpu {
         if let Some(Op::Print(s)) = self.p.ops.get(pc) {
             self.print_at += 1;
             if self.print_at < s.len() {
+                return;
+            }
+        }
+        if let Some(Op::PrintAcc) = self.p.ops.get(pc) {
+            self.print_at += 1;
+            if self.print_at < self.acc_text.len() {
                 return;
             }
         }

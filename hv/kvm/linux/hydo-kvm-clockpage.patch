@@ -1,0 +1,135 @@
+diff -ruN a/arch/x86/include/asm/hydo.h b/arch/x86/include/asm/hydo.h
+--- a/arch/x86/include/asm/hydo.h
++++ b/arch/x86/include/asm/hydo.h
+@@ -38,12 +38,86 @@
+ 	return ((u64)v[1] << 32) | v[0];
+ }
+ 
++/*
++ * The clock page (Milestone 564, tentative number). The engine counts a read of
++ * the clock as one VM exit, whether the guest makes the exit or not: the n-th
++ * read since the last exit gives now + n * step, the value the port would give
++ * if each read were an exit, and the engine adds the reads to its count of
++ * exits and to the clock at the next exit. The engine writes `now` and `room`
++ * at every exit: `room` is how many reads may stay in memory before the next
++ * one must be an exit (the timer's deadline, a device's completion, a
++ * preemption point of the schedule), so every interrupt comes where it came
++ * when every read was an exit. Nothing here depends on the host.
++ *
++ *   HYDO_PORT_CTL      IN dword: the engine's interface version; from 2 the
++ *                      engine offers the clock page.
++ *   HYDO_PORT_PV       OUT dword: the physical address of the clock page.
++ *   HYDO_PORT_SYSCLOCK OUT dword: the system-call clock's event (every sys_k-th
++ *                      system call without an exit, counted in the page).
++ */
++#define HYDO_PORT_PV		0x5f4
++#define HYDO_PORT_SYSCLOCK	0x5f8
++
++struct hydo_pv {
++	u64 now;	/* engine: the clock after the last exit, ns */
++	u64 room;	/* engine: reads that may stay in memory */
++	u64 reads;	/* guest: reads in memory since the last exit */
++	u64 sys;	/* guest: system calls since the last exit */
++	u64 step;	/* engine: ns per exit */
++	u64 sys_k;	/* engine: the k of the system-call clock */
++};
++
++#define HYDO_PV_RW(f)	(*(volatile u64 *)&(f))
++
++#if defined(CONFIG_HYDO_KVM_GUEST) && !defined(BUILD_VDSO) && !defined(__DISABLE_EXPORTS)
++extern struct hydo_pv *hydo_pv_page;
++
++/* The engine's clock in nanoseconds: from the clock page, or one VM exit. */
++static __always_inline u64 hydo_clock(void)
++{
++	struct hydo_pv *p = hydo_pv_page;
++
++	if (p) {
++		u64 n = HYDO_PV_RW(p->reads) + 1;
++
++		if (n <= HYDO_PV_RW(p->room)) {
++			/* a read counts as an exit, and an exit starts the system calls' count */
++			HYDO_PV_RW(p->reads) = n;
++			HYDO_PV_RW(p->sys) = 0;
++			return HYDO_PV_RW(p->now) + n * HYDO_PV_RW(p->step);
++		}
++	}
++	return hydo_read_pair(HYDO_PORT_CLOCK);
++}
++
++/*
++ * A system call (do_syscall_64, interrupts still off): every sys_k-th one since the
++ * last exit is the system-call clock's event, an exit that moves the clock.
++ */
++static __always_inline void hydo_syscall_tick(void)
++{
++	struct hydo_pv *p = hydo_pv_page;
++
++	if (p) {
++		u64 n = HYDO_PV_RW(p->sys) + 1;
++
++		HYDO_PV_RW(p->sys) = n;
++		if (n >= HYDO_PV_RW(p->sys_k))
++			asm volatile("outl %0, %w1" : : "a" (0), "Nd" (HYDO_PORT_SYSCLOCK) : "memory");
++	}
++}
++#else
+ /* The engine's clock in nanoseconds: every read is one VM exit. */
+ static __always_inline u64 hydo_clock(void)
+ {
+ 	return hydo_read_pair(HYDO_PORT_CLOCK);
+ }
+ 
++static __always_inline void hydo_syscall_tick(void)
++{
++}
++#endif
++
+ struct pt_regs;
+ 
+ #ifdef CONFIG_HYDO_KVM_GUEST
+diff -ruN a/arch/x86/kernel/hydo.c b/arch/x86/kernel/hydo.c
+--- a/arch/x86/kernel/hydo.c
++++ b/arch/x86/kernel/hydo.c
+@@ -50,6 +50,9 @@
+ bool hydo_guest __read_mostly;
+ bool hydo_tsd_on __read_mostly;
+ 
++static struct hydo_pv hydo_pv_area __aligned(PAGE_SIZE);
++struct hydo_pv *hydo_pv_page __read_mostly;
++
+ static u64 hydo_cs_read(struct clocksource *cs)
+ {
+ 	return hydo_clock();
+@@ -166,6 +169,20 @@
+ }
+ early_initcall(hydo_tsd_init);
+ 
++/*
++ * The clock page (asm/hydo.h, struct hydo_pv), when the engine offers it: the
++ * engine fills the page at the registration's exit, before the next read.
++ */
++static int __init hydo_pv_init(void)
++{
++	if (!hypervisor_is_type(X86_HYPER_HYDO) || inl(HYDO_PORT_CTL) < 2)
++		return 0;
++	outl((u32)__pa_symbol(&hydo_pv_area), HYDO_PORT_PV);
++	hydo_pv_page = &hydo_pv_area;
++	return 0;
++}
++early_initcall(hydo_pv_init);
++
+ static uint32_t __init hydo_detect(void)
+ {
+ 	return hypervisor_cpuid_base(HYDO_CPUID_SIGNATURE, 0);
+diff -ruN a/arch/x86/entry/common.c b/arch/x86/entry/common.c
+--- a/arch/x86/entry/common.c
++++ b/arch/x86/entry/common.c
+@@ -73,6 +73,7 @@
+ 
+ __visible noinstr void do_syscall_64(struct pt_regs *regs, int nr)
+ {
++	hydo_syscall_tick();
+ 	add_random_kstack_offset();
+ 	nr = syscall_enter_from_user_mode(regs, nr);
+ 

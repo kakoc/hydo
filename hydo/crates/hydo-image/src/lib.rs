@@ -562,6 +562,16 @@ pub struct EpochDefaults {
     /// the guest after the verdict, so the values (`fp=`, `ctl=`) of such runs move: from epoch
     /// 12.
     pub log_head: bool,
+    /// The KVM engine offers its clock page, and an image boots the KVM guest kernels that use
+    /// it (`bzImage-kvm-io-sc-pv` and the three others, Milestone 564, tentative number;
+    /// docs/design/kvm-engine.md, "The clock page"). The guest reads the engine's clock from a
+    /// page of its memory and counts its system calls there, and the engine counts each read as
+    /// an exit at the next real one. Before, each read was an exit of its own and each system
+    /// call a breakpoint's stop: on GitHub's runners about two fifths of an exploration's host
+    /// time. The guest sees the same clock values, but its interrupts come at other
+    /// instructions and the kernel is another, so every KVM value moves: from epoch 12.
+    /// `HYDO_KVM_CLOCK_PAGE` turns the engine's offer on or off for any image.
+    pub kvm_clock_page: bool,
 }
 
 /// How long the host controller lets a service of a run of `start_after: started` start before
@@ -666,6 +676,7 @@ pub fn defaults(epoch: u64, arch: &str) -> EpochDefaults {
         start_settle: epoch >= 12,
         kvm_loop_room: epoch >= 12,
         log_head: epoch >= 12,
+        kvm_clock_page: epoch >= 12,
     }
 }
 
@@ -1382,6 +1393,7 @@ mod tests {
                 assert!(!defaults(e, arch).start_settle, "epoch {e} {arch}");
                 assert!(!defaults(e, arch).kvm_loop_room, "epoch {e} {arch}");
                 assert!(!defaults(e, arch).log_head, "epoch {e} {arch}");
+                assert!(!defaults(e, arch).kvm_clock_page, "epoch {e} {arch}");
             }
             assert_eq!(
                 defaults(12, arch),
@@ -1390,6 +1402,7 @@ mod tests {
                     start_settle: true,
                     kvm_loop_room: true,
                     log_head: true,
+                    kvm_clock_page: true,
                     ..defaults(11, arch)
                 },
                 "{arch}"

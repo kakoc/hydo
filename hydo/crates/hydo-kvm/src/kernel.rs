@@ -33,6 +33,13 @@
 //! a listener with a backlog of 0, such as a RabbitMQ stream replica, gets its connections. An
 //! image of the epochs 7 to 9 keeps booting the builds without them. hvx's kernel has them
 //! already.
+//!
+//! From the fingerprint epoch 12 (Milestone 564, tentative number,
+//! `hydo_image::EpochDefaults::kvm_clock_page`) an image boots the builds with the clock page
+//! (`bzImage-kvm-io-sc-pv` and the three others; `CLOCKPAGE=1` of hv/kvm/linux/build-kernel.sh):
+//! the guest reads the engine's clock from its memory and counts its system calls there when
+//! the engine offers the page ([`crate::vmm`], "The clock page"). An image of the epochs 10 and
+//! 11 keeps booting the builds without it.
 
 /// A KVM build of a recorded kernel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,6 +62,10 @@ pub struct Twin {
     /// whether it has SYN cookies (Milestone 510, tentative number): it boots the images of the
     /// epochs for which `hydo_image::EpochDefaults::syn_cookies` is true
     pub syn_cookies: bool,
+    /// whether it reads the clock from the engine's clock page (Milestone 564, tentative number):
+    /// it boots the images of the epochs for which `hydo_image::EpochDefaults::kvm_clock_page` is
+    /// true
+    pub clock_page: bool,
 }
 
 impl Twin {
@@ -71,6 +82,9 @@ impl Twin {
         }
         if self.syn_cookies {
             v.push_str("SYNCOOKIES=1 ");
+        }
+        if self.clock_page {
+            v.push_str("CLOCKPAGE=1 ");
         }
         if self.file.contains("-smp") {
             v.push_str("SMP=1 ");
@@ -90,6 +104,7 @@ pub const KERNEL: Twin = Twin {
     variant: None,
     proc_io: false,
     syn_cookies: false,
+    clock_page: false,
 };
 
 /// The SMP build of the same kernel, for several vCPUs (docs/design/kvm-vcpus.md):
@@ -103,6 +118,7 @@ pub const KERNEL_SMP: Twin = Twin {
     variant: None,
     proc_io: false,
     syn_cookies: false,
+    clock_page: false,
 };
 
 /// The KVM build with cgroups, for images built at the fingerprint epoch 3 and later
@@ -116,6 +132,7 @@ pub const KERNEL_CG: Twin = Twin {
     variant: None,
     proc_io: false,
     syn_cookies: false,
+    clock_page: false,
 };
 
 /// The SMP build with cgroups (`CGROUPS=1 SMP=1 sh hv/kvm/linux/build-kernel.sh`).
@@ -128,6 +145,7 @@ pub const KERNEL_SMP_CG: Twin = Twin {
     variant: None,
     proc_io: false,
     syn_cookies: false,
+    clock_page: false,
 };
 
 /// The KVM build of the variant `containers` (Milestone 256): `bzImage-kvm-cg`'s list with the
@@ -142,6 +160,7 @@ pub const KERNEL_CONTAINERS: Twin = Twin {
     variant: Some("containers"),
     proc_io: false,
     syn_cookies: false,
+    clock_page: false,
 };
 
 /// The SMP build of the variant `containers`, with the cpuset controller too
@@ -155,6 +174,7 @@ pub const KERNEL_SMP_CONTAINERS: Twin = Twin {
     variant: Some("containers"),
     proc_io: false,
     syn_cookies: false,
+    clock_page: false,
 };
 
 /// The KVM build with cgroups and `/proc/<pid>/io`, for images built at the fingerprint epochs 7
@@ -169,6 +189,7 @@ pub const KERNEL_IO: Twin = Twin {
     variant: None,
     proc_io: true,
     syn_cookies: false,
+    clock_page: false,
 };
 
 /// The SMP build with cgroups and `/proc/<pid>/io` (`PROCIO=1 SMP=1 sh
@@ -182,6 +203,7 @@ pub const KERNEL_SMP_IO: Twin = Twin {
     variant: None,
     proc_io: true,
     syn_cookies: false,
+    clock_page: false,
 };
 
 /// The build of the variant `containers` with `/proc/<pid>/io` (`CONTAINERS=1 PROCIO=1 sh
@@ -195,6 +217,7 @@ pub const KERNEL_CONTAINERS_IO: Twin = Twin {
     variant: Some("containers"),
     proc_io: true,
     syn_cookies: false,
+    clock_page: false,
 };
 
 /// The SMP build of the variant `containers` with `/proc/<pid>/io` (`CONTAINERS=1 PROCIO=1 SMP=1
@@ -208,10 +231,11 @@ pub const KERNEL_SMP_CONTAINERS_IO: Twin = Twin {
     variant: Some("containers"),
     proc_io: true,
     syn_cookies: false,
+    clock_page: false,
 };
 
 /// The KVM build with cgroups, `/proc/<pid>/io` and SYN cookies, for images built at the
-/// fingerprint epoch 10 and later (Milestone 510, tentative number): `bzImage-kvm-io`'s list with
+/// fingerprint epochs 10 and 11 (Milestone 510, tentative number): `bzImage-kvm-io`'s list with
 /// hv/kvm/linux/hydo-kvm-syncookies.config (hv/kvm/linux/kernel-procio.nix with `syncookies =
 /// true`, `PROCIO=1 SYNCOOKIES=1 sh hv/kvm/linux/build-kernel.sh`).
 pub const KERNEL_IO_SC: Twin = Twin {
@@ -219,10 +243,11 @@ pub const KERNEL_IO_SC: Twin = Twin {
     file: "bzImage-kvm-io-sc",
     sha256: "46080b7a2ab39c08200134859d83ca0e4a18c49f9edbeb2312cc42b8693e3a8e",
     version: "6.6.35",
-    epochs: (10, u64::MAX),
+    epochs: (10, 11),
     variant: None,
     proc_io: true,
     syn_cookies: true,
+    clock_page: false,
 };
 
 /// The SMP build with SYN cookies (`PROCIO=1 SYNCOOKIES=1 SMP=1 sh
@@ -232,10 +257,11 @@ pub const KERNEL_SMP_IO_SC: Twin = Twin {
     file: "bzImage-kvm-smp-io-sc",
     sha256: "9cf6ef3eaafc8bd32383fd6fd2bd92dfd5b928e886071975746544b437d44126",
     version: "6.6.35",
-    epochs: (10, u64::MAX),
+    epochs: (10, 11),
     variant: None,
     proc_io: true,
     syn_cookies: true,
+    clock_page: false,
 };
 
 /// The build of the variant `containers` with SYN cookies (`CONTAINERS=1 PROCIO=1 SYNCOOKIES=1 sh
@@ -245,10 +271,11 @@ pub const KERNEL_CONTAINERS_IO_SC: Twin = Twin {
     file: "bzImage-kvm-containers-io-sc",
     sha256: "24aeef6e712bb513455ec05fe58d6e0e446cb59c72d5e2c59cbb883c5b1c3145",
     version: "6.6.35",
-    epochs: (10, u64::MAX),
+    epochs: (10, 11),
     variant: Some("containers"),
     proc_io: true,
     syn_cookies: true,
+    clock_page: false,
 };
 
 /// The SMP build of the variant `containers` with SYN cookies (`CONTAINERS=1 PROCIO=1
@@ -258,14 +285,75 @@ pub const KERNEL_SMP_CONTAINERS_IO_SC: Twin = Twin {
     file: "bzImage-kvm-smp-containers-io-sc",
     sha256: "17d452c9bf0c209aeb8fd514e14ce56353045bfe7c54aff6326d5bb61703f67c",
     version: "6.6.35",
-    epochs: (10, u64::MAX),
+    epochs: (10, 11),
     variant: Some("containers"),
     proc_io: true,
     syn_cookies: true,
+    clock_page: false,
+};
+
+/// The KVM build with cgroups, `/proc/<pid>/io`, SYN cookies and the clock page, for images
+/// built at the fingerprint epoch 12 and later (Milestone 564, tentative number):
+/// `bzImage-kvm-io-sc`'s sources with hv/kvm/linux/hydo-kvm-clockpage.patch
+/// (hv/kvm/linux/kernel-procio.nix with `clockpage = true`, `PROCIO=1 SYNCOOKIES=1 CLOCKPAGE=1 sh
+/// hv/kvm/linux/build-kernel.sh`).
+pub const KERNEL_IO_SC_PV: Twin = Twin {
+    of: KERNEL.of,
+    file: "bzImage-kvm-io-sc-pv",
+    sha256: "ea7289141dc60a4526869f6141ee09a332c7cd6bd498857068caeaecea79fc50",
+    version: "6.6.35",
+    epochs: (12, u64::MAX),
+    variant: None,
+    proc_io: true,
+    syn_cookies: true,
+    clock_page: true,
+};
+
+/// The SMP build with the clock page (`PROCIO=1 SYNCOOKIES=1 CLOCKPAGE=1 SMP=1 sh
+/// hv/kvm/linux/build-kernel.sh`). The engine offers the page to one vCPU only, so this build
+/// reads the clock's port as `bzImage-kvm-smp-io-sc` does.
+pub const KERNEL_SMP_IO_SC_PV: Twin = Twin {
+    of: KERNEL.of,
+    file: "bzImage-kvm-smp-io-sc-pv",
+    sha256: "SHA_SMP_IO",
+    version: "6.6.35",
+    epochs: (12, u64::MAX),
+    variant: None,
+    proc_io: true,
+    syn_cookies: true,
+    clock_page: true,
+};
+
+/// The build of the variant `containers` with the clock page (`CONTAINERS=1 PROCIO=1
+/// SYNCOOKIES=1 CLOCKPAGE=1 sh hv/kvm/linux/build-kernel.sh`).
+pub const KERNEL_CONTAINERS_IO_SC_PV: Twin = Twin {
+    of: KERNEL.of,
+    file: "bzImage-kvm-containers-io-sc-pv",
+    sha256: "b6d68babbcc2df93cc3142678f6517b137bd9911e17e0a948094539f5b09e5a2",
+    version: "6.6.35",
+    epochs: (12, u64::MAX),
+    variant: Some("containers"),
+    proc_io: true,
+    syn_cookies: true,
+    clock_page: true,
+};
+
+/// The SMP build of the variant `containers` with the clock page (`CONTAINERS=1 PROCIO=1
+/// SYNCOOKIES=1 CLOCKPAGE=1 SMP=1 sh hv/kvm/linux/build-kernel.sh`).
+pub const KERNEL_SMP_CONTAINERS_IO_SC_PV: Twin = Twin {
+    of: KERNEL.of,
+    file: "bzImage-kvm-smp-containers-io-sc-pv",
+    sha256: "SHA_SMP_CI",
+    version: "6.6.35",
+    epochs: (12, u64::MAX),
+    variant: Some("containers"),
+    proc_io: true,
+    syn_cookies: true,
+    clock_page: true,
 };
 
 /// The one-vCPU builds this engine knows.
-pub const TWINS: [Twin; 7] = [
+pub const TWINS: [Twin; 9] = [
     KERNEL,
     KERNEL_CG,
     KERNEL_CONTAINERS,
@@ -273,10 +361,12 @@ pub const TWINS: [Twin; 7] = [
     KERNEL_CONTAINERS_IO,
     KERNEL_IO_SC,
     KERNEL_CONTAINERS_IO_SC,
+    KERNEL_IO_SC_PV,
+    KERNEL_CONTAINERS_IO_SC_PV,
 ];
 
 /// The SMP builds, as [`TWINS`].
-pub const SMP_TWINS: [Twin; 7] = [
+pub const SMP_TWINS: [Twin; 9] = [
     KERNEL_SMP,
     KERNEL_SMP_CG,
     KERNEL_SMP_CONTAINERS,
@@ -284,6 +374,8 @@ pub const SMP_TWINS: [Twin; 7] = [
     KERNEL_SMP_CONTAINERS_IO,
     KERNEL_SMP_IO_SC,
     KERNEL_SMP_CONTAINERS_IO_SC,
+    KERNEL_SMP_IO_SC_PV,
+    KERNEL_SMP_CONTAINERS_IO_SC_PV,
 ];
 
 /// The one-vCPU build that boots the images this hydo builds by default (the fingerprint epoch
@@ -297,12 +389,15 @@ fn pick(list: &[Twin], of: &str, epoch: u64, variant: Option<&str>, io: bool) ->
     // the builds with SYN cookies boot the images of the epochs that take them, and only those
     // with /proc/<pid>/io (an image with guest.proc_io: false keeps the builds of epoch 6)
     let sc = io && hydo_image::defaults(epoch, "x86_64").syn_cookies;
+    // the builds with the clock page boot the images of the epochs that take it (Milestone 564)
+    let pv = sc && hydo_image::defaults(epoch, "x86_64").kvm_clock_page;
     list.iter().copied().find(|t| {
         t.of == of
             && (t.epochs.0..=t.epochs.1).contains(&epoch)
             && t.variant == variant
             && t.proc_io == io
             && t.syn_cookies == sc
+            && t.clock_page == pv
     })
 }
 

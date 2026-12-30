@@ -14,6 +14,21 @@
 //! counted: they do not depend on the guest alone. A kick from the host (the spin watchdog) is
 //! not counted either.
 //!
+//! # The clock page (Milestone 564, tentative number)
+//!
+//! A guest kernel of the fingerprint epoch 12 reads the clock from a page of its own memory
+//! instead of the port, when the engine offers the page ([`VmOpts::clock_page`]: one vCPU, no
+//! clock jitter, no work clock, no branch tick). The engine counts each such read as an exit the
+//! guest did not need to make: at its next real exit it adds the reads to the exit count and the
+//! clock (one step each), so the n-th read since an exit gives the value the port would give if
+//! every read were an exit. At every exit the engine writes the clock and the room: how many
+//! reads may stay in memory before the next one must be an exit, so that the timer's interrupt,
+//! a device's completion and a preemption point of the schedule come at the read where they came
+//! when every read was an exit. The guest also counts its system calls there; the system-call
+//! clock's event is then an OUT of the guest's ([`crate::layout::PORT_SYSCLOCK`]) instead of a
+//! breakpoint's stop. The page's values are written only at exits and depend on the guest's
+//! state alone.
+//!
 //! # The interrupt delivery rule
 //!
 //! Interrupts are decided only at exits, from the devices' levels at that exit: when the PIC has
@@ -181,6 +196,10 @@ pub struct VmOpts {
     /// that debug register too. Off: the first [`crate::loops::ACTIVE`] addresses and the
     /// context switch, as every recorded value was taken.
     pub loop_room: bool,
+    /// Milestone 564 (tentative number): the engine offers the clock page ("The clock page" in
+    /// this module's documentation) to a guest kernel that asks for it. Off: the interface
+    /// version 1, as every recorded value was taken.
+    pub clock_page: bool,
 }
 
 /// The debug registers that KVM gives the engine for its breakpoints (DR0 to DR3).
@@ -343,6 +362,20 @@ pub struct Vmm {
     loop_search: bool,
     lc_start: Vec<u64>,
     sc_by_search: bool,
+    /// Milestone 564 (tentative number): whether the engine offers the clock page
+    /// ([`VmOpts::clock_page`] with one vCPU and none of the clocks that need every read)
+    pv_ok: bool,
+    /// the system-call clock's k and steps for the guest's own count (None: off)
+    pv_sys: Option<(u64, u64)>,
+    /// the system-call clock of the breakpoints, kept aside while the clock page counts
+    pv_sc_saved: Option<crate::syscalls::SysClock>,
+    /// the page needs its clock and room again (an exit, a restore, a jump of the clock)
+    pv_due: bool,
+    /// the clock and exits the page was last written at
+    pv_at: (u64, u64),
+    /// statistics: reads counted from the page, the system-call clock's events from it
+    pub pv_reads: u64,
+    pub pv_events: u64,
 }
 
 /// What a kick means with the branch tick on ([`Vmm::bt_kick`]).
@@ -586,6 +619,17 @@ impl Vmm {
             loop_search: o.loop_search,
             lc_start: o.loops.clone(),
             sc_by_search: false,
+            pv_ok: o.clock_page
+                && ncpu == 1
+                && !o.clock_jitter
+                && o.work_clock.is_none()
+                && o.branch_tick.is_none(),
+            pv_sys: o.syscall_clock,
+            pv_sc_saved: None,
+            pv_due: false,
+            pv_at: (0, 0),
+            pv_reads: 0,
+            pv_events: 0,
         };
         let mut cmdline = cmdline(&o.cmdline, vm.vio.ndev());
         if ncpu > 1 {
@@ -1149,7 +1193,14 @@ impl Vmm {
                     WALL_EPOCH >> 32
                 }
             }
-            PORT_CTL => 1, // the interface version
+            // the interface version: 2 offers the clock page (Milestone 564, tentative number)
+            PORT_CTL => {
+                if self.pv_ok {
+                    2
+                } else {
+                    1
+                }
+            }
             _ => {
                 self.unknown(format!("IN from port {port:#x}"));
                 u64::MAX >> (64 - 8 * size as u32)
@@ -1182,6 +1233,9 @@ impl Vmm {
             }
             // the SMP guest kernel's cpu_relax(): this vCPU waits for another one
             PORT_RELAX if self.smp.is_some() => self.end_turn(),
+            PORT_PV if self.pv_ok && self.m.pv == 0 => self.pv_register(v as u32 as u64),
+            // counted in `count` with the system-call clock's steps
+            PORT_SYSCLOCK if self.m.pv != 0 => self.pv_events += 1,
             _ => self.unknown(format!("OUT {v:#x} to port {port:#x}")),
         }
     }
@@ -1472,6 +1526,9 @@ impl Vmm {
                         .step_to(Some(&crate::spin::Step { at: [t, 0], n: 1 }));
                     self.rw.armed = true;
                 }
+            }
+            if self.m.pv != 0 {
+                self.pv_write();
             }
             self.watch.armed.store(true, Ordering::Relaxed);
             let t_run = (self.gaps.on() || self.ph.is_some()).then(Instant::now);
@@ -1983,6 +2040,7 @@ impl Vmm {
             ct.rewind(m);
         }
         self.m = ck.m;
+        self.pv_restored();
         if let Some(v) = &ck.vio {
             self.vio.restore(v);
         }
@@ -2048,8 +2106,129 @@ impl Vmm {
         Ok(false)
     }
 
+    /// The clock page (Milestone 564, tentative number): the guest registers it at its boot.
+    fn pv_register(&mut self, gpa: u64) {
+        // in the RAM below the devices, inside one page (the RAM buffer's offset is the address)
+        let end = gpa.wrapping_add(PV_LEN);
+        let low = self.ram_size.min(RAM_LOW_TOP);
+        if gpa == 0
+            || !gpa.is_multiple_of(8)
+            || end > low
+            || gpa / PAGE as u64 != (end - 1) / PAGE as u64
+        {
+            self.unknown(format!("a clock page at {gpa:#x}"));
+            return;
+        }
+        self.m.pv = gpa;
+        let (k, _) = self.pv_sys.unwrap_or((u64::MAX, 1));
+        for (off, v) in [
+            (PV_NOW, 0),
+            (PV_ROOM, 0),
+            (PV_READS, 0),
+            (PV_SYS, 0),
+            (PV_STEP, self.step),
+            (PV_SYS_K, k),
+        ] {
+            self.pv_put(off, v);
+        }
+        self.pv_restored();
+        self.say(&format!(
+            "hydo-kvm: the clock page at {gpa:#x}: the guest counts its clock reads and system calls in memory"
+        ));
+    }
+
+    fn pv_get(&self, off: u64) -> u64 {
+        let a = (self.m.pv + off) as usize;
+        u64::from_le_bytes(self.ram.bytes()[a..a + 8].try_into().expect("8 bytes"))
+    }
+
+    fn pv_put(&mut self, off: u64, v: u64) {
+        let a = (self.m.pv + off) as usize;
+        self.ram.bytes_mut()[a..a + 8].copy_from_slice(&v.to_le_bytes());
+        if self.rw.on {
+            // the rewind mode copies back the pages the engine wrote, as the devices'
+            self.rw.dev_dirty.push(a as u64 / PAGE as u64);
+        }
+    }
+
+    /// After a restore or a rewind (and at the registration): the page needs its clock and
+    /// room, and the system-call clock's breakpoint goes out while the page counts the calls
+    /// (and comes back for a machine from before the registration).
+    fn pv_restored(&mut self) {
+        self.pv_due = true;
+        if self.m.pv != 0 {
+            if self.pv_sc_saved.is_none() && !self.sc_by_search {
+                if let Some(sc) = self.sc.take() {
+                    if self.lc.is_some() {
+                        // the loop clock chooses its addresses at every system call: the
+                        // breakpoint stays, without events
+                        let mut s = sc.clone();
+                        s.k = u64::MAX;
+                        self.sc = Some(s);
+                    }
+                    self.pv_sc_saved = Some(sc);
+                }
+            }
+        } else if let Some(sc) = self.pv_sc_saved.take() {
+            self.sc = Some(sc);
+        }
+    }
+
+    /// At a real exit, before it is counted: the reads the guest made in memory since the last
+    /// exit count as exits, one step each, and its count of system calls starts again.
+    fn pv_fold(&mut self) {
+        if self.m.pv == 0 {
+            return;
+        }
+        self.pv_due = true;
+        let reads = self.pv_get(PV_READS);
+        if reads != 0 {
+            self.pv_put(PV_READS, 0);
+            self.pv_reads += reads;
+            self.m.n_clock += reads;
+            self.m.exits += reads;
+            self.m.vtime = self.m.vtime.wrapping_add(self.step.wrapping_mul(reads));
+            self.watch.exits.fetch_add(reads, Ordering::Relaxed);
+        }
+        if self.pv_get(PV_SYS) != 0 {
+            self.pv_put(PV_SYS, 0);
+        }
+    }
+
+    /// Before the guest runs: the clock, and the reads that may stay in memory before the
+    /// next must be an exit. Written only after an exit or a jump of the clock, never after a
+    /// kick alone, so the values depend on the guest's state at exits only.
+    fn pv_write(&mut self) {
+        let at = (self.m.vtime, self.m.exits);
+        if !self.pv_due && at == self.pv_at {
+            return;
+        }
+        self.pv_due = false;
+        self.pv_at = at;
+        let now = self.m.vtime;
+        let mut room = PV_ROOM_MAX;
+        let next = self.next_event();
+        if next != 0 {
+            // the n-th read gives now + n * step; the first that reaches `next` is an exit
+            room = room.min(next.saturating_sub(now).saturating_sub(1) / self.step.max(1));
+        }
+        if self.pct.on && self.pct.next < self.pct.n {
+            // the read whose count is a preemption point is an exit
+            let p = self.pct.pt[self.pct.next as usize];
+            room = room.min(p.saturating_sub(self.m.exits).saturating_sub(1));
+        }
+        room = room.min(
+            self.max_exits
+                .saturating_sub(self.m.exits)
+                .saturating_sub(1),
+        );
+        self.pv_put(PV_NOW, now);
+        self.pv_put(PV_ROOM, room);
+    }
+
     /// Count one exit (the clock) and trace it.
     fn count(&mut self, e: &Exit) {
+        self.pv_fold();
         self.watch.exits.fetch_add(1, Ordering::Relaxed);
         self.m.exits += 1;
         if let Some(sm) = self.smp.as_mut() {
@@ -2059,6 +2238,15 @@ impl Vmm {
         let steps = match (e, self.sc.as_ref(), self.lc.as_ref()) {
             (Exit::SysClock, Some(sc), _) => sc.steps,
             (Exit::LoopClock, _, Some(lc)) => lc.steps,
+            (
+                Exit::Io {
+                    port: PORT_SYSCLOCK,
+                    out: true,
+                    ..
+                },
+                _,
+                _,
+            ) if self.m.pv != 0 => self.pv_sys.map_or(1, |s| s.1),
             _ => 1,
         };
         if let Some(sc) = self.sc.as_mut() {
@@ -3563,6 +3751,7 @@ impl Vmm {
         self.smp = s.smp.clone();
         self.cur = s.smp.as_ref().map_or(0, |sm| sm.cur);
         self.m = s.m;
+        self.pv_restored();
         let n = self.m.console_len as usize;
         self.console[..n].copy_from_slice(&s.con[..n]);
         self.echoed = self.m.console_len;

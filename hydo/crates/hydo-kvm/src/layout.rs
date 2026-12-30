@@ -59,6 +59,26 @@ pub const PORT_CTL: u16 = 0x5ec;
 /// Several vCPUs: the SMP guest kernel's `cpu_relax()` writes it; the engine ends the vCPU's turn
 /// (docs/design/kvm-vcpus.md, hv/kvm/linux/hydo-kvm-smp.patch).
 pub const PORT_RELAX: u16 = 0x5f0;
+/// The clock page (Milestone 564, tentative number; [`crate::vmm`], "The clock page"): an OUT of
+/// the page's guest-physical address registers it, when the engine's interface version, an IN
+/// of [`PORT_CTL`], is 2.
+pub const PORT_PV: u16 = 0x5f4;
+/// With the clock page: an OUT is the system-call clock's event (the guest counts its system
+/// calls in the page, [`crate::syscalls`]).
+pub const PORT_SYSCLOCK: u16 = 0x5f8;
+/// The clock page's fields (u64 each): the clock after the last exit, the reads that may stay in
+/// memory, the guest's reads since the last exit, the guest's system calls since the last exit,
+/// the step, and the system-call clock's k.
+pub const PV_NOW: u64 = 0;
+pub const PV_ROOM: u64 = 8;
+pub const PV_READS: u64 = 16;
+pub const PV_SYS: u64 = 24;
+pub const PV_STEP: u64 = 32;
+pub const PV_SYS_K: u64 = 40;
+pub const PV_LEN: u64 = 48;
+/// The most reads that stay in memory between two exits when no event of the guest's is due
+/// sooner (the stops of the lock-step protocol count exits, and the guest's reads count as exits)
+pub const PV_ROOM_MAX: u64 = 65_536;
 /// The timer's line (the hydo clock event device).
 pub const TIMER_IRQ: u8 = 0;
 
