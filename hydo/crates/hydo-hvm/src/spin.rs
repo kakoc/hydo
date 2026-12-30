@@ -436,6 +436,10 @@ impl Vmm {
         } else {
             let off = self.wp_unprotect_flags();
             hv::vm_protect(RAM_BASE, self.ram_size, if on { hv::RX } else { off });
+            if !on {
+                // Milestone 576 (tentative number): the pages written since the sync point
+                self.wp_reopen();
+            }
         }
         self.sp.protected = on;
     }

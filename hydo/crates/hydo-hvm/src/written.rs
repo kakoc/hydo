@@ -38,6 +38,11 @@ pub fn next_id() -> u64 {
     N.fetch_add(1, Ordering::Relaxed) + 1
 }
 
+/// The pages (16 KiB) that one first write makes writable and puts on the list together: an
+/// aligned group around the page written. Writes come in runs of pages, so fewer stops cost more
+/// than the few pages a restore and a fingerprint then look at in vain.
+pub const GROUP: usize = 4;
+
 /// The snapshots whose page hashes are kept (S1, S0, and a run's own).
 const CACHES: usize = 3;
 
@@ -201,9 +206,13 @@ impl Vmm {
         if !w.armed {
             return false;
         }
-        let pg = ((e.pa - RAM_BASE) / PG) as usize;
-        w.mark(pg);
-        hv::vm_protect(e.pa & !(PG - 1), PG, hv::RWX);
+        let pages = (self.ram_size / PG) as usize;
+        let first = ((e.pa - RAM_BASE) / PG) as usize / GROUP * GROUP;
+        let n = GROUP.min(pages - first);
+        for p in first..first + n {
+            w.mark(p);
+        }
+        hv::vm_protect(RAM_BASE + first as u64 * PG, n as u64 * PG, hv::RWX);
         if let Some(ph) = self.ph.as_deref() {
             ph.count(crate::phases::Count::Faults, 1);
         }
@@ -337,6 +346,22 @@ impl Vmm {
             hv::vm_protect(RAM_BASE, size, hv::RX);
         }
         w.armed = true;
+    }
+
+    /// The spin observer left stage 2 read-only everywhere: the listed pages writable again, so
+    /// that the guest's next writes to them do not stop the vCPU once more.
+    pub(crate) fn wp_reopen(&mut self) {
+        let Some(w) = self.wp.as_deref() else {
+            return;
+        };
+        if !w.armed {
+            return;
+        }
+        let mut pages = w.pages().to_vec();
+        pages.sort_unstable();
+        for (p, n) in runs(&pages) {
+            hv::vm_protect(RAM_BASE + p as u64 * PG, n as u64 * PG, hv::RWX);
+        }
     }
 
     /// The spin observer leaves stage 2: read-only where the list keeps it so, else writable.
