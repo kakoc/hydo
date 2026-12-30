@@ -5415,9 +5415,10 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
 
 330. What the plan language of hydo-drive cannot say for a recorded session (Milestone 573,
     tentative number, workloads from recorded traffic). Milestone 575 (tentative number) built
-    the five steps that this item named first: a `firstuser` request that answers with a
-    redirect, `token json <path> as <Header> <Scheme>`, a header whose value is a kept name, the
-    `csrf` line with `{csrf}`, and multipart bodies on `login`, `firstuser` and `setup` lines.
+    the five steps that this item named first. They are a `firstuser` request that answers with a
+    redirect, `token json <path> as <Header> <Scheme>`, and a header whose value is a kept name.
+    They also are the `csrf` line with `{csrf}`, and multipart bodies on `login`, `firstuser` and
+    `setup` lines.
     The number may change at the merge, because other branches add items too. What stays:
     - The lines of Milestone 575 need its build of hydo-drive. The pinned build of the
       fingerprint epoch 11 refuses them, so a plan with them runs with `HYDO_DRIVE_BIN` until the
@@ -5445,8 +5446,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     - A recorded `Idempotency-Key` header becomes the retry lines of Milestone 566 since
       Milestone 575 (tentative number). No recorded app sent one, so only unit tests cover it.
     - `--from-postman` has unit tests and no proof on a real collection.
-    - ntfy 2.38.4 lost its last acknowledged message after a power cut in the recorded workload
-      (`disk=none | run C=20`, and 4 of 20 seeds; 5 of 20 with Milestone 575's hydo-drive), also
-      with `pragma synchronous = full`. The message is not in the cache file after the cut. The hand-written client lost none in 51
-      power cuts. The cause is not known, and no native reproduction ran: a candidate, not
+    - ntfy 2.38.4 lost its last acknowledged message after a power cut in the recorded workload,
+      also with `pragma synchronous = full`. It lost it in `disk=none | run C=20` and in 4 of 20
+      seeds, and in 5 of 20 with Milestone 575's hydo-drive. The message is not in the cache file
+      after the cut. The hand-written client lost none in 51 power cuts. The cause is not known, and no native reproduction ran: a candidate, not
       posted.
