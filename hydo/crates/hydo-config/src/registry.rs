@@ -569,10 +569,12 @@ variables! {
     /// the epoch 12 ask. `0`: off, every byte a write of the 16550's register, as before; any
     /// other value: on. Unset: the image's fingerprint epoch decides (on from 12).
     HYDO_KVM_CONSOLE_STRINGS: Kvm, Developer, "flag: `0` off, any other value on", "the image's epoch: on from 12", "hydo-kvm";
-    /// `0`: a restore of the KVM engine maps all of guest RAM from the snapshot's base again, as
-    /// before Milestone 576 (tentative number). Else a restore to the base that guest RAM is
-    /// mapped from already gives back only the pages written since (the page map names them), and
-    /// every other page stays mapped. The bytes and every value are the same.
+    /// Set and not `0`: a restore of the KVM engine to the base that guest RAM is mapped from gives
+    /// back only the pages written since (the page map names them), and every other page stays
+    /// mapped (Milestone 576, tentative number). Unset or `0`: a restore maps all of guest RAM from
+    /// the snapshot's base again. It is off by default because its measurement found no gain on
+    /// KVM and up to 7 % slower explorations of the voting app. The bytes and every value are the
+    /// same.
     HYDO_KVM_WRITTEN_PAGES: Kvm, Developer, "flag: set and not `0`", "off", "hydo-kvm";
     /// Words appended to the guest kernel's command line of the KVM engine (Milestone 517,
     /// tentative number), for experiments such as `norandmaps`. Every fingerprint moves with it.
