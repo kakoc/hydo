@@ -4591,8 +4591,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
         (tentative number) measured it (run 52874920937). The voting app took 1 % to 7 % longer,
         Redis and the stack the same within 3 %, and the values were the same. Dropping the
         written pages (`madvise`) took longer than mapping all of RAM again. A KVM restore also
-        makes a fresh VM, whose page tables the next run builds again. `HYDO_KVM_WRITTEN_PAGES`
-        is on by default; off would be as fast or faster.
+        makes a fresh VM, whose page tables the next run builds again. Since merge batch 23
+        `HYDO_KVM_WRITTEN_PAGES` is off by default, and `=1` turns it on. A gain would need a
+        restore that keeps the VM and its page tables.
 
 292. What Milestone 498 (tentative number) left of loops through system calls. It also has what
     it left of RabbitMQ on the Mac and KVM engines.

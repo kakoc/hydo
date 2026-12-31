@@ -2551,8 +2551,9 @@ build machine, before 2026-10-13.
   first write to a page then stops the vCPU once, unseen by the guest. A restore rewrites only
   the pages written, and a fingerprint takes the other pages' hashes from the snapshot's.
   Explorations of Redis, redis-bridge and the voting app took 33 %, 17 % and 4 % less time at the
-  epoch 12. A KVM restore gives back only the written pages instead of mapping all of RAM again.
-  Nothing recorded moves at any epoch.
+  epoch 12. With `HYDO_KVM_WRITTEN_PAGES=1` a KVM restore gives back only the written pages
+  instead of mapping all of RAM again. It is off by default since merge batch 23, because it
+  gave no gain on KVM. Nothing recorded moves at any epoch.
 - Milestone 578 (tentative number): the fingerprint epoch 12. Its nine defaults are on. Among them
   are the KVM and Mac engines' clock pages with their seven new guest kernels, the seeds of races
   in `hydo explore`, and the start of long logs after a failure. hydo-drive is re-pinned with

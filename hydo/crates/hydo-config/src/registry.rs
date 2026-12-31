@@ -573,7 +573,7 @@ variables! {
     /// before Milestone 576 (tentative number). Else a restore to the base that guest RAM is
     /// mapped from already gives back only the pages written since (the page map names them), and
     /// every other page stays mapped. The bytes and every value are the same.
-    HYDO_KVM_WRITTEN_PAGES: Kvm, Developer, "flag: `0` off, any other value on", "on", "hydo-kvm";
+    HYDO_KVM_WRITTEN_PAGES: Kvm, Developer, "flag: set and not `0`", "off", "hydo-kvm";
     /// Words appended to the guest kernel's command line of the KVM engine (Milestone 517,
     /// tentative number), for experiments such as `norandmaps`. Every fingerprint moves with it.
     HYDO_KVM_CMDLINE_EXTRA: Kvm, Developer, "text", "none", "hydo-kvm";

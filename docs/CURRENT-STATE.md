@@ -815,8 +815,10 @@ snapshot's (docs/design/mac-cow.md, "The pages a run wrote"). At the epoch 11 a 
 voting app took 33 %, 17 % and 4 % less time at the epoch 12. Every value stayed the same at the
 epochs 11 and 12. `HYDO_HVM_WRITTEN_PAGES=0` turns it off. `HYDO_HVM_WRITTEN_CHECK=1` compares
 each restore and fingerprint with the full work. RAM bases and the function contracts keep the
-full work. A KVM restore to the base that guest RAM is mapped from gives back only the pages that
-the page map names (`HYDO_KVM_WRITTEN_PAGES`). Its speed was not measured (open item 291).
+full work. On KVM, `HYDO_KVM_WRITTEN_PAGES=1` makes a restore to the base that guest RAM is mapped
+from give back only the pages that the page map names. It is off by default: the measurement of
+M578 (tentative number) found no gain, and the voting app's explorations took up to 7 % longer
+with it (open item 291).
 
 **Loops in user code without system calls (M514, tentative number).** A thread that spins in user
 code while it waits for another thread of the same vCPU makes neither an exit nor a system call,

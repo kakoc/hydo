@@ -53364,6 +53364,18 @@ Every run gave the same verdict, `fp`, `wfp` and `ctl` with the list on and off,
 (Redis 79 and 82 runs, the voting app 111 and 97, the stack 83 and 91), and each side gave the
 same values in its two explorations. Open item 291 has what this leaves.
 
+**Off by default on KVM** (merge batch 23, 2026-12-31). Because the measurement above found no
+gain, `HYDO_KVM_WRITTEN_PAGES` is now off by default, and `=1` turns the KVM part on. A KVM restore
+maps all of guest RAM from the base again, as before this milestone. The Mac part stays on. The
+change is the host's work only, so no value moves. At the epoch 12 the explorations above changed
+this much with the written pages on, from the first and second explorations of each side:
+
+| example, runner | epoch 12, off | epoch 12, on | change with the pages on | `restore-map` off and on |
+|---|---|---|---|---|
+| Redis, AMD EPYC 9V45 | 6.8 / 6.7 s | 6.9 / 6.9 s | 1 % to 3 % longer | not compared |
+| voting app, Intel Xeon Platinum 8370C | 248 / 248 s | 258 / 266 s | 4 % to 7 % longer | 3.0 s and 6.2 s for 183 restores |
+| stack, AMD EPYC 7763 | 321 / 310 s | 318 / 316 s | 1 % shorter to 2 % longer | 5.8 s and 8.0 s |
+
 **What was tested.** `cargo fmt --all --check` passes on the Mac. Clippy with `-D warnings` passes
 there on `hydo-hvm`, `hydo-hvx`, `hydo-config` and `hydo-kvm`. The tests of `hydo-hvm` (41 and 2),
 `hydo-hvx`'s `ramtree` (6) and `hydo-config` pass there. On the bare-metal machine, clippy of
