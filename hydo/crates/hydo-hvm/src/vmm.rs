@@ -240,6 +240,13 @@ pub struct VmOpts {
     /// Milestone 574 (tentative number): the clock page this engine offers ([`crate::clockpage`]):
     /// 0 none, as every recorded value was taken; 2 the page; 3 the page and the console's strings
     pub pv_offer: u64,
+    /// `HYDO_HVM_WRITTEN_PAGES` (Milestone 576, tentative number): the list of the pages a run
+    /// wrote ([`crate::written`]), so that a restore and a fingerprint skip the others; false: as
+    /// before. The engine's start turns it off with RAM bases and the function contracts.
+    pub written: bool,
+    /// `HYDO_HVM_WRITTEN_CHECK` (Milestone 576, tentative number): the full restore and
+    /// fingerprint after each, compared with the list's
+    pub written_check: bool,
 }
 
 /// Whether `insn` is an exclusive load (`LDXR`, `LDAXR`, `LDXP`, `LDAXP`), which a single step
@@ -334,6 +341,9 @@ pub struct Vmm {
     pub(crate) pv_seen: (u64, u64),
     /// the clock page's counts, for `HYDO_HVM_PHASES`: in no snapshot and no fingerprint
     pub(crate) pv_stats: crate::clockpage::PvStats,
+    /// Milestone 576 (tentative number): the pages changed since the last sync point
+    /// ([`VmOpts::written`], [`crate::written`]): host work, in no snapshot and no fingerprint
+    pub wp: Option<Box<crate::written::Written>>,
 }
 
 /// The guest RAM view the devices use.
@@ -343,7 +353,8 @@ macro_rules! ramv {
             b: $s.ram.bytes_mut(),
             base: RAM_BASE,
             high: None,
-            dirty: None,
+            // Milestone 576 (tentative number): the devices' writes go on the list
+            dirty: $s.wp.as_deref_mut().map(|w| &mut w.dev),
         }
     };
 }
@@ -448,6 +459,9 @@ impl Vmm {
             pv_offer: o.pv_offer,
             pv_seen: (0, 0),
             pv_stats: crate::clockpage::PvStats::default(),
+            wp: o
+                .written
+                .then(|| Box::new(crate::written::Written::new(o.ram_size, o.written_check))),
         };
         if VM_HELD.swap(true, Ordering::SeqCst) {
             fatal(
@@ -1074,7 +1088,7 @@ impl Vmm {
             let pc = self.rd(HV_REG_PC);
             fatal(
                 3,
-                &format!("hvm: MMIO abort without ISV at ipa 0x{ipa:x} pc 0x{pc:x}"),
+                &format!("hvm: MMIO abort without ISV at ipa 0x{ipa:x} pc 0x{pc:x} (ESR 0x{s:x})"),
             );
         }
         let size = 1u32 << ((s >> 22) & 3);
@@ -1514,6 +1528,25 @@ impl Vmm {
         Some(now)
     }
 
+    /// `HYDO_HVM_PHASES`: a run from `t_run` to `t_end` that ended at the guest's first write to
+    /// a page since a sync point ([`crate::written`]), and the engine's work there; the next run's
+    /// start.
+    fn ph_wp(
+        &self,
+        t_run: Option<std::time::Instant>,
+        t_end: Option<std::time::Instant>,
+    ) -> Option<std::time::Instant> {
+        let ph = self.ph.as_deref()?;
+        let (t, z) = (t_run?, t_end?);
+        let now = std::time::Instant::now();
+        ph.add(
+            crate::phases::Part::WpRun,
+            z.duration_since(t).as_secs_f64(),
+        );
+        ph.add(crate::phases::Part::Wp, now.duration_since(z).as_secs_f64());
+        Some(now)
+    }
+
     /// `HYDO_HVM_PHASES`: the line of the parts since the last one ([`crate::phases`]).
     pub fn phases_line(&mut self, tag: &str) -> Option<String> {
         let sc = self.sc.as_ref().map(|s| (s.hits, s.counted, s.events));
@@ -1578,6 +1611,9 @@ impl Vmm {
         // and the loop clock's (Milestone 514, tentative number), after it: its disarm puts back
         // the MDE bit it found
         self.lc_arm();
+        // Milestone 576 (tentative number): a run in the rewind mode writes what the list of the
+        // pages written does not see
+        self.wp_run_start();
         let (t0, x0) = (self.m.vtime, self.m.exits);
         let r = self.run_until_inner(marker, hook);
         if let Some(ph) = self.ph.as_mut() {
@@ -1710,6 +1746,18 @@ impl Vmm {
             let mut lc_event = false;
             while e.reason == hv::HV_EXIT_REASON_EXCEPTION {
                 let ec = (e.syndrome >> 26) & 0x3f;
+                // Milestone 576 (tentative number): the guest's first write to a page since the
+                // last sync point is no exit of the guest either: the page goes on the list of
+                // the pages written and becomes writable, and the guest does the write again
+                // with the same pending interrupt
+                if ec == 0x24 && self.wp_fault(&e) {
+                    t_run = self.ph_wp(t_run, t_end);
+                    self.v().set_pending_irq(line);
+                    self.v().run();
+                    t_end = tnow();
+                    e = self.v().exit();
+                    continue;
+                }
                 if ec == 0x30 && self.sc.as_ref().is_some_and(|s| s.armed) {
                     let pc = self.rd(HV_REG_PC);
                     match self.sc_stop(pc) {
@@ -2246,14 +2294,14 @@ impl Vmm {
 
     /// serve.c's `xfp()`: console, registers, machine, devices and all RAM (from the fingerprint
     /// epoch 4 by its tree of page hashes, `crate::ramtree`; before, `mix64` over every byte).
-    pub fn xfp(&self) -> u64 {
+    pub fn xfp(&mut self) -> u64 {
         let t = self.ph_now();
         let h = self.xfp_inner();
         self.ph_add(crate::phases::Part::Fp, t);
         h
     }
 
-    fn xfp_inner(&self) -> u64 {
+    fn xfp_inner(&mut self) -> u64 {
         let s = self.vtake();
         let mut h = fnv(b"hvm-explore-v1", OFFSET);
         h = fnv_u64(self.m.console_len, h);
@@ -2268,8 +2316,10 @@ impl Vmm {
         }
         if self.ram_tree {
             // a zero page's hash without mixing its words: the same value (Milestone 487,
-            // tentative number; most of a large guest's RAM is zero)
-            crate::ramtree::hash_bytes_zskip(h, self.ram.bytes(), crate::ramtree::threads())
+            // tentative number; most of a large guest's RAM is zero). Milestone 576 (tentative
+            // number): the hashes of the pages not written since the last sync point come from
+            // the snapshot's, the same value
+            self.wp_ram_hash(h)
         } else {
             crate::fnv::mix64(self.ram.bytes(), h)
         }

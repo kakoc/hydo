@@ -289,6 +289,11 @@ because a status's text is HTML. On hvx two runs without faults gave `a912243e60
 reads judged, and seeds 1 to 20 found no stale read, no read that went back in time, and no
 deleted status that came back. `docs/design/api-consistency.md` has the numbers.
 
+At the fingerprint epoch 12 (Milestone 578, tentative number), with the re-pinned hydo-drive
+(`f72e324a…`) and the programs of the epoch 12's pass over the published 0.16.0 Linux release, two
+runs without faults on hvx gave `4d2a45b8746aba82` with 112 reads judged. The seeds 1 to 20 were not
+run again.
+
 ## Summary (moved from AGENTS.md)
 
 **Mastodon 5.0.2 with Sidekiq, PostgreSQL 14 and Redis 7 (M430, tentative number).** Mastodon's

@@ -118,6 +118,23 @@ times:
 hydo-drive now judges a read whose body ends before its length, so each empty upload is a lost
 write, and the power cuts end as `VIOLATION [writes.acked-outcome]` instead of `ERROR`.
 
+**At the fingerprint epoch 12** (Milestone 578, tentative number). The image carries the re-pinned
+hydo-drive (`f72e324a…`, with Milestones 566, 571 and 575) and is of the epoch 12. The programs
+of the epoch 12's pass, over the published 0.16.0 Linux release with the KVM kernels of the epoch
+12, ran each schedule twice on a KVM runner with an AMD EPYC 9V74, with the same fingerprint both times:
+
+| schedule | verdict | fingerprint |
+|---|---|---|
+| `disk=cut \| run C=6` | `VIOLATION`, 11 of 11 lost | `2fadae64caf39380` |
+| `disk=cut \| run C=9` | `VIOLATION`, 15 of 15 lost | `db965720dc775abf` |
+| `disk=cut \| run C=12` | `VIOLATION`, 18 of 18 lost | `7a0e7ae1fbc04feb` |
+| `disk=cut \| run C=15` | `VIOLATION`, 25 of 25 lost | `34f1e7303d43f938` |
+| `disk=none \| run K=zipline@9+1` | OK | `d91da0e0be18c306` |
+| `disk=none \| run` | OK | `8d0e5d7f284b379b` |
+
+Every upload that a cut follows is still lost. The cut before step 12 now comes after 18
+acknowledged uploads instead of 20: the guest's timing moved with the epoch.
+
 **Without hydo.** Zipline's own `docker-compose.yml` on a GitHub runner, with `./uploads` on an
 ext4 file system of a loop device. After 5 uploads of 20000 bytes, each answered `200`, a copy of
 the device's file stands for the disk at a power cut. The copy made at once has an empty

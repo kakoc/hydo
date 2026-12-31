@@ -111,6 +111,23 @@ document is a lost write, and seed 22's power cut ends as `VIOLATION` instead of
 the epoch 11's timing fewer of the documents were still in the page cache at the cut: 3 of the
 14 read back empty.
 
+**At the fingerprint epoch 12** (Milestone 578, tentative number). The image carries the re-pinned
+hydo-drive (`f72e324a…`, with Milestones 566, 571 and 575) and is of the epoch 12. The programs
+of the epoch 12's pass, over the published 0.16.0 Linux release with the KVM kernels of the epoch
+12, ran each schedule twice on a KVM runner with an Intel Xeon 6975P-C, with the same fingerprint both times:
+
+| schedule | result | fingerprint |
+|---|---|---|
+| `disk=cut dseed=0 \| run C=11 P=papra@1~444:4106 W=e195e771,p2,q2,r300` (seed 22) | VIOLATION, 3 of 15 judged documents lost (`r0-11` to `r0-13`) | `1436951909f5427f` |
+| `disk=none dseed=0 \| run K=papra@11+1 P=papra@1~444:4106 W=e195e771,p2,q2,r300` (a kill) | OK | `0f97e63626740e06` |
+| `disk=cut \| run C=10` | VIOLATION, 11 of 15 judged documents lost (`r0-0` to `r0-10` among them) | `da67a9bedba89f7e` |
+
+The cut before step 10 passed at the epoch 11 and loses documents now. The same schedules with 0.16.0's hydo-drive (`d2172da5…`) at the epoch 12 (run 52878151883, an AMD EPYC 9V45) passed
+both power cuts (`fd1fc72f9e0700da`, `1e591c03d661c006`). So both the epoch and hydo-drive's new
+bytes move the moment of the cut against the kernel's writeback: which documents are still only in
+the page cache at the cut depends on the guest's timing. The finding is the same: a document that
+Papra acknowledged can read back empty after a power cut.
+
 `hydo inspect` at the end of the seed 22 run shows 15 of the 17 files in
 `/app/app-data/documents/<organization>/originals/` with 0 bytes. Each download answers `200` with
 `Content-Length` set to the row's size (`documents.routes.ts`, line 382) and sends no bytes, so

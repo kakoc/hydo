@@ -355,6 +355,26 @@ hydo build hydo.yaml
 hydo run --backend kvm "disk=none | run P=workload/tests::wal_reco@0~235:500"
 ```
 
+At the fingerprint epoch 12 (Milestone 578, tentative number) the start at 235 ms passes too. The
+KVM guest reads its clock from a page of its memory and boots another kernel, so the test's threads
+run at other moments again. `pause-check.sh` ran on three runners (run 52877939901) and found no
+failing start from 210 to 289 ms, the window around the reload that the debug copy names. A wider
+search from 0 to 869 ms on two runners (run 52878743538, an AMD EPYC 9V74 and an Intel Xeon
+Platinum 8573C) found the same three failing starts on both: 60, 130 and 194 ms. The pause at 60 ms
+fails with `length: 0, op_num: Some(499)` (`e4ab787949a0719a`, twice), and the start at 61 ms
+passes with `length: 21` (`7a7d555ec361d411`). The fixed test passes with the pause at 60 ms
+(`e4c298fb50b55066`), and so does a pause of the whole workload (`ce3f4ce79211debe`). The run
+without a pause passes twice (`16230eb1317b7dd3`). `hydo/onboard/recorded.json` now holds the pause
+at 60 ms and its neighbour at 61 ms, and three runners (AMD EPYC 7763 and 9V45, Intel Xeon 6975P-C)
+gave these values. The debug copy's uptime lines put the reload at 240 ms, so the window that the
+script searches by default no longer holds the failing starts. To run the failing schedule at
+epoch 12:
+
+```sh
+hydo build hydo.yaml
+hydo run --backend kvm "disk=none | run P=workload/tests::wal_reco@0~60:500"
+```
+
 With two vCPUs no start from 390 to 460 ms failed the test: 50 passed, and 21 (390 to 410 ms)
 ended in ERROR with the queue already full (`length: 35`). A wider window was not searched.
 

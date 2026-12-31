@@ -262,39 +262,45 @@ const USER_PAGES: &[&str] = &[
 const CITED_ELSEWHERE: &[(&str, &str)] = &[
     (
         "ac6b71070e336aca",
-        "wfp of the Redis example's clean run on hvx at the fingerprint epoch 11, recorded with fp \
-         357e424630e6c1fd (docs/REBASELINE.md section 50, Milestone 553)",
+        "wfp of the Redis example's clean run on hvx at the fingerprint epochs 11 and 12, recorded \
+         with fp 357e424630e6c1fd (docs/REBASELINE.md sections 50 and 52, Milestones 553 and 578)",
     ),
     (
         "2bf336e4d2189276",
-        "wfp of the Redis power cut on hvx at the fingerprint epoch 11, recorded with fp \
-         a44e4119fa1ce2ce (docs/REBASELINE.md section 50, Milestone 553)",
+        "wfp of the Redis power cut on hvx at the fingerprint epochs 11 and 12, recorded with fp \
+         a44e4119fa1ce2ce (docs/REBASELINE.md sections 50 and 52, Milestones 553 and 578)",
     ),
     (
         "fd403ef8d08fa636",
         "dseed of the Redis quickstart exploration's minimal schedule for a restart after disk \
          errors (seed 12 of 1-20, swarm, on hvx, KVM and the Mac at the fingerprint epochs 5 to \
-         11; docs/HISTORY.md, the 0.5.0, 0.6.0, 0.8.0 and 0.13.0 releases, Milestones 497, 522 \
-         and 553)",
+         12; docs/HISTORY.md, the 0.5.0, 0.6.0, 0.8.0 and 0.13.0 releases, Milestones 497, 522, \
+         553 and 578)",
     ),
     (
         "de2648859907e743",
         "dseed of the Redis quickstart exploration's minimal schedule for a restart after disk \
-         errors with R=everysec (seed 17 of 1-20, swarm, on hvx, KVM and the Mac at the \
-         fingerprint epochs 10 and 11 with every listed fault kind; docs/REBASELINE.md sections 47 \
-         and 50, Milestones 522 and 553)",
+         errors with R=everysec (seed 17 of 1-20, swarm, on hvx and the Mac at the fingerprint \
+         epochs 10 to 12, and on KVM at 10 and 11, with every listed fault kind; \
+         docs/REBASELINE.md sections 47, 50 and 52, Milestones 522, 553 and 578)",
     ),
     (
         "17144527b62d669c",
         "dseed of a lying-disk minimal schedule of the Redis quickstart's exploration on KVM at \
-         the fingerprint epochs 10 and 11 (docs/REBASELINE.md sections 47 and 50, Milestones 522 \
-         and 553)",
+         the fingerprint epochs 10 to 12 (docs/REBASELINE.md sections 47, 50 and 52, Milestones \
+         522, 553 and 578)",
     ),
     (
-        "14645a8d3fb142d7",
+        "85b3011fa669b185",
+        "fp of the Redis power cut before step 12 with R=everysec on KVM at the fingerprint epoch \
+         12, the same on six runners with AMD and Intel CPUs (docs/REBASELINE.md section 52, \
+         Milestone 578)",
+    ),
+    (
+        "d2d42bf5316dbe7f",
         "fp of the messages tutorial's clean run on the Mac engine with the programs of the epoch \
-         11's pass, twice, at the fingerprint epoch 11 (docs/ONBOARD.md; docs/REBASELINE.md \
-         section 50, Milestone 553)",
+         12's pass, twice, at the fingerprint epoch 12 (docs/ONBOARD.md; docs/REBASELINE.md \
+         section 52, Milestone 578)",
     ),
 ];
 

@@ -354,45 +354,27 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
     `skill-v1.0.0` to `skill-v2.4.0` wait for deletion after 0.5.0 is published.
 105. Recorded values waiting for the next re-recording pass (the batch rule in "Safety and
     coordination rules"). Each change that moves recorded values adds a line here with its
-    milestone and the values it moves; the pass removes the lines. Milestone 553's pass
-    (docs/REBASELINE.md section 50) recorded every value of `recorded.json` at the fingerprint
-    epoch 11. They include the values that Milestones 547, 550, and 552 moved. It also re-ran the
-    schedules of the examples' RESULTS.md files that cite values of the re-pinned `hydo-drive`
-    (Milestones 545 and 550). Milestone 522's pass (section 47) recorded the epoch 10's values, and
-    Milestone 497's pass (section 45) the epoch 9's. The lines below stay open for the values of
-    the examples' RESULTS.md files:
-    - M553 (tentative number): the other values keep their epochs. An image of that epoch still
-      gives them. Built at the epoch 11, every image gets other bytes (`resolv_nameserver`), so
-      all their fingerprints move. The images with a tmpfs with `copy_up` (99 example folders)
-      also boot with overlayfs on every engine. The runs of the about 60 examples with
-      `acked_outcome` can end as `ERROR` where an acknowledged item was never read back. The
-      exploration counts of Hi Events, Kanboard, Kutt and Etherpad, which ran with the older
-      `hydo-drive`, were not run again.
-    - M565 (tentative number): nothing moves at the epoch 11. At the epoch 12 every fourth seed
-      of `hydo explore`'s strategy `random` is a seed of races (`explore_races`) for an image
-      whose `faults:` lists `network` or `oneway` and that has a service with a port. The
-      exploration counts of the examples' RESULTS.md files with such an image move. No value of
-      `hydo/onboard/recorded.json` moves: it records runs, and the quickstart's exploration uses
-      the strategy `swarm`.
-    - M566 (tentative number): nothing moves at the epoch 11, because the recorded images keep
-      the pinned `hydo-drive`. Its re-pin with the retry tester waits for the epoch 12's pass and
-      moves the values of every image that carries `hydo-drive`, as M553's re-pin did. At the
-      epoch 12 `hydo onboard --auto` also writes `retry` lines (`drive_retries`) for an HTTP
-      resource whose writes carry a key, so the runs of such folders move.
-    - M556 (tentative number): nothing moves at the epoch 11. At the epoch 12 the client
-      partition's size (`client_fit`) moves the bytes of each image with `client.partition: true`
-      whose client changes size. The 2 s between the services of a run of `start_after: started`
-      (`start_settle`) moves every run of such an image: 38 example folders have such a run, and
-      44 have `client.partition: true`.
-    - M557 (tentative number): nothing moves at the epoch 11. At the epoch 12 the KVM engine's
-      loop clock room (`kvm_loop_room`) moves the values of a KVM run in which one process maps
-      three or more addresses of `loop=`. No recorded schedule names a loop. The EverShop
-      example's two manifests lost a comment; the goldens that pin them by hash compare answers
-      and still pass.
-    - M558 (tentative number): nothing moves at the epoch 11. At the epoch 12 the host controller
-      reads the start of a long service log and its error lines after a verdict that is not OK
-      (`log_head`). This moves the values of every failed run with a service log longer than
-      16 KiB: recorded violations and errors, not passing runs.
+    milestone and the values it moves; the pass removes the lines. Milestone 578's pass
+    (docs/REBASELINE.md section 52) recorded every value of `recorded.json` at the fingerprint
+    epoch 12. They include the values that Milestones 556 to 558, 564 to 566, 569, 572 and 574
+    moved. It also re-ran the schedules of the examples' RESULTS.md files that cite values of the
+    re-pinned `hydo-drive` (Milestones 566, 571 and 575). Milestone 553's pass (section 50)
+    recorded the epoch 11's values, and Milestone 522's pass (section 47) the epoch 10's. The
+    lines below stay open for the values of the examples' RESULTS.md files:
+    - M578 (tentative number): the other values keep their epochs. An image of that epoch still
+      gives them. Built at the epoch 12, every image gets other bytes, and every KVM and Mac run
+      moves with the kernels of the clock page. On hvx a run moves only where a default of the
+      epoch acts. The services of a run of `start_after: started` start 2 s apart (38 example
+      folders). A failed run with a service log over 16 KiB reads its start (`log_head`). An
+      image with `client.partition: true` can get another size (44 folders). The explorations of
+      the strategy `random` draw a schedule of races at every fourth seed, so their counts move.
+      Not run again: the exploration counts of Hi Events, Kanboard, Kutt, and Etherpad, and of
+      Milestone 571's consistency folders (Mastodon, NocoDB, Plane, and Karakeep, seeds 1 to 20).
+      Nor were the explorations of Milestones 566, 573, and 575 in docs/HISTORY.md, which ran with
+      builds of `hydo-drive` before its pin.
+    - M553 (tentative number): the values of the epoch 11 keep their epoch. The exploration
+      counts of Hi Events, Kanboard, Kutt and Etherpad, which ran with the older `hydo-drive`,
+      were not run again.
     - M413 (tentative number): no value of `hydo/onboard/recorded.json` moves, because no
       recorded image has a restart policy. Values that the examples' RESULTS.md files give can
       move where a service with `restart: always`, `unless-stopped` or `on-failure` exits during
@@ -4546,7 +4528,9 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
         12, and in 4 of 111 at the epoch 11. The verdicts and `ctl` values were the same. The
         portable form misses a byte that one vendor writes otherwise.
       - The release needs the four new kernels in `~/hydo/build` of the machine that builds it
-        (`docs/RELEASING.md`), and the epoch 12's pass re-records every KVM value.
+        (`docs/RELEASING.md`), and the epoch 12's pass re-records every KVM value. Done in
+        Milestone 578 (tentative number): the files are in `~/hydo/build` of the bare-metal
+        machine, and the pass re-recorded every KVM value.
     - Milestone 569 (tentative number) measured where the console's exits come from. In a Redis
       exploration with the clock page, the console made 73 % of the exits. A third of them wrote the
       output's bytes, and two thirds read the host's typed input with its status register. From the
@@ -4560,7 +4544,8 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       - Each interrupt of typed input still reads IIR twice: about 3,000 exits in a Redis
         exploration.
       - The four kernels changed again, so Milestone 564's pins are gone. Every KVM value of the
-        epoch 12 moves with them, and the epoch 12's pass re-records them.
+        epoch 12 moves with them, and the epoch 12's pass re-records them. Done in Milestone 578
+        (tentative number).
       - The voting app's `fp` differed between AMD and Intel runners in 10 of 95 schedules with
         the strings, and in 5 of 108 with the clock page alone. The verdicts and `ctl` values
         were the same. It is the preceding difference, in more runs.
@@ -4593,6 +4578,21 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
         reads the page would save the call's entry too.
       - The host tries the resource account's read at every stop when the kernel has no `.btf`
         beside it, at 0.46 ms each. It could remember that the read failed.
+    - Milestone 576 (tentative number) restores and fingerprints guest RAM on the Mac from the
+      pages a run wrote, the last part of Milestone 574's list. Left:
+      - Making the instruction cache coherent with the pages a restore rewrote is most of a restore
+        that is left: 37 ms of the voting app's 50 ms.
+      - Each first write to a group of four pages stops the vCPU once. The voting app's runs write
+        about 182 MiB each, so its exploration gained 4 %, and Redis's 33 %.
+      - With RAM bases (`HVM_RAM_SHARE=1`, the default before macOS 27) a restore maps the base
+        again and a fingerprint hashes every page. The list would let a fingerprint use the base's
+        page hashes there too.
+      - The KVM restore that gives back only the written pages gave no gain when Milestone 578
+        (tentative number) measured it (run 52874920937). The voting app took 1 % to 7 % longer,
+        Redis and the stack the same within 3 %, and the values were the same. Dropping the
+        written pages (`madvise`) took longer than mapping all of RAM again. A KVM restore also
+        makes a fresh VM, whose page tables the next run builds again. `HYDO_KVM_WRITTEN_PAGES`
+        is on by default; off would be as fast or faster.
 
 292. What Milestone 498 (tentative number) left of loops through system calls. It also has what
     it left of RabbitMQ on the Mac and KVM engines.
@@ -5451,3 +5451,22 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       seeds, and in 5 of 20 with Milestone 575's hydo-drive. The message is not in the cache file
       after the cut. The hand-written client lost none in 51 power cuts. The cause is not known, and no native reproduction ran: a candidate, not
       posted.
+
+332. An acknowledged write just before a power cut can lack its outcomes line (Milestone 578,
+    tentative number). At the epoch 12 with the re-pinned hydo-drive, SFTPGo's `disk=cut | run
+    C=10` and Shiori's seed 42 each end as `ERROR check writes.acked-outcome could not be
+    evaluated`. The last write before the cut (`r0-15`, `r0-10`) is in the recovery boot's
+    `/tmp/hydo/acked`, but `/tmp/hydo/outcomes` has no line for it. So the read-back skips it, and
+    the claim stays undecided (Milestone 550). hydo-drive appends the outcome before it prints
+    `acknowledged`, so the line is missing from what the host carries across the cut, not from
+    what the drive wrote. Every other write was read back. Two questions were not investigated
+    further. Which copy of the outcomes file does the host carry? Should it take the outcome from
+    the run's history, as it takes the acknowledgement?
+
+333. The window of the Qdrant example's `pause-check.sh` at the epoch 12 (Milestone 578,
+    tentative number). The debug copy's uptime lines put the test's reload at 240 ms after the
+    workload's start. On KVM the failing starts of the pause are 60, 130, and 194 ms, though. The
+    default window (from 30 ms before the reload to 20 ms after it) found none, and the pass found
+    them with `PRE=240 POST=600`. The debug copy's extra output moves the test's timing, so its
+    clock is no guide to the buggy copy's. A search over the whole test, or a window taken from
+    the buggy copy's own events, would find them without the wider settings.

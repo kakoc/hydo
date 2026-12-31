@@ -188,7 +188,8 @@ page and its field. Another token is looked for in the cookies, the JSON, and th
 `<meta>` tags of the pages that the session read before it sent the token.
 
 These lines need hydo-drive's build of Milestone 575. The pinned build of the fingerprint epoch 11
-refuses them, so a plan with them runs with `HYDO_DRIVE_BIN` until the epoch 12's re-pin.
+refuses them. The epoch 12's re-pin (Milestone 578, tentative number) reads them, so a plan with
+them needs `HYDO_DRIVE_BIN` only with an older hydo.
 
 What the plan still cannot say:
 

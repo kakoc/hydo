@@ -215,6 +215,10 @@ pub struct VmOpts {
     /// console's strings too ("The console's strings" in this module's documentation). Off: the
     /// interface version 2, every console byte a write of the 16550's register.
     pub console_strings: bool,
+    /// Milestone 576 (tentative number): a restore to the base guest RAM is mapped from already
+    /// gives back only the pages written since ([`crate::mem::Mem::drop_pages`]) instead of
+    /// mapping all of RAM again. The bytes are the same. Off: as before.
+    pub written_pages: bool,
 }
 
 /// The debug registers that KVM gives the engine for its breakpoints (DR0 to DR3).
@@ -398,6 +402,8 @@ pub struct Vmm {
     pub pv_events: u64,
     /// Milestone 569 (tentative number): whether the engine offers the console's strings (only
     /// with the clock page); statistics: the strings and their bytes
+    /// [`VmOpts::written_pages`] (Milestone 576, tentative number)
+    written_pages: bool,
     cons_ok: bool,
     pub cons_writes: u64,
     pub cons_bytes: u64,
@@ -661,6 +667,7 @@ impl Vmm {
             pv_reads: 0,
             pv_events: 0,
             cons_ok: false,
+            written_pages: o.written_pages,
             cons_writes: 0,
             cons_bytes: 0,
             cons_reads: 0,
@@ -3845,9 +3852,25 @@ impl Vmm {
 
     fn restore_inner(&mut self, s: &XSnap) {
         self.cpus.clear();
+        let t = self.ph.is_some().then(Instant::now);
         match &s.ram.base {
             Some(b) => {
-                if let Err(e) = self.ram.map_base(b) {
+                // Milestone 576 (tentative number): RAM mapped from this base already differs
+                // from it only on the pages the page map names (written since), so only those go
+                // back to it; every other page stays mapped, and the next run does not fault it in
+                // again
+                let same =
+                    self.written_pages && self.base.as_ref().is_some_and(|c| Arc::ptr_eq(c, b));
+                let r = if same {
+                    let own = self.ram.private_pages(Some(b));
+                    if let Some(ph) = self.ph.as_ref() {
+                        ph.own_pages(false, own.len() as u64);
+                    }
+                    self.ram.drop_pages(b, &own)
+                } else {
+                    self.ram.map_base(b)
+                };
+                if let Err(e) = r {
                     fatal(
                         1,
                         &format!("hydo-kvm: guest RAM from a snapshot's image: {e}"),
@@ -3862,6 +3885,8 @@ impl Vmm {
                 }
             }
         }
+        self.ph_add(crate::phases::Part::RestoreMap, t);
+        let t = self.ph.is_some().then(Instant::now);
         {
             let live = self.ram.bytes_mut();
             for (i, &k) in s.ram.pages.iter().enumerate() {
@@ -3869,8 +3894,11 @@ impl Vmm {
                 live[o..o + PAGE].copy_from_slice(&s.ram.data[i * PAGE..(i + 1) * PAGE]);
             }
         }
+        self.ph_add(crate::phases::Part::RestoreCopy, t);
         self.base = s.ram.base.clone();
+        let t = self.ph.is_some().then(Instant::now);
         self.fresh_vm();
+        self.ph_add(crate::phases::Part::RestoreVm, t);
         self.load_cpus(s);
         self.smp = s.smp.clone();
         self.cur = s.smp.as_ref().map_or(0, |sm| sm.cur);
@@ -3920,7 +3948,14 @@ impl Vmm {
     /// from the base, the base's zero pages without reading them.
     fn ram_hash(&self, mut h: u64) -> u64 {
         if self.ram_tree {
-            return self.ram.tree_hash(h, self.base.as_deref());
+            // Milestone 576 (tentative number): the page map's read on its own clock
+            let t = self.ph.is_some().then(Instant::now);
+            let own = self.ram.private_pages(self.base.as_deref());
+            self.ph_add(crate::phases::Part::FpMap, t);
+            if let Some(ph) = self.ph.as_ref() {
+                ph.own_pages(true, own.len() as u64);
+            }
+            return self.ram.tree_hash_own(h, self.base.as_deref(), &own);
         }
         static ZERO: [u8; PAGE] = [0; PAGE];
         let own = self.ram.private_pages(self.base.as_deref());

@@ -119,7 +119,18 @@ pub const VERSION: u64 = 1;
 /// leaving a messages check's claim undecided ([`EpochDefaults::acked_unread`]), and a nameserver
 /// in hydo's `/etc/resolv.conf` ([`EpochDefaults::resolv_nameserver`]). The hvx module needs
 /// nothing new: the overlay module is a file of the image.
-pub const EPOCH: u64 = 11;
+/// Epoch 12 (Milestone 578, tentative number) turns on the nine defaults that Milestones 556 to
+/// 574 kept waiting for it: the client partition sized from the file system's room
+/// ([`EpochDefaults::client_fit`]), the services of a run of `start_after: started` started in
+/// turn ([`EpochDefaults::start_settle`]), room for three loops of one process on KVM
+/// ([`EpochDefaults::kvm_loop_room`]), the start of each service's log after a failed verdict
+/// ([`EpochDefaults::log_head`]), seeds of races in `hydo explore`
+/// ([`EpochDefaults::explore_races`]), the retry tester's lines of `hydo onboard --auto`
+/// ([`EpochDefaults::drive_retries`]), the KVM engine's clock page and console strings with
+/// their four kernels ([`EpochDefaults::kvm_clock_page`]), and the Mac engine's breakpoint at the
+/// call of `el0_svc` and its clock page with its three kernels ([`EpochDefaults::hvm_svc_call`],
+/// [`EpochDefaults::hvm_clock_page`]). The hvx module and the hvx kernel need nothing new.
+pub const EPOCH: u64 = 12;
 
 /// The epoch of a run, exploration or cache entry that recorded none (written before M155).
 pub const EPOCH_BEFORE_RECORDS: u64 = 1;
@@ -1346,9 +1357,9 @@ mod tests {
                 );
             }
         }
-        // epoch 11 (Milestone 553, tentative number): this hydo's
+        // epoch 12 (Milestone 578, tentative number): this hydo's
         for arch in ["x86_64", "arm64"] {
-            assert_eq!(defaults(EPOCH, arch), defaults(11, arch), "{arch}");
+            assert_eq!(defaults(EPOCH, arch), defaults(12, arch), "{arch}");
         }
         assert_eq!(
             defaults(10, "x86_64"),

@@ -275,6 +275,11 @@ api-consistency`) judges what they saw. On hvx two runs without faults gave `843
 with 96 reads judged, and seeds 1 to 20 found nothing. `docs/design/api-consistency.md` has the
 numbers.
 
+At the fingerprint epoch 12 (Milestone 578, tentative number), with the re-pinned hydo-drive
+(`f72e324a…`) and the programs of the epoch 12's pass over the published 0.16.0 Linux release, two
+runs without faults on hvx gave `6ae2945da1593895` with 96 reads judged. The seeds 1 to 20 were not
+run again.
+
 ## Summary (moved from AGENTS.md)
 
 **Plane with PostgreSQL, Valkey and RabbitMQ (M425, tentative number).** Plane 1.5.1 runs with

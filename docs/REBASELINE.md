@@ -5283,3 +5283,153 @@ with the same bytes, and every moved run gave the same values twice from fresh b
 
 **KVM.** The KVM list's images carry none of these programs, so no KVM value moves. The release
 check of the final files checks the KVM list again (docs/HISTORY.md "The 0.16.0 release").
+
+## 52. The fingerprint epoch 12, and its re-recording pass (M578, 2026-12-31)
+
+Milestones 556 to 574 made nine defaults that change an image's bytes, its kernel, or what its
+runs do. Each waited for the next fingerprint epoch (docs/OPEN-ITEMS.md open item 105). Milestone
+578 (tentative number) raises `hydo_image::EPOCH` to 12 and turns them on together, and this
+section records the pass that re-records the list at the epoch 12 before the 0.17.0 release.
+
+**The fingerprint epoch is 12.** An image built at epoch 12 or later has these defaults
+(`hydo_image::defaults`), on both architectures. Its record `/etc/hydo/image.json` says epoch 12.
+
+- `client_fit`: hydo-build sizes an x86_64 image's client partition from the file system's own
+  room (Milestone 556).
+- `start_settle`: the host controller starts the services of a run of `start_after: started`
+  one after another, 2 s apart (Milestone 556).
+- `kvm_loop_room`: the KVM engine's loop clock has room for three addresses of one process
+  (Milestone 557).
+- `log_head`: after a verdict that is not OK, the host controller also reads the start of each
+  service's log and its lines that name an error (Milestone 558).
+- `explore_races`: `hydo explore` with the strategy `random` makes every 4th seed a schedule of
+  `--strategy races` (Milestone 565).
+- `drive_retries`: `hydo onboard --auto` writes the retry tester's lines into hydo-drive's plan
+  (Milestone 566).
+- `kvm_clock_page`: the KVM engine offers its clock page and the console's strings, and an image
+  boots the four KVM kernels with the clock page, `bzImage-kvm-io-sc-pv` and its three twins
+  (Milestones 564 and 569).
+- `hvm_svc_call`: the Mac engine's system-call clock stops the guest at the kernel's call of
+  `el0_svc` (Milestone 572).
+- `hvm_clock_page`: the Mac engine offers its clock page and the console's strings, and an arm64
+  image boots the three Mac kernels with the clock page, `Image-explore-io-sc-pv` and its two
+  twins (Milestone 574).
+
+An image built at epoch 11 or before keeps the defaults of its own epoch, so it runs as it did.
+The hvx module and the hvx kernel need nothing new.
+
+**What moves.** Every image of the list built at epoch 12 has new bytes, because its record says
+epoch 12. On KVM and the Mac every run moved too: their images boot the kernels with the clock
+page, and the engines count the clock's reads and the console's strings through it. On hvx the
+kernel and the engine are the same, and 140 of the 141 runs kept their values: no default of the
+epoch acts in them. The one that moved is a run that fails with a
+long service log (`log_head`).
+
+**The pinned reproducers** keep their images and values: the images in `~/hydo/build/m204`
+(epoch 2) and `~/hydo/build/rel080` (epoch 7) boot with the defaults of their own epochs.
+
+**The pass.** It ran `hydo-bench rebaseline --write --thorough --accept-verdicts` with the
+programs of the branch of Milestone 578 (commit `47c8157d5`, on `main` after merge batch 22 and
+the merge of Milestone 576), over the guest files of the published 0.16.0 release as `--release`.
+The four KVM kernels and the three Mac kernels of the epoch 12, with their symbol files, were
+added to those guest files with their pinned bytes.
+
+**hvx** (the bare-metal machine, the module `379B6AA694B6CA42FAE5DFB`, one VM at a time, in six
+parts whose builds were deleted after their runs, 3,803 s). All 43 images were built twice with
+the same bytes and have new bytes. Each run gave one result twice from fresh boots. One run
+moved, and no verdict changed:
+
+- `hvx/stack-errors-fix` `disk=ioerr:5 dseed=1 | run` ends `ERROR restart after the faults
+  (mysql)` as before, with the fingerprint `25f73b27134eccb5` instead of `142c0d6f4648e689`.
+  After a verdict that is not OK the host controller now reads the start of MySQL's long log
+  too, a command in the guest after the verdict (`log_head`).
+
+**KVM** (GitHub's runners, run 52875818274: AMD EPYC 9V45, 9V74 and 7763 twice, Intel Xeon
+Platinum 8573C twice). All six runners wrote the same list. All 6 images were built twice with
+the same bytes and have new bytes. All 19 runs moved, and each gave one result twice. One verdict
+changed, and its schedule moved:
+
+- `kvm/qdrant-flaky-buggy`: the pause at 235 ms passes now. The Qdrant example's
+  `pause-check.sh` found no failing start from 210 to 289 ms on three runners (run 52877939901).
+  From 0 to 869 ms it found the failing starts 60, 130 and 194 ms on an AMD EPYC 9V74 and an Intel
+  Xeon Platinum 8573C alike (run 52878743538). The pause at 60 ms and its neighbour at 61 ms
+  replace the pair, and the fixed test's run moves to 60 ms. Three more runners (AMD EPYC 7763
+  and 9V45, Intel Xeon 6975P-C, run 52880630081) re-recorded both images with the same list:
+  `e4ab787949a0719a` (VIOLATION), `7a7d555ec361d411` (OK) and the fixed `e4c298fb50b55066` (OK).
+
+The other verdict lines differ in numbers only: the netem run's `uptime=14.13` instead of 15.57,
+and the Qdrant test's queue lengths.
+
+**The Mac** (this Mac, an M2 Pro with macOS 27.2.1, programs built on it, one VM at a time under
+the Mac VM lock, `HVM_RAM_SHARE` unset, 4 parts in 484 s). All 21 images were built twice with the
+same bytes and have new bytes. All 76 runs moved, and each gave one result twice. Every verdict
+keeps its class and property. Twelve verdict lines differ in their words:
+
+- the power cuts with `R=everysec` of `hvm/redis`, `hvm/redis-ram`, `hvm/redis-read`,
+  `hvm/redis-hist` and `hvm/release-redis` lose `k:1` first instead of `k:0`;
+- counts and names: `hvm/redis`'s network loss acknowledged 16 writes instead of 17,
+  `hvm/redis-composed-racy` sums to 494 instead of 502, `hvm/ledger` stores entry 11 twice
+  instead of entry 3, `hvm/shop-buggy` names the records 22 and 26 instead of 24 and 26,
+  `hvm/grpc-buggy` lists the same five orders in another order, and `hvm/python-kv-hist`'s times;
+- `hvm/voting` `C=12` fails 60.37 s after the heal instead of 60.68 s.
+
+**The quickstarts.** On hvx and KVM the Redis example's image is `793f442c024836ab…`. On hvx its
+runs give the values of the epoch 11: `357e424630e6c1fd` (OK), `a44e4119fa1ce2ce` (`C=12
+R=everysec`, `k:1` lost), `87322a23bc2bf7a8` (`C=12`, OK) and `1a35f58c23199d5b`
+(`K=redis@5+2`). Every `R=everysec` cut from step 2 to step 19 loses `k:1`. The exploration of the
+seeds 1 to 20 with `--strategy swarm` gave the same 62 runs as the epoch 11's image: 10 failures,
+4 problems and five minimal schedules, and `hydo repro` reproduces 15 of 15. The netem image
+(`d7fe441690eaba62…`) gives `dd9af879c790b60e`, as before.
+
+On KVM all six runners gave the same values: `33f4b55bda984de4` (OK), and the cuts before the
+steps 10 and 12 with `R=everysec` both lose `k:1` (`47f303ae022fb2f7`, `85b3011fa669b185`). Of the
+cuts from step 2 to step 19 with `R=everysec`, those before the steps 2 and 13 lose nothing. The
+exploration finds 9 failures and four minimal schedules, and `hydo repro` reproduces 13 of 13. Its
+seed 8 now ends with a data disk that does not mount (`disk=lying:1 dseed=17144527b62d669c | run
+C=17 R=everysec P=redis@7~98:500`), and seed 17 (`disk=ioerr:2`) passes. The netem run gives
+`9d00c275ee1f7ecd`.
+
+On the Mac the image is `bb7cef47db420b1d…`, and the runs give the list's values. The exploration
+finds 10 failures and five minimal schedules, and `hydo repro` reproduces 15 of 15. Its seed 8 ends
+with `VIOLATION service cannot recover (committed data unrecoverable) (redis)`, a minimal schedule
+of its own. docs/ONBOARD.md's messages tutorial gives `d2d42bf5316dbe7f` twice, and its exploration
+finds the same one failure.
+
+**The pinned reproducers** gave their recorded values with the pass's `hydo` on hvx:
+`a76d7fe857fdb37c` (VIOLATION, order 11) and `efbde7b57264be0f` (OK) of `m204`, and
+`db33d71069816103` and `c421af1ccb714225` of `rel080`. On KVM, with the stack's images of the
+epoch 7 that the published 0.12.0's `hydo-bench` built on runners with an AMD EPYC 9V45 and 7763
+(run 52888984348), they gave `8460a6161dd8cd55` and `4c26ed448d1ad58d`.
+
+**hydo-drive and the examples' RESULTS.md.** hydo-drive is re-pinned with Milestones 566, 571 and
+575 (x86_64 `f72e324a…`, aarch64 `036161df…`, docs/BUILD-PINS.md). No image of the list stages it.
+The schedules of the examples' RESULTS.md files that cite values of images with hydo-drive at the
+epoch 11 ran again at the epoch 12, each twice with the same fingerprint: Zipline, Papra, SFTPGo,
+Shiori, SilverBullet, InvoiceShelf and KitchenOwl on GitHub's KVM runners (run 52876964963), and
+Gotify's `auto/` folder and Milestone 571's consistency folders on hvx. Each RESULTS.md has a
+paragraph with the new values. Where a verdict changed, the same schedules ran again with 0.16.0's
+hydo-drive at the epoch 12 (run 52878151883):
+
+- Papra's cut before step 10 loses 11 of 15 documents instead of passing, and SFTPGo's and
+  Shiori's cuts read every acknowledged write back but one. With the old hydo-drive the same cuts
+  lost other numbers of files (SFTPGo 2 of 16, Shiori 7 of 11 and 10 of 16, Papra none). Both the
+  epoch and hydo-drive's new bytes move the moment of the cut against the kernel's writeback.
+- In SFTPGo's and Shiori's runs the write acknowledged just before the cut has no outcomes line in
+  the recovery boot, so the messages check leaves its claim undecided and the run ends `ERROR`
+  (docs/OPEN-ITEMS.md item 332).
+- InvoiceShelf's kill and power cut pass now, with either hydo-drive: the epoch moves it. Its
+  exploration of 40 seeds found the finding again in 2 schedules (run 52879022814).
+- KitchenOwl's seed 64 is a seed of races from the epoch 12 (`explore_races`) and passes. Seed 65
+  fails as before.
+- The planted notes API's minimal schedule `N=db@1-3:loss,49%` passes now, and its other two
+  fail as before. Its seeds 1 to 20 with `bug: stale` failed once, shrunk to a pause of the store
+  (`P=db@5+1`).
+
+The exploration counts of Hi Events, Kanboard, Kutt and Etherpad, and of Milestone 571's apps, were
+not run again (open item 105).
+
+**The check.** `hydo-bench rebaseline --check --thorough` of the final list gave every recorded
+value on all three engines: every image built twice with its recorded bytes, and every run gave its
+recorded verdict, `fp` and `ctl` twice from fresh boots. That held on hvx (43 images, 141 runs,
+the programs of `6c9c8f987`), on the Mac (21 and 76), and on KVM (6 and 19) on four runners with an
+AMD EPYC 9V74 twice, an AMD EPYC 7763 and an Intel Xeon 6975P-C (run 52886817780).

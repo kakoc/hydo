@@ -86,6 +86,25 @@ guest's timing, so the cut comes before the kernel wrote the WAL out. The same s
 0.15.1's hydo-drive (`ca6c5d5a…`) at the epoch 11 also lost all 16 of its bookmarks
 (`ac3fe32456609532`, twice, run 51718624208, an AMD EPYC 9V74), so the re-pin does not cause it.
 
+**At the fingerprint epoch 12** (Milestone 578, tentative number). The image carries the re-pinned
+hydo-drive (`f72e324a…`, with Milestones 566, 571 and 575) and is of the epoch 12. The programs
+of the epoch 12's pass, over the published 0.16.0 Linux release with the KVM kernels of the epoch
+12, ran each schedule twice on a KVM runner with an Intel Xeon 6975P-C, with the same fingerprint both times:
+
+| schedule | result | fingerprint |
+|---|---|---|
+| `disk=cut dseed=0 \| run C=11 W=3d74f1b0,p2,q1,r600` (seed 42) | ERROR: 10 of 11 acknowledged bookmarks read back, the 11th undecided | `79554c0cce67ecf5` |
+| `disk=none \| run K=shiori@10+1` (a kill) | OK | `cd93a1b1afe5de8e` |
+| `disk=cut \| run C=10` | OK, 16 acknowledged bookmarks read back | `2fb2c53e26d3f215` |
+
+Both power cuts now come after the kernel wrote the WAL out, so no bookmark is lost. In seed 42's
+run the last bookmark, `r0-10`, was acknowledged just before the cut, and the outcomes file that
+the recovery boot carries has no line for it. The messages check leaves its claim undecided
+(Milestone 550, docs/OPEN-ITEMS.md item 332). The same schedules with 0.16.0's hydo-drive (`d2172da5…`) at the epoch 12 (run 52878151883, an AMD EPYC 7763) lost 7 of
+11 (`91389be5e7698b61`) and 10 of 16 (`abde6a3aff7fb2fe`). Both the epoch and hydo-drive's new
+bytes move the cut against the writeback, and the finding stays: `synchronous=NORMAL` loses
+acknowledged bookmarks when the cut comes before the writeback.
+
 **The cause.** `internal/database/sqlite.go` opens the database in WAL mode (line 130) with
 `PRAGMA synchronous=NORMAL` (line 141). In this mode SQLite does not sync the WAL at a commit. A
 power cut before the kernel writes the WAL out rolls the commits back. The SQLite documentation

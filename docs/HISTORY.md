@@ -53222,3 +53222,349 @@ and the images pin hydo-drive's epoch 11 bytes. hydo-drive's bytes changed, so t
 re-pin of `guest/hydo-drive` moves the values of every image that holds it. The new lines need
 that build: the pinned build refuses them, so a plan with them runs with `HYDO_DRIVE_BIN` until
 the re-pin. Open item 330 has what stays open.
+## Milestone 576 (tentative number): restores and fingerprints from the pages a run wrote
+
+Status: done on 2026-12-30 on the Mac engine, on the branch `m576-written-pages` (from Milestone
+574's branch `m574-hvm-clock-page` at `084ce921a`, with Milestone 569's branch `m569-kvm-console`
+merged, the fingerprint epoch 11). The number may change at the merge. The KVM part is built and
+tested. Its measurement on GitHub's runners did not start (below). Every Mac VM ran on the Mac (an
+M2 Pro, macOS 27.2.1), one at a time under the Mac VM lock. The guest files were those of the 0.16.0
+Mac release and Milestone 574's kernels. Nothing recorded moves at any epoch: the work is the
+host's, and the guest sees the same bytes.
+
+After the clock page of Milestone 574, the restores and the fingerprints were a large part of the
+Mac engine's time that was left. A restore of a snapshot's own copy of guest RAM compared every
+page of RAM with the snapshot. A fingerprint hashed every page of RAM. A run writes a small part
+of the RAM.
+
+**The measurement.** `HYDO_HVM_PHASES=1` gives the restores and the fingerprints their time, and
+now also counts the pages a restore looked at and wrote (`| written` at the line's end). One
+exploration of each example (`hydo explore --workers 1`, seeds 1-40, the voting app 1-20) with the
+full work, the runs' lines summed (`summ.py`):
+
+| example, epoch | the runs' engine time | restores | fingerprints | pages that differed at a restore |
+|---|---|---|---|---|
+| Redis (1,024 MiB), 11 | 18.0 s | 122, 13.8 ms each (9.3 %) | 151, 11.3 ms each (9.5 %) | 702 of 65,536 |
+| Redis, 12 | 11.9 s | 186, 13.6 ms each (21.3 %) | 217, 11.2 ms each (20.5 %) | 705 |
+| redis-bridge (1,024 MiB), 11 | 13.9 s | 53, 15.0 ms each (5.7 %) | 76, 11.5 ms each (6.3 %) | 921 |
+| redis-bridge, 12 | 6.7 s | 53, 14.6 ms each (11.5 %) | 76, 11.5 ms each (13.1 %) | 937 |
+| voting app (3,072 MiB), 11 | 170.1 s | 74, 97.4 ms each (4.2 %) | 102, 39.1 ms each (2.3 %) | 11,520 of 196,608 |
+| voting app, 12 | 75.5 s | 74, 85.4 ms each (8.4 %) | 101, 38.9 ms each (5.2 %) | 11,631 |
+
+A page is 16 KiB here. A run of Redis changed about 11 MiB of its 1,024 MiB, and a run of the voting
+app about 182 MiB of its 3,072 MiB.
+
+**What was built** (docs/design/mac-cow.md, "The pages a run wrote"):
+
+- The list of the pages written (`hydo/crates/hydo-hvm/src/written.rs`). At a sync point, right
+  after a snapshot is taken or restored, all of guest RAM becomes read-only at stage 2. The
+  guest's first write to a page stops the vCPU with a fault at an address of RAM, which
+  Hypervisor.framework reports as a translation fault (`ESR 0x92000047`). The engine puts the
+  aligned group of four pages (64 KiB) on the list, makes it writable, sets the same pending
+  interrupt, and runs the vCPU on at once. It counts no exit, so the guest's state is the same as
+  without the stop. The devices' writes (`virtio::Ram::dirty`) and the clock page's writes go on
+  the list too.
+- A restore of a snapshot whose root the list knows rewrites only the listed pages, each as the
+  full restore does it (`snap_load_pages`). S0 and S1 are roots. A run's own snapshot keeps the
+  root and a copy of the list. The pages between S0 and S1 are kept, so a power cut's restore of
+  S0 and the next restore of S1 are partial too.
+- A fingerprint takes the hash of each page that is not listed from a cache of the root's page
+  hashes (`hydo_hvx::ramtree::hash_cached`). The value is a function of the RAM's bytes alone.
+- The function contracts, the rewind mode of the spin observer and RAM bases (`HVM_RAM_SHARE=1`)
+  write RAM in ways the list does not see. With them the engine does the full work, as before.
+- `HYDO_HVM_WRITTEN_PAGES=0` turns the list off. `HYDO_HVM_WRITTEN_CHECK=1` also does the full
+  work after each restore and fingerprint and stops the engine when the two differ.
+
+**Two findings on the way.**
+
+- In Redis's first exploration with the list, 17 of 23 restores still did the full work. Its runs
+  restore S0 at a power cut and S1 at the next run, and the first version knew only one root.
+  The pages between S0 and S1, kept since, make both partial.
+- With one page per stop, the voting app's seeds 1-6 stopped the vCPU 157,347 times, 6 µs each.
+  A quarter of them were pages already on the list that the spin observer had made read-only
+  again at a look. The observer now makes the listed pages writable again when it stops looking,
+  and a stop opens a group of four pages: 51,454 stops. With 16 pages per stop there were 15,995
+  stops, and the exploration took the same time (46.9 s against 46.6 s).
+
+**After.** The same explorations with the list on:
+
+| example, epoch | the runs' engine time | restores | fingerprints | first writes that stopped the vCPU |
+|---|---|---|---|---|
+| Redis, 11 | 15.2 s | 3.3 ms each | 0.9 ms each | 26,986, 1.9 µs of the engine's work each |
+| Redis, 12 | 7.7 s | 3.2 ms each | 0.8 ms each | 39,027, 1.5 µs each |
+| redis-bridge, 11 | 12.5 s | 4.4 ms each | 1.2 ms each | 15,609, 2.0 µs each |
+| redis-bridge, 12 | 5.6 s | 4.4 ms each | 1.2 ms each | 15,779, 1.7 µs each |
+| voting app, 11 | 164.0 s | 50.2 ms each | 17.0 ms each | 220,578, 3.0 µs each |
+| voting app, 12 | 72.1 s | 50.1 ms each | 17.0 ms each | 223,273, 2.7 µs each |
+
+Of the voting app's restore of 50 ms, 37 ms is the instruction cache made coherent with the pages
+rewritten, as before. That part did not change.
+
+**Before and after.** `hydo explore --workers 1` of each example twice with the list off
+(`HYDO_HVM_WRITTEN_PAGES=0`) and twice on, without the diagnostic, interleaved. Each cell gives the
+first and the second exploration in seconds:
+
+| example | measure | epoch 11, off | epoch 11, on | epoch 12, off | epoch 12, on |
+|---|---|---|---|---|---|
+| Redis (quickstart), seeds 1-40 | whole exploration | 18.3 / 18.3 | 15.6 / 15.5 | 12.7 / 12.6 | 8.6 / 8.4 |
+| Redis (quickstart), seeds 1-40 | first runs in the VM | 8.7 / 8.7 | 7.5 / 7.4 | 4.4 / 4.3 | 3.3 / 3.2 |
+| redis-bridge, seeds 1-40 | whole exploration | 14.3 / 14.2 | 12.9 / 13.0 | 7.5 / 7.5 | 6.2 / 6.2 |
+| redis-bridge, seeds 1-40 | first runs in the VM | 13.3 / 13.2 | 12.3 / 12.4 | 6.0 / 6.1 | 4.9 / 5.1 |
+| voting app, seeds 1-20 | whole exploration | 173.6 / 173.1 | 169.8 / 170.8 | 84.0 / 84.0 | 81.1 / 80.1 |
+| voting app, seeds 1-20 | first runs in the VM | 45.9 / 45.6 | 45.4 / 45.5 | 21.5 / 21.7 | 21.1 / 21.1 |
+
+At the epoch 12, Redis's exploration took 33 % less time, redis-bridge's 17 % less, and the voting
+app's 4 % less. At the epoch 11 they took 15 %, 9 % and 2 % less. The voting app gained least: its
+runs write 16 times as many pages as Redis's, and each first write stops the vCPU once.
+
+**The checks of the values.** `runs.py` compares each run's verdict, `fp`, `wfp` and `ctl`.
+
+- At each epoch, the list on and off gave the same values in both explorations of each example.
+  These were 80, 40 and 57 runs at the epoch 11, and 112, 40 and 57 runs at the epoch 12.
+- Each side gave the same values in its two explorations, and so did the explorations with
+  `HYDO_HVM_PHASES=1`.
+- One exploration of each example at each epoch ran with `HYDO_HVM_WRITTEN_CHECK=1`, and so did
+  Redis's seeds 1-10 after the last change. Every restore and fingerprint from the list equalled
+  the full one: no engine stopped, and the values were those of the explorations without it.
+
+**The KVM engine.** It restores and fingerprints from the pages written since Milestones 161 and
+294. Guest RAM is a private mapping of the snapshot's base. The kernel's page map names the pages
+that differ from it, the engine's own writes included. A restore still mapped all of RAM from the
+base again, so the next run faulted every page it touched in again. Now a restore to the base that
+RAM is mapped from already gives back only the pages the page map names. It drops them with
+`madvise(MADV_DONTNEED)` (`hydo_kvm::mem::Mem::drop_pages`). Every other page stays mapped. The
+bytes are the same, and `HYDO_KVM_WRITTEN_PAGES=0` maps all of RAM again. KVM's dirty-page log is
+not needed: the page map already names every page that differs, and the log does not see the
+engine's writes. `HYDO_KVM_PHASES` splits a restore into `restore-map`, `restore-copy` and
+`restore-vm`. It gives a fingerprint's page map read as `fp-map`, and counts RAM's own pages at
+both. The before-and-after workflow was pushed as `tmp-m576-kvm`. It explored three examples on one
+runner each: Redis, the voting app, and the stack. Each side ran twice at the epochs 11 and 12. Its
+run 52817390641 stayed queued for two hours, as did every other run of the repository since 17:25
+UTC, and was cancelled. Milestone 564's measurement put the restores, snapshots, and fingerprints at
+2 % to 6 % of the KVM engine's time at the epoch 11.
+
+**The KVM measurement** (added by Milestone 578, tentative number). The same workflow ran on
+`main` with this milestone merged (`a1eb1ec7a`, run 52874920937), with Milestone 569's final
+kernels for the epoch 12. `hydo explore --backend kvm --seeds 1-40` of each example, the sides in
+the order off, on, off, on at each epoch, `HYDO_KVM_PHASES=1`. Each cell gives the first and the
+second exploration's wall time in seconds:
+
+| example, runner | epoch 11, off | epoch 11, on | epoch 12, off | epoch 12, on |
+|---|---|---|---|---|
+| Redis, AMD EPYC 9V45 | 15.5 / 16.3 | 15.6 / 15.9 | 6.8 / 6.7 | 6.9 / 6.9 |
+| voting app, Intel Xeon Platinum 8370C | 585 / 615 | 592 / 625 | 248 / 248 | 258 / 266 |
+| stack, AMD EPYC 7763 | 810 / 838 | 798 / 815 | 321 / 310 | 318 / 316 |
+
+The written pages gave no gain on KVM. The voting app took 1 % to 7 % longer with them, Redis
+and the stack the same within 3 %. A restore's `restore-map` took longer, because dropping the
+written pages costs more than mapping all of RAM again: in the voting app's explorations 5.3 s to
+6.3 s instead of 2.5 s to 3.8 s for about 190 restores, and in the stack's 7.4 s to 8.0 s instead of
+4.4 s to 5.8 s. The runs did not get faster, though the pages left mapped spare them page faults.
+Every run gave the same verdict, `fp`, `wfp` and `ctl` with the list on and off, at both epochs
+(Redis 79 and 82 runs, the voting app 111 and 97, the stack 83 and 91), and each side gave the
+same values in its two explorations. Open item 291 has what this leaves.
+
+**What was tested.** `cargo fmt --all --check` passes on the Mac. Clippy with `-D warnings` passes
+there on `hydo-hvm`, `hydo-hvx`, `hydo-config` and `hydo-kvm`. The tests of `hydo-hvm` (41 and 2),
+`hydo-hvx`'s `ramtree` (6) and `hydo-config` pass there. On the bare-metal machine, clippy of
+`hydo-kvm`, `hydo-hvx` and `hydo-config` passes, and so do their tests (`hydo-kvm` 85, `hydo-hvx`
+44). The new tests check these:
+
+- the cached tree hash against the plain one;
+- the restore of the listed pages against the full restore, and the check's finding of a page
+  the list missed;
+- the list itself, and the KVM pages given back against a new mapping.
+
+`HYDO_BLESS=1 cargo test -p hydo-config` wrote the three new settings into `INVENTORY.md`.
+`cargo test -p hydo-agents --test it` passes (16 tests).
+
+**Recorded values.** None moves at any epoch, so no epoch key is needed and open item 105 gets
+nothing. Open item 291 has what stays open.
+
+## Milestone 578 (tentative number): the fingerprint epoch 12, and its re-recording pass
+
+Milestones 556 to 574 made nine defaults keyed on the fingerprint epoch 12. Milestones 566, 571
+and 575 also changed hydo-drive, whose re-pin waited for this epoch. This milestone merges
+Milestone 576, measures its KVM part, raises `hydo_image::EPOCH` to 12, re-pins hydo-drive, puts
+the seven new guest kernels in place, and re-records `hydo/onboard/recorded.json` at the epoch 12
+on hvx, the Mac and KVM. docs/REBASELINE.md section 52 has every value and decision. The branch
+`e12-pass` starts from `main` at `e0a611af1` (merge batch 22).
+
+**The merge.** `m576-written-pages` (Milestone 576, `b9b58785f`) contains Milestones 569 and 574,
+which `main` has. Only the records conflicted. `main`'s item numbers stay, and Milestone 576's
+open part is a bullet of item 291. `INVENTORY.md` counts 86 user-facing and 123 developer-only
+variables.
+
+**The raise.** `hydo_image::EPOCH` is 12. The test `epoch_defaults` checks that the epoch 12
+differs from the epoch 11 by exactly the nine keys: `client_fit`, `start_settle`,
+`kvm_loop_room`, `log_head`, `explore_races`, `drive_retries`, `kvm_clock_page`, `hvm_svc_call`
+and `hvm_clock_page`. The engine test that names this hydo's epoch names 12, and the tests that
+named this hydo's arm64 records with the kernels of the epoch 10 name the epoch 12's
+(`Image-explore-io-sc-pv` and its twins). The hvx module and the hvx kernel do not change.
+
+**hydo-drive's re-pin.** Merge batch 22 built the candidate from the tree of `3f6a4cafe`, whose
+hydo-drive sources are this branch's. A GitHub runner (run 52875818274) built both programs once,
+and the bare-metal machine built them twice, at two paths. All gave the candidate's bytes: x86_64
+`f72e324a…` (1,227,184 bytes) and aarch64 `036161df…` (1,002,248 bytes). `guest-programs.sha256`
+of both releases pins them, and docs/BUILD-PINS.md and both READMEs name them.
+
+**The kernels.** The four KVM kernels of Milestone 569 (`bzImage-kvm-io-sc-pv`,
+`bzImage-kvm-smp-io-sc-pv`, `bzImage-kvm-containers-io-sc-pv` and
+`bzImage-kvm-smp-containers-io-sc-pv`, each with its `.System.map` and `.btf`) and the three Mac
+kernels of Milestone 574 (`Image-explore-io-sc-pv`, `Image-explore-netns-io-sc-pv` and
+`Image-explore-containers-io-sc-pv`, with theirs) have the sha256 values that
+`hydo/dist/linux/assets.sha256` and `hydo/dist/mac/assets.sha256` pin. The KVM files are in
+`~/hydo/build` of the bare-metal machine, where the Linux release takes them. All 21 files are
+kept for the 0.17.0 release beside the release's notes, on this Mac and on the bare-metal machine.
+The runners took the KVM files from Milestone 569's run 52745138391, whose artifacts expire on
+2027-01-06.
+
+**What moved.** Every image of the list has new bytes, because its record says epoch 12. On KVM
+and the Mac every run moved too: their images boot the kernels with the clock page. On hvx the
+kernel and the engine are the same, and 140 of 141 runs kept their values. Each image was built
+twice with the same bytes, and each run gave one result twice from fresh boots: hvx 43 images and
+141 runs, KVM 6 and 19, the Mac 21 and 76. Six KVM runners, four with AMD CPUs (EPYC 9V45, 9V74,
+7763 twice) and two with Intel CPUs (Xeon Platinum 8573C twice), wrote the same list. No recorded
+KVM value differs between the vendors.
+
+- hvx: `hvx/stack-errors-fix` `disk=ioerr:5 dseed=1 | run` keeps its verdict, `ERROR restart
+  after the faults (mysql)`, with a new fingerprint (`25f73b27134eccb5`). After a verdict that is
+  not OK the host controller reads the start of MySQL's long log too (`log_head`), a command in
+  the guest after the verdict.
+- KVM: `kvm/qdrant-flaky-buggy`'s pause at 235 ms passes. The Qdrant example's `pause-check.sh`
+  found no failing start from 210 to 289 ms (run 52877939901, three runners), and from 0 to 869 ms
+  it found 60, 130 and 194 ms on an AMD EPYC 9V74 and an Intel Xeon Platinum 8573C alike (run
+  52878743538). The pause at 60 ms (`e4ab787949a0719a`, VIOLATION) and its neighbour at 61 ms
+  (`7a7d555ec361d411`, OK) replace the pair, and the fixed test's run moves to 60 ms
+  (`e4c298fb50b55066`, OK). Three more runners (AMD EPYC 7763 and 9V45, Intel Xeon 6975P-C, run
+  52880630081) recorded both images with the same list. As at the epochs 7 and 10, the guest's
+  other timing moves the test's threads. The script's window comes from a debug copy, whose own
+  timing differs, so it searched the wrong place (open item 333).
+- The Mac: every verdict keeps its class and property. Twelve verdict lines differ in their words:
+  five `R=everysec` cuts lose `k:1` first instead of `k:0`, and counts, record numbers and times
+  differ (docs/REBASELINE.md section 52).
+
+**The quickstarts.** hvx and KVM build the same Redis image, `793f442c024836ab…`.
+
+- hvx: every run gives the value of the epoch 11 (`357e424630e6c1fd`, `a44e4119fa1ce2ce`,
+  `87322a23bc2bf7a8`, `1a35f58c23199d5b`, netem `dd9af879c790b60e`). The exploration of the seeds
+  1 to 20 (`--strategy swarm`, one worker) gave the same 62 runs as the epoch 11's image, with 10
+  failures and five minimal schedules, and `hydo repro` reproduced 15 of 15.
+- KVM (six runners, the same values): `33f4b55bda984de4` (OK), `47f303ae022fb2f7` (`C=10
+  R=everysec`, `k:1` lost), and the cut before step 12 with `R=everysec` now loses `k:1` too
+  (`85b3011fa669b185`). The exploration finds 9 failures and four minimal schedules, 13 of 13
+  reproduced. Seed 8 ends with a data disk that does not mount, and seed 17 passes.
+- The Mac: the image is `bb7cef47db420b1d…`. The exploration finds 10 failures and five minimal
+  schedules, 15 of 15 reproduced. Seed 8 ends with `committed data unrecoverable`. The messages
+  tutorial gives `d2d42bf5316dbe7f` twice, and its exploration the same one failure.
+
+Both quickstart pages, docs/ONBOARD.md, AGENTS.md and the docs test's cited values give these.
+
+**The speed of the quickstart's exploration.** `hydo explore --seeds 1-20 --strategy swarm` of the
+Redis image, twice on each host, with the published 0.16.0 (its image, the epoch 11), with this
+branch's programs on that image, and with this branch's programs on the epoch 12's image. KVM ran
+two workers, hvx and the Mac one. The mean wall time of the two explorations:
+
+| host | 0.16.0, epoch 11 | this branch, epoch 11 | this branch, epoch 12 | epoch 12 against 0.16.0 |
+|---|---|---|---|---|
+| KVM, AMD EPYC 9V45 | 15.8 s | 14.9 s | 6.7 s | -58 % |
+| KVM, AMD EPYC 9V74 | 17.4 s | 17.2 s | 7.7 s | -56 % |
+| KVM, AMD EPYC 7763 | 21.2 s | 21.1 s | 9.6 s | -54 % |
+| KVM, AMD EPYC 7763 | 21.5 s | 20.2 s | 9.1 s | -57 % |
+| KVM, Intel Xeon Platinum 8573C | 20.5 s | 19.5 s | 8.4 s | -59 % |
+| KVM, Intel Xeon Platinum 8573C | 20.3 s | 19.6 s | 8.4 s | -58 % |
+| the Mac, M2 Pro | 16.1 s | 12.1 s | 7.5 s | -53 % |
+| hvx, Xeon E3-1270 v6 | 20.3 s | 17.2 s | 17.8 s | -12 % |
+
+On the Mac and on hvx this branch's programs gave the 0.16.0 explorations' values on the image of
+the epoch 11 (60 and 62 runs). On hvx the epoch 12 changes nothing that the exploration does, so it
+runs as fast as at the epoch 11 with this branch.
+
+**The pinned reproducers** gave their recorded values with the pass's `hydo` on hvx:
+`a76d7fe857fdb37c` (VIOLATION, order 11) and `efbde7b57264be0f` (OK) of `m204`, and
+`db33d71069816103` and `c421af1ccb714225` of `rel080`.
+On KVM the published 0.12.0 release's `hydo-bench` built the stack's two reproducer images of the
+epoch 7 with their recorded bytes (`7dd445a8…`, `d00c6481…`) on runners with an AMD EPYC 9V45
+and 7763 (run 52888984348). The pass's `hydo` gave the recorded `8460a6161dd8cd55` (VIOLATION) and
+`4c26ed448d1ad58d` (OK), twice each. A runner with an Intel Xeon 6975P-C gave Milestone 464's
+values of that CPU, `281428f1b26a79c1` and `e620be8c5e6ea663`, with the same `ctl` values: an
+image of the epoch 7 keeps the host's form of the fingerprint, which differs between the vendors.
+
+**The examples that call hydo-drive.** The schedules of the RESULTS.md files that cite values of
+images with hydo-drive at the epoch 11 ran again at the epoch 12 with the re-pin, each twice with
+the same fingerprint: Zipline, Papra, SFTPGo, Shiori, SilverBullet, InvoiceShelf and KitchenOwl on
+GitHub's KVM runners (run 52876964963), and Gotify's `auto/` folder and Milestone 571's
+consistency folders on hvx. Each RESULTS.md has a paragraph with the new values. Where a verdict
+changed, the same schedules ran again with 0.16.0's hydo-drive at the epoch 12 (run 52878151883),
+to tell the epoch from the re-pin:
+
+| example and schedule | epoch 11 | epoch 12, re-pinned hydo-drive | epoch 12, 0.16.0's hydo-drive |
+|---|---|---|---|
+| Papra, the cut before step 10 | OK | VIOLATION, 11 of 15 lost | OK |
+| Papra, seed 22 | VIOLATION, 3 lost | VIOLATION, 3 of 15 lost | OK |
+| SFTPGo, the cut before step 10 | VIOLATION, 16 of 16 lost | ERROR, 15 read back, 1 undecided | VIOLATION, 2 of 16 lost |
+| Shiori, seed 42 | VIOLATION, 10 of 10 lost | ERROR, 10 read back, 1 undecided | VIOLATION, 7 of 11 lost |
+| Shiori, the cut before step 10 | VIOLATION, 15 of 15 lost | OK | VIOLATION, 10 of 16 lost |
+| InvoiceShelf, a kill and the cut | VIOLATION, unrecoverable | OK | OK |
+
+- In Papra, SFTPGo and Shiori both the epoch and hydo-drive's new bytes move the moment of the
+  power cut against the kernel's writeback, so other writes are still in the page cache at the
+  cut. Each finding stays: an acknowledged write can read back empty or vanish after a cut.
+- In SFTPGo's and Shiori's runs with the new hydo-drive the last write before the cut is in the
+  recovery boot's list of acknowledged writes but has no line in its outcomes file. The read-back
+  skips it, and the messages check leaves its claim undecided (Milestone 550): `ERROR check
+  writes.acked-outcome could not be evaluated`. hydo-drive writes the outcome before it prints the
+  acknowledgement, so the host's copy across the cut misses the line (open item 332).
+- InvoiceShelf passes with either hydo-drive, so the epoch moves it: from the epoch 12 the KVM
+  guest reads its clock without an exit, and the webapp, which has `start_after: started`,
+  starts 2 s after the database (`start_settle`). The process strategy's seeds 1 to 40 found the
+  finding again in 2 schedules (run 52879022814).
+- KitchenOwl's seed 64 is a seed of races from the epoch 12 (`explore_races`) and passes; seed 65
+  fails as before.
+- Zipline, SilverBullet and Gotify keep their verdicts. Zipline's cut before step 12 now comes
+  after 18 acknowledged uploads instead of 20, and all of them are lost.
+- Milestone 571's consistency folders on hvx keep their verdicts: two runs without faults each of
+  Mastodon (`4d2a45b8746aba82`, 112 reads judged), NocoDB (`c2f4d2d344f851a5`), Plane
+  (`6ae2945da1593895`) and Karakeep (`2e3cd6136366497c`, 96 each). Karakeep's minimal schedule
+  `K=web@3+2 T=16:-675` still fails `list-agrees` (`ad470f495b40dac1`). The planted notes API's
+  `K=db@3+1` (`269b56e07f541d69`) and its lost update without a fault (`cc96cf91c1ef8d5f`) fail as
+  before. Its other minimal schedule, `N=db@1-3:loss,49%`, passes now (`165a0503583f5a1f`): the
+  network loss and the stale read no longer meet.
+  Its seeds 1 to 20 with `bug: stale` failed once, shrunk to a pause of the store, `P=db@5+1`
+  (`d6bf6a97544a3567`, twice).
+
+**Milestone 576's KVM part.** Its saved workflow ran on GitHub's runners with this branch's merge
+(run 52874920937), and the section of Milestone 576 has the table. The KVM restore that gives back
+only the written pages gave no gain: the voting app took 1 % to 7 % longer, and Redis and the stack
+the same within 3 %. Every run gave the same values with it on and off at the epochs 11 and 12.
+
+**Two fixes of the raise.** `hydo_kvm::kernel::CURRENT` and `CURRENT_SMP`, the builds that boot
+the images this hydo makes by default, name the epoch 12's kernels, so `hydo doctor --backend kvm`
+checks for `bzImage-kvm-io-sc-pv` and its SMP build. The tests that named this hydo's own records
+with the older kernels name the epoch 12's: hydo-image's `records` and `the_containers_variant`,
+hydo-build's `oci::overlay_root_and_dropped_paths`, and hydo-engine's
+`the_twin_is_of_the_recorded_x86_kernel`.
+
+**The goldens.** The explorer's fake-engine goldens name the epoch 12 in their start event and
+`exploration.json`: in each hash file only the chunk of the first 32 lines changed, and every other
+chunk is the same, so no exploration drew another schedule. hydo-build's and hydo-manifest's
+answers carry the new hash of `hydo/onboard/recorded.json`. The OCI answers changed only in their
+keys' order and were left as they were.
+
+**The checks.** `hydo-bench rebaseline --check --thorough` of the final list gave every recorded
+value: hvx with the programs of `6c9c8f987` (43 images and 141 runs, 3,801 s), the Mac with the
+programs of `ec5e88920` (21 and 76, 491 s), and KVM on four runners, AMD EPYC 9V74 twice, AMD EPYC
+7763 and Intel Xeon 6975P-C (run 52886817780, 6 and 19). Each image was built twice with its
+recorded bytes, and each run gave its recorded values twice. `hv/hvx/deploy-metal.sh` without
+`load`, with the loaded module `379B6AA694B6CA42FAE5DFB`, printed `ALL PASS (42 checks)`
+(`hvx_hugeram_test 8192` `b71aaf1096f96f02`, the pinned reproducers `a76d7fe857fdb37c` and
+`efbde7b57264be0f`). On the Mac, clippy of `hydo-hvm` with `-D warnings` passed, and so did its
+tests (2 and 41). `cargo fmt --all --check` and `sh ci/vale.sh` pass.
+The full merge check on the bare-metal machine passed: clippy of the workspace with `-D
+warnings`, the tests of 21 crates and lists (among them hydo-control's 179 and 74, hydo's 94 and
+502, hydo-kvm's 44 and 85, and the explorer's 98 and 41), and `ci/consolidate-tests.sh --check`.
+So did the final checks there: the equivalence tests of hydo-manifest and hydo-build, `docs::`,
+`recorded::`, hydo-control's `silent::`, hydo-history, hydo-drive's own tests, and
+`public_content::` with the 18 values of a temporary copy of `AGENTS.local.md`, deleted after the
+run. On GitHub's runners with `/dev/kvm` the test lists of the KVM engine passed (run
+52881255263).

@@ -761,6 +761,17 @@ moves:
 | x86_64 | x86_64-unknown-linux-gnu (the bare-metal machine, twice): the same bytes | 1,227,184 | `f72e324a5eb16f744f3328e7a22d575ae6c3be27f65b939935910b27d6401107` |
 | aarch64 | x86_64-unknown-linux-gnu (the bare-metal machine, twice): the same bytes | 1,002,248 | `036161df86074845b8aaea0e90ea5b377001e03e0ef7624318aec5ba56ca283c` |
 
+At the epoch 12's pass (Milestone 578, tentative number; the tree of commit `47c8157d5`, whose
+hydo-drive sources are those of `3f6a4cafe`) a GitHub runner (run 52875818274) built both
+programs once, and the bare-metal machine built them twice, in two copies of the tree at two
+paths. All gave the candidate's bytes. `guest-programs.sha256` of both releases pins them from
+0.17.0 on:
+
+| target | built on | size | sha256 |
+|---|---|---|---|
+| x86_64 | x86_64-unknown-linux-gnu (the bare-metal machine four times and a GitHub runner): the same bytes | 1,227,184 | `f72e324a5eb16f744f3328e7a22d575ae6c3be27f65b939935910b27d6401107` |
+| aarch64 | x86_64-unknown-linux-gnu (the bare-metal machine four times and a GitHub runner): the same bytes | 1,002,248 | `036161df86074845b8aaea0e90ea5b377001e03e0ef7624318aec5ba56ca283c` |
+
 ## hydo-sql: the ready-made SQL workloads and checks (Milestone 182)
 
 `hydo/crates/hydo-sql` (the program `hydo sql-gen`'s commands call; docs/design/workloads.md) is
