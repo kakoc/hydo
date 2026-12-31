@@ -564,7 +564,7 @@ mod tests {
                 twin_for(x, 2, hydo_image::EPOCH, None, true)
             )
         );
-        assert_eq!((CURRENT, CURRENT_SMP), (KERNEL_IO_SC, KERNEL_SMP_IO_SC));
+        assert_eq!((CURRENT, CURRENT_SMP), (KERNEL_IO_SC_PV, KERNEL_SMP_IO_SC_PV));
         assert_eq!(
             (KERNEL_CG.file, KERNEL_SMP_CG.file),
             ("bzImage-kvm-cg", "bzImage-kvm-smp-cg")
