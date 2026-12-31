@@ -161,6 +161,12 @@ clock's step back, and nothing was lost. Five runs after a power cut or on a lyi
 an ERROR of the read-back: the plan's API key has a fixed name, which Karakeep refuses a second
 time, so the recovery boot cannot sign in (open item 329).
 
+At the fingerprint epoch 12 (Milestone 578, tentative number), with the re-pinned hydo-drive
+(`f72e324a…`) and the programs of the epoch 12's pass over the published 0.16.0 Linux release,
+two runs without faults on hvx gave `2e3cd6136366497c` with 96 reads judged. The minimal schedule
+`K=web@3+2 T=16:-675` still fails `list-agrees`: the search misses the bookmark `r0-5o4`
+(`ad470f495b40dac1`, twice). The seeds 1 to 20 were not run again.
+
 ## Summary
 
 Karakeep 0.36.0 with Meilisearch 1.55.0 (Milestone 442, tentative number):

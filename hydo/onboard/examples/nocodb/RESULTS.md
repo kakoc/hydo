@@ -168,6 +168,11 @@ runs without faults gave `1653de90610111af` with 96 reads judged, and seeds 1 to
 no stale read through the cache in Redis, and a list that agreed with the reads after the faults.
 `docs/design/api-consistency.md` has the numbers.
 
+At the fingerprint epoch 12 (Milestone 578, tentative number), with the re-pinned hydo-drive
+(`f72e324a…`) and the programs of the epoch 12's pass over the published 0.16.0 Linux release, two
+runs without faults on hvx gave `c2f4d2d344f851a5` with 96 reads judged. The seeds 1 to 20 were not
+run again.
+
 ## Summary (moved from AGENTS.md)
 
 **NocoDB with PostgreSQL and Redis (M425, tentative number).** NocoDB 2026.11.0 runs with

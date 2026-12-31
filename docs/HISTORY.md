@@ -53343,6 +53343,27 @@ run 52817390641 stayed queued for two hours, as did every other run of the repos
 UTC, and was cancelled. Milestone 564's measurement put the restores, snapshots, and fingerprints at
 2 % to 6 % of the KVM engine's time at the epoch 11.
 
+**The KVM measurement** (added by Milestone 578, tentative number). The same workflow ran on
+`main` with this milestone merged (`a1eb1ec7a`, run 52874920937), with Milestone 569's final
+kernels for the epoch 12. `hydo explore --backend kvm --seeds 1-40` of each example, the sides in
+the order off, on, off, on at each epoch, `HYDO_KVM_PHASES=1`. Each cell gives the first and the
+second exploration's wall time in seconds:
+
+| example, runner | epoch 11, off | epoch 11, on | epoch 12, off | epoch 12, on |
+|---|---|---|---|---|
+| Redis, AMD EPYC 9V45 | 15.5 / 16.3 | 15.6 / 15.9 | 6.8 / 6.7 | 6.9 / 6.9 |
+| voting app, Intel Xeon Platinum 8370C | 585 / 615 | 592 / 625 | 248 / 248 | 258 / 266 |
+| stack, AMD EPYC 7763 | 810 / 838 | 798 / 815 | 321 / 310 | 318 / 316 |
+
+The written pages gave no gain on KVM. The voting app took 1 % to 7 % longer with them, Redis
+and the stack the same within 3 %. A restore's `restore-map` took longer, because dropping the
+written pages costs more than mapping all of RAM again: in the voting app's explorations 5.3 s to
+6.3 s instead of 2.5 s to 3.8 s for about 190 restores, and in the stack's 7.4 s to 8.0 s instead of
+4.4 s to 5.8 s. The runs did not get faster, though the pages left mapped spare them page faults.
+Every run gave the same verdict, `fp`, `wfp` and `ctl` with the list on and off, at both epochs
+(Redis 79 and 82 runs, the voting app 111 and 97, the stack 83 and 91), and each side gave the
+same values in its two explorations. Open item 291 has what this leaves.
+
 **What was tested.** `cargo fmt --all --check` passes on the Mac. Clippy with `-D warnings` passes
 there on `hydo-hvm`, `hydo-hvx`, `hydo-config` and `hydo-kvm`. The tests of `hydo-hvm` (41 and 2),
 `hydo-hvx`'s `ramtree` (6) and `hydo-config` pass there. On the bare-metal machine, clippy of

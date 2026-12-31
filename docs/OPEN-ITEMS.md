@@ -4587,11 +4587,12 @@ milestone where it is described. The full text of each item as of 2026-11-08 is 
       - With RAM bases (`HVM_RAM_SHARE=1`, the default before macOS 27) a restore maps the base
         again and a fingerprint hashes every page. The list would let a fingerprint use the base's
         page hashes there too.
-      - The KVM restore that gives back only the written pages was not measured: run 52817390641
-        of `tmp-m576-kvm` stayed queued with every other run of the repository. Its workflow was
-        Milestone 569's measurement with the sides `HYDO_KVM_WRITTEN_PAGES=0` and on, twice at
-        the epochs 11 and 12. A KVM restore also makes a fresh VM, whose page tables the next run
-        builds again.
+      - The KVM restore that gives back only the written pages gave no gain when Milestone 578
+        (tentative number) measured it (run 52874920937). The voting app took 1 % to 7 % longer,
+        Redis and the stack the same within 3 %, and the values were the same. Dropping the
+        written pages (`madvise`) took longer than mapping all of RAM again. A KVM restore also
+        makes a fresh VM, whose page tables the next run builds again. `HYDO_KVM_WRITTEN_PAGES`
+        is on by default; off would be as fast or faster.
 
 292. What Milestone 498 (tentative number) left of loops through system calls. It also has what
     it left of RabbitMQ on the Mac and KVM engines.
