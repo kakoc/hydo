@@ -5397,7 +5397,9 @@ finds the same one failure.
 
 **The pinned reproducers** gave their recorded values with the pass's `hydo` on hvx:
 `a76d7fe857fdb37c` (VIOLATION, order 11) and `efbde7b57264be0f` (OK) of `m204`, and
-`db33d71069816103` and `c421af1ccb714225` of `rel080`.
+`db33d71069816103` and `c421af1ccb714225` of `rel080`. On KVM, with the stack's images of the
+epoch 7 that the published 0.12.0's `hydo-bench` built on a runner with an AMD EPYC 9V45 (run
+52888984348), they gave `8460a6161dd8cd55` and `4c26ed448d1ad58d`.
 
 **hydo-drive and the examples' RESULTS.md.** hydo-drive is re-pinned with Milestones 566, 571 and
 575 (x86_64 `f72e324a…`, aarch64 `036161df…`, docs/BUILD-PINS.md). No image of the list stages it.
