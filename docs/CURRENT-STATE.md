@@ -802,6 +802,19 @@ Redis, redis-bridge and the voting app took 25 %, 39 % and 48 % less time than w
 572's epoch 12. `HYDO_HVM_CLOCK_PAGE=0` and `HYDO_HVM_CONSOLE_STRINGS=0` turn the parts off. The
 values of the epoch 11 did not move.
 
+**Restores and fingerprints from the pages written (M576, tentative number).** After a snapshot
+is taken or restored, the Mac engine makes guest RAM read-only at stage 2 and lists the pages
+that change. The guest's first write to a group of four pages stops the vCPU once, without an
+exit of the guest. The devices name their writes. A restore of a snapshot's own copy rewrites
+only the listed pages. A fingerprint takes the other pages' hashes from a cache of the
+snapshot's (docs/design/mac-cow.md, "The pages a run wrote"). At the epoch 11 a Redis restore took
+3.3 ms instead of 13.8 ms. A fingerprint took 0.9 ms instead of 11.3 ms. Explorations of Redis, redis-bridge and the
+voting app took 33 %, 17 % and 4 % less time at the epoch 12. Every value stayed the same at the
+epochs 11 and 12. `HYDO_HVM_WRITTEN_PAGES=0` turns it off. `HYDO_HVM_WRITTEN_CHECK=1` compares
+each restore and fingerprint with the full work. RAM bases and the function contracts keep the
+full work. A KVM restore to the base that guest RAM is mapped from gives back only the pages that
+the page map names (`HYDO_KVM_WRITTEN_PAGES`). Its speed was not measured (open item 291).
+
 **Loops in user code without system calls (M514, tentative number).** A thread that spins in user
 code while it waits for another thread of the same vCPU makes neither an exit nor a system call,
 so no timer tick comes. The schedule's host token `loop=<hex>[,<hex>...]` names up to 32

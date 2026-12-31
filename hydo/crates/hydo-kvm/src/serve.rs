@@ -1811,6 +1811,7 @@ pub fn vm_opts(o: &KvmOptions, disk: Option<&std::path::Path>) -> VmOpts {
         loop_room: false,
         clock_page: false,
         console_strings: false,
+        written_pages: true,
     }
 }
 
@@ -2042,6 +2043,9 @@ fn engine_main(
     // Milestone 569 (tentative number): the console's strings where the clock page is offered,
     // HYDO_KVM_CONSOLE_STRINGS when it is set, else the image's epoch (on from 12)
     vo.console_strings = o.console_strings.unwrap_or(d.kvm_clock_page);
+    // Milestone 576 (tentative number): a restore gives back only the pages written, unless
+    // HYDO_KVM_WRITTEN_PAGES=0; host work only, at every epoch
+    vo.written_pages = o.written_pages;
     vo.ram_size = ram_mib << 20;
     vo.vcpus = start.vcpus.max(1);
     if vo.vcpus > 1 {

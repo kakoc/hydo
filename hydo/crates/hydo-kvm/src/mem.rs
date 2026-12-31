@@ -94,6 +94,46 @@ impl Mem {
         Ok(())
     }
 
+    /// Give the pages `pages` (ascending) back to `b`, the base this memory was mapped from last
+    /// (Milestone 576, tentative number): afterwards each reads the base's bytes again, as after
+    /// [`Mem::map_base`], and every other page stays mapped as it was. On Linux the written pages
+    /// are dropped (`madvise(MADV_DONTNEED)` of a private mapping of the base), so the page map
+    /// no longer names them; elsewhere the base's bytes are copied over them.
+    pub fn drop_pages(&mut self, b: &RamBase, pages: &[u32]) -> std::io::Result<()> {
+        assert_eq!(b.len, self.len, "a RAM base of another size");
+        let mut i = 0;
+        while i < pages.len() {
+            let first = pages[i] as usize;
+            let mut n = 1;
+            while i + n < pages.len() && pages[i + n] as usize == first + n {
+                n += 1;
+            }
+            i += n;
+            assert!((first + n) * PAGE <= self.len, "a page past the end of RAM");
+            #[cfg(target_os = "linux")]
+            {
+                // SAFETY: a range of this value's own mapping, borrowed mutably here
+                let r = unsafe {
+                    libc::madvise(
+                        self.p.add(first * PAGE).cast(),
+                        n * PAGE,
+                        libc::MADV_DONTNEED,
+                    )
+                };
+                if r != 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                let at = first * PAGE..(first + n) * PAGE;
+                let src = &b.view.bytes()[at.clone()];
+                self.bytes_mut()[at].copy_from_slice(src);
+            }
+        }
+        Ok(())
+    }
+
     /// The pages that may differ from `base` (the base this memory was mapped from last; None:
     /// an anonymous mapping, whose untouched pages are zero), in ascending order. A page not
     /// listed holds exactly the base's bytes (or zeros).
@@ -118,10 +158,15 @@ impl Mem {
     /// base, [`RamBase::leaves`]), and zero pages by a zero page's hash, without reading them. The
     /// value is the tree hash of the memory's bytes, whatever the base.
     pub fn tree_hash(&self, h: u64, base: Option<&RamBase>) -> u64 {
+        self.tree_hash_own(h, base, &self.private_pages(base))
+    }
+
+    /// [`Mem::tree_hash`] with RAM's own pages given (`private`: [`Mem::private_pages`]'s answer).
+    pub fn tree_hash_own(&self, h: u64, base: Option<&RamBase>, private: &[u32]) -> u64 {
         use hydo_hvm::ramtree;
         let n = self.len / PAGE;
         let mut own = vec![0u64; n.div_ceil(64)];
-        for k in self.private_pages(base) {
+        for &k in private {
             own[k as usize / 64] |= 1 << (k % 64);
         }
         let known = base.map(|b| (b, b.leaves()));
@@ -430,6 +475,28 @@ impl RamImage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Milestone 576 (tentative number): giving the written pages back gives the bytes of a new
+    /// mapping of the base, and the page map then names none of them.
+    #[test]
+    fn written_pages_given_back_read_the_base() {
+        let n = 64;
+        let mut src = vec![0u8; n * PAGE];
+        for k in [1usize, 2, 9, 40] {
+            src[k * PAGE + 3] = k as u8;
+        }
+        let b = RamBase::build(n * PAGE, |k, put| put(&src[k * PAGE..(k + 1) * PAGE])).unwrap();
+        let mut m = Mem::anon(n * PAGE).unwrap();
+        m.map_base(&b).unwrap();
+        for k in [0usize, 2, 3, 4, 40, 63] {
+            m.bytes_mut()[k * PAGE + 7] = 0xaa;
+        }
+        let own = m.private_pages(Some(&b));
+        assert_eq!(own, [0, 2, 3, 4, 40, 63]);
+        m.drop_pages(&b, &own).unwrap();
+        assert_eq!(m.bytes(), &src[..]);
+        assert!(m.private_pages(Some(&b)).is_empty());
+    }
 
     #[test]
     fn a_base_is_shared_and_only_written_pages_are_ram_s_own() {

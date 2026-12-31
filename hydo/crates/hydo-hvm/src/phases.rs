@@ -32,6 +32,9 @@
 //! - `snap`, `restore`, `fp`: snapshots, restores and fingerprints. Inside `restore`: the new VM
 //!   (`restore-vm`), the copy of the snapshot's pages (`restore-copy`), and the instruction cache
 //!   made coherent with them (`restore-icache`).
+//! - `wp-run` and `wp` (Milestone 576, tentative number, [`crate::written`]): the
+//!   `hv_vcpu_run`s that ended at the guest's first write to a page since a sync point, which is
+//!   no exit of the guest, and the engine's work there.
 //!
 //! Each part's time is its own: no part holds another, so `other` is the wall time less all of
 //! them.
@@ -39,7 +42,10 @@
 //! At the line's end come the console's exits by register (`| uart`), the system-call clock's
 //! stops, the system calls among them, and its events (`| sysclock`), and with a clock page
 //! (Milestone 574, tentative number) its reads in memory, its system-call clock events, and the
-//! console's strings and typed-input batches with their bytes (`| page`).
+//! console's strings and typed-input batches with their bytes (`| page`). Then the pages that
+//! runs wrote (`| written`): the first writes that stopped the vCPU, the pages on the list at the
+//! sync points, the pages the restores looked at and wrote (16 KiB each), and the 4 KiB pages the
+//! fingerprints hashed from their bytes.
 
 use std::cell::Cell;
 use std::time::Instant;
@@ -87,9 +93,11 @@ pub enum Part {
     RestoreVm,
     RestoreCopy,
     RestoreIcache,
+    WpRun,
+    Wp,
 }
 
-const NP: usize = 14;
+const NP: usize = 16;
 
 const PART_NAMES: [&str; NP] = [
     "to an exit",
@@ -106,11 +114,30 @@ const PART_NAMES: [&str; NP] = [
     "restore-vm",
     "restore-copy",
     "restore-icache",
+    "wp-run",
+    "wp",
 ];
+
+/// The counts of the pages a run wrote (Milestone 576, tentative number; [`crate::written`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Count {
+    /// the guest's first writes to a page that stopped the vCPU
+    Faults,
+    /// the pages on the list at a sync point
+    Marked,
+    /// the pages a restore looked at
+    RestoreSeen,
+    /// the pages a restore wrote
+    RestoreWrote,
+    /// the 4 KiB pages a fingerprint hashed from their bytes
+    FpHashed,
+}
+
+const NC: usize = 5;
 
 /// Whether `p` is a part of another part's time (of `restore`), so `other` does not count it again.
 fn inside(p: usize) -> bool {
-    p >= Part::RestoreVm as usize
+    (Part::RestoreVm as usize..=Part::RestoreIcache as usize).contains(&p)
 }
 
 /// The exit's kind from its exception class, its address and its syndrome (`ram` = the guest RAM's
@@ -160,6 +187,8 @@ pub struct Phases {
     /// the clock page's counts at the last line (Milestone 574, tentative number): reads in
     /// memory, events, strings out and their bytes, typed-input batches and their bytes
     pv_last: [u64; 6],
+    /// the pages a run wrote ([`Count`])
+    wp: [Cell<u64>; NC],
 }
 
 impl Default for Phases {
@@ -183,7 +212,14 @@ impl Phases {
             uart: std::array::from_fn(|_| Cell::new(0)),
             sc_last: (0, 0, 0),
             pv_last: [0; 6],
+            wp: std::array::from_fn(|_| Cell::new(0)),
         }
+    }
+
+    /// Count `n` more of `c`.
+    pub fn count(&self, c: Count, n: u64) {
+        let i = c as usize;
+        self.wp[i].set(self.wp[i].get() + n);
     }
 
     /// Add `secs` of host time to `p`, and count it once.
@@ -305,6 +341,17 @@ impl Phases {
             s.push_str(&format!(
                 " | page reads {} events {} out {} out-bytes {} in {} in-bytes {}",
                 d[0], d[1], d[2], d[3], d[4], d[5]
+            ));
+        }
+        let c = |x: Count| self.wp[x as usize].get();
+        if (0..NC).any(|i| self.wp[i].get() != 0) {
+            s.push_str(&format!(
+                " | written faults {} marked {} restore-seen {} restore-wrote {} fp-hashed {}",
+                c(Count::Faults),
+                c(Count::Marked),
+                c(Count::RestoreSeen),
+                c(Count::RestoreWrote),
+                c(Count::FpHashed)
             ));
         }
         let last = sc.unwrap_or((0, 0, 0));

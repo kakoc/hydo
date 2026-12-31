@@ -79,6 +79,8 @@ pub mod spin;
 pub mod syscalls;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 pub mod vmm;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub mod written;
 
 /// True when this build can run guests (Apple Silicon macOS).
 pub const SUPPORTED: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));

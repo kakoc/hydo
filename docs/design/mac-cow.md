@@ -189,3 +189,73 @@ In an exploration of the Mac quickstart's Redis example (1,024 MiB) the copy of 
 11 ms instead of 31 ms. In the voting app's exploration (3,072 MiB) a whole restore took
 336 ms instead of 345 ms, and its copy took 295 ms. The threads did not make that copy faster
 (open item 291).
+
+## The pages a run wrote
+
+Status: built in Milestone 576 (tentative number), on by default where snapshots are no RAM
+bases. `HYDO_HVM_WRITTEN_PAGES=0` turns it off. The code is
+`hydo/crates/hydo-hvm/src/written.rs`, `snap_load_pages` in `serve.rs`, and
+`hydo_hvx::ramtree::hash_cached`.
+
+After Milestone 487 a restore still compared every page of RAM with the snapshot, and a fingerprint
+still hashed every page of RAM. Both read all of guest RAM, although a run writes a small part of
+it. An exploration of the voting app at the epoch 12 made 74 restores of its 3,072 MiB. A restore
+found 11,631 pages of 16 KiB on average that differed from the snapshot: 182 MiB, 6 % of the RAM.
+
+**The list.** A sync point is a moment when RAM holds exactly a snapshot's bytes: right after
+the snapshot is taken or restored. From a sync point the engine keeps the list of the 16 KiB pages
+that changed:
+
+- At the sync point all of guest RAM becomes read-only at stage 2 (`hv_vm_protect`, read and
+  execute). The guest's first write to a page then stops the vCPU with a fault at an address
+  of RAM. Hypervisor.framework reports it as a translation fault (`ESR 0x92000047`).
+- The engine puts the page and the three pages beside it (an aligned group of 64 KiB) on the
+  list, makes them writable, and runs the vCPU on at once. The guest does the write again. The
+  stop is no exit of the guest: the engine counts no exit, decides no interrupt, and sets the same
+  pending interrupt again. So the guest's state is the same as without the stop.
+- The devices write guest RAM through one function, which names each page it writes
+  (`virtio::Ram::dirty`). The clock page's writes name their page too.
+- The spin observer makes all of RAM read-only while it looks at a loop. When it stops looking,
+  the listed pages become writable again.
+
+**A restore.** A restore of a snapshot whose root the list knows rewrites only the listed pages,
+each as the full restore does it. A page the snapshot holds is copied where it differs. A page it
+does not hold is cleared where it is not zero. Every other page holds the snapshot's bytes
+already, so the bytes after the restore are the full restore's.
+
+- **Roots.** The host's snapshots S0 and S1 are roots: the list starts again from each. A run's
+  own snapshot (a `SNAP` during a run, Milestone 340) keeps the list's root and a copy of the list
+  at that moment. The list goes on, so a restore of S1 after such a snapshot still knows every
+  page written since S1. A restore of the run's own snapshot rewrites the listed pages and the
+  snapshot's copy.
+- **S0 and S1.** When S1 is taken, the list since S0 names the pages where S1 differs from S0.
+  The engine keeps that pair. A power cut's recovery restores S0 in a run from S1, and the next
+  run restores S1. Both rewrite the listed pages and the pair's pages.
+- **Where the list does not see every change**, the engine does the full work, as before. The
+  function contracts write their breakpoints into RAM. The rewind mode of the spin observer
+  copies pages back. RAM bases are mapped again at a restore.
+
+**A fingerprint.** The RAM's part of a fingerprint is the tree hash of Milestone 294. It has a
+hash of each 4 KiB page, a hash of each 2 MiB chunk over its pages' hashes, and the root.
+The engine keeps the page hashes of the roots it synced to last, filled as it meets them. A page
+that is not on the list holds the root's bytes, so its hash comes from the cache. A chunk without
+a listed page takes its hash from the cache too. The listed pages are hashed from their bytes. The
+value is a function of the RAM's bytes alone, so every fingerprint is the same.
+
+**The check.** `HYDO_HVM_WRITTEN_CHECK=1` also does the full work after each restore and each
+fingerprint and stops the engine when the two differ. One exploration of each example at each of
+the epochs 11 and 12 ran with it, and none stopped.
+
+**What it costs and gives.** `HYDO_HVM_PHASES=1` on one exploration of each example
+(`hydo explore --workers 1`, the runs' lines summed), with the list off and then on:
+
+| example, epoch | pages that differed at a restore | first writes that stopped the vCPU | restore, off then on | fingerprint, off then on |
+|---|---|---|---|---|
+| Redis (1,024 MiB), 11 | 702 of 65,536 | 26,986 (2 µs each) | 13.8 ms and 3.3 ms | 11.3 ms and 0.9 ms |
+| Redis (1,024 MiB), 12 | 705 of 65,536 | 39,027 (1.5 µs each) | 13.6 ms and 3.2 ms | 11.2 ms and 0.8 ms |
+| redis-bridge (1,024 MiB), 12 | 937 of 65,536 | 15,779 (1.7 µs each) | 14.6 ms and 4.4 ms | 11.5 ms and 1.2 ms |
+| voting app (3,072 MiB), 12 | 11,631 of 196,608 | 223,273 (2.7 µs each) | 85.4 ms and 50.1 ms | 38.9 ms and 17.0 ms |
+
+Most of a restore that is left is the instruction cache made coherent with the pages rewritten:
+37 ms of the voting app's 50 ms. The time of a first write is the engine's work at the stop, without the
+return to the guest.

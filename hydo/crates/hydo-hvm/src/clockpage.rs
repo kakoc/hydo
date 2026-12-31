@@ -170,6 +170,7 @@ impl Vmm {
             return;
         };
         self.ram.bytes_mut()[o..o + 8].copy_from_slice(&v.to_le_bytes());
+        self.wp_host(o, 8);
     }
 
     /// Whether this engine serves the registered page: its reads and its system-call clock.
@@ -318,6 +319,7 @@ impl Vmm {
             self.ram.bytes_mut()[o + n] = c;
             n += 1;
         }
+        self.wp_host(o, n);
         self.pv_stats.ins += 1;
         self.pv_stats.in_bytes += n as u64;
         n as u64
