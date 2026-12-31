@@ -256,41 +256,44 @@ dry-runs the packages on every pull request that changes one. The details are in
 
 ## Fingerprints and epochs
 
-**Fingerprints.** The fingerprint epoch is 11 (M553, tentative number). It was 10 from M522 and 9
-from M497. Before, it was 8 from M447, 7 from M376, 6 from M353, 5 from M317, 4 from M269, 3 from
-M234, 2 from M204, and 1 from M155. An image built at epoch 11 has the defaults that M547, M550, and M552 kept
-waiting for it (docs/REBASELINE.md section 50):
+**Fingerprints.** The fingerprint epoch is 12 (M578, tentative number). It was 11 from M553, 10
+from M522, and 9 from M497. Before, it was 8 from M447, 7 from M376, 6 from M353, 5 from M317, 4
+from M269, 3 from M234, 2 from M204, and 1 from M155. An image built at epoch 12 has the nine
+defaults that M556 to M574 kept waiting for it (docs/REBASELINE.md section 52):
+
+- the client partition sized from the file system's room (`client_fit`, M556);
+- the services of a run of `start_after: started` started in turn, 2 s apart (`start_settle`,
+  M556);
+- the KVM engine's loop clock with room for three loops of one process (`kvm_loop_room`, M557);
+- the start of each long service log, and its lines that name an error, read after a verdict
+  that is not OK (`log_head`, M558);
+- every fourth seed of `hydo explore`'s strategy `random` a seed of races (`explore_races`,
+  M565);
+- the retry tester's lines in the plans that `hydo onboard --auto` writes (`drive_retries`,
+  M566);
+- the KVM engine's clock page and console strings, with the four KVM guest kernels
+  `bzImage-kvm-*-io-sc-pv` (`kvm_clock_page`, M564 and M569);
+- the Mac engine's system-call clock stopping at the kernel's call of `el0_svc`
+  (`hvm_svc_call`, M572);
+- the Mac engine's clock page and console strings, with the three Mac guest kernels
+  `Image-explore-*-io-sc-pv` (`hvm_clock_page`, M574).
+
+The pass of M578 re-recorded the list at epoch 12 on hvx, KVM, and the Mac. Every image has new
+bytes. Every KVM and Mac run moved, and on hvx one run of 141 moved (a failed run with a long log,
+`log_head`). One verdict changed: on KVM the Qdrant example's pause at 235 ms passes. The
+pause at 60 ms replaces it, and the failing starts are now 60, 130, and 194 ms. Six KVM runners, AMD
+and Intel, wrote one list. It also re-pinned hydo-drive with M566's, M571's and M575's changes
+(`f72e324a…` and `036161df…`), and re-ran the schedules of the examples' RESULTS.md files that cite
+its values. The next release ships the KVM and Mac kernels with the clock page
+(`docs/RELEASING.md`).
+
+An image built at epoch 11 has the defaults that M547, M550, and M552 kept waiting for it
+(docs/REBASELINE.md section 50):
 
 - overlayfs on every engine for an image service's tmpfs with `copy_up` (M547);
 - an acknowledged operation that the read-back could not read leaves a messages check's claim
   undecided, so such a run ends as `ERROR` (M550);
 - a nameserver, `127.0.0.11`, in hydo's `/etc/resolv.conf` (M552).
-
-Nine defaults wait for the epoch 12 (M556 to M558, M564 to M566, M569, M572 and M574, tentative
-numbers):
-
-- the client partition sized from the file system's room (`client_fit`). It moves the bytes of
-  each image with `client.partition: true` whose size changes;
-- the services of a run of `start_after: started` started in turn, 2 s apart (`start_settle`). It
-  moves the values of every run of such an image;
-- the KVM engine's loop clock with room for three loops of one process (`kvm_loop_room`). It
-  moves the values of a KVM run in which one process maps three or more addresses of `loop=`.
-- the start of each long service log, and its lines that name an error, read after a verdict that
-  is not OK (`log_head`, M558). It moves the values of every failed run with a service log longer
-  than 16 KiB.
-- every fourth seed of `hydo explore`'s strategy `random` a seed of races (`explore_races`,
-  M565). It moves the explorations of every image whose `faults:` lists `network` or `oneway` and
-  that has a service with a port.
-- the retry tester's lines in the plans that `hydo onboard --auto` writes (`drive_retries`,
-  M566). It moves the runs of an `--auto` folder with an HTTP resource whose writes carry a key.
-  The tester also needs hydo-drive's next re-pin.
-- the KVM engine's clock page and console strings, with the KVM guest kernels that have them
-  (`kvm_clock_page`, M564 and M569). It moves every KVM value.
-- the Mac engine's system-call clock stopping at the kernel's call of `el0_svc` instead of at the
-  vector for exceptions from user mode (`hvm_svc_call`, M572). It moves the values of every Mac
-  run with an event of the clock.
-- the Mac engine's clock page and console strings, with the Mac guest kernels that have them
-  (`hvm_clock_page`, M574). It moves every Mac value.
 
 The pass of M553 re-recorded the list at epoch 11 on hvx, KVM, and the Mac. Every image and run
 moved. One verdict changed: on hvx `stack-errors-fix`'s
@@ -2200,8 +2203,8 @@ MANIFEST.md, "The steps of a recorded session"):
 A recorded `Idempotency-Key` becomes the retry lines of M566. With hydo-drive's new build
 (`HYDO_DRIVE_BIN`), Navidrome and Trilium ran from their recordings with no hand edit. Each run
 without faults passed, `disk=none | run C=20` lost acknowledged writes as before, and 7 and 6 of
-20 seeds found the same losses. The pinned hydo-drive of the epoch 11 refuses the new lines, so
-they wait for the epoch 12's re-pin. The details are in `docs/HISTORY.md` Milestone 575; open item
+20 seeds found the same losses. The pinned hydo-drive of the epoch 11 refuses the new lines, and
+the epoch 12's re-pin (M578, `f72e324a…`) reads them. The details are in `docs/HISTORY.md` Milestone 575; open item
 330 has what stays.
 
 ## Fixes from onboardings and trials
@@ -2827,7 +2830,7 @@ moves at the epoch 10 or 11:
 The details are in `docs/HISTORY.md` Milestone 555. Open item 317 has what stays.
 
 **Five problems of bug campaign Z (M556, tentative number).** Nothing recorded moves at the epoch
-11. Two defaults wait for the epoch 12:
+11. Two defaults are on from the epoch 12:
 
 - The diagnosis of a readiness check that did not pass names the whole wait, every check of the
   service's last start. For Pretix it says `960 s (960 tries, last status 1), in checks of 900 s
@@ -2854,7 +2857,7 @@ The details are in `docs/HISTORY.md` Milestone 555. Open item 317 has what stays
 The details are in `docs/HISTORY.md` Milestone 556. Open item 318 has what stays.
 
 **Four problems of bug campaign AB (M558, tentative number).** Nothing recorded moves at the
-epoch 11. One default waits for the epoch 12:
+epoch 11. One default is on from the epoch 12:
 
 - An image service whose start starts its daemons with `service`, `systemctl`, `invoke-rc.d`, an
   init script or `apache2ctl start` needs `pid_namespace: true`. Without it systemctl sees process
@@ -3623,8 +3626,8 @@ planted example `api-consistency` failed in 2 of 20 schedules with a stale cache
 with a lost update. Each failure was shrunk and replayed, and the fix passed 300 schedules.
 Mastodon, NocoDB, and Plane had no finding in 20 schedules each on hvx. Karakeep's search index
 came late after a kill and a clock step back, by the length of the step.
-Nothing recorded moves:
-hydo-drive's new commands wait for its re-pin at the epoch 12. Reference: `hydo guide checks`;
+Nothing recorded moved at the epoch 11:
+hydo-drive's new commands came with its re-pin at the epoch 12 (M578, `f72e324a…`). Reference: `hydo guide checks`;
 design: `docs/design/api-consistency.md`; evidence: `docs/HISTORY.md` Milestone 571; open item 329.
 
 ## Exploration

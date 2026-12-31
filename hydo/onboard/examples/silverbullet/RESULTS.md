@@ -75,6 +75,19 @@ times:
 | `disk=none \| run K=silverbullet@10+1` (a kill at the same step) | OK | `e7848019c2a7663e` |
 | `disk=none \| run` | OK | `debb574b945236c1` |
 
+**At the fingerprint epoch 12** (Milestone 578, tentative number). The image carries the re-pinned
+hydo-drive (`f72e324a…`, with Milestones 566, 571 and 575) and is of the epoch 12. The programs
+of the epoch 12's pass, over the published 0.16.0 Linux release with the KVM kernels of the epoch
+12, ran each schedule twice on a KVM runner with an AMD EPYC 9V74, with the same fingerprint both times:
+
+| schedule | result | fingerprint |
+|---|---|---|
+| `disk=cut \| run C=10` | 16 of 16 acknowledged pages lost | `f7a626b6bf9a51b4` |
+| `disk=none \| run K=silverbullet@10+1` (a kill at the same step) | OK | `6088e1cab832841f` |
+| `disk=none \| run` | OK | `f364bcfb9460db3f` |
+
+The verdicts are those of the epoch 11.
+
 **What is on the disk.** `hydo inspect` at the end of the recovery boot shows every acknowledged
 page in `/data/spaces/<id>/hydo/` with 0 bytes. The page that `init` saved first kept its 80
 bytes.

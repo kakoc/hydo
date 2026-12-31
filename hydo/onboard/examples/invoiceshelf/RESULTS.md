@@ -47,4 +47,29 @@ times:
 The webapp still exits with status 255 in the recovery boot. The verdict now also says that the
 committed data cannot be recovered.
 
+**At the fingerprint epoch 12** (Milestone 578, tentative number). The image carries the re-pinned
+hydo-drive (`f72e324a…`) and is of the epoch 12. The programs of the epoch 12's pass, over the
+published 0.16.0 Linux release with the KVM kernels of the epoch 12, rebuilt the webapp image and
+ran each schedule twice on a KVM runner with an AMD EPYC 7763, with the same fingerprint both
+times:
+
+| Schedule | Verdict | Fingerprint |
+|---|---|---|
+| `disk=cut dseed=0 \| run K=webapp@3+4 C=20` | OK | `76d410a5e35c38f8` |
+| `disk=cut dseed=0 \| run C=20` | OK | `c3cb2a859a190058` |
+| `disk=cut dseed=0 \| run K=webapp@3+4 C=20`, config cache off | OK | `c81c5f559da64e71` |
+
+The restart and the power cut of the first schedule no longer break the webapp. With 0.16.0's
+hydo-drive (`d2172da5…`) at the epoch 12 it passed too (`11dc84e907835404`, run 52878151883), so
+the epoch moves it. From the epoch 12 the KVM guest reads its clock without an exit, and hydo
+starts the webapp, which has `start_after: started`, 2 s after the database (`start_settle`). So
+the webapp's restart and the cut meet at other moments. The finding stays. The process strategy's seeds 1 to 40 at the epoch 12 (run 52879022814, an AMD CPU) failed 2
+schedules, each a kill of the webapp before the power cut, each `VIOLATION service cannot recover
+(committed data unrecoverable) (webapp)` twice with one fingerprint:
+
+- `disk=cut dseed=0 | run K=webapp@13+4 C=20 P=webapp@1+2 T=10:-30 W=a27c6885,p1,q2,r600`
+  (`1676eacf22071f00`);
+- `disk=cut dseed=0 | run K=webapp@3+4 C=20 O=database@17-20:resp:loss,55% W=680546dd,p2,q1,r300`
+  (`f40723743ef0ce97`).
+
 The fingerprints depend on the webapp image that Docker builds. The report draft is not posted.

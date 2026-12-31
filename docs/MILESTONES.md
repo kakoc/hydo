@@ -2553,3 +2553,9 @@ build machine, before 2026-10-13.
   Explorations of Redis, redis-bridge and the voting app took 33 %, 17 % and 4 % less time at the
   epoch 12. A KVM restore gives back only the written pages instead of mapping all of RAM again.
   Nothing recorded moves at any epoch.
+- Milestone 578 (tentative number): the fingerprint epoch 12. Its nine defaults are on. Among them
+  are the KVM and Mac engines' clock pages with their seven new guest kernels, the seeds of races
+  in `hydo explore`, and the start of long logs after a failure. hydo-drive is re-pinned with
+  Milestones 566, 571, and 575. Every KVM and Mac value of `recorded.json` moved, and on hvx only
+  the image bytes and one failed run. The Qdrant example's pause on KVM moved to 60 ms. The
+  quickstart's exploration takes 53 % to 59 % less time on KVM and the Mac than with 0.16.0.

@@ -69,6 +69,14 @@ KVM runner with an AMD EPYC 9V45 explored the seeds 64 and 65 again. Both drew t
 schedules and failed the same way, `422 {"msg":"The token is not yet valid (iat)"}`, and each
 replay gave the same fingerprint twice (`82c93d0dcaba276e`, `e0ffdfa1bcfd969d`).
 
+At the fingerprint epoch 12 (Milestone 578, tentative number), with the re-pinned hydo-drive
+(`f72e324a…`) and the programs of the epoch 12's pass over the published 0.16.0 Linux release, a
+KVM runner with an AMD EPYC 9V74 explored the seeds 64 and 65 again. From the epoch 12 every
+fourth seed of the strategy `random` looks for races between requests instead of drawing faults
+(`hydo guide races`), so seed 64 drew no clock step and passed (`d799def8139e8c3c`). Seed 65 drew
+its schedule of the epoch 11 and failed the same way, and its replay gave the same fingerprint
+twice (`b373cdc4e8f3337a`). `--races-every 0` leaves the seeds of races out.
+
 No data is lost, and the effect ends when the clock passes the token's issue time, so this is not
 reported.
 

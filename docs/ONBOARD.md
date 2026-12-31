@@ -221,7 +221,7 @@ hydo run "disk=none | run"
 hydo run "disk=none | run"
 ```
 
-On the Mac engine both runs printed `fp=14645a8d3fb142d7` and the verdict `OK`. `hydo report
+On the Mac engine both runs printed `fp=d2d42bf5316dbe7f` and the verdict `OK`. `hydo report
 --details` with the run directory shows each claim and how many cases it judged:
 
 ```text
@@ -256,7 +256,7 @@ which order, so that a replay runs the same ones. Copy it as it is.
 
 ```text
 - minimal schedule: `disk=cut dseed=0 | run C=10 S=never W=:p1,r50,cparallel_driver_produce,1.1.0.1802048978`
-- verdict: `HYDO-ORACLE: VIOLATION [queue.no-loss] m1 was acknowledged to process 1 at 0.156 s and never delivered in channel orders, which was drained`
+- verdict: `HYDO-ORACLE: VIOLATION [queue.no-loss] m1 was acknowledged to process 1 at 0.105 s and never delivered in channel orders, which was drained`
 ```
 
 ### Reading the result

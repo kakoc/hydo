@@ -167,6 +167,16 @@ fingerprint. The verdicts and the lost users are the same:
 | `auto/hydo/hydo.yaml` | `VIOLATION [writes.acked-outcome]`: `r0-30` (system id 20) lost, `fp=045e01bd43f8fda3` | `VIOLATION [writes.acked-outcome]`: `r0-19` (system id 16) lost, `fp=a79a94c8c79e25ad` |
 | the same with `GOTIFY_DATABASE_CONNECTION: "data/gotify.db?_sync=EXTRA"` | `OK`, 18 acknowledged users read back, `fp=4081d45c88bc76d8` | `OK`, 14 acknowledged users read back, `fp=4280d2eaeae2c0d7` |
 
+At the fingerprint epoch 12 (Milestone 578, tentative number) the image carries the re-pinned
+hydo-drive (`f72e324a…`) and is of the epoch 12. The programs of the epoch 12's pass, over the
+published 0.16.0 Linux release, ran both images on hvx, each schedule twice with the same
+fingerprint. The verdicts and the lost users are those of the epoch 11:
+
+| image | `disk=cut \| run C=20` | `disk=cut \| run C=12` |
+|---|---|---|
+| `auto/hydo/hydo.yaml` | `VIOLATION [writes.acked-outcome]`: `r0-30` (system id 20) lost, `fp=e135c863a70e714f` | `VIOLATION [writes.acked-outcome]`: `r0-19` (system id 16) lost, `fp=85dff6aa32d43f9d` |
+| the same with `GOTIFY_DATABASE_CONNECTION: "data/gotify.db?_sync=EXTRA"` | `OK`, 18 acknowledged users read back, `fp=0905a5e0a05f3ee4` | `OK`, 14 acknowledged users read back, `fp=a642830520240ace` |
+
 ## Summary
 
 Gotify 3.2.0 (Milestone 444, tentative number): `hydo/onboard/examples/gotify` (RESULTS.md). One

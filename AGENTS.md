@@ -184,7 +184,7 @@ These rules are in force. Do not break them.
   that every recorded baseline stays the same. Check this with `deploy-metal.sh` and the pinned
   reproducers before and after the change.
 - The fingerprint epoch rule. `hydo_image::EPOCH` names the generation of fingerprints. It is 12
-  since M578. It was 11 from M553, 10 from M522 and 9 from M497. Before, it was 8 from M447, 7 from M376, 6 from
+  since M578. It was 11 from M553, 10 from M522, and 9 from M497. Before, it was 8 from M447, 7 from M376, 6 from
   M353, 5 from M317, 4 from M269, 3 from M234, 2 from M204, and 1 from M155. Raise it by one in the same commit
   as any change that moves a recorded fingerprint. Such changes are changes of an engine, the host controller, the agent pin
   or the guest kernels, or of a default that an image's run depends on. Add a section of
@@ -277,8 +277,10 @@ A release with features raises the middle number, and the last number is for sma
 release: `docs/RELEASING.md` and `docs/PUBLISHING.md`. A tag `v<major>.<minor>.<patch>` starts
 `.github/workflows/release.yml`, which publishes the registries with trusted publishing (M186).
 
-**Fingerprints.** The fingerprint epoch is 11 (M553). Its pass re-recorded every value of
-`hydo/onboard/recorded.json` at epoch 11 on hvx, the Mac and KVM (docs/REBASELINE.md section 50).
+**Fingerprints.** The fingerprint epoch is 12 (M578). Its pass re-recorded every value of
+`hydo/onboard/recorded.json` at epoch 12 on hvx, the Mac and KVM (docs/REBASELINE.md section 52).
+From the epoch 12 the KVM and Mac images boot the guest kernels with the clock page
+(`bzImage-kvm-*-io-sc-pv`, `Image-explore-*-io-sc-pv`), which the next release must ship.
 `hydo-bench rebaseline` checks or re-records them. The pinned reproducers are
 `disk=none dseed=4d5cb825dfaab05b | run K=redis@11+1 C=24` under `hydo run`, on the bare-metal
 machine:
@@ -288,8 +290,8 @@ machine:
 - `~/hydo/build/rel080` (epoch 7): `db33d71069816103` and `c421af1ccb714225` on hvx, and
   `8460a6161dd8cd55` and `4c26ed448d1ad58d` on KVM (AMD).
 
-The quickstart's Redis example gives at epoch 11 `357e424630e6c1fd` (OK) and `a44e4119fa1ce2ce`
-(`C=12 R=everysec`, `k:1` lost) on hvx. The values of the older epochs and images are in the
+The quickstart's Redis example gives at epoch 12 `357e424630e6c1fd` (OK) and `a44e4119fa1ce2ce`
+(`C=12 R=everysec`, `k:1` lost) on hvx, the values of the epoch 11. The values of the older epochs and images are in the
 section "Fingerprints and epochs" of `docs/CURRENT-STATE.md`.
 
 **The engines.** The section "The engines" of `docs/CURRENT-STATE.md` has the details of each:

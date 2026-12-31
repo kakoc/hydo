@@ -87,6 +87,26 @@ the guest's timing, so the cut comes before ext4 wrote out any of the uploads. T
 with 0.15.1's hydo-drive (`ca6c5d5a…`) at the epoch 11 also lost all 16 (`2d4e1219b44a6343`,
 twice, run 51718624208), so the re-pin does not cause it.
 
+**At the fingerprint epoch 12** (Milestone 578, tentative number). The image carries the re-pinned
+hydo-drive (`f72e324a…`, with Milestones 566, 571 and 575) and is of the epoch 12. The programs
+of the epoch 12's pass, over the published 0.16.0 Linux release with the KVM kernels of the epoch
+12, ran each schedule twice on a KVM runner with an AMD EPYC 9V74, with the same fingerprint both times:
+
+| schedule | result | fingerprint |
+|---|---|---|
+| `disk=cut \| run C=10` | ERROR: 15 of 16 acknowledged files read back, the 16th undecided | `3f80d66507edfe08` |
+| `disk=none \| run K=sftpgo@10+1` (a kill at the same step) | OK | `9300d48a2db5137b` |
+| `disk=none \| run` | OK | `436380cf20f9c095` |
+
+The cut before step 10 now comes after the kernel wrote the first 15 uploads out, and every one
+of them reads back. The 16th, `r0-15`, was acknowledged just before the cut. The run's history
+names it as acknowledged, but the outcomes file that the recovery boot carries from before the cut
+has no line for it, so the read-back does not read it, and the messages check leaves its claim
+undecided (Milestone 550): `ERROR check writes.acked-outcome could not be evaluated`.
+The same schedules with 0.16.0's hydo-drive (`d2172da5…`) at the epoch 12 (run 52878151883, an AMD EPYC 9V74) lost 2 of the 16 files
+(`644b5342213a68ea`): the epoch and hydo-drive's new bytes both move the cut against the writeback.
+docs/OPEN-ITEMS.md item 332 has the missing outcomes line.
+
 **What is on the disk.** `hydo inspect` at the end of the recovery boot shows the 6 newest files
 in `/srv/sftpgo/data/hydodrive` with 0 bytes, and the 10 older ones with their 70 bytes.
 
