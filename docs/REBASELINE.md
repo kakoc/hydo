@@ -5283,3 +5283,37 @@ with the same bytes, and every moved run gave the same values twice from fresh b
 
 **KVM.** The KVM list's images carry none of these programs, so no KVM value moves. The release
 check of the final files checks the KVM list again (docs/HISTORY.md "The 0.16.0 release").
+
+## 52. The fingerprint epoch 12, and its re-recording pass (M578, 2026-12-31)
+
+Milestones 556 to 574 made nine defaults that change an image's bytes, its kernel, or what its
+runs do. Each waited for the next fingerprint epoch (docs/OPEN-ITEMS.md open item 105). Milestone
+578 (tentative number) raises `hydo_image::EPOCH` to 12 and turns them on together, and this
+section records the pass that re-records the list at the epoch 12 before the 0.17.0 release.
+
+**The fingerprint epoch is 12.** An image built at epoch 12 or later has these defaults
+(`hydo_image::defaults`), on both architectures. Its record `/etc/hydo/image.json` says epoch 12.
+
+- `client_fit`: hydo-build sizes an x86_64 image's client partition from the file system's own
+  room (Milestone 556).
+- `start_settle`: the host controller starts the services of a run of `start_after: started`
+  one after another, 2 s apart (Milestone 556).
+- `kvm_loop_room`: the KVM engine's loop clock has room for three addresses of one process
+  (Milestone 557).
+- `log_head`: after a verdict that is not OK, the host controller also reads the start of each
+  service's log and its lines that name an error (Milestone 558).
+- `explore_races`: `hydo explore` with the strategy `random` makes every 4th seed a schedule of
+  `--strategy races` (Milestone 565).
+- `drive_retries`: `hydo onboard --auto` writes the retry tester's lines into hydo-drive's plan
+  (Milestone 566).
+- `kvm_clock_page`: the KVM engine offers its clock page and the console's strings, and an image
+  boots the four KVM kernels with the clock page, `bzImage-kvm-io-sc-pv` and its three twins
+  (Milestones 564 and 569).
+- `hvm_svc_call`: the Mac engine's system-call clock stops the guest at the kernel's call of
+  `el0_svc` (Milestone 572).
+- `hvm_clock_page`: the Mac engine offers its clock page and the console's strings, and an arm64
+  image boots the three Mac kernels with the clock page, `Image-explore-io-sc-pv` and its two
+  twins (Milestone 574).
+
+An image built at epoch 11 or before keeps the defaults of its own epoch, so it runs as it did.
+The hvx module and the hvx kernel need nothing new.
