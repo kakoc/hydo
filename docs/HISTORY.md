@@ -53559,5 +53559,12 @@ recorded bytes, and each run gave its recorded values twice. `hv/hvx/deploy-meta
 `load`, with the loaded module `379B6AA694B6CA42FAE5DFB`, printed `ALL PASS (42 checks)`
 (`hvx_hugeram_test 8192` `b71aaf1096f96f02`, the pinned reproducers `a76d7fe857fdb37c` and
 `efbde7b57264be0f`). On the Mac, clippy of `hydo-hvm` with `-D warnings` passed, and so did its
-tests (2 and 41). `cargo fmt --all --check` and `sh ci/vale.sh` pass. The full merge check and the final checks of the branch ran on the bare-metal machine, and
-its CI on GitHub (below).
+tests (2 and 41). `cargo fmt --all --check` and `sh ci/vale.sh` pass.
+The full merge check on the bare-metal machine passed: clippy of the workspace with `-D
+warnings`, the tests of 21 crates and lists (among them hydo-control's 179 and 74, hydo's 94 and
+502, hydo-kvm's 44 and 85, and the explorer's 98 and 41), and `ci/consolidate-tests.sh --check`.
+So did the final checks there: the equivalence tests of hydo-manifest and hydo-build, `docs::`,
+`recorded::`, hydo-control's `silent::`, hydo-history, hydo-drive's own tests, and
+`public_content::` with the 18 values of a temporary copy of `AGENTS.local.md`, deleted after the
+run. On GitHub's runners with `/dev/kvm` the test lists of the KVM engine passed (run
+52881255263).
