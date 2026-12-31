@@ -184,10 +184,11 @@ These rules are in force. Do not break them.
   that every recorded baseline stays the same. Check this with `deploy-metal.sh` and the pinned
   reproducers before and after the change.
 - The fingerprint epoch rule. `hydo_image::EPOCH` names the generation of fingerprints. It is 12
-  since M578. It was 11 from M553, 10 from M522, and 9 from M497. Before, it was 8 from M447, 7 from M376, 6 from
-  M353, 5 from M317, 4 from M269, 3 from M234, 2 from M204, and 1 from M155. Raise it by one in the same commit
-  as any change that moves a recorded fingerprint. Such changes are changes of an engine, the host controller, the agent pin
-  or the guest kernels, or of a default that an image's run depends on. Add a section of
+  since M578. It was 11 from M553, 10 from M522, and 9 from M497. Before, it was 8 from M447, 7
+  from M376, 6 from M353, 5 from M317, 4 from M269, 3 from M234, 2 from M204, and 1 from M155.
+  Raise it by one in the same commit as any change that moves a recorded fingerprint. Such
+  changes are changes of an engine, the host controller, the agent pin or the guest kernels, or
+  of a default that an image's run depends on. Add a section of
   `docs/REBASELINE.md` that names the new epoch. Runs of one epoch compare fingerprints. Runs of
   different epochs compare only verdicts. A default that changes with an epoch is keyed on the
   epoch in the image's record (`hydo_image::defaults`), so that an image built before keeps
@@ -291,8 +292,9 @@ machine:
   `8460a6161dd8cd55` and `4c26ed448d1ad58d` on KVM (AMD).
 
 The quickstart's Redis example gives at epoch 12 `357e424630e6c1fd` (OK) and `a44e4119fa1ce2ce`
-(`C=12 R=everysec`, `k:1` lost) on hvx, the values of the epoch 11. The values of the older epochs and images are in the
-section "Fingerprints and epochs" of `docs/CURRENT-STATE.md`.
+(`C=12 R=everysec`, `k:1` lost) on hvx, the values of the epoch 11. On KVM it gives
+`33f4b55bda984de4` (OK) and `47f303ae022fb2f7` (`C=10 R=everysec`, `k:1` lost). The values of the
+older epochs and images are in the section "Fingerprints and epochs" of `docs/CURRENT-STATE.md`.
 
 **The engines.** The section "The engines" of `docs/CURRENT-STATE.md` has the details of each:
 
@@ -301,12 +303,15 @@ section "Fingerprints and epochs" of `docs/CURRENT-STATE.md`.
   Every module feature is opt-in. The run engine is the Rust crate `hydo-hvx`.
 - The Mac engine: `hydo/crates/hydo-hvm` runs arm64 Linux 6.6.35 on Hypervisor.framework. Its
   clock counts VM exits. From the epoch 10 it also counts system calls in a stretch without an
-  exit (M507). On macOS 27 and later its shared guest RAM is off unless `HVM_RAM_SHARE` is
-  set (M395).
+  exit (M507). From the epoch 12 the guest reads its clock, counts its system calls, and writes
+  its console through a clock page that the engine keeps (M572, M574). On macOS 27 and later
+  its shared guest RAM is off unless `HVM_RAM_SHARE` is set (M395).
 - KVM: `hydo/crates/hydo-kvm` runs the x86_64 images on stock Linux KVM without the module or
   root, with 1 to 8 vCPUs. Since the epoch 9 its fingerprints are portable, and AMD and Intel
   hosts give the recorded KVM values alike (M474, M497). From the epoch 10 its clock also counts
-  system calls (M498), and its guest kernels have SYN cookies (M510).
+  system calls (M498), and its guest kernels have SYN cookies (M510). From the epoch 12 the
+  guest uses a clock page in its memory for its clock, its system-call count, and its console's
+  strings, without an exit each (M564, M569).
 
 The other areas, each a section of `docs/CURRENT-STATE.md`:
 
