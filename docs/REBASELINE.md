@@ -5321,8 +5321,8 @@ The hvx module and the hvx kernel need nothing new.
 **What moves.** Every image of the list built at epoch 12 has new bytes, because its record says
 epoch 12. On KVM and the Mac every run moved too: their images boot the kernels with the clock
 page, and the engines count the clock's reads and the console's strings through it. On hvx the
-kernel and the engine are the same, and the record is a file that the guest does not read in a
-run, so 140 of the 141 runs kept their values. The one that moved is a run that fails with a
+kernel and the engine are the same, and 140 of the 141 runs kept their values: no default of the
+epoch acts in them. The one that moved is a run that fails with a
 long service log (`log_head`).
 
 **The pinned reproducers** keep their images and values: the images in `~/hydo/build/m204`
@@ -5398,8 +5398,8 @@ finds the same one failure.
 **The pinned reproducers** gave their recorded values with the pass's `hydo` on hvx:
 `a76d7fe857fdb37c` (VIOLATION, order 11) and `efbde7b57264be0f` (OK) of `m204`, and
 `db33d71069816103` and `c421af1ccb714225` of `rel080`. On KVM, with the stack's images of the
-epoch 7 that the published 0.12.0's `hydo-bench` built on a runner with an AMD EPYC 9V45 (run
-52888984348), they gave `8460a6161dd8cd55` and `4c26ed448d1ad58d`.
+epoch 7 that the published 0.12.0's `hydo-bench` built on runners with an AMD EPYC 9V45 and 7763
+(run 52888984348), they gave `8460a6161dd8cd55` and `4c26ed448d1ad58d`.
 
 **hydo-drive and the examples' RESULTS.md.** hydo-drive is re-pinned with Milestones 566, 571 and
 575 (x86_64 `f72e324a…`, aarch64 `036161df…`, docs/BUILD-PINS.md). No image of the list stages it.
@@ -5421,6 +5421,15 @@ hydo-drive at the epoch 12 (run 52878151883):
   exploration of 40 seeds found the finding again in 2 schedules (run 52879022814).
 - KitchenOwl's seed 64 is a seed of races from the epoch 12 (`explore_races`) and passes. Seed 65
   fails as before.
+- The planted notes API's minimal schedule `N=db@1-3:loss,49%` passes now, and its other two
+  fail as before. Its seeds 1 to 20 with `bug: stale` failed once, shrunk to a pause of the store
+  (`P=db@5+1`).
 
 The exploration counts of Hi Events, Kanboard, Kutt and Etherpad, and of Milestone 571's apps, were
 not run again (open item 105).
+
+**The check.** `hydo-bench rebaseline --check --thorough` of the final list gave every recorded
+value on all three engines: every image built twice with its recorded bytes, and every run gave its
+recorded verdict, `fp` and `ctl` twice from fresh boots. That held on hvx (43 images, 141 runs,
+the programs of `6c9c8f987`), on the Mac (21 and 76), and on KVM (6 and 19) on four runners with an
+AMD EPYC 9V74 twice, an AMD EPYC 7763 and an Intel Xeon 6975P-C (run 52886817780).

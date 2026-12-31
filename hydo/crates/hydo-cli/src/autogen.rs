@@ -14021,7 +14021,7 @@ mod tests {
         let files = complete_drive(&t, "name: x\n", &[]);
         let yaml = &files.iter().find(|f| f.0 == "hydo.yaml").unwrap().1;
         assert!(yaml.contains("effects: at-most-one"), "{yaml}");
-        // the default waits for the epoch 12
+        // the default from the epoch 12
         assert_eq!(
             hydo_image::defaults(hydo_image::EPOCH, "x86_64").drive_retries,
             hydo_image::EPOCH >= 12

@@ -40,6 +40,23 @@ with an answer, so a write whose answer was lost under a pause of the store left
 Then it dropped the copy after every write, and a delete without an answer still took effect after
 the API had filled its cache again (`N=db@0-2:loss,51%,delay,121ms`, `list-agrees`).
 
+## At the fingerprint epoch 12
+
+Milestone 578 (tentative number) ran the minimal schedules again on hvx with the re-pinned
+hydo-drive (`f72e324a…`) and the programs of the epoch 12's pass over the published 0.16.0 Linux
+release, each twice with one fingerprint:
+
+| variant | minimal schedule | verdict | fingerprint |
+|---|---|---|---|
+| `stale` | `K=db@3+1` | VIOLATION `fresh-reads` | `269b56e07f541d69` |
+| `stale` | `N=db@1-3:loss,49%` | OK | `165a0503583f5a1f` |
+| `lostupdate` | no fault | VIOLATION `no-lost-updates` | `cc96cf91c1ef8d5f` |
+
+The network loss no longer meets the stale read at the epoch 12: the guest's timing moved. The
+seeds 1 to 20 of `bug: stale` (the strategy `random`, whose every fourth seed now looks for races)
+failed once, shrunk to a pause of the store, `P=db@5+1`, which fails `fresh-reads` twice with
+`d6bf6a97544a3567`.
+
 ## Summary
 
 The API consistency check (Milestone 571, tentative number) on a planted notes API with a cache:
